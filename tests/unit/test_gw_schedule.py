@@ -1,4 +1,4 @@
-"""그룹웨어 「일정」(2026-11-29) — 구글 캘린더 '일정공유' 읽기·캐시·실패 안내·휴가 표기·메뉴·현장 차단."""
+"""그룹웨어 「일정」(2026-11-29) — 구글 캘린더 '일정공유' 읽기·캐시·실패 안내·휴가 표기·메뉴·현장 차단·만들기·고치기·지우기."""
 from datetime import date
 from unittest.mock import patch
 
@@ -195,3 +195,200 @@ def test_field_session_cannot_open_schedule():
     assert not field_path_allowed('GET', '/schedule')
     assert not field_path_allowed('GET', '/api/schedule')
     assert not field_path_allowed('GET', '/api/home/schedule')
+
+
+# ── 만들기·고치기·지우기(11-29 '내 일정 + 관리자') ───────────────────────
+class WriteSvc:
+    """구글 흉내 — 이름을 빌린 계정(subject)별로 호출을 적어 둔다."""
+
+    def __init__(self, store, log, subject):
+        self.store, self.log, self.subject = store, log, subject
+        self._op = None
+
+    def events(self):
+        return self
+
+    def get(self, calendarId, eventId):
+        self._op = ('get', calendarId, eventId, None, None)
+        return self
+
+    def insert(self, calendarId, body, sendUpdates):
+        self._op = ('insert', calendarId, None, body, sendUpdates)
+        return self
+
+    def update(self, calendarId, eventId, body, sendUpdates):
+        self._op = ('update', calendarId, eventId, body, sendUpdates)
+        return self
+
+    def delete(self, calendarId, eventId, sendUpdates):
+        self._op = ('delete', calendarId, eventId, None, sendUpdates)
+        return self
+
+    def execute(self):
+        op, cal, eid, body, su = self._op
+        self.log.append((self.subject, op, cal, eid, su))
+        if op == 'get':
+            if eid not in self.store:
+                err = RuntimeError('not found')
+                err.resp = type('R', (), {'status': 404})()
+                raise err
+            return dict(self.store[eid])
+        if op == 'insert':
+            out = dict(body, id='new1', organizer={'email': self.subject}, creator={'email': self.subject},
+                       updated='u1', status='confirmed')
+            self.store['new1'] = out
+            return out
+        if op == 'update':
+            self.store[eid] = dict(body, updated='u2')
+            return self.store[eid]
+        self.store.pop(eid, None)
+        return ''
+
+
+@pytest.fixture
+def g(monkeypatch):
+    store, log, audits = {}, [], []
+    monkeypatch.setattr(sc, '_audit', lambda *a, **k: audits.append(a))
+    factory = lambda subject='': WriteSvc(store, log, subject)       # noqa: E731
+    return type('G', (), {'store': store, 'log': log, 'audits': audits, 'factory': staticmethod(factory)})
+
+
+def shared(eid='evt001', title='JW 아이티 강남', org='jw@itg-aircon.com', **kw):
+    e = ev(id=eid, title=title, org=org, **kw)
+    e.setdefault('updated', 'u0')
+    e.setdefault('creator', {'email': org})
+    return e
+
+
+def test_writer_of_and_permissions():
+    assert sc.writer_of('jw@itg-aircon.com', '') == ('jw@itg-aircon.com', 'primary')
+    assert sc.writer_of('abc@group.calendar.google.com', 'mw@itg-aircon.com') == ('mw@itg-aircon.com', 'abc@group.calendar.google.com')
+    assert sc.writer_of('x@gmail.com', 'x@gmail.com') is None
+    e = sc.normalize(shared(title='MW 세척', org='jw@itg-aircon.com'), CODES, NAMES)
+    assert sc.can_edit(e, ['jw@itg-aircon.com'], 'JW', False)          # 만든 사람
+    assert sc.can_edit(e, ['mw@itg-aircon.com'], 'MW', False)          # 맡은 사람(제목 이니셜)
+    assert not sc.can_edit(e, ['th@itg-aircon.com'], 'TH', False)      # 남의 일정
+    assert sc.can_edit(e, ['kiko@itg-aircon.com'], '', True)           # 관리자
+    out = sc.normalize(shared(org='x@gmail.com'), CODES, NAMES)
+    assert not sc.can_edit(out, [], '', True)                          # 회사 밖 일정은 관리자도 못 고침
+
+
+def test_public_event_has_no_emails():
+    x = sc.public_event(sc.normalize(shared(), CODES, NAMES), ['jw@itg-aircon.com'], 'JW', False)
+    assert x['can_edit'] is True and '@' not in str({k: v for k, v in x.items() if k != 'link'})
+    sc.google_events(date(2026, 11, 2), date(2026, 11, 8), svc=FakeSvc([shared()]))     # 캐시에 넣어 두고
+    with patch.object(sc, 'leave_items', lambda *a: []), patch.object(sc, 'holidays', lambda *a: []),             patch.object(sc, 'sat_off', lambda *a: []):
+        r = sc.range_view(date(2026, 11, 2), date(2026, 11, 8), '박정우', my_emails=['th@itg-aircon.com'])
+    assert r['events'] and r['events'][0]['can_edit'] is True                  # 내 이니셜(JW) 일정
+    assert all('_org' not in e for e in r['events']) and r['staff'] and r['admin'] is False
+
+
+@pytest.mark.parametrize('owner,text,want', [
+    ('JW', '아이티 강남', 'JW 아이티 강남'),
+    ('MW', 'JW 아이티 강남', 'MW 아이티 강남'),          # 앞 이니셜 자리를 바꿈
+    ('MW', '(오전)JW 세척', '(오전)MW 세척'),
+    ('', '봉천동 내과', '봉천동 내과'),
+    ('JW', '  LG   오남프라자 ', 'JW LG 오남프라자'),   # LG 는 이니셜 아님 → 앞에 붙임, 빈칸 정리
+])
+def test_compose_title(owner, text, want):
+    assert sc.compose_title(owner, text, CODES) == want
+
+
+def test_parse_body_all_day_and_timed():
+    b = sc.parse_body({'title': '강남', 'owner': 'JW', 'start': '2026-11-30', 'end': '2026-12-02'}, CODES)
+    assert b['start'] == {'date': '2026-11-30'} and b['end'] == {'date': '2026-12-03'}     # 구글 종일 끝 = 다음 날
+    t = sc.parse_body({'title': '강남', 'start': '2026-11-30', 'all_day': False, 'time': '09:00', 'time_end': '10:30'}, CODES)
+    assert t['start'] == {'dateTime': '2026-11-30T09:00:00', 'timeZone': 'Asia/Seoul'}
+    assert t['end']['dateTime'] == '2026-11-30T10:30:00'
+
+
+@pytest.mark.parametrize('body,msg', [
+    ({'title': ' ', 'start': '2026-11-30'}, '적어 주세요'),
+    ({'title': 'a', 'start': ''}, '날짜'),
+    ({'title': 'a', 'start': '2026-11-30', 'end': '2026-11-29'}, '끝 날짜'),
+    ({'title': 'a', 'start': '2026-01-01', 'end': '2026-12-31'}, '92일'),
+    ({'title': 'a', 'start': '2026-11-30', 'all_day': False, 'time': '10:00', 'time_end': '09:00'}, '끝 시간'),
+    ({'title': 'a', 'start': '2026-11-30', 'all_day': False, 'time': '25:00', 'time_end': '26:00'}, '시간을 골라'),
+    ({'title': 'a', 'owner': 'ZZ', 'start': '2026-11-30'}, '담당자'),
+])
+def test_parse_body_rejects(body, msg):
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.parse_body(body, CODES)
+    assert msg in str(e.value)
+
+
+def test_create_in_my_calendar_inviting_shared(g):
+    out = sc.create_event({'title': '강남', 'owner': 'JW', 'start': '2026-11-30'}, 'jw@itg-aircon.com',
+                          ['jw@itg-aircon.com'], 'JW', False, factory=g.factory)
+    subject, op, cal, _, su = g.log[-1]
+    assert (subject, op, cal, su) == ('jw@itg-aircon.com', 'insert', 'primary', 'none')
+    body = g.store['new1']
+    assert body['summary'] == 'JW 강남'
+    assert [a['email'] for a in body['attendees']] == ['yg@itg-aircon.com', 'office@itg-aircon.com']
+    assert out['can_edit'] and out['title'] == 'JW 강남' and g.audits[0][1] == 'GW_SCHEDULE_CREATE'
+
+
+def test_create_needs_company_account(g):
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.create_event({'title': '강남', 'start': '2026-11-30'}, 'me@gmail.com', ['me@gmail.com'], '', False,
+                        factory=g.factory)
+    assert e.value.status == 409 and not g.log
+
+
+def test_edit_as_organizer_keeps_untouched_memo(g):
+    g.store['evt001'] = shared(title='MW 세척', org='jw@itg-aircon.com', description='<b>열쇠</b> 경비실')
+    sc.update_event('evt001', {'title': '세척 2대', 'owner': 'MW', 'start': '2026-11-02', 'desc': '열쇠 경비실'}, 'u0',
+                    'mw@itg-aircon.com', ['mw@itg-aircon.com'], 'MW', False, factory=g.factory)
+    # 권한은 일정공유(yg@ 이름)로 다시 읽고, 고치기는 만든 사람(jw@) 이름으로
+    assert g.log[0][:3] == ('', 'get', 'yg@itg-aircon.com')
+    assert g.log[-1][:3] == ('jw@itg-aircon.com', 'update', 'primary')
+    assert g.store['evt001']['summary'] == 'MW 세척 2대'
+    assert g.store['evt001']['description'] == '<b>열쇠</b> 경비실'                # 안 건드린 메모는 원문 그대로
+    assert g.audits[-1][1] == 'GW_SCHEDULE_EDIT'
+
+
+def test_edit_refuses_others_conflict_and_recurring(g):
+    g.store['evt001'] = shared(title='JW 강남')
+    body = {'title': '강남', 'start': '2026-11-02'}
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.update_event('evt001', body, 'u0', 'th@itg-aircon.com', ['th@itg-aircon.com'], 'TH', False, factory=g.factory)
+    assert e.value.status == 403
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.update_event('evt001', body, 'old', 'jw@itg-aircon.com', ['jw@itg-aircon.com'], 'JW', False, factory=g.factory)
+    assert e.value.status == 409 and '바뀌었어요' in str(e.value)
+    g.store['rec001'] = shared(eid='rec001', recurringEventId='base')
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.delete_event('rec001', '', 'kiko@itg-aircon.com', [], '', True, factory=g.factory)
+    assert '반복' in str(e.value)
+    assert not [x for x in g.log if x[1] in ('update', 'delete')]
+
+
+def test_admin_deletes_as_organizer(g):
+    g.store['evt001'] = shared(title='TH 포천', org='th@itg-aircon.com')
+    r = sc.delete_event('evt001', 'u0', 'kiko@itg-aircon.com', ['kiko@itg-aircon.com'], '', True, factory=g.factory)
+    assert r['title'] == 'TH 포천' and 'evt001' not in g.store
+    assert g.log[-1] == ('th@itg-aircon.com', 'delete', 'primary', 'evt001', 'none')
+    assert g.audits[-1][1] == 'GW_SCHEDULE_DELETE'
+
+
+def test_missing_event_and_bad_id(g):
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.delete_event('gone1', '', 'kiko@itg-aircon.com', [], '', True, factory=g.factory)
+    assert e.value.status == 404
+    with pytest.raises(sc.ScheduleError):
+        sc.delete_event('../x', '', 'kiko@itg-aircon.com', [], '', True, factory=g.factory)
+
+
+def test_write_needs_calendar(monkeypatch, g):
+    monkeypatch.delenv('GW_SHARED_CALENDAR_ID')
+    with pytest.raises(sc.ScheduleError) as e:
+        sc.create_event({'title': 'a', 'start': '2026-11-30'}, 'jw@itg-aircon.com', ['jw@itg-aircon.com'], 'JW', False,
+                        factory=g.factory)
+    assert e.value.status == 409
+
+
+def test_field_session_cannot_write():
+    from dashboard.blueprints.groupware import field_path_allowed
+    assert not field_path_allowed('POST', '/api/schedule/events')
+    assert not field_path_allowed('POST', '/api/schedule/events/e1/edit')
+    assert not field_path_allowed('POST', '/api/schedule/events/e1/delete')

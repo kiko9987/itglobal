@@ -1,6 +1,7 @@
 /* 그룹웨어 「일정」(11-29) — 구글 캘린더 '일정공유' + 휴가·쉬는 날·토요 휴무를 한 달력에.
  * 틀은 구글 캘린더(달 보기 막대·주 보기·왼쪽 작은 달력·담당자 고르기), 모양은 그룹웨어 1안.
- * 만들기·고치기는 구글에서 — 여기선 읽기만. 서버가 5분마다 구글을 다시 읽는다. */
+ * 만들기·고치기·지우기도 여기서(11-29 부장님) — 서버가 만든 사람 이름으로 구글에 바로 반영.
+ * 고치기·지우기는 만든 사람·맡은 사람·관리자만(서버가 다시 확인). 서버가 5분마다 구글을 다시 읽는다. */
 (function () {
   'use strict';
 
@@ -81,6 +82,27 @@
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok || j.success === false) throw new Error(j.message || '일정을 불러오지 못했어요. (' + r.status + ')');
         if (!Array.isArray(j.events) || !Array.isArray(j.leave)) throw new Error('일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.');
+        return j;
+      });
+    });
+  }
+
+  // 만들기·고치기·지우기 — 실패하면 서버 문구 그대로(status 는 409 그사이 바뀜 판단용)
+  function post(u, body) {
+    return fetch(u, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+    }).then(function (r) {
+      var ct = r.headers.get('content-type') || '';
+      if (r.status === 401 || r.redirected || (r.ok && ct.indexOf('application/json') === -1)) {
+        throw new Error('로그인이 끝났어요. 새로 고친 뒤 다시 해 주세요.');
+      }
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || j.success === false) {
+          var er = new Error(j.message || '저장하지 못했어요. 잠시 뒤 다시 해 주세요. (오류 ' + r.status + ')');
+          er.status = r.status;
+          throw er;
+        }
         return j;
       });
     });
@@ -507,7 +529,7 @@
     cal.innerHTML = h;
   }
 
-  // ── [일정 만들기] — 구글 일정 만들기 화면을 날짜·참석자(일정공유·전 직원) 채워 엶 ──
+  // ── 구글 일정 만들기 화면(반복 일정 등 여기서 못 하는 것) — 날짜·참석자 채워 엶 ──
   function createUrl(dayIso) {
     var c = (data && data.create) || {};
     var d = parse(dayIso);
@@ -517,10 +539,12 @@
     if (c.add) u += '&add=' + encodeURIComponent(c.add).replace(/%40/g, '@').replace(/%2C/g, ',');
     return u;
   }
-  function updateCreate() {
+  function defaultDay() {
     var r = range();
-    var t = todayIso >= iso(r.start) && todayIso <= iso(r.end) ? todayIso : iso(state.view === 'week' ? r.start : new Date(state.cur.getFullYear(), state.cur.getMonth(), 1));
-    $('scCreate').href = createUrl(t);
+    return todayIso >= iso(r.start) && todayIso <= iso(r.end) ? todayIso : iso(state.view === 'week' ? r.start : new Date(state.cur.getFullYear(), state.cur.getMonth(), 1));
+  }
+  function updateCreate() {
+    $('scCreate').hidden = !data || !!data.off;
   }
 
   // ── 오른쪽 창 ────────────────────────────────────────
@@ -539,6 +563,7 @@
     $('scDrawerTitle').focus({ preventScroll: true });
   }
   function closeDrawer() {
+    form = null;
     drawer.hidden = true;
     document.body.classList.remove('gw-drawer-open');
     var to = opener && document.contains(opener) ? opener : null;
@@ -551,6 +576,12 @@
   drawer.addEventListener('click', function (e) {
     if (e.target.closest('[data-close]')) { closeDrawer(); return; }
     if (e.target.closest('[data-reset]')) { resetFilters(); closeDrawer(); return; }
+    if (e.target.closest('[data-edit]') && curEv) { openForm('edit', curEv, null, curFrom); return; }
+    if (e.target.closest('[data-del]') && curEv) { openDelete(curEv, curFrom); return; }
+    if (e.target.closest('[data-del-ok]')) { doDelete(e.target.closest('[data-del-ok]')); return; }
+    if (e.target.closest('[data-form-cancel]')) { cancelForm(); return; }
+    var nw = e.target.closest('[data-new]');
+    if (nw) { openForm('create', null, nw.getAttribute('data-new'), nw.getAttribute('data-new')); return; }
     var b = e.target.closest('[data-back]');
     if (b) { openDay(b.getAttribute('data-back')); return; }
     var k = e.target.closest('[data-key]');
@@ -561,7 +592,7 @@
     if (e.key === 'Escape') { closeDrawer(); return; }
     if (e.key !== 'Tab') return;
     var panel = drawer.querySelector('.gw-drawer-panel');
-    var f = Array.prototype.filter.call(panel.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+    var f = Array.prototype.filter.call(panel.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'),
       function (x) { return x.offsetParent !== null; });
     if (!f.length) return;
     var first = f[0], last = f[f.length - 1], cur = document.activeElement;
@@ -586,10 +617,26 @@
   }
 
   // 현장 일정 창 — hiddenByFilter: 홈에서 바로 열었는데 지금 필터에 걸려 달력엔 안 보이는 일정
+  var curEv = null, curFrom = null;     // 창에 열린 일정(고치기·지우기 대상)과 돌아갈 날
   function openEvent(e, fromDay, hiddenByFilter) {
     var kind = e.owner && data && e.owner === data.me ? 'mine' : 'field';
     drawer.removeAttribute('data-day');
     openedKey = 'e:' + e.id;
+    curEv = e;
+    curFrom = fromDay || null;
+    var canWrite = data && !data.off;
+    var google = /^https:\/\/(www\.)?google\.com\/calendar\//.test(e.link || '');
+    var acts = '';
+    if (canWrite && e.can_edit && !e.recurring) {
+      acts = '<div class="gw-sc-acts">' +
+        '<button type="button" class="btn btn-primary" data-edit>고치기</button>' +
+        '<button type="button" class="btn btn-outline-danger" data-del>지우기</button></div>' +
+        (google ? '<a class="gw-sc-glink" href="' + esc(e.link) + '" target="_blank" rel="noopener">구글 캘린더에서 열기<span class="visually-hidden"> (새 창)</span></a>' : '');
+    } else {
+      acts = (google ? '<a class="btn btn-outline-secondary w-100 gw-sc-open" href="' + esc(e.link) + '" target="_blank" rel="noopener">구글 캘린더에서 열기<span class="visually-hidden"> (새 창)</span></a>' : '') +
+        '<p class="gw-sc-d-note">' + (e.recurring ? '반복 일정은 구글 캘린더에서 고쳐요.'
+          : '내가 만들었거나 맡은 일정만 고칠 수 있어요. 다른 일정은 관리자에게 부탁해 주세요.') + '</p>';
+    }
     var h = backBtn(fromDay) +
       (hiddenByFilter ? '<p class="gw-sc-d-filter">필터 때문에 달력에는 안 보이는 일정이에요. <button type="button" class="btn btn-link btn-sm p-0" data-reset>필터 풀기</button></p>' : '') +
       '<div class="gw-sc-d-kind ' + kind + '">' + (kind === 'mine' ? '내 현장 일정' : '현장 일정') + '</div>' +
@@ -600,9 +647,7 @@
         '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>' +
         (e.place ? '<div><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
         (e.desc ? '<div><dt>메모</dt><dd class="gw-sc-desc">' + esc(e.desc) + '</dd></div>' : '') +
-        '</dl>' +
-        (/^https:\/\/(www\.)?google\.com\/calendar\//.test(e.link || '') ? '<a class="btn btn-primary w-100 gw-sc-open" href="' + esc(e.link) + '" target="_blank" rel="noopener">구글 캘린더에서 열기<span class="visually-hidden"> (새 창)</span></a>' : '') +
-        '<p class="gw-sc-d-note">고치거나 지울 때는 구글 캘린더에서 해요. 바꾼 내용은 5분 안에 여기에도 보여요.</p>';
+        '</dl>' + acts;
     openDrawer('일정', h);
   }
 
@@ -654,11 +699,195 @@
     }
     if (!todays.length) h += '<p class="gw-sc-none">' + (filtered() ? '조건에 맞는 일정이 없어요.' : '잡힌 일정이 없어요.') + '</p>';
     if (data && !data.off) {
-      h += '<a class="btn btn-outline-secondary w-100 mt-3" href="' + esc(createUrl(di)) + '" target="_blank" rel="noopener"><i class="fas fa-plus me-1" aria-hidden="true"></i>이날 일정 만들기<span class="visually-hidden"> (구글 캘린더 새 창)</span></a>';
+      h += '<button type="button" class="btn btn-outline-secondary w-100 mt-3" data-new="' + esc(di) + '"><i class="fas fa-plus me-1" aria-hidden="true"></i>이날 일정 만들기</button>';
     }
     openDrawer(mdw(di), h);
     drawer.setAttribute('data-day', di);
   }
+
+  // ── 만들기·고치기 창 ─────────────────────────────────
+  var form = null;        // {mode, ev, day, from}
+  function staffOptions(sel) {
+    var list = (data && data.staff) || [];
+    var h = '<option value="">담당 없음</option>';
+    var has = false;
+    list.forEach(function (s) {
+      if (s.code === sel) has = true;
+      h += '<option value="' + esc(s.code) + '"' + (s.code === sel ? ' selected' : '') + '>' + esc(s.code + ' ' + s.name) + '</option>';
+    });
+    if (sel && !has) h += '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>';
+    return h;
+  }
+  function stripOwner(title, owner) {
+    return owner && title.indexOf(owner + ' ') === 0 ? title.slice(owner.length + 1) : title;
+  }
+  // 달력에 보일 제목 — 서버 compose_title 과 같은 규칙(앞에 이니셜이 있으면 그 자리를 바꾸고, 없으면 앞에 붙임)
+  function previewTitle(owner, text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    var codes = ((data && data.staff) || []).map(function (s) { return s.code; }).concat(['YG']);
+    var m = INITIAL_RE.exec(text);
+    if (m && codes.indexOf(m[2].toUpperCase()) >= 0) return owner ? m[1] + owner + text.slice(m[0].length) : text;
+    return owner ? owner + ' ' + text : text;
+  }
+  function openForm(mode, ev, day, fromDay) {
+    form = { mode: mode, ev: ev, day: day, from: fromDay || null };
+    var owner = ev ? (ev.owner || '') : ((data && data.me) || '');
+    var s = ev ? ev.start : (day || defaultDay());
+    var en = ev ? ev.end : s;
+    var allDay = ev ? ev.all_day : true;
+    var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
+      '<div class="gw-sc-f"><label class="form-label" for="scfTitle">현장·할 일</label>' +
+        '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
+      '<div class="gw-sc-f"><label class="form-label" for="scfOwner">담당</label>' +
+        '<select class="form-select" id="scfOwner" name="owner" aria-describedby="scfPreview">' + staffOptions(owner) + '</select>' +
+        '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>' +
+      '<div class="gw-sc-f-row">' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
+      '</div>' +
+      '<div class="form-check form-switch gw-sc-f"><input class="form-check-input" type="checkbox" role="switch" id="scfAllDay" name="all_day"' + (allDay ? ' checked' : '') + '>' +
+        '<label class="form-check-label" for="scfAllDay">종일</label></div>' +
+      '<div class="gw-sc-f-row" id="scfTimes"' + (allDay ? ' hidden' : '') + '>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfTime">시작 시간</label><input type="time" class="form-control" id="scfTime" name="time" step="600" value="' + esc(ev && !ev.all_day ? ev.time : '09:00') + '"></div>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfTimeEnd">끝 시간</label><input type="time" class="form-control" id="scfTimeEnd" name="time_end" step="600" value="' + esc(ev && !ev.all_day ? ev.time_end : '10:00') + '"></div>' +
+      '</div>' +
+      '<div class="gw-sc-f"><label class="form-label" for="scfPlace">장소 <span class="gw-sc-opt">선택</span></label>' +
+        '<input class="form-control" id="scfPlace" name="place" maxlength="200" autocomplete="off" value="' + esc(ev ? ev.place : '') + '"></div>' +
+      '<div class="gw-sc-f"><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
+        '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(ev ? ev.desc : '') + '</textarea></div>' +
+      '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
+      '<div class="gw-sc-acts">' +
+        '<button type="submit" class="btn btn-primary" id="scfSave">' + (mode === 'edit' ? '고친 내용 저장' : '만들기') + '</button>' +
+        '<button type="button" class="btn btn-outline-secondary" data-form-cancel>취소</button></div>' +
+      '<p class="gw-sc-d-note">' + (mode === 'edit'
+        ? '저장하면 모든 직원 구글 캘린더에 함께 바뀌어요.'
+        : '내 구글 캘린더에 만들고 일정공유에도 함께 올려요. 반복 일정은 <a href="' + esc(createUrl(s)) + '" target="_blank" rel="noopener">구글 캘린더<span class="visually-hidden"> (새 창)</span></a>에서 만들어 주세요.') + '</p>' +
+      '</form>';
+    openDrawer(mode === 'edit' ? '일정 고치기' : '일정 만들기', h);
+    syncPreview();
+    var t = $('scfTitle');
+    if (t) t.focus({ preventScroll: true });
+  }
+  function syncPreview() {
+    var p = $('scfPreview');
+    if (!p) return;
+    var t = previewTitle($('scfOwner').value, $('scfTitle').value);
+    p.textContent = t ? '달력에는 ‘' + t + '’로 보여요.' : '고른 사람 이니셜이 제목 앞에 붙어요.';
+  }
+  function cancelForm() {
+    if (form && form.ev) { var ev = form.ev, fr = form.from; form = null; openEvent(ev, fr, false); return; }
+    var back = form && form.from;
+    form = null;
+    if (back) openDay(back); else closeDrawer();
+  }
+  function flash(msg, warn) {
+    var f = $('scFlash');
+    f.textContent = msg;
+    f.classList.toggle('gw-callout-warn', !!warn);
+    f.hidden = !msg;
+    clearTimeout(flash.t);
+    if (msg) flash.t = setTimeout(function () { f.hidden = true; }, 8000);
+  }
+  // 그사이 구글에서 바뀌었거나 이미 지워진 일정 — 창을 닫고 새로 받아 보여 줌
+  function staleClose(err) {
+    form = null;
+    closeDrawer();
+    flash(err.message, true);
+    load(true);
+  }
+  function afterSave(msg, day) {
+    form = null;
+    closeDrawer();
+    if (day) {
+      var r = range();
+      if (day < iso(r.start) || day > iso(r.end)) state.cur = parse(day);   // 다른 달에 만들었으면 그 달로
+    }
+    flash(msg);
+    load();
+  }
+
+  drawer.addEventListener('input', function (e) {
+    if (e.target.id === 'scfTitle') syncPreview();
+    if (e.target.getAttribute('aria-invalid')) {       // 고치기 시작하면 빨간 안내는 걷음
+      e.target.removeAttribute('aria-invalid');
+      var er = $('scfErr');
+      if (er) er.textContent = '';
+    }
+  });
+  drawer.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.id === 'scfOwner') syncPreview();
+    if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
+    if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 끝도 따라감
+  });
+  drawer.addEventListener('submit', function (e) {
+    if (e.target.id !== 'scForm' || !form) return;
+    e.preventDefault();
+    var f = e.target, err = $('scfErr'), btn = $('scfSave');
+    var body = {
+      title: f.title.value, owner: f.owner.value, start: f.start.value, end: f.end.value || f.start.value,
+      all_day: f.all_day.checked, time: f.time.value, time_end: f.time_end.value,
+      place: f.place.value, desc: f.desc.value
+    };
+    var bad = !body.title.trim() ? ['현장명이나 할 일을 적어 주세요.', f.title]
+      : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
+      : body.end < body.start ? ['끝 날짜가 시작 날짜보다 빨라요.', f.end]
+      : (!body.all_day && (!body.time || !body.time_end)) ? ['시작·끝 시간을 골라 주세요.', f.time]
+      : (!body.all_day && body.end === body.start && body.time_end <= body.time) ? ['끝 시간이 시작 시간보다 빨라요.', f.time_end]
+      : null;
+    Array.prototype.forEach.call(f.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); });
+    if (bad) {
+      err.textContent = bad[0];
+      bad[1].setAttribute('aria-invalid', 'true');
+      bad[1].focus();
+      return;
+    }
+    err.textContent = '';
+    var edit = form.mode === 'edit';
+    if (edit) body.expect = form.ev.updated || '';
+    btn.disabled = true;
+    btn.textContent = '저장 중…';
+    post(edit ? '/api/schedule/events/' + encodeURIComponent(form.ev.id) + '/edit' : '/api/schedule/events', body).then(function (j) {
+      var t = (j.event && j.event.title) || previewTitle(body.owner, body.title);
+      afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요.' : '만들었어요.'), body.start);
+    }).catch(function (er) {
+      if (er.status === 409 && edit || er.status === 404) { staleClose(er); return; }
+      err.textContent = er.message;
+      btn.disabled = false;
+      btn.textContent = edit ? '고친 내용 저장' : '만들기';
+    });
+  });
+
+  function openDelete(ev, fromDay) {
+    form = { mode: 'delete', ev: ev, day: null, from: fromDay || null };
+    var h = '<div class="gw-sc-d-kind danger">일정 지우기</div>' +
+      '<p class="gw-sc-d-title">' + esc(ev.title) + '</p>' +
+      '<dl class="gw-dl gw-sc-dl"><div><dt>날짜</dt><dd>' + esc(spanText(ev.start, ev.end)) + '</dd></div></dl>' +
+      '<p class="gw-sc-del-warn">지우면 모든 직원 구글 캘린더에서 함께 빠지고, 되돌릴 수 없어요.</p>' +
+      '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
+      '<div class="gw-sc-acts"><button type="button" class="btn btn-danger" data-del-ok>지우기</button>' +
+      '<button type="button" class="btn btn-outline-secondary" data-form-cancel>취소</button></div>';
+    openDrawer('일정 지우기', h);
+  }
+  function doDelete(btn) {
+    if (!form || form.mode !== 'delete' || btn.disabled) return;
+    var ev = form.ev;
+    btn.disabled = true;
+    btn.textContent = '지우는 중…';
+    post('/api/schedule/events/' + encodeURIComponent(ev.id) + '/delete', { expect: ev.updated || '' }).then(function () {
+      afterSave('‘' + ev.title + '’ 일정을 지웠어요.', null);
+    }).catch(function (er) {
+      if (er.status === 409 || er.status === 404) { staleClose(er); return; }
+      $('scfErr').textContent = er.message;
+      btn.disabled = false;
+      btn.textContent = '지우기';
+    });
+  }
+  $('scCreate').addEventListener('click', function () {
+    if (!data || data.off) return;
+    openForm('create', null, defaultDay(), null);
+  });
 
   // ── 누르기 ───────────────────────────────────────────
   $('scCal').addEventListener('click', function (e) {
@@ -770,6 +999,7 @@
     if (k === 't' || k === 'T') { state.cur = new Date(); load(); }
     else if (k === 'm' || k === 'M') setView('month');
     else if (k === 'w' || k === 'W') setView('week');
+    else if ((k === 'c' || k === 'C') && data && !data.off) openForm('create', null, defaultDay(), null);
     else if (k === 'ArrowLeft') move(-1);
     else if (k === 'ArrowRight') move(1);
     else return;

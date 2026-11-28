@@ -8,15 +8,15 @@
 {% endblock %}
 
 {% block content %}
-{# 일정(11-29) — 구글 캘린더 '일정공유'(현장 일정)를 읽어 휴가·쉬는 날과 한 달력에. 만들기·고치기는 구글에서.
+{# 일정(11-29) — 구글 캘린더 '일정공유'(현장 일정)를 읽어 휴가·쉬는 날과 한 달력에. 만들기·고치기·지우기도 여기서(구글에 바로 반영).
    틀은 구글 캘린더(왼쪽 작은 달력·보기 고르기, 달·주 보기, 여러 날 일정은 막대 하나), 모양은 그룹웨어 1안 #}
 <div class="gw-page gw-sc" id="scPage" data-on="{{ '1' if schedule_on else '0' }}">
   <div class="gw-page-head">
     <h1 class="gw-page-title">일정</h1>
     <div class="gw-page-actions">
-      <a class="btn btn-sm gw-sc-create" id="scCreate" href="https://calendar.google.com/calendar/render?action=TEMPLATE" target="_blank" rel="noopener">
-        <i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기<span class="visually-hidden"> (구글 캘린더 새 창)</span>
-      </a>
+      <button type="button" class="btn btn-sm gw-sc-create" id="scCreate"{{ ' hidden' if not schedule_on }}>
+        <i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기
+      </button>
     </div>
   </div>
 
@@ -49,6 +49,7 @@
   </div>
 
   <div class="gw-callout gw-callout-warn gw-sc-alert" id="scAlert" role="status" hidden></div>
+  <div class="gw-callout gw-sc-flash" id="scFlash" role="status" tabindex="-1" hidden></div>
 
   <div class="gw-sc-body">
     <aside class="gw-sc-side" id="scSide" aria-label="보기 고르기">

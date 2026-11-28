@@ -1,7 +1,11 @@
 """그룹웨어 「일정」(2026-11-29 부장님) — 구글 캘린더 '아이티글로벌 일정공유'를 읽어 그룹웨어 달력으로 보여 준다.
 
 - 일정공유 = yg@ 기본 캘린더. 매니저가 자기 캘린더에 일정을 만들고 yg@·office@ 를 초대하는 방식이라
-  전 직원 캘린더에 함께 뜬다. 그룹웨어는 **읽기만** 한다(만들기·고치기는 구글에서).
+  전 직원 캘린더에 함께 뜬다.
+- 만들기·고치기·지우기(11-29 부장님 '내 일정 + 관리자'): 만들기는 누구나 — 그 사람 구글 캘린더에 만들고
+  일정공유·전 직원 그룹을 초대(지금 손으로 하는 방식 그대로). 고치기·지우기는 그 일정을 만든 사람·맡은 사람(제목 이니셜)과
+  관리자만, 그리고 **만든 사람 이름으로** 고친다(일정공유 쪽 사본만 고치면 다른 직원 캘린더엔 안 퍼짐).
+  반복 일정은 구글에서만. 그사이 구글에서 바뀌었으면 덮어쓰지 않는다. 바꾼 것은 감사 기록(audit_logs)에.
 - 휴가는 구글 '연차/공휴일' 캘린더를 다시 읽지 않고 그룹웨어 기록을 바로 쓴다(그 캘린더는 그룹웨어가 올리는 곳).
   보이는 종류는 leave_calendar.CAL_WHAT 과 같은 규칙 — 병가·보건 등은 '휴가'로만, 사유는 없음.
 - 쉬는 날·공휴일(company_holidays), 확정된 달의 토요 휴무(sat_off)도 같은 달력에.
@@ -15,7 +19,7 @@ import re
 import threading
 import time
 from datetime import date, datetime, timedelta
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote
 
 from dashboard.utils.logging_config import get_logger
@@ -57,15 +61,15 @@ def guests() -> List[str]:
     return out
 
 
-def _service():
-    """호출마다 새로 만든다(googleapiclient 는 스레드 공유 금지)."""
+def _service(subject: str = ''):
+    """호출마다 새로 만든다(googleapiclient 는 스레드 공유 금지). subject = 이름을 빌릴 회사 계정(없으면 일정공유 읽는 계정)."""
     from google.oauth2 import service_account
     from googleapiclient.discovery import build
     creds_file = (os.getenv('GOOGLE_CREDENTIALS_FILE') or os.getenv('GOOGLE_APPLICATION_CREDENTIALS')
                   or 'credentials.json')
     creds = service_account.Credentials.from_service_account_file(
         creds_file, scopes=['https://www.googleapis.com/auth/calendar.events'])
-    who = (os.getenv('GW_SCHEDULE_CALENDAR_AS') or os.getenv('GW_LEAVE_CALENDAR_AS') or '').strip()
+    who = (subject or os.getenv('GW_SCHEDULE_CALENDAR_AS') or os.getenv('GW_LEAVE_CALENDAR_AS') or '').strip()
     if who:
         creds = creds.with_subject(who)
     return build('calendar', 'v3', credentials=creds, cache_discovery=False)
@@ -170,6 +174,10 @@ def normalize(ev: dict, codes, names: Dict[str, str]) -> Optional[dict]:
         'time': t1, 'time_end': t2,
         'owner': owner, 'owner_name': names.get(owner, ''),
         'link': ev.get('htmlLink') or '', 'desc': desc, 'place': (ev.get('location') or '').strip()[:200],
+        'recurring': bool(ev.get('recurringEventId') or ev.get('recurrence')), 'updated': ev.get('updated') or '',
+        # 고칠 수 있는지 판단용(화면엔 안 보냄 — public_event 가 뺌)
+        '_org': ((ev.get('organizer') or {}).get('email') or '').lower(),
+        '_creator': ((ev.get('creator') or {}).get('email') or '').lower(),
     }
 
 
@@ -327,8 +335,9 @@ def _safe(fn, what: str, *args):
         return [], f'{what}을 불러오지 못했어요.'
 
 
-def range_view(start: date, end: date, my_name: str = '', force: bool = False) -> dict:
-    """화면 한 번에 — 구글 일정 + 휴가 + 쉬는 날 + 토요 휴무 + 담당자 목록."""
+def range_view(start: date, end: date, my_name: str = '', force: bool = False,
+               my_emails: Iterable[str] = (), admin: bool = False) -> dict:
+    """화면 한 번에 — 구글 일정 + 휴가 + 쉬는 날 + 토요 휴무 + 담당자 목록. 일정마다 can_edit(이 사람이 고칠 수 있나)."""
     if end < start:
         start, end = end, start
     if (end - start).days > MAX_DAYS:
@@ -344,10 +353,13 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False) -
         counts[ev['owner']] = counts.get(ev['owner'], 0) + 1
     owners = [{'code': c, 'name': names.get(c, ''), 'count': n}
               for c, n in sorted(counts.items(), key=lambda kv: (kv[0] == '', kv[0] != me, kv[0]))]
+    emails = {e.strip().lower() for e in my_emails if e}
     return {
         'start': start.isoformat(), 'end': end.isoformat(),
-        'events': g['events'], 'leave': leave, 'holidays': hol, 'sat_off': sat,
-        'owners': owners, 'me': me,
+        'events': [public_event(e, emails, me, admin) for e in g['events']],
+        'leave': leave, 'holidays': hol, 'sat_off': sat,
+        'owners': owners, 'me': me, 'admin': bool(admin),
+        'staff': [{'code': c, 'name': n} for c, n in sorted(names.items(), key=lambda kv: kv[1])],
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
         'notes': [x for x in (e1, e2, e3) if x],
         'create': create_info(),
@@ -382,6 +394,259 @@ def today_view(my_name: str = '', today: Optional[date] = None) -> dict:
     me = my_initial(my_name, names)
     todays = [e for e in g['events'] if e['start'] <= t <= e['end']]
     todays.sort(key=lambda e: (e['owner'] != me or not me, not e['all_day'], e['time'], e['owner'] or 'ZZ', e['title']))
+    todays = [public_event(e, (), me, False) for e in todays]
     return {'today': todays, 'tomorrow': sum(1 for e in g['events'] if e['start'] <= n <= e['end']),
             'me': me, 'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'],
             'off': g.get('off', False)}
+
+
+# ── 만들기·고치기·지우기(11-29 부장님 '내 일정 + 관리자') ─────────────────────
+SEND_UPDATES = 'none'      # 초대 메일은 안 보냄 — 같은 회사 계정·그룹은 메일 없이도 캘린더에 바로 들어감
+TITLE_MAX, DESC_MAX, PLACE_MAX = 200, 2000, 200
+SPAN_MAX_DAYS = 92         # 한 일정 최대 기간(잘못 고른 먼 날짜 막기)
+_TIME_RE = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
+_EVENT_ID_RE = re.compile(r'^[A-Za-z0-9_\-]{5,1024}$')
+
+
+class ScheduleError(Exception):
+    """직원에게 그대로 보여 줄 문구. status = 돌려줄 HTTP 코드."""
+
+    def __init__(self, msg: str, status: int = 400):
+        super().__init__(msg)
+        self.status = status
+
+
+def domain() -> str:
+    """회사 구글 도메인 — 일정공유 캘린더 주소에서."""
+    cal = calendar_id()
+    return cal.split('@', 1)[1].lower() if '@' in cal else ''
+
+
+def _ours(email: str) -> bool:
+    d = domain()
+    return bool(d) and (email or '').lower().endswith('@' + d)
+
+
+def writer_of(org: str, creator: str) -> Optional[Tuple[str, str]]:
+    """이 일정을 고칠 때 이름을 빌릴 계정과 캘린더 (subject, calendarId). 회사 밖 일정이면 None.
+    보통은 만든 사람 기본 캘린더. 보조 캘린더(…@group.calendar.google.com)에 만든 것은 만든 사람 이름으로 그 캘린더."""
+    org, creator = (org or '').lower(), (creator or '').lower()
+    if _ours(org):
+        return org, 'primary'
+    if org.endswith('@group.calendar.google.com') and _ours(creator):
+        return creator, org
+    return None
+
+
+def can_edit(ev: dict, my_emails, me: str, admin: bool) -> bool:
+    """고치기·지우기 권한 — 관리자, 만든 사람, 맡은 사람(제목 이니셜). 회사 밖 일정은 아무도."""
+    if writer_of(ev.get('_org', ''), ev.get('_creator', '')) is None:
+        return False
+    if admin:
+        return True
+    mine = {e.lower() for e in my_emails if e}
+    if ev.get('_org') in mine or ev.get('_creator') in mine:
+        return True
+    return bool(me) and ev.get('owner') == me
+
+
+def public_event(ev: dict, my_emails, me: str, admin: bool) -> dict:
+    """화면으로 보낼 일정 — 메일 주소는 빼고 can_edit 를 붙인다."""
+    out = {k: v for k, v in ev.items() if not k.startswith('_')}
+    out['can_edit'] = can_edit(ev, my_emails, me, admin)
+    return out
+
+
+def google_account(my_emails) -> str:
+    """새 일정을 만들 내 회사 구글 계정 — 넘겨받은 순서(회사 메일 → 로그인 메일)대로 회사 도메인인 첫 주소."""
+    for e in my_emails:
+        if e and _ours(e):
+            return e.strip().lower()
+    return ''
+
+
+def compose_title(owner: str, text: str, codes) -> str:
+    """제목 = 담당 이니셜 + 내용(지금 직원들이 쓰는 'JW 현장명' 꼴). 내용 앞에 이미 이니셜이 있으면 그 자리를 바꾼다."""
+    text = re.sub(r'\s+', ' ', text or '').strip()
+    if not text:
+        raise ScheduleError('현장명이나 할 일을 적어 주세요.')
+    m = _INITIAL_RE.match(text)
+    if m and m.group(1).upper() in codes:
+        if owner:
+            text = text[:m.start(1)] + owner + text[m.end(1):]
+    elif owner:
+        text = f'{owner} {text}'
+    if len(text) > TITLE_MAX:
+        raise ScheduleError(f'제목은 {TITLE_MAX}자까지 적을 수 있어요.')
+    return text
+
+
+def parse_body(b: dict, codes) -> dict:
+    """화면에서 받은 값 → 구글 일정 몸통(summary·start·end·description·location). 틀리면 ScheduleError."""
+    owner = str(b.get('owner') or '').strip().upper()
+    if owner and owner not in codes:
+        raise ScheduleError('담당자를 다시 골라 주세요.')
+    title = compose_title(owner, str(b.get('title') or ''), codes)
+    s = _d(b.get('start'))
+    e = _d(b.get('end') or b.get('start'))
+    if not s or not e or not (2020 <= s.year <= 2100):
+        raise ScheduleError('날짜를 골라 주세요.')
+    if e < s:
+        raise ScheduleError('끝 날짜가 시작 날짜보다 빨라요.')
+    if (e - s).days >= SPAN_MAX_DAYS:
+        raise ScheduleError(f'한 일정은 {SPAN_MAX_DAYS}일까지만 잡을 수 있어요.')
+    if b.get('all_day', True) in (False, 0, '0', 'false'):
+        t1, t2 = str(b.get('time') or '').strip(), str(b.get('time_end') or '').strip()
+        if not _TIME_RE.match(t1) or not _TIME_RE.match(t2):
+            raise ScheduleError('시작·끝 시간을 골라 주세요.')
+        if (e, t2) <= (s, t1):
+            raise ScheduleError('끝 시간이 시작 시간보다 빨라요.')
+        start = {'dateTime': f'{s.isoformat()}T{t1}:00', 'timeZone': 'Asia/Seoul'}
+        end = {'dateTime': f'{e.isoformat()}T{t2}:00', 'timeZone': 'Asia/Seoul'}
+    else:
+        start = {'date': s.isoformat()}
+        end = {'date': (e + timedelta(days=1)).isoformat()}      # 구글 종일 일정 끝 = 다음 날
+    desc = str(b.get('desc') or '').strip()
+    place = re.sub(r'\s+', ' ', str(b.get('place') or '')).strip()
+    if len(desc) > DESC_MAX:
+        raise ScheduleError(f'메모는 {DESC_MAX}자까지 적을 수 있어요.')
+    if len(place) > PLACE_MAX:
+        raise ScheduleError(f'장소는 {PLACE_MAX}자까지 적을 수 있어요.')
+    return {'summary': title, 'start': start, 'end': end, 'description': desc, 'location': place}
+
+
+def _google(fn, what: str):
+    """구글 호출 — 실패는 로그에 남기고 직원에게 보일 문구로 바꿔 올린다(조용히 넘기지 않음)."""
+    try:
+        return fn()
+    except ScheduleError:
+        raise
+    except Exception as e:
+        status = getattr(getattr(e, 'resp', None), 'status', None)
+        text = str(e)
+        logger.error(f'[일정] {what} 실패: {type(e).__name__}: {text[:300]}')
+        if status in (404, 410):
+            raise ScheduleError('구글에서 이 일정을 찾지 못했어요. 이미 지워졌을 수 있어요.', 404)
+        if status == 403 or 'unauthorized_client' in text or 'access_denied' in text:
+            raise ScheduleError('구글 권한이 없어 저장하지 못했어요. 관리자에게 알려 주세요.', 502)
+        raise ScheduleError('구글 캘린더에 저장하지 못했어요. 잠시 뒤 다시 해 주세요.', 502)
+
+
+def _brief(ev: Optional[dict]) -> str:
+    if not ev:
+        return ''
+    import json
+    keep = ('id', 'title', 'start', 'end', 'all_day', 'time', 'time_end', 'owner', 'place', 'desc')
+    return json.dumps({k: ev.get(k) for k in keep}, ensure_ascii=False)[:4000]
+
+
+def _audit(actor: str, action: str, before: Optional[dict], after: Optional[dict], ip: str = '') -> None:
+    ev = after or before or {}
+    try:
+        from dashboard.utils.user_database import get_audit_repository
+        get_audit_repository().log_action(
+            user_email=actor or 'unknown', action=action,
+            details=f"[일정] {ev.get('title', '')} ({ev.get('start', '')}~{ev.get('end', '')})"[:500],
+            field_name='gw_schedule', old_value=_brief(before), new_value=_brief(after), ip_address=ip or None)
+    except Exception as e:
+        logger.warning(f'[일정] 감사 기록 저장 실패({action}): {e}')
+
+
+def _need_on():
+    if not enabled():
+        raise ScheduleError('구글 캘린더가 연결되지 않았어요.', 409)
+
+
+def _check_event_id(event_id: str) -> None:
+    if not _EVENT_ID_RE.match(event_id or ''):
+        raise ScheduleError('일정을 다시 골라 주세요.')
+
+
+def _load_for_change(event_id: str, my_emails, me: str, admin: bool, codes, names, factory) -> Tuple[dict, Tuple[str, str]]:
+    """고치기·지우기 전에 일정공유 캘린더에서 지금 모습을 다시 읽어 권한을 본다(화면 캐시를 믿지 않음)."""
+    _check_event_id(event_id)
+    shared = factory('')
+    raw = _google(lambda: shared.events().get(calendarId=calendar_id(), eventId=event_id).execute(), '일정 읽기')
+    ev = normalize(raw, codes, names)
+    if not ev:
+        raise ScheduleError('구글에서 이 일정을 찾지 못했어요. 이미 지워졌을 수 있어요.', 404)
+    if ev['recurring']:
+        raise ScheduleError('반복 일정은 구글 캘린더에서 고쳐 주세요.', 409)
+    w = writer_of(ev['_org'], ev['_creator'])
+    if not w:
+        raise ScheduleError('회사 밖 계정이 만든 일정이라 여기서는 고칠 수 없어요.', 403)
+    if not can_edit(ev, my_emails, me, admin):
+        raise ScheduleError('내가 만들었거나 맡은 일정만 고칠 수 있어요. 다른 일정은 관리자에게 부탁해 주세요.', 403)
+    return ev, w
+
+
+def _conflict(ev: dict, expect: str) -> None:
+    if expect and ev.get('updated') and ev['updated'] != expect:
+        raise ScheduleError('그사이 구글에서 이 일정이 바뀌었어요. 새로 불러온 내용을 보고 다시 해 주세요.', 409)
+
+
+def create_event(body: dict, actor: str, my_emails, me: str, admin: bool, ip: str = '', factory=None) -> dict:
+    """내 구글 캘린더에 만들고 일정공유·전 직원 그룹 초대."""
+    _need_on()
+    factory = factory or _service
+    names = owner_names()
+    codes = set(names) | {'YG'}
+    ev_body = parse_body(body, codes)
+    who = google_account(my_emails)
+    if not who:
+        raise ScheduleError('내 회사 구글 계정을 찾지 못했어요. 인사카드의 회사 메일을 확인해 주세요.', 409)
+    ev_body['attendees'] = [{'email': g} for g in guests() if g.lower() != who]
+    svc = factory(who)
+    raw = _google(lambda: svc.events().insert(calendarId='primary', body=ev_body,
+                                              sendUpdates=SEND_UPDATES).execute(), '일정 만들기')
+    clear_cache()
+    ev = normalize(raw, codes, names) or {}
+    _audit(actor, 'GW_SCHEDULE_CREATE', None, ev, ip)
+    logger.info(f"[일정] 만듦 {actor}: {ev.get('title', '')} {ev.get('start', '')}~{ev.get('end', '')}")
+    return public_event(ev, my_emails, me, admin) if ev else {}
+
+
+def update_event(event_id: str, body: dict, expect: str, actor: str, my_emails, me: str, admin: bool,
+                 ip: str = '', factory=None) -> dict:
+    """만든 사람 이름으로 고친다 — 전 직원 캘린더에 함께 바뀐다."""
+    _need_on()
+    factory = factory or _service
+    names = owner_names()
+    codes = set(names) | {'YG'}
+    new = parse_body(body, codes)
+    before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
+    _conflict(before, expect)
+    svc = factory(subject)
+    cur = _google(lambda: svc.events().get(calendarId=cal, eventId=event_id).execute(), '일정 읽기(만든 사람)')
+    old = normalize(cur, codes, names) or {}
+    cur['summary'] = new['summary']
+    cur['start'], cur['end'] = new['start'], new['end']
+    if new['description'] != old.get('desc', ''):      # 안 건드린 메모는 구글 원문(서식 포함) 그대로
+        cur['description'] = new['description']
+    if new['location'] != old.get('place', ''):
+        cur['location'] = new['location']
+    raw = _google(lambda: svc.events().update(calendarId=cal, eventId=event_id, body=cur,
+                                              sendUpdates=SEND_UPDATES).execute(), '일정 고치기')
+    clear_cache()
+    ev = normalize(raw, codes, names) or {}
+    _audit(actor, 'GW_SCHEDULE_EDIT', before, ev, ip)
+    logger.info(f"[일정] 고침 {actor}: {before.get('title', '')} → {ev.get('title', '')}")
+    return public_event(ev, my_emails, me, admin) if ev else {}
+
+
+def delete_event(event_id: str, expect: str, actor: str, my_emails, me: str, admin: bool,
+                 ip: str = '', factory=None) -> dict:
+    """만든 사람 이름으로 지운다 — 전 직원 캘린더에서 함께 빠진다."""
+    _need_on()
+    factory = factory or _service
+    names = owner_names()
+    codes = set(names) | {'YG'}
+    before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
+    _conflict(before, expect)
+    svc = factory(subject)
+    _google(lambda: svc.events().delete(calendarId=cal, eventId=event_id,
+                                        sendUpdates=SEND_UPDATES).execute(), '일정 지우기')
+    clear_cache()
+    _audit(actor, 'GW_SCHEDULE_DELETE', before, None, ip)
+    logger.info(f"[일정] 지움 {actor}: {before.get('title', '')} {before.get('start', '')}")
+    return {'id': event_id, 'title': before.get('title', '')}
