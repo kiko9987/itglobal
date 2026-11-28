@@ -597,49 +597,68 @@ def release_user_locks_api(user_email):
         return jsonify({'error': str(e)}), 500
 
 # ===== 세션 관리 API (Stage 4) =====
+# 2026-11-28: 예전엔 'session:*' 키를 pickle 로 읽었는데, 실제 키는 'itg_session:'(config SESSION_KEY_PREFIX)이고
+#   Flask-Session 0.8 은 msgpack 으로 저장해 목록은 늘 0개·강제 로그아웃은 404 였다. 앱의 세션 설정 그대로 읽는다.
+
+def _session_store():
+    """(바이너리 Redis, 키 접두사, 세션 디코더) — 앱이 실제로 쓰는 Flask-Session 설정 그대로."""
+    from flask import current_app
+    iface = current_app.session_interface
+    r = getattr(iface, 'client', None) or current_app.config.get('SESSION_REDIS')
+    if r is None:
+        from dashboard.utils.redis_client import get_redis_client
+        r = get_redis_client().redis_binary
+    prefix = getattr(iface, 'key_prefix', None) or current_app.config.get('SESSION_KEY_PREFIX') or 'session:'
+    ser = getattr(iface, 'serializer', None)
+    return r, prefix, (ser.decode if ser is not None else None)
+
+
+def _read_session(r, key, decode):
+    raw = r.get(key)
+    if not raw or decode is None:
+        return None
+    try:
+        data = decode(raw)
+    except Exception as e:
+        logger.debug(f"세션 파싱 오류 ({key!r}): {e}")
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _drop_session(r, key, data) -> int:
+    """세션 키 삭제 + 그 세션이 연 실시간 연결도 끊음(socket_session_guard)."""
+    deleted = r.delete(key)
+    if deleted and data:
+        try:
+            from dashboard.utils.socket_session_guard import revoke_session
+            revoke_session(data.get('session_id'))
+        except Exception as e:
+            logger.debug(f"실시간 연결 끊기 실패: {e}")
+    return deleted
+
 
 @monitoring_bp.route('/api/admin/sessions')
 @admin_required
 def get_all_sessions():
     """모든 활성 세션 조회 (관리자 전용)"""
     try:
-        from dashboard.utils.redis_client import get_redis_client
-        import pickle
-
-        redis_client = get_redis_client()
+        r, prefix, decode = _session_store()
         sessions = []
-
-        # Redis에서 모든 세션 키 조회 (session:* 패턴)
-        session_keys = redis_client.redis_binary.keys('session:*')
-
-        for key in session_keys:
-            try:
-                # 세션 데이터는 pickle로 직렬화되어 있음 (Flask-Session 표준)
-                session_data = redis_client.redis_binary.get(key)
-                if session_data:
-                    # pickle 역직렬화
-                    data = pickle.loads(session_data)
-
-                    # 세션 ID 추출 (session: 접두사 제거)
-                    session_id = key.decode('utf-8').replace('session:', '')
-
-                    # 사용자 정보 추출
-                    user_info = data.get('user', {})
-
-                    # TTL 조회
-                    ttl = redis_client.redis_binary.ttl(key)
-
-                    sessions.append({
-                        'session_id': session_id,
-                        'user_email': user_info.get('email', 'Unknown'),
-                        'user_name': user_info.get('name', 'Unknown'),
-                        'permission_level': user_info.get('permission_level', 'viewer'),
-                        'ttl_seconds': ttl,
-                        'expires_in': f"{ttl // 60}분 {ttl % 60}초" if ttl > 0 else "만료됨"
-                    })
-            except Exception as e:
-                logger.debug(f"세션 파싱 오류 ({key}): {e}")
+        for key in r.scan_iter(f'{prefix}*', count=500):
+            data = _read_session(r, key, decode)
+            if data is None:
                 continue
+            k = key.decode('utf-8') if isinstance(key, bytes) else key
+            user_info = data.get('user', {}) or {}
+            ttl = r.ttl(key)
+            sessions.append({
+                'session_id': k[len(prefix):],
+                'user_email': user_info.get('email', 'Unknown'),
+                'user_name': user_info.get('name', 'Unknown'),
+                'permission_level': user_info.get('permission_level', 'viewer'),
+                'ttl_seconds': ttl,
+                'expires_in': f"{ttl // 60}분 {ttl % 60}초" if ttl > 0 else "만료됨"
+            })
 
         # 사용자 이메일 기준 정렬
         sessions.sort(key=lambda x: x.get('user_email', ''))
@@ -660,41 +679,23 @@ def get_all_sessions():
 def force_logout_session(session_id):
     """특정 세션 강제 로그아웃 (관리자 전용)"""
     try:
-        from dashboard.utils.redis_client import get_redis_client
-        import pickle
-
-        redis_client = get_redis_client()
+        r, prefix, decode = _session_store()
         admin_user = session.get('user', {})
+        key = f'{prefix}{session_id}'
+        data = _read_session(r, key, decode)
+        target_user_email = ((data or {}).get('user') or {}).get('email', 'Unknown')
 
-        # 세션 키 구성
-        session_key = f'session:{session_id}'
-
-        # 세션 데이터 조회 (로그용)
-        session_data = redis_client.redis_binary.get(session_key.encode('utf-8'))
-        target_user_email = 'Unknown'
-
-        if session_data:
-            try:
-                data = pickle.loads(session_data)
-                target_user_email = data.get('user', {}).get('email', 'Unknown')
-            except:
-                pass
-
-        # 세션 삭제
-        deleted = redis_client.redis_binary.delete(session_key.encode('utf-8'))
-
-        if deleted > 0:
+        if _drop_session(r, key, data) > 0:
             logger.warning(f"[ADMIN] 세션 강제 로그아웃: {target_user_email} (session_id={session_id}) by {admin_user.get('email')}")
             return jsonify({
                 'success': True,
                 'message': f'{target_user_email} 사용자가 강제 로그아웃되었습니다.',
                 'session_id': session_id
             })
-        else:
-            return jsonify({
-                'success': False,
-                'message': '세션을 찾을 수 없습니다.'
-            }), 404
+        return jsonify({
+            'success': False,
+            'message': '세션을 찾을 수 없습니다.'
+        }), 404
 
     except Exception as e:
         logger.error(f"세션 강제 로그아웃 오류: {session_id} - {e}")
@@ -705,30 +706,16 @@ def force_logout_session(session_id):
 def logout_user_all_sessions(user_email):
     """특정 사용자의 모든 세션 로그아웃 (관리자 전용)"""
     try:
-        from dashboard.utils.redis_client import get_redis_client
-        import pickle
-
-        redis_client = get_redis_client()
+        r, prefix, decode = _session_store()
         admin_user = session.get('user', {})
-
-        # 모든 세션 조회
-        session_keys = redis_client.redis_binary.keys('session:*')
+        target = (user_email or '').strip().lower()
         deleted_count = 0
-
-        for key in session_keys:
-            try:
-                session_data = redis_client.redis_binary.get(key)
-                if session_data:
-                    data = pickle.loads(session_data)
-                    session_user_email = data.get('user', {}).get('email', '')
-
-                    # 해당 사용자 세션이면 삭제
-                    if session_user_email == user_email:
-                        redis_client.redis_binary.delete(key)
-                        deleted_count += 1
-            except Exception as e:
-                logger.debug(f"세션 삭제 중 오류 ({key}): {e}")
+        for key in list(r.scan_iter(f'{prefix}*', count=500)):
+            data = _read_session(r, key, decode)
+            if data is None:
                 continue
+            if str(((data.get('user') or {}).get('email') or '')).strip().lower() == target:
+                deleted_count += _drop_session(r, key, data)
 
         logger.warning(f"[ADMIN] 사용자 전체 세션 로그아웃: {user_email} ({deleted_count}개) by {admin_user.get('email')}")
 

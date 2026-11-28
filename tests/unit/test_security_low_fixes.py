@@ -92,7 +92,7 @@ def _mgr():
 
 @pytest.mark.parametrize('info,ok', [
     ({'email': 'a@itg-aircon.com', 'verified_email': True, 'hd': 'itg-aircon.com'}, True),
-    ({'email': 'a@itg-aircon.com', 'verified_email': True}, True),            # hd 없음 — 지금은 경고만
+    ({'email': 'a@itg-aircon.com', 'verified_email': True}, False),           # hd 없음 — 거절(11-28)
     ({'email': 'a@itg-aircon.com', 'verified_email': False, 'hd': 'itg-aircon.com'}, False),
     ({'email': 'a@itg-aircon.com', 'verified_email': True, 'hd': 'other.com'}, False),
     ({'email': 'a@gmail.com', 'verified_email': True}, False),
@@ -105,7 +105,7 @@ def test_oauth_validate_user(info, ok, caplog):
 def test_oauth_missing_hd_logged(caplog):
     caplog.set_level(logging.WARNING)
     _mgr()._validate_user({'email': 'a@itg-aircon.com', 'verified_email': True})
-    assert any('회사 도메인(hd) 정보 없는 로그인' in r.getMessage() for r in caplog.records)
+    assert any('회사 도메인(hd) 정보 없는 로그인 거절' in r.getMessage() for r in caplog.records)
 
 
 # ── 세션 ID 재발급 ───────────────────────────────────────────────────
