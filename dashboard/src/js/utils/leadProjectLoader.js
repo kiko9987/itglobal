@@ -244,7 +244,16 @@ function hideResults(container) {
 
 function applyLead(lead, opts) {
   const { targets } = opts;
-  const inflow = mapPlatformToInflow(lead.platform);
+  const platformInflow = mapPlatformToInflow(lead.platform);
+  let inflow = platformInflow;
+  // 다시 맡긴 곳이면 유입 '거래처' (2026-11-28 부장님 — 인센티브 '2회 이상 거래한 거래처'와 같은 기준).
+  //   거래처가 홈페이지로 다시 문의한 현장을 글로벌로 불러오면 '홈페이지'라 막혀 리드 연결이 끊기던 것도 풀림.
+  //   판정은 모달이 공사 목록으로(opts.findRepeat). 모달이 안내·되돌리기를 그림(onLinked 두 번째 인자)
+  let repeat = null;
+  if (inflow && inflow !== '거래처' && typeof opts.findRepeat === 'function') {
+    try { repeat = opts.findRepeat(lead) || null; } catch (e) { repeat = null; }
+    if (repeat) inflow = '거래처';
+  }
 
   // 사업자 ↔ 유입구분 정합성 가드.
   // #modern-client 셀렉트는 선택된 사업자의 허용 유입구분만 담고 있으므로,
@@ -365,7 +374,7 @@ function applyLead(lead, opts) {
 
   // 모달별 로드 후처리 훅 (예: 온라인 유입 사업자등록증 미수령 자동 체크)
   if (typeof opts.onLinked === 'function') {
-    try { opts.onLinked(lead); } catch (e) { console.warn('[LEAD_PROJECT_LOADER] onLinked error', e); }
+    try { opts.onLinked(lead, { repeat, platformInflow }); } catch (e) { console.warn('[LEAD_PROJECT_LOADER] onLinked error', e); }
   }
 
   console.log('[LEAD_PROJECT_LOADER] linked lead:', lead.lead_no);
@@ -373,6 +382,9 @@ function applyLead(lead, opts) {
 
 function clearLead(opts) {
   currentLead = null;
+  if (typeof opts.onCleared === 'function') {
+    try { opts.onCleared(); } catch (e) { console.warn('[LEAD_PROJECT_LOADER] onCleared error', e); }
+  }
   const leadNoInput = document.getElementById(opts.leadNoInputId);
   if (leadNoInput) leadNoInput.value = '';
   const linkedInfo = document.getElementById(opts.linkedInfoId);

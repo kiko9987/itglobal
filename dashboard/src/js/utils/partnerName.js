@@ -160,6 +160,39 @@ export function suggestPartnerFromPhone(phone, rows) {
 }
 
 /**
+ * 다시 맡긴 곳인가 — 방문 현장(리드)의 고객명이나 연락처로 같은 곳 앞선 공사를 찾음 (2026-11-28 부장님).
+ * 다시 맡긴 공사는 들어온 경로(홈페이지·당근 등)와 관계없이 유입 '거래처' — 인센티브 '2회 이상 거래한
+ * 거래처' 기준과 같고, 거래처가 연락처를 잃거나 담당자가 바뀌어 홈페이지로 다시 문의하는 일이 있음.
+ * 같은 곳 = 고객명이 기존 거래처명과 통째로 같은 곳(띄어쓰기·법인 표기 무시) 또는 같은 발주처 연락처의
+ * 공사들이 한 거래처로 모임(suggestPartnerFromPhone). 이름 일부만 같은 건 안 셈 — suggestPartnerFromText 의
+ * '들어 있음' 규칙을 쓰면 '스타코' ← '베어스타코 성남이마트점', '에스지' ← '에스지아이신용정보'가 걸렸음
+ * (11-28 실제 공사 507건 시뮬레이션). 사업자명만 같은 건 세지 않음 — 결제한 곳이라 현장과 다를 수 있음
+ * (남편이 아내 가게 결제, 여러 사업장 중 다른 곳에서 결제).
+ * @returns {{partner: string, code: string, date: string} | null} 그 거래처의 가장 최근 공사
+ */
+export function findRepeatClient(lead, rows) {
+  const name = String(lead?.name ?? '').trim();
+  const nameKey = name && name !== '-' && isPartnerName(name) ? partnerPlaceKey(name) : '';
+  let partner = '';
+  if (nameKey) {
+    const hit = (rows || []).find((r) => isPartnerName(r?.['거래처명']) && partnerPlaceKey(r['거래처명']) === nameKey);
+    if (hit) partner = String(hit['거래처명']).trim();
+  }
+  partner = partner || suggestPartnerFromPhone(lead?.phone, rows);
+  if (!partner) return null;
+  const key = partnerPlaceKey(partner);
+  let best = null;
+  (rows || []).forEach((r) => {
+    if (partnerPlaceKey(r?.['거래처명']) !== key) return;
+    const code = String(r?.['프로젝트 코드'] ?? '').trim();
+    if (!code) return;
+    const date = String(r?.['공사 확정'] ?? '').trim().slice(0, 10);
+    if (!best || date > best.date) best = { partner, code, date };
+  });
+  return best;
+}
+
+/**
  * 자유 입력 이름(방문 현장 고객명 등)에서 기존 거래처명 찾기 — 확실할 때만.
  * ① 같은 곳(띄어쓰기·법인 표기 무시) ② 기존 거래처명(3자 이상)이 그대로 들어 있음('양준혁/코나아이' → 코나아이),
  * 후보가 여럿이면 가장 긴 것, 같은 길이로 갈리면 '' (2026-10-23 거래처 리드 70건 대조: 제안 18건 중 13건 일치,

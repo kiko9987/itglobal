@@ -7,11 +7,21 @@ import ProjectCodeGenerator from '../utils/ProjectCodeGenerator.js';
 import { isNonSales } from '../utils/staffDirectory.js';
 import { initLeadProjectLoader, getLinkedLead, clearLinkedLead, linkLead } from '../utils/leadProjectLoader.js';
 import {
-  businessNamesForPartner, inflowGroup, isPartnerName, shortPartnerName, suggestPartnerForBiz,
+  businessNamesForPartner, findRepeatClient, inflowGroup, isPartnerName, shortPartnerName, suggestPartnerForBiz,
   suggestPartnerFromPhone, suggestPartnerFromText, isSplitBizValue,
 } from '../utils/partnerName.js';
 
 import logger from '../utils/logger.js';
+
+// '홈페이지로'·'당근으로'·'메일로' — 받침(ㄹ 빼고) 있으면 '으로'
+function withRo(word) {
+  const s = String(word || '');
+  const c = s.charCodeAt(s.length - 1);
+  if (c < 0xAC00 || c > 0xD7A3) return `${s}로`;
+  const jong = (c - 0xAC00) % 28;
+  return `${s}${jong === 0 || jong === 8 ? '로' : '으로'}`;
+}
+
 export default class ModernProjectModal {
   constructor() {
     this.modal = null;
@@ -409,7 +419,11 @@ export default class ModernProjectModal {
       },
       // 온라인 유입이고 사업자명이 아직 없으면 '사업자등록증 미수령' 자동 체크
       // (상업/의료시설 사업자 고객이 기본 — 개인 고객이면 매니저가 해제). 2026-09-20 B.
-      onLinked: (lead) => {
+      // 다시 맡긴 곳이면 유입 '거래처' (2026-11-28) — 같은 곳 앞선 공사 찾기
+      findRepeat: (lead) => findRepeatClient(lead, window.ITGlobalApp?.api?.getCurrentData?.() || this._projectRows || []),
+      onCleared: () => this.renderRepeatNote(null),
+      onLinked: (lead, info) => {
+        this.renderRepeatNote(info && info.repeat ? info : null);
         this.showLoadedAddressAsSaved();
         // 거래처 현장이면 고객명으로 거래처명 채우기 (기존 거래처명과 맞을 때만)
         this.fillPartnerFromLead(lead);
@@ -879,6 +893,90 @@ export default class ModernProjectModal {
     if (hint) hint.textContent = this._partnerLeadHint;
   }
 
+  /**
+   * 다시 맡긴 곳 안내 (2026-11-28) — 방문 현장을 불러왔는데 같은 곳 앞선 공사가 있어 유입을 리드 플랫폼 대신
+   * '거래처'로 넣었을 때 유입 칸 아래에 이유를 보여 주고, 다른 곳이면 플랫폼으로 되돌릴 수 있게 한다
+   * (불러오면 유입 칸이 잠겨 직접 못 바꿈). info=null 이면 숨김.
+   */
+  renderRepeatNote(info) {
+    let box = document.getElementById('modern-repeat-note');
+    if (!info) {
+      this._repeatInfo = null;
+      if (box) { box.classList.add('d-none'); box.textContent = ''; }
+      return;
+    }
+    this._repeatInfo = info;
+    const select = document.getElementById('modern-client');
+    if (!box) {
+      // 유입·거래처명·사업자명 줄 아래 한 줄 전체 — 유입 칸(좁음) 안에 넣으면 여러 줄로 길게 접힘
+      const anchor = select && (select.closest('.row') || select.parentElement);
+      if (!anchor) return;
+      box = document.createElement('div');
+      box.id = 'modern-repeat-note';
+      box.className = 'd-none mt-2 mb-3';
+      box.setAttribute('role', 'status');
+      box.style.cssText = 'padding: 0.55rem 0.75rem; background-color: #f1f5f9; border-radius: 0.375rem; font-size: var(--font-size-sm); color: #334155; line-height: 1.5;';
+      anchor.insertAdjacentElement('afterend', box);
+      box.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-repeat-undo]');
+        if (!btn) return;
+        e.preventDefault();
+        const to = btn.getAttribute('data-repeat-undo');
+        const sel = document.getElementById('modern-client');
+        if (!sel || !Array.from(sel.options).some((o) => o.value === to)) return;
+        // 불러올 때 같은 곳 이름으로 채운 거래처명은 비움 — 다른 곳이라고 했으니
+        const partnerEl = document.getElementById('modern-partner-name');
+        if (partnerEl && (partnerEl.value || '').trim() === (this._repeatPartner || '')) {
+          partnerEl.value = '';
+          partnerEl.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        sel.value = to;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        // 온라인 유입으로 불러온 것과 같게 — 사업자명이 없으면 '사업자등록증 미수령' 체크 (onLinked 와 같은 규칙)
+        const bizVal = (document.getElementById('modern-business-name')?.value || '').trim();
+        const pending = document.getElementById('modern-business-name-pending');
+        if (pending && !pending.checked && (!bizVal || bizVal === '-')) {
+          pending.checked = true;
+          pending.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        box.textContent = `유입을 ${withRo(to)} 되돌렸어요.`;
+      });
+    }
+    const r = info.repeat;
+    this._repeatPartner = r.partner;
+    const when = r.date ? ` · ${r.date}` : '';
+    const canUndo = info.platformInflow && select
+      && Array.from(select.options).some((o) => o.value === info.platformInflow);
+    box.textContent = '';
+    const icon = document.createElement('i');
+    icon.className = 'fas fa-redo-alt me-1';
+    icon.setAttribute('aria-hidden', 'true');
+    box.appendChild(icon);
+    box.appendChild(document.createTextNode(
+      `다시 맡긴 곳이라 유입을 '거래처'로 넣었어요 — ${r.partner} 앞선 공사 ${r.code}${when}. `
+      + `문의는 ${withRo(info.platformInflow)} 들어왔어요.`));
+    if (!canUndo) {
+      // 글로벌은 거래처·소개·기타만 — 다른 곳이면 사업자를 바꿔야 되돌릴 수 있음(바꾸면 이 안내를 다시 그림)
+      const company = (document.getElementById('modern-company')?.value || '').trim();
+      if (company) {
+        box.appendChild(document.createTextNode(
+          ` '${info.platformInflow}' 유입은 ${company}에 넣을 수 없어서, 다른 곳이면 사업자를 바꾼 뒤 되돌리세요.`));
+      }
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-link btn-sm p-0 ms-1 align-baseline';
+      btn.setAttribute('data-repeat-undo', info.platformInflow);
+      btn.textContent = `다른 곳이면 ${withRo(info.platformInflow)} 되돌리기`;
+      // 휴대폰은 누를 자리 44px (글자 버튼이라 23px 였음)
+      if (window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches) {
+        btn.style.cssText = 'min-height: 44px; display: inline-flex; align-items: center;';
+      }
+      box.appendChild(btn);
+    }
+    box.classList.remove('d-none');
+  }
+
   /** 거래처 유입이고 거래처명이 비어 있으면 사업자명으로 제안 (같은 곳 기존 이름 > 짧은 사업자명) */
   suggestPartnerName() {
     const inflow = (document.getElementById('modern-client')?.value || '').trim();
@@ -1044,7 +1142,7 @@ export default class ModernProjectModal {
   /**
    * 사업자 선택에 따라 유입 구분 드롭다운 옵션을 제한.
    * - 글로벌 / 플렌트: 거래처·소개·기타만
-   * - 글로벌그룹: 거래처·소개·온라인 제외한 나머지 전부
+   * - 글로벌그룹: 소개·온라인 제외한 나머지 전부 (거래처는 2026-11-28 부터 허용)
    * - 미선택: 마스터 전체
    * 매번 마스터 목록(this.inflowMasterOptions)에서 재구성하므로 사업자를 바꿔도 원복됨.
    */
@@ -1079,6 +1177,8 @@ export default class ModernProjectModal {
     }
     // 사업자명 잠금 상태 재동기화 (거래처 여부 변동 반영)
     this.syncBusinessNameLock();
+    // 다시 맡긴 곳 안내가 떠 있으면 바뀐 사업자 기준으로 되돌리기 버튼을 다시 그림
+    if (this._repeatInfo && getLinkedLead() && clientSelect.value === '거래처') this.renderRepeatNote(this._repeatInfo);
 
     // 사업자를 바꿔서 기존 유입구분이 무효가 됐을 때만 처리 (초기 옵션 로딩 땐 조용히).
     if (notifyOnDrop && dropped) {
@@ -1114,7 +1214,9 @@ export default class ModernProjectModal {
       return master.filter((v) => whitelist.has(v));
     }
     if (company === '글로벌그룹') {
-      const blacklist = new Set(['거래처', '소개', '온라인']);
+      // '거래처'는 2026-11-28 부터 허용(부장님) — 기계설비 등록이 그룹이라 관공서 공사는 거래처가 넘겨줘도
+      //   그룹으로 계약하고, 다시 맡긴 곳은 유입 '거래처'(인센티브 2회 이상 거래 기준)
+      const blacklist = new Set(['소개', '온라인']);
       return master.filter((v) => !blacklist.has(v));
     }
     return master.slice();
@@ -2416,6 +2518,7 @@ export default class ModernProjectModal {
 
     // 리드 연결 UI 초기화
     this.resetLeadMatch();
+    this.renderRepeatNote(null);
     const leadNo = document.getElementById('modern-lead-no');
     if (leadNo) leadNo.value = '';
     const leadLinked = document.getElementById('modern-lead-linked-info');
