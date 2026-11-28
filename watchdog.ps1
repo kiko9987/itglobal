@@ -344,6 +344,27 @@ Save-State $state
 # 사장님이 승인한 재시작 요청 (헬스 점검 앞 — 재시작 뒤 같은 회차에 /health 를 다시 본다)
 Invoke-RestartRequest $state $now
 
+# 서비스가 아예 '중지'됨 → 쿨다운 없이 바로 켬 (2026-11-28 재부팅 시험: 도커 재시작이 의존 서비스로 묶인
+#   ITGFlask 까지 꺼서 10분 쿨다운 동안 꺼진 채였음). restart_server.ps1 의 잠깐 멈춤과 겹치지 않게 2회 연속(약 1분)일 때만.
+$svc = Get-Service $ServiceName -EA SilentlyContinue
+if ($svc -and $svc.Status -eq 'Stopped') {
+    $ss = [int]$state.stoppedStreak + 1
+    Set-StateProp $state 'stoppedStreak' $ss
+    Write-WLog ('SERVICE STOPPED: 서비스 중지 상태 (연속 {0}회)' -f $ss)
+    if ($ss -ge 2) {
+        Set-StateProp $state 'stoppedStreak' 0
+        $state.lastRestartUnix = $now
+        $state.incidentOpen = $true
+        Save-State $state
+        Start-Service $ServiceName -EA SilentlyContinue
+        Write-WLog 'SERVICE START: 중지된 서비스 시작'
+        Send-Slack ':arrows_counterclockwise: *[자동복구] ITGFlask 서비스가 꺼져 있어 다시 켬* — 1분 넘게 중지 상태였음.'
+    }
+    else { Save-State $state }
+    return
+}
+Set-StateProp $state 'stoppedStreak' 0
+
 $ok    = Test-Health
 
 if ($ok) {
