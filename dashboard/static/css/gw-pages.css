@@ -4701,23 +4701,83 @@ ul.gw-fe-notes li + li { margin-top: 2px; }
 .gw-st-d.flat { color: #475569; }
 .gw-st-vs { color: #64748b; }
 .gw-st-err { font-size: 0.95rem; color: #b91c1c; }
-.gw-st-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+/* 11-28 밤 보완: 칸 배치 — 위 '월별 | 사업자별', 가운데 '해마다 누적'(한 줄 전체), 아래 '담당자별 표 | 유입 경로·금액 구간' */
+.gw-st-grid {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; margin-top: 14px;
+  grid-template-areas: "month co" "cum cum" "mgr ch" "mgr amt";
+}
+.gw-st-a-month { grid-area: month; }
+.gw-st-a-co { grid-area: co; }
+.gw-st-a-cum { grid-area: cum; }
+.gw-st-a-mgr { grid-area: mgr; }
+.gw-st-a-ch { grid-area: ch; }
+.gw-st-a-amt { grid-area: amt; }
 .gw-st-card { padding: 14px 16px 12px; min-width: 0; }
-.gw-st-wide { grid-column: auto; }
-.gw-st-grid > .gw-st-card:nth-child(3) { grid-column: 1 / 2; }
 .gw-st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
+.gw-st-subhead { margin-top: 14px; margin-bottom: 4px; }
 .gw-st-title { font-size: 1rem; font-weight: 700; margin: 0; color: #0f172a; }
-.gw-st-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; }
+.gw-st-sub { font-size: 0.85rem; font-weight: 600; margin: 0; color: #4e5968; }
+.gw-st-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.8rem; color: #4e5968; }
 .gw-st-legend > span:not([data-y]) { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.gw-st-legend > span ~ span:not([data-y]) { margin-left: 6px; }
 .gw-st-legend .cur, .gw-st-legend .g { background: #2f6fde; }
-.gw-st-legend .prev { background: #cbd5e1; margin-left: 6px; }
-.gw-st-legend .r { background: #334155; margin-left: 6px; }
+.gw-st-legend .prev { background: #cbd5e1; }
+.gw-st-legend .r { background: #334155; }
+.gw-st-legend-line > span.ln { width: 16px; height: 3px; border-radius: 2px; }
 .gw-st-chart { position: relative; height: 280px; }
-.gw-st-tall { height: 320px; }
+.gw-st-short { height: 240px; }
+.gw-st-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 0.8rem; color: #6b7684; }
+.gw-st-note { margin: 8px 0 0; font-size: 0.8rem; color: #6b7684; }
+.gw-st-note-top { margin: 0 0 6px; font-size: 0.85rem; color: #191f28; }
+.gw-st-note-top b { font-variant-numeric: tabular-nums; }
+.gw-st-empty { color: #6b7684; font-size: 0.85rem; text-align: center; padding: 16px 8px; }
+/* 사업자별 숫자 두 줄 */
+.gw-st-co { display: grid; gap: 10px; }
+.gw-st-co-row { display: grid; grid-template-columns: 10px auto 1fr; column-gap: 8px; row-gap: 2px; align-items: center; }
+.gw-st-co-row .sw { width: 10px; height: 10px; border-radius: 3px; }
+.gw-st-co-row .sw.g { background: #2f6fde; }
+.gw-st-co-row .sw.r { background: #334155; }
+.gw-st-co-row .n { font-size: 0.9rem; color: #4e5968; }
+.gw-st-co-row .v { justify-self: end; font-size: 1.15rem; font-weight: 700; color: #191f28; font-variant-numeric: tabular-nums; }
+.gw-st-co-row .s { grid-column: 2 / 4; justify-self: end; font-size: 0.8rem; }
+/* 표(담당자별·유입 경로별) — 머리 칸 가운데, 금액 오른쪽, 짧은 칸 가운데(11-26 기준) */
+.gw-st-table th, .gw-st-table td { white-space: nowrap; vertical-align: middle; }
+.gw-st-table thead th { text-align: center; }
+.gw-st-table tbody th, .gw-st-table tfoot th { font-weight: 600; color: #191f28; }
+.gw-st-table td.c { text-align: center; font-variant-numeric: tabular-nums; }
+.gw-st-table .gw-st-pv { color: #6b7684; }
+.gw-st-table tr.muted th, .gw-st-table tr.muted td { color: #6b7684; }
+.gw-st-table tfoot th, .gw-st-table tfoot td { font-weight: 700; }
+.gw-st-barcell { width: 32%; min-width: 90px; }
+.gw-st-bars { display: grid; gap: 2px; }
+.gw-st-bars span { display: block; height: 7px; border-radius: 2px; }
+.gw-st-bars .c { background: #2f6fde; }
+.gw-st-bars .p { background: #cbd5e1; }
+.gw-st-share { min-width: 110px; }
+.gw-st-share .gw-st-bars { display: inline-grid; width: calc(100% - 42px); vertical-align: middle; }
+.gw-st-share > span { display: inline-block; width: 38px; text-align: right; font-size: 0.8rem; color: #4e5968; font-variant-numeric: tabular-nums; vertical-align: middle; }
+/* 오른쪽 창(달별 확정 공사) — 넓게 760 */
+.gw-st-panel { width: min(760px, 100vw); }
+.gw-st-dnav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.gw-st-dsum { margin: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.gw-st-dtable thead th { text-align: center; white-space: nowrap; }
+.gw-st-dtable td.c { text-align: center; white-space: nowrap; }
+.gw-st-dclient small { display: block; font-size: 0.75rem; color: #6b7684; }
+.gw-st-dclient a { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+@media (min-width: 992px) {
+  .gw-st-a-month .gw-st-chart { height: 352px; }   /* 옆 사업자별 칸(숫자 두 줄 + 월별)과 높이 맞춤 */
+}
 @media (max-width: 991.98px) {
-  .gw-st-grid { grid-template-columns: minmax(0, 1fr); }
-  .gw-st-grid > .gw-st-card:nth-child(3) { grid-column: auto; }
+  .gw-st-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "month" "co" "cum" "mgr" "ch" "amt"; }
   .gw-st-chart { height: 240px; }
+}
+@media (max-width: 575.98px) {
+  .gw-st-barcell, .gw-st-dco, .gw-st-share .gw-st-bars { display: none; }   /* 휴대폰: 숫자만 — 막대 칸이 표를 옆으로 밀었음 */
+  .gw-st-table th, .gw-st-table td { padding: 6px 4px; font-size: 0.8rem; }
+  .gw-st-table thead th { white-space: normal; word-break: keep-all; line-height: 1.25; }   /* '작년 같은 기간'을 두 줄로 — 끝 칸(건수)이 잘렸음 */
+  .gw-st-share { min-width: 0; }
+  .gw-st-foot .btn { width: 100%; min-height: 44px; }
+  .gw-st-dnav .btn { min-height: 44px; }
 }
 
 /* ── 창 모양 통일(11-28 전체 점검 3차) — 줄을 눌러 여는 상세는 오른쪽 창으로.
@@ -5089,6 +5149,11 @@ html.gw-soft.gw-tb body.gw-shell:has(.gw-page) #lvToday { color: var(--s-ink-2);
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-st-legend :is(.cur, .g) { background: var(--s-chart); }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-st-legend .prev { background: var(--s-chart-prev); }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-st-legend .r { background: var(--s-chart-2); }
+/* 11-28 밤 매출 통계 보완 — 사업자 표시·표 안 막대도 그래프와 같은 색, 창의 거래처 링크는 강조색 */
+html.gw-soft.gw-tb body.gw-shell:has(.gw-page) :is(.gw-st-co-row .sw.g, .gw-st-bars .c) { background: var(--s-chart); }
+html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-st-co-row .sw.r { background: var(--s-chart-2); }
+html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-st-bars .p { background: var(--s-chart-prev); }
+html.gw-soft.gw-tb body.gw-shell .gw-st-dclient a { color: var(--s-accent-text); }
 /* 홈 영업 칸 비율(문의량 대비 76%) 파랑 → 강조색 — 그래프와 같은 색 하나로 */
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-sales-tile .v .r { color: var(--s-accent-text); }
 
