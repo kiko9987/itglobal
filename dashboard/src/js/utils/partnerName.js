@@ -168,22 +168,41 @@ export function suggestPartnerFromPhone(phone, rows) {
  * '들어 있음' 규칙을 쓰면 '스타코' ← '베어스타코 성남이마트점', '에스지' ← '에스지아이신용정보'가 걸렸음
  * (11-28 실제 공사 507건 시뮬레이션). 사업자명만 같은 건 세지 않음 — 결제한 곳이라 현장과 다를 수 있음
  * (남편이 아내 가게 결제, 여러 사업장 중 다른 곳에서 결제).
+ * 기관(대학교·산학협력단·한전 같은 공사·공단·연구원·시청 등)은 이름만 같으면 안 셈 — 부서·지사마다 다른 손님이라
+ * 담당 연락처까지 같은 앞선 공사가 있을 때만 다시 맡긴 곳 (11-29 부장님: 한전 성동지사 첫 문의는 홈페이지,
+ * 같은 지사 재주문은 거래처로 쌓여 있음).
  * @returns {{partner: string, code: string, date: string} | null} 그 거래처의 가장 최근 공사
  */
+const INSTITUTION_RE = /(대학교|대학원|산학협력단|(전력|교통|도시|토지|주택|도로|가스|수자원|관광|철도|환경|체육|항만|공항|도시철도)공사|공단|연구원|특별시|광역시|특별자치|시청|구청|군청|도청|교육청)/;
+
+export function isInstitutionName(name) {
+  return INSTITUTION_RE.test(String(name ?? ''));
+}
+
 export function findRepeatClient(lead, rows) {
+  // 같은 방문(같은 리드)에서 나온 공사는 앞선 공사로 안 셈 — 한 방문에서 교체·세척, 본 공사·추가공사처럼
+  //   두 건이 나오는 일이 있음(11-29 R3347·R3348, R3657·R3781)
+  const leadNo = String(lead?.lead_no ?? '').trim();
+  rows = leadNo ? (rows || []).filter((r) => String(r?.['Lead No'] ?? '').trim() !== leadNo) : rows;
   const name = String(lead?.name ?? '').trim();
   const nameKey = name && name !== '-' && isPartnerName(name) ? partnerPlaceKey(name) : '';
+  const digits = (s) => String(s ?? '').replace(/\D/g, '');
+  const leadPhone = digits(lead?.phone).slice(-8);
   let partner = '';
   if (nameKey) {
-    const hit = (rows || []).find((r) => isPartnerName(r?.['거래처명']) && partnerPlaceKey(r['거래처명']) === nameKey);
+    const inst = isInstitutionName(name);
+    const hit = (rows || []).find((r) => isPartnerName(r?.['거래처명']) && partnerPlaceKey(r['거래처명']) === nameKey
+      && (!inst || (leadPhone.length === 8 && digits(r?.['발주처 연락처']).slice(-8) === leadPhone)));
     if (hit) partner = String(hit['거래처명']).trim();
   }
   partner = partner || suggestPartnerFromPhone(lead?.phone, rows);
   if (!partner) return null;
   const key = partnerPlaceKey(partner);
+  const instPartner = isInstitutionName(partner);   // 기관이면 같은 연락처(같은 부서·지사)의 공사만 앞선 공사로 보여 줌
   let best = null;
   (rows || []).forEach((r) => {
     if (partnerPlaceKey(r?.['거래처명']) !== key) return;
+    if (instPartner && !(leadPhone.length === 8 && digits(r?.['발주처 연락처']).slice(-8) === leadPhone)) return;
     const code = String(r?.['프로젝트 코드'] ?? '').trim();
     if (!code) return;
     const date = String(r?.['공사 확정'] ?? '').trim().slice(0, 10);
