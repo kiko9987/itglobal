@@ -36,7 +36,8 @@ if (-not (Test-Path $DockerExe)) { Write-Host "❌ 도커 데스크톱 실행 �
 $action    = New-ScheduledTaskAction -Execute $DockerExe
 $trigger   = New-ScheduledTaskTrigger -AtLogOn -User "$Domain\$User"
 $principal = New-ScheduledTaskPrincipal -UserId "$Domain\$User" -LogonType Interactive -RunLevel Limited
-$settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+# ⚠️ 실행 시간 제한 없음(0) — 11-28 첫 판은 5분 제한이라 5분 뒤 작업 스케줄러가 도커 데스크톱을 강제 종료했다(결과 0x41306).
+$settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $DockerTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
     -Description 'ITG 서버 PC — 로그인하자마자 도커 데스크톱(Redis) 켜기. 시작 프로그램보다 빠름. fix_boot_order.ps1 이 만듦' -Force | Out-Null
 Write-Host "2) 예약 작업 '$DockerTask' 를 만들었어요." -ForegroundColor Green
