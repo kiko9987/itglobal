@@ -8,6 +8,7 @@
  *    B 담당자별 = 표(올해·작년 같은 기간·작년 대비·건수), 사업자별 = 숫자 두 줄 + 월별 쌓은 막대,
  *      달 막대를 누르면 그 달 확정 공사(오른쪽 창, 거래처를 누르면 프로젝트 화면)
  *    새 칸: 해마다 누적 매출(최근 4년), 유입 경로별 매출(올해만 — 작년은 '온라인'으로 묶여 있음), 공사 금액 구간별 건수
+ *    거래처 칸(누적 옆 반 칸): 다시 맡긴 거래처 vs 새 거래처(작년 같은 기간 대비) + 올해 상위 5곳
  *  - 그래프 칸은 layout() 이 그림: JS 는 바로 바뀌고 템플릿은 재시작 뒤라 칸 구성을 여기 한 곳에 둠(옛 템플릿에서도 새 칸)
  */
 (function () {
@@ -84,6 +85,13 @@
           '<div class="gw-st-legend gw-st-legend-line" id="stCumLegend" aria-hidden="true"></div></div>' +
         '<div class="gw-st-chart gw-st-short"><canvas id="stCum" role="img" aria-label="해마다 누적 매출 그래프"></canvas></div>' +
       '</section>' +
+      '<section class="gw-panel gw-st-card gw-st-a-cl" aria-labelledby="stClTitle">' +
+        '<div class="gw-st-head"><h2 class="gw-st-title" id="stClTitle">거래처</h2>' + LEG_CP + '</div>' +
+        '<div class="gw-st-cl" id="stClSplit"></div>' +
+        '<div class="gw-st-head gw-st-subhead"><h3 class="gw-st-sub">' + CUR + '년 상위 5곳</h3><span class="gw-st-note gw-st-note-in" id="stClShare"></span></div>' +
+        '<div class="gw-table-wrap"><table class="gw-table gw-st-table gw-st-cltable" id="stClTop" aria-labelledby="stClTitle"><tbody><tr><td>불러오는 중…</td></tr></tbody></table></div>' +
+        '<p class="gw-st-note" id="stClNote"></p>' +
+      '</section>' +
       '<section class="gw-panel gw-st-card gw-st-a-mgr" aria-labelledby="stMgrTitle">' +
         '<div class="gw-st-head"><h2 class="gw-st-title" id="stMgrTitle">담당자별 매출</h2>' + LEG_CP + '</div>' +
         '<div class="gw-table-wrap"><table class="gw-table gw-st-table" id="stMgr" aria-labelledby="stMgrTitle"><tbody><tr><td>불러오는 중…</td></tr></tbody></table></div>' +
@@ -146,6 +154,13 @@
     if (pct(cur, prev) === null) return '<span class="gw-st-vs">작년 같은 기간 자료 없음</span>';
     return arrow(cur, prev) + ' <span class="gw-st-vs">작년 같은 기간 ' + esc(unit(prev)) + '</span>';
   }
+  // 거래처 이름 칸에 실제 이름이 아닌 값(유입 경로를 적은 것)은 거래처로 세지 않음
+  var NOT_CLIENT = { '온라인': 1, '전화': 1, '개인': 1, '-': 1, '당근': 1, '홈페이지': 1, '카카오톡': 1, '큐플레이스': 1, '채널톡': 1, '메일': 1 };
+  function clientKey(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s || NOT_CLIENT[s]) return '';
+    return s.replace(/\(주\)|㈜|주식회사|\(유\)|\s/g, '') || '';
+  }
   function sameSpan(d) { return d.m < CM || (d.m === CM && d.d <= CD); }   // 작년 같은 날짜까지(오늘이 11/28 이면 1/1~11/28)
 
   function compute(projects, nonSales) {
@@ -162,6 +177,13 @@
       rows: {}                                  // '해-달' → 확정 공사(오른쪽 창)
     };
     YEARS.forEach(function (y) { S.ym[y] = zeros(); });
+    // 거래처 — 처음 맡긴 해(시트 전체에서 가장 이른 공사 확정). 이름은 (주)·주식회사·띄어쓰기를 빼고 맞춤
+    S.cl = { first: {}, name: {}, cur: {}, rep: { cur: [0, 0], prev: [0, 0] }, neu: { cur: [0, 0], prev: [0, 0] }, skip: [0, 0] };
+    projects.forEach(function (p) {
+      var d = ymd(p['공사 확정']), k = clientKey(p['거래처명']);
+      if (!d || !k) return;
+      if (!(k in S.cl.first) || d.y < S.cl.first[k]) S.cl.first[k] = d.y;
+    });
     var skip = {};
     (nonSales || []).forEach(function (n) { skip[String(n).trim()] = 1; });
     projects.forEach(function (p) {
@@ -199,6 +221,21 @@
       if (who && !skip[who] && (isCur || same)) {
         var m = S.mgr[who] || (S.mgr[who] = { cur: 0, prev: 0, n: 0, pn: 0 });
         if (isCur) { m.cur += amt; m.n += 1; } else { m.prev += amt; m.pn += 1; }
+      }
+      if (isCur || same) {
+        var ck2 = clientKey(p['거래처명']), side = isCur ? 'cur' : 'prev', yr = isCur ? CUR : PREV;
+        if (!ck2) { if (isCur) { S.cl.skip[0] += 1; S.cl.skip[1] += amt; } }
+        else {
+          // 다시 맡긴 = 이 해보다 앞서 맡긴 적 있음(곳수는 한 번만 셈)
+          var bag = S.cl.first[ck2] < yr ? S.cl.rep : S.cl.neu;
+          bag[side][1] += amt;
+          var seen = S.cl['seen_' + side] || (S.cl['seen_' + side] = {});
+          if (!seen[ck2]) { seen[ck2] = 1; bag[side][0] += 1; }
+          if (isCur) {
+            var t = S.cl.cur[ck2] || (S.cl.cur[ck2] = { n: String(p['거래처명']).trim(), amt: 0, cnt: 0 });
+            t.amt += amt; t.cnt += 1;
+          }
+        }
       }
       if (amt > 0 && (isCur || same)) {
         var k = isCur ? 'cur' : 'prev';
@@ -381,6 +418,32 @@
       }).join('') || '<tr><td colspan="5" class="gw-st-empty">올해 확정한 공사가 없어요.</td></tr>') + '</tbody>';
   }
 
+  function renderClients(S) {
+    var C = S.cl;
+    var max = Math.max(C.rep.cur[1], C.rep.prev[1], C.neu.cur[1], C.neu.prev[1]);
+    var named = C.rep.cur[1] + C.neu.cur[1];
+    var row = function (bag, label) {
+      return '<div class="gw-st-cl-row"><div class="gw-st-cl-top"><span class="n">' + label + '</span>' +
+          '<span class="v">' + esc(eok(bag.cur[1])) + ' <small>' + bag.cur[0].toLocaleString('ko-KR') + '곳</small></span></div>' +
+        bars(bag.cur[1], bag.prev[1], max) +
+        '<div class="gw-st-cl-sub"><span class="gw-st-vs">' + (named ? '올해 거래처 매출의 ' + Math.round(bag.cur[1] / named * 100) + '%' : '') + '</span>' +
+          '<span>' + arrow(bag.cur[1], bag.prev[1]) + ' <span class="gw-st-vs">작년 같은 기간 ' + esc(eok(bag.prev[1])) +
+          ' · ' + bag.prev[0].toLocaleString('ko-KR') + '곳</span></span></div></div>';
+    };
+    $('stClSplit').innerHTML = row(C.rep, '다시 맡긴 거래처') + row(C.neu, '새 거래처');
+    var top = Object.keys(C.cur).map(function (k) { return C.cur[k]; })
+      .sort(function (a, b) { return b.amt - a.amt; }).slice(0, 5);
+    var topSum = top.reduce(function (a, x) { return a + x.amt; }, 0);
+    $('stClShare').textContent = S.rev.cur ? '올해 매출의 ' + Math.round(topSum / S.rev.cur * 100) + '%' : '';
+    $('stClTop').innerHTML = '<thead><tr><th scope="col">거래처</th><th scope="col">매출</th><th scope="col">건수</th></tr></thead><tbody>' +
+      (top.map(function (x) {
+        return '<tr><th scope="row" class="gw-st-dclient"><a href="/projects?search=' + encodeURIComponent(x.n) + '&amp;fresh=1" target="_blank" rel="noopener">' + esc(x.n) + '</a></th>' +
+          '<td class="n">' + esc(eok(x.amt)) + '</td><td class="c">' + x.cnt.toLocaleString('ko-KR') + '</td></tr>';
+      }).join('') || '<tr><td colspan="3" class="gw-st-empty">올해 확정한 공사가 없어요.</td></tr>') + '</tbody>';
+    $('stClNote').textContent = '처음 맡긴 해는 시트에 남은 기록(2023년부터)으로 따져요.' +
+      (C.skip[0] ? ' 거래처 이름 대신 \'온라인\'·\'전화\' 같은 값이 적힌 공사 ' + C.skip[0].toLocaleString('ko-KR') + '건(' + eok(C.skip[1]) + ')은 뺐어요.' : '');
+  }
+
   function renderAmount(S) {
     var ac = S.avg.cur, ap = S.avg.prev;
     $('stAmtNote').innerHTML = '건당 평균 <b>' + (ac[1] ? esc(man(ac[0] / ac[1])) + ' 원' : '-') + '</b>' +
@@ -499,6 +562,7 @@
       renderStats(S);
       renderManagers(S);
       renderChannels(S);
+      renderClients(S);
       if (typeof Chart === 'undefined') {
         document.querySelectorAll('.gw-st-chart').forEach(function (el) { el.innerHTML = '<div class="gw-empty">그래프 도구를 불러오지 못했어요. 새로 고쳐 주세요.</div>'; });
         return;

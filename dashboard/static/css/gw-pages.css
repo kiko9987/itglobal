@@ -4701,14 +4701,31 @@ ul.gw-fe-notes li + li { margin-top: 2px; }
 .gw-st-d.flat { color: #475569; }
 .gw-st-vs { color: #64748b; }
 .gw-st-err { font-size: 0.95rem; color: #b91c1c; }
-/* 11-28 밤 보완: 칸 배치 — 위 '월별 | 사업자별', 가운데 '해마다 누적'(한 줄 전체), 아래 '담당자별 표 | 유입 경로·금액 구간' */
+/* 11-28 밤 보완: 칸 배치 — 위 '월별 | 사업자별'(2:1), 가운데 '해마다 누적 | 거래처'(반반), 아래 '담당자별 표 | 유입 경로·금액 구간'(2:1).
+   두 비율을 한 틀에 담으려고 6칸 */
 .gw-st-grid {
-  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; margin-top: 14px;
-  grid-template-areas: "month co" "cum cum" "mgr ch" "mgr amt";
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-top: 14px;
+  grid-template-areas:
+    "month month month month co co"
+    "cum cum cum cl cl cl"
+    "mgr mgr mgr mgr ch ch"
+    "mgr mgr mgr mgr amt amt";
 }
 .gw-st-a-month { grid-area: month; }
 .gw-st-a-co { grid-area: co; }
 .gw-st-a-cum { grid-area: cum; }
+.gw-st-a-cl { grid-area: cl; }
+/* 거래처 칸 — 다시 맡긴/새 거래처 두 줄 + 상위 5곳 */
+.gw-st-cl { display: grid; gap: 10px; }
+.gw-st-cl-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.gw-st-cl-top .n { font-size: 0.9rem; color: #4e5968; }
+.gw-st-cl-top .v { font-size: 1.05rem; font-weight: 700; color: #191f28; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gw-st-cl-top .v small { font-size: 0.8rem; font-weight: 500; color: #6b7684; }
+.gw-st-cl-row .gw-st-bars span { height: 8px; }
+.gw-st-cl-sub { margin-top: 3px; font-size: 0.8rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.gw-st-note-in { margin: 0; }
+.gw-st-cltable tbody th { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.gw-st-cltable td.n { width: 22%; }
 .gw-st-a-mgr { grid-area: mgr; }
 .gw-st-a-ch { grid-area: ch; }
 .gw-st-a-amt { grid-area: amt; }
@@ -4727,7 +4744,7 @@ ul.gw-fe-notes li + li { margin-top: 2px; }
 .gw-st-chart { position: relative; height: 280px; }
 .gw-st-short { height: 240px; }
 .gw-st-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 0.8rem; color: #6b7684; }
-.gw-st-note { margin: 8px 0 0; font-size: 0.8rem; color: #6b7684; }
+.gw-st-note { margin: 8px 0 0; font-size: 0.8rem; color: #6b7684; word-break: keep-all; }
 .gw-st-note-top { margin: 0 0 6px; font-size: 0.85rem; color: #191f28; }
 .gw-st-note-top b { font-variant-numeric: tabular-nums; }
 .gw-st-empty { color: #6b7684; font-size: 0.85rem; text-align: center; padding: 16px 8px; }
@@ -4743,7 +4760,7 @@ ul.gw-fe-notes li + li { margin-top: 2px; }
 /* 표(담당자별·유입 경로별) — 머리 칸 가운데, 금액 오른쪽, 짧은 칸 가운데(11-26 기준) */
 .gw-st-table th, .gw-st-table td { white-space: nowrap; vertical-align: middle; }
 .gw-st-table thead th { text-align: center; }
-.gw-st-table tbody th, .gw-st-table tfoot th { font-weight: 600; color: #191f28; }
+.gw-st-table tbody th, .gw-st-table tfoot th { font-weight: 600; color: #191f28; background: transparent; }   /* 줄 머리(이름) 칸이 머리 줄 회색을 받아 세로 띠처럼 보였음 */
 .gw-st-table td.c { text-align: center; font-variant-numeric: tabular-nums; }
 .gw-st-table .gw-st-pv { color: #6b7684; }
 .gw-st-table tr.muted th, .gw-st-table tr.muted td { color: #6b7684; }
@@ -4766,9 +4783,10 @@ ul.gw-fe-notes li + li { margin-top: 2px; }
 .gw-st-dclient a { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 @media (min-width: 992px) {
   .gw-st-a-month .gw-st-chart { height: 352px; }   /* 옆 사업자별 칸(숫자 두 줄 + 월별)과 높이 맞춤 */
+  .gw-st-a-cum .gw-st-chart { height: 440px; }     /* 옆 거래처 칸(두 줄 + 상위 5곳)과 높이 맞춤 */
 }
 @media (max-width: 991.98px) {
-  .gw-st-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "month" "co" "cum" "mgr" "ch" "amt"; }
+  .gw-st-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "month" "co" "cum" "cl" "mgr" "ch" "amt"; }
   .gw-st-chart { height: 240px; }
 }
 @media (max-width: 575.98px) {
