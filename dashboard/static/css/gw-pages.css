@@ -4330,6 +4330,7 @@ button.gw-vc-pick:focus-visible { outline: 2px solid #2a3038; outline-offset: 2p
   .gw-home-col { display: contents; }
   .gw-home-cols .gw-home-card { min-width: 0; max-width: 100%; }
   .gw-home-o1 { order: 1; } .gw-home-o2 { order: 2; } .gw-home-o3 { order: 3; } .gw-home-o4 { order: 4; } .gw-home-o5 { order: 5; }
+  .gw-home-o6 { order: 2; }   /* 오늘 현장 일정(11-29) — 결재 바로 다음(같은 순서 번호면 문서 순서대로) */
 }
 .gw-nt-body .gw-nt-slack { color: #4a154b; font-size: 1.05em; }   /* 슬랙 로고(:slack:) — 슬랙 보라 */
 .gw-nt-body svg.gw-nt-slack { width: 1em; height: 1em; vertical-align: -0.12em; }   /* 4색 슬랙 로고(11-25) */
@@ -5199,3 +5200,11 @@ html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-page table:not(.gw-bd-kv) > t
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-page :is(.gw-table, .gw-ap-table, .cr-tbl) > tbody > tr > td + td,
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-page :is(.gw-table, .gw-ap-table, .cr-tbl) > thead > tr > th + th { border-left-color: #dde2e8; }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-page table:not(.gw-bd-kv) > thead > tr > th { border-bottom-color: #cfd5dd; }
+
+/* 홈 '오늘 현장 일정'(11-29) — 담당 이니셜 꼬리표. 내 일정은 강조색 옅게(일정 화면 gw-sc-code 와 같은 모양) */
+.gw-home-sc li > a { flex-wrap: nowrap; }
+.gw-home-sc .gw-home-li-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.gw-home-sc .gw-home-li-sub { flex: none; }
+.gw-home-sc-code { flex: none; min-width: 34px; padding: 1px 5px; border-radius: 5px; background: #eef1f5; color: #333d4b; font-size: 0.71875rem; font-weight: 700; text-align: center; }
+.gw-home-sc-code.mine { background: var(--s-accent-soft, #fff1e8); color: #9a3412; }
+.gw-home-sc-next { margin-top: 8px; font-size: 0.8125rem; }

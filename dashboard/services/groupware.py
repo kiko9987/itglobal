@@ -165,6 +165,12 @@ AREAS = [
         'items': [{'href': '/home', 'label': '홈', 'icon': 'fas fa-home'}],
     },
     {
+        # 일정(11-29 부장님) — 구글 캘린더 '일정공유'(현장 일정) + 휴가 + 쉬는 날을 한 달력에. 홈 바로 아래.
+        # 사무실 직원만(현장·미화 세션엔 안 보임 — field 없음, 문지기도 이 경로를 열지 않음)
+        'key': 'schedule', 'label': '일정', 'icon': 'fas fa-calendar-days',
+        'items': [{'href': '/schedule', 'label': '일정', 'icon': 'fas fa-calendar-days'}],
+    },
+    {
         # 공지(11-25) — 홈 묶음에 넣으면 '홈'이 바로 열리지 않고 하위 메뉴가 펼쳐져서 따로 둔다.
         # 공지사항은 현장·미화도 본다(보이는 글은 카테고리 대상대로). 개발 노트는 사무실 직원만
         'key': 'notice', 'label': '공지', 'icon': 'fas fa-bullhorn',

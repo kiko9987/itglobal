@@ -473,6 +473,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         from dashboard.blueprints.gw_satoff import gw_satoff_bp
         from dashboard.blueprints.gw_notices import gw_notices_bp
         from dashboard.blueprints.gw_finance import gw_finance_bp
+        from dashboard.blueprints.gw_schedule import gw_schedule_bp
         from dashboard.blueprints.admin_sequence import sequence_bp
         from dashboard.blueprints.constructors import constructors_bp
         from dashboard.blueprints.slack_bot import slack_bp
@@ -501,6 +502,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         app.register_blueprint(gw_satoff_bp)  # 그룹웨어 토요일 휴무(기술영업 격주휴무, 11-20)
         app.register_blueprint(gw_notices_bp)  # 그룹웨어 공지사항·개발 노트(11-25)
         app.register_blueprint(gw_finance_bp)  # 그룹웨어 재무 > 입출금(11-26, 관리자만)
+        app.register_blueprint(gw_schedule_bp)  # 그룹웨어 일정(구글 캘린더 '일정공유' 읽기, 11-29)
         app.register_blueprint(monitoring_bp)
         app.register_blueprint(admin_bp)
         app.register_blueprint(users_bp)

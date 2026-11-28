@@ -1,0 +1,387 @@
+"""그룹웨어 「일정」(2026-11-29 부장님) — 구글 캘린더 '아이티글로벌 일정공유'를 읽어 그룹웨어 달력으로 보여 준다.
+
+- 일정공유 = yg@ 기본 캘린더. 매니저가 자기 캘린더에 일정을 만들고 yg@·office@ 를 초대하는 방식이라
+  전 직원 캘린더에 함께 뜬다. 그룹웨어는 **읽기만** 한다(만들기·고치기는 구글에서).
+- 휴가는 구글 '연차/공휴일' 캘린더를 다시 읽지 않고 그룹웨어 기록을 바로 쓴다(그 캘린더는 그룹웨어가 올리는 곳).
+  보이는 종류는 leave_calendar.CAL_WHAT 과 같은 규칙 — 병가·보건 등은 '휴가'로만, 사유는 없음.
+- 쉬는 날·공휴일(company_holidays), 확정된 달의 토요 휴무(sat_off)도 같은 달력에.
+- 구글은 달마다 5분 캐시. 읽기에 실패하면 받아 둔 것을 '언제 받은 것'과 함께 보여 주고, 받아 둔 것도 없으면
+  화면에 '못 읽었다'고 알린다(조용히 비우지 않음). 오류 알림은 하루 한 번만.
+- 권한: 서비스 계정 + 도메인 전체 위임(calendar.events)으로 회사 계정 이름(GW_SCHEDULE_CALENDAR_AS,
+  없으면 GW_LEAVE_CALENDAR_AS)을 빌려 읽는다. calendarList 는 위임 범위 밖이라 쓰지 않는다.
+"""
+import os
+import re
+import threading
+import time
+from datetime import date, datetime, timedelta
+from typing import Dict, List, Optional, Tuple
+from urllib.parse import quote
+
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+CACHE_SEC = 300            # 구글 다시 읽는 간격(5분)
+STALE_KEEP_SEC = 86400     # 읽기 실패 때 대신 보여 줄 '받아 둔 것'을 얼마나 오래 쓰나
+FORCE_MIN_SEC = 30         # [지금 새로 받기] 연타 막기
+MAX_DAYS = 62              # 한 번에 묻는 범위(달 보기 6주 + 여유)
+
+_lock = threading.Lock()
+_cache: Dict[str, dict] = {}       # 'YYYY-MM' → {'at': 시각, 'events': [...]}
+_alerted_on: Optional[date] = None
+
+# 회사 전체 캘린더라 보이는 휴가 종류는 leave_calendar.CAL_WHAT 과 같게(11-25 부장님 규칙)
+_LEAVE_SHOWN = ('연차', '군소집훈련')
+_LEAVE_PREFIX = (('경조사', '경조사 휴가'), ('배우자 출산', '배우자 출산 휴가'), ('보상', '보상 휴가'))
+
+_INITIAL_RE = re.compile(r'^\(?(?:오전|오후)?\)?([A-Za-z]{2,3})(?=[\s:(아]|$)')
+
+
+def calendar_id() -> str:
+    return (os.getenv('GW_SHARED_CALENDAR_ID') or '').strip()
+
+
+def enabled() -> bool:
+    return bool(calendar_id())
+
+
+def guests() -> List[str]:
+    """새 일정에 기본으로 넣을 참석자 — 일정공유 캘린더 + 전 직원 그룹(.env GW_SCHEDULE_GUESTS).
+    지금 쓰는 방식(매니저 캘린더에 만들고 yg@·office@ 초대)을 [일정 만들기] 링크가 대신 채워 준다."""
+    out = [calendar_id()] if calendar_id() else []
+    for g in (os.getenv('GW_SCHEDULE_GUESTS') or '').split(','):
+        g = g.strip()
+        if g and '@' in g and g not in out:
+            out.append(g)
+    return out
+
+
+def _service():
+    """호출마다 새로 만든다(googleapiclient 는 스레드 공유 금지)."""
+    from google.oauth2 import service_account
+    from googleapiclient.discovery import build
+    creds_file = (os.getenv('GOOGLE_CREDENTIALS_FILE') or os.getenv('GOOGLE_APPLICATION_CREDENTIALS')
+                  or 'credentials.json')
+    creds = service_account.Credentials.from_service_account_file(
+        creds_file, scopes=['https://www.googleapis.com/auth/calendar.events'])
+    who = (os.getenv('GW_SCHEDULE_CALENDAR_AS') or os.getenv('GW_LEAVE_CALENDAR_AS') or '').strip()
+    if who:
+        creds = creds.with_subject(who)
+    return build('calendar', 'v3', credentials=creds, cache_discovery=False)
+
+
+# ── 담당자 ───────────────────────────────────────────────────────────
+def owner_names() -> Dict[str, str]:
+    """이니셜 → 이름 (공사 코드 접미사 표). 실패하면 빈 표 — 이니셜만 보인다."""
+    try:
+        from dashboard.services import staff_directory
+        return {k.upper(): v for k, v in staff_directory.suffix_to_owner().items()}
+    except Exception as e:
+        logger.warning(f'[일정] 담당자 표 읽기 실패 — 이니셜만 표시: {e}')
+        return {}
+
+
+def my_initial(name: str, names: Optional[Dict[str, str]] = None) -> str:
+    """로그인한 사람의 이니셜(없으면 '')."""
+    name = (name or '').strip()
+    if not name:
+        return ''
+    for code, who in (names if names is not None else owner_names()).items():
+        if who == name:
+            return code
+    return ''
+
+
+def owner_of(title: str, organizer: str, codes) -> str:
+    """담당 이니셜 — 제목 맨 앞 이니셜(JW·(오전)MW·TH아이티…)이 아는 이니셜이면 그것, 아니면 만든 사람 메일 앞부분."""
+    m = _INITIAL_RE.match((title or '').strip())
+    if m and m.group(1).upper() in codes:
+        return m.group(1).upper()
+    local = (organizer or '').split('@')[0].upper()
+    return local if local in codes else ''
+
+
+# ── 구글 일정 → 화면용 ───────────────────────────────────────────────
+def _d(s: str) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(s)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def _dt(s: str) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(str(s).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return None
+
+
+try:
+    from zoneinfo import ZoneInfo
+    _KST = ZoneInfo('Asia/Seoul')
+except Exception:          # tzdata 가 없는 PC — +9 고정
+    from datetime import timezone
+    _KST = timezone(timedelta(hours=9))
+
+
+def _local(dt_: datetime) -> datetime:
+    """구글 시각(+09:00 등) → 서울 시각(벽시계, 시간대 없음)."""
+    if dt_.tzinfo is None:
+        return dt_
+    return dt_.astimezone(_KST).replace(tzinfo=None)
+
+
+def normalize(ev: dict, codes, names: Dict[str, str]) -> Optional[dict]:
+    """구글 일정 하나 → {id, title, start, end(그날 포함), all_day, time, time_end, owner, owner_name, link, desc, place}.
+    참석자 메일은 담지 않는다."""
+    if ev.get('status') == 'cancelled':
+        return None
+    st, en = ev.get('start') or {}, ev.get('end') or {}
+    if st.get('date'):
+        s, e = _d(st['date']), _d(en.get('date') or st['date'])
+        if not s:
+            return None
+        e = (e - timedelta(days=1)) if e and e > s else s          # 종일 일정 끝은 다음 날(구글 규칙)
+        t1 = t2 = ''
+        all_day = True
+    else:
+        a, b = _dt(st.get('dateTime')), _dt(en.get('dateTime') or st.get('dateTime'))
+        if not a:
+            return None
+        a, b = _local(a), _local(b or a)
+        s = a.date()
+        # 밤 12시에 끝나면 그 전날까지(11/23 00:00 ~ 11/26 00:00 → 23~25일)
+        e = (b - timedelta(seconds=1)).date() if b > a else s
+        if e < s:
+            e = s
+        t1, t2 = a.strftime('%H:%M'), b.strftime('%H:%M')
+        all_day = False
+        if t1 == '00:00' and t2 == '00:00':     # 시간 일정인데 하루 단위로 잡은 것 — 종일처럼 보여 줌
+            t1 = t2 = ''
+            all_day = True
+    title = (ev.get('summary') or '').strip() or '(제목 없음)'
+    owner = owner_of(title, (ev.get('organizer') or {}).get('email', ''), codes)
+    desc = re.sub(r'<[^>]+>', ' ', ev.get('description') or '')
+    desc = re.sub(r'[ \t]+', ' ', desc).strip()[:1000]
+    return {
+        'id': ev.get('id') or '', 'title': title,
+        'start': s.isoformat(), 'end': e.isoformat(), 'all_day': all_day,
+        'time': t1, 'time_end': t2,
+        'owner': owner, 'owner_name': names.get(owner, ''),
+        'link': ev.get('htmlLink') or '', 'desc': desc, 'place': (ev.get('location') or '').strip()[:200],
+    }
+
+
+def _month_range(month: str) -> Tuple[datetime, datetime]:
+    y, m = (int(x) for x in month.split('-'))
+    a = datetime(y, m, 1, tzinfo=_KST)
+    b = datetime(y + (m == 12), (m % 12) + 1, 1, tzinfo=_KST)
+    return a, b
+
+
+def _fetch_month(svc, cal: str, month: str) -> List[dict]:
+    a, b = _month_range(month)
+    out, token = [], None
+    for _ in range(20):                 # 2,500건 × 20쪽 — 넘을 일 없음(한 달 100건 안팎)
+        r = svc.events().list(calendarId=cal, timeMin=a.isoformat(), timeMax=b.isoformat(), singleEvents=True,
+                              orderBy='startTime', maxResults=2500, pageToken=token).execute()
+        out += r.get('items', [])
+        token = r.get('nextPageToken')
+        if not token:
+            break
+    return out
+
+
+def _alert(msg: str) -> None:
+    """오류 알림은 하루 한 번만(나머지는 경고 로그)."""
+    global _alerted_on
+    today = date.today()
+    if _alerted_on != today:
+        _alerted_on = today
+        logger.error(f'[일정] {msg}')
+    else:
+        logger.warning(f'[일정] {msg}')
+
+
+def _months(start: date, end: date) -> List[str]:
+    out, m = [], start.replace(day=1)
+    while m <= end:
+        out.append(m.strftime('%Y-%m'))
+        m = (m + timedelta(days=32)).replace(day=1)
+    return out
+
+
+def google_events(start: date, end: date, force: bool = False, svc=None, now: Optional[float] = None) -> dict:
+    """start~end 에 걸친 일정공유 일정. 반환 {events, fetched_at, stale, error}.
+    fetched_at = 가장 오래된 달을 받은 시각(화면에 'HH:MM 기준'). error 는 직원에게 보일 문구."""
+    cal = calendar_id()
+    if not cal:
+        return {'events': [], 'fetched_at': None, 'stale': False, 'error': '', 'off': True}
+    now = now or time.time()
+    months = _months(start, end)
+    need = [m for m in months
+            if not (m in _cache and now - _cache[m]['at'] < (FORCE_MIN_SEC if force else CACHE_SEC))]
+    error = ''
+    if need:
+        with _lock:     # 동시에 여러 명이 열어도 구글은 한 번만
+            need = [m for m in need
+                    if not (m in _cache and now - _cache[m]['at'] < (FORCE_MIN_SEC if force else CACHE_SEC))]
+            if need:
+                names = owner_names()
+                codes = set(names) | {'YG'}
+                try:
+                    svc = svc or _service()
+                    for m in need:
+                        raw = _fetch_month(svc, cal, m)
+                        evs = [x for x in (normalize(e, codes, names) for e in raw) if x]
+                        _cache[m] = {'at': now, 'events': evs}
+                except Exception as e:
+                    _alert(f'구글 캘린더 읽기 실패({cal}): {type(e).__name__}: {str(e)[:200]}')
+                    error = '구글 캘린더를 지금 읽지 못했어요.'
+    seen, events, oldest = set(), [], None
+    a, b = start.isoformat(), end.isoformat()
+    for m in months:
+        c = _cache.get(m)
+        if not c or now - c['at'] > STALE_KEEP_SEC:      # 받아 둔 것이 없거나 하루 넘게 묵음 → 그 달은 비움
+            continue
+        oldest = c['at'] if oldest is None else min(oldest, c['at'])
+        for ev in c['events']:
+            if ev['id'] in seen or ev['end'] < a or ev['start'] > b:   # 달 경계에 걸친 일정은 두 달에 다 있음
+                continue
+            seen.add(ev['id'])
+            events.append(ev)
+    if error and not events and oldest is None:
+        error = '구글 캘린더를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.'
+    events.sort(key=lambda x: (x['start'], -(_d(x['end']) - _d(x['start'])).days, not x['all_day'], x['time'], x['title']))
+    fetched = datetime.fromtimestamp(oldest).strftime('%Y-%m-%d %H:%M') if oldest else None
+    return {'events': events, 'fetched_at': fetched, 'stale': bool(error) and oldest is not None, 'error': error,
+            'off': False}
+
+
+def clear_cache() -> None:
+    with _lock:
+        _cache.clear()
+
+
+# ── 그룹웨어 기록 ────────────────────────────────────────────────────
+def leave_what(entry: dict) -> str:
+    """휴가 종류 표기 — 회사 전체 캘린더와 같은 규칙. 반차는 '오전 반차', 병가·보건 등은 '휴가'."""
+    if entry.get('half'):
+        return f"{entry['half']} 반차"
+    t = (entry.get('type') or '').strip()
+    if t in _LEAVE_SHOWN:
+        return t
+    for pre, label in _LEAVE_PREFIX:
+        if t.startswith(pre):
+            return label
+    return '휴가'
+
+
+def leave_items(start: date, end: date) -> List[dict]:
+    """승인된 휴가만 [{id, name, what, start, end}] — 사유·승인 대기는 넣지 않는다."""
+    from dashboard.services import leave_view
+    out, seen = [], set()
+    a, b = start.isoformat(), end.isoformat()
+    for m in _months(start, end):
+        y, mo = (int(x) for x in m.split('-'))
+        for e in leave_view.calendar(y, mo):
+            if e.get('status') != leave_view.ST_OK or e['end'] < a or e['start'] > b:
+                continue
+            key = f"{e.get('source')}:{e.get('id')}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({'id': key, 'name': e['name'], 'what': leave_what(e), 'start': e['start'], 'end': e['end']})
+    out.sort(key=lambda x: (x['start'], x['name']))
+    return out
+
+
+def holidays(start: date, end: date) -> List[dict]:
+    from dashboard.services import company_holidays as ch
+    a, b = start.isoformat(), end.isoformat()
+    out = []
+    for m in _months(start, end):
+        y, mo = (int(x) for x in m.split('-'))
+        out += [{'day': h['day'], 'name': h['name']} for h in ch.month_days(y, mo) if a <= h['day'] <= b]
+    return out
+
+
+def sat_off(start: date, end: date) -> List[dict]:
+    """확정된 달의 토요 휴무만(구글 캘린더에 올라가는 것과 같게)."""
+    from dashboard.services import sat_off as so
+    a, b = start.isoformat(), end.isoformat()
+    out = []
+    for m in _months(start, end):
+        y, mo = (int(x) for x in m.split('-'))
+        out += [{'day': s['day'], 'names': list(s['names'])} for s in so.calendar_month(y, mo)
+                if s.get('status') == so.CONFIRMED and a <= s['day'] <= b]
+    return out
+
+
+def _safe(fn, what: str, *args):
+    try:
+        return fn(*args), ''
+    except Exception as e:
+        logger.error(f'[일정] {what} 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
+        return [], f'{what}을 불러오지 못했어요.'
+
+
+def range_view(start: date, end: date, my_name: str = '', force: bool = False) -> dict:
+    """화면 한 번에 — 구글 일정 + 휴가 + 쉬는 날 + 토요 휴무 + 담당자 목록."""
+    if end < start:
+        start, end = end, start
+    if (end - start).days > MAX_DAYS:
+        raise ValueError(f'한 번에 {MAX_DAYS}일까지만 볼 수 있어요.')
+    g = google_events(start, end, force=force)
+    leave, e1 = _safe(leave_items, '휴가', start, end)
+    hol, e2 = _safe(holidays, '쉬는 날', start, end)
+    sat, e3 = _safe(sat_off, '토요 휴무', start, end)
+    names = owner_names()
+    me = my_initial(my_name, names)
+    counts: Dict[str, int] = {}
+    for ev in g['events']:
+        counts[ev['owner']] = counts.get(ev['owner'], 0) + 1
+    owners = [{'code': c, 'name': names.get(c, ''), 'count': n}
+              for c, n in sorted(counts.items(), key=lambda kv: (kv[0] == '', kv[0] != me, kv[0]))]
+    return {
+        'start': start.isoformat(), 'end': end.isoformat(),
+        'events': g['events'], 'leave': leave, 'holidays': hol, 'sat_off': sat,
+        'owners': owners, 'me': me,
+        'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
+        'notes': [x for x in (e1, e2, e3) if x],
+        'create': create_info(),
+    }
+
+
+def create_info() -> dict:
+    """[일정 만들기] 링크 재료 — 화면이 날짜·제목을 붙여 구글 일정 만들기 화면을 연다."""
+    return {'base': 'https://calendar.google.com/calendar/render?action=TEMPLATE',
+            'add': ','.join(guests()), 'calendar': calendar_id()}
+
+
+def create_link(day: date, title: str = '', days: int = 1) -> str:
+    """구글 일정 만들기 주소(종일, 참석자 미리 채움) — 테스트·홈 칸용."""
+    end = day + timedelta(days=max(1, days))
+    url = (f"https://calendar.google.com/calendar/render?action=TEMPLATE"
+           f"&dates={day.strftime('%Y%m%d')}/{end.strftime('%Y%m%d')}")
+    if title:
+        url += '&text=' + quote(title)
+    if guests():
+        url += '&add=' + quote(','.join(guests()), safe=',@')
+    return url
+
+
+def today_view(my_name: str = '', today: Optional[date] = None) -> dict:
+    """홈 '오늘 현장 일정' 칸 — 오늘 일정 전부 + 내일 건수."""
+    today = today or date.today()
+    tomorrow = today + timedelta(days=1)
+    g = google_events(today, tomorrow)
+    t, n = today.isoformat(), tomorrow.isoformat()
+    names = owner_names()
+    me = my_initial(my_name, names)
+    todays = [e for e in g['events'] if e['start'] <= t <= e['end']]
+    todays.sort(key=lambda e: (e['owner'] != me or not me, not e['all_day'], e['time'], e['owner'] or 'ZZ', e['title']))
+    return {'today': todays, 'tomorrow': sum(1 for e in g['events'] if e['start'] <= n <= e['end']),
+            'me': me, 'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'],
+            'off': g.get('off', False)}

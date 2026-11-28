@@ -426,4 +426,43 @@
     apiCached('/api/home/mail', function (j) { renderMail(j.mail); })
       .catch(function () { renderMail(null); });
   }
+
+  // ── 오늘 현장 일정(11-29) — 구글 캘린더 '일정공유'. 내 일정 먼저, 6건까지 ──
+  function isoDay(d) { return d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate(); }
+  function renderSchedule(S) {
+    var box = el('homeSchedule');
+    if (!box) return;
+    if (S.off) { box.innerHTML = '<div class="gw-home-none">구글 캘린더가 아직 연결되지 않았어요.</div>'; return; }
+    if (S.error && !S.stale) { fail('homeSchedule', S.error); return; }
+    var t = isoDay(new Date());
+    var tm = new Date(); tm.setDate(tm.getDate() + 1);
+    var mine = S.today.filter(function (e) { return S.me && e.owner === S.me; }).length;
+    var shown = S.today.slice(0, 6);
+    var h = '<div class="gw-home-label">오늘 <strong>' + S.today.length + '</strong>' + (mine ? ' · 내 일정 ' + mine : '') + '</div>';
+    if (!S.today.length) {
+      h += '<div class="gw-home-none">오늘 잡힌 현장 일정이 없어요.</div>';
+    } else {
+      h += '<ul class="gw-home-list gw-home-sc">' + shown.map(function (e) {
+        var title = e.title;
+        // 꼬리표로 이니셜을 따로 보여 주니 제목 앞 이니셜은 뗌('(오전)MW…'·'TH아이티…'도 — 서버 _INITIAL_RE 와 같은 규칙)
+        var im = /^(\(?(?:오전|오후)?\)?)([A-Za-z]{2,3})(?=[\s:(아]|$)/.exec(title);
+        if (e.owner && im && im[2].toUpperCase() === e.owner) title = (im[1] + title.slice(im[0].length)).replace(/^\s*[:]?\s*/, '');
+        var multi = e.start !== e.end;
+        var sub = multi ? (Number(e.start.slice(5, 7)) + '/' + Number(e.start.slice(8)) + ' ~ ' + Number(e.end.slice(5, 7)) + '/' + Number(e.end.slice(8))) : (e.all_day ? '' : e.time.replace(/^0/, ''));
+        return '<li><a href="/schedule?view=week&amp;date=' + t + '&amp;ev=' + encodeURIComponent(e.id) + '">' +
+          (e.owner ? '<span class="gw-home-sc-code' + (S.me && e.owner === S.me ? ' mine' : '') + '">' + esc(e.owner) + '</span>' : '') +
+          '<span class="gw-home-li-main">' + esc(title) + '</span>' +
+          (sub ? '<span class="gw-home-li-sub">' + esc(sub) + '</span>' : '') + '</a></li>';
+      }).join('') + '</ul>';
+      if (S.today.length > shown.length) {
+        h += '<a class="gw-home-more" href="/schedule?view=week&amp;date=' + t + '">오늘 일정 ' + (S.today.length - shown.length) + '건 더 보기</a>';
+      }
+    }
+    h += '<div class="gw-home-sc-next"><a class="gw-home-more" href="/schedule?view=week&amp;date=' + isoDay(tm) + '">내일 ' + S.tomorrow + '건</a>' +
+      (S.stale && S.fetched_at ? '<span class="gw-home-li-sub"> · ' + esc(S.fetched_at.slice(11)) + ' 기준(구글 캘린더를 지금 읽지 못했어요)</span>' : '') + '</div>';
+    box.innerHTML = h;
+  }
+  if (el('homeSchedule')) {
+    apiCached('/api/home/schedule', renderSchedule).catch(function (e) { fail('homeSchedule', e.message); });
+  }
 })();
