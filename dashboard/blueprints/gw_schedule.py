@@ -149,8 +149,7 @@ def api_link_by_event():
 
 def _event_projects(eid: str, link) -> list:
     from dashboard.services import project_checks as pc
-    from dashboard.services.project_service import get_project_records
-    records = get_project_records(stale_ok=True) or []
+    records = pc.cached_records()
     found = []
     if link:
         found.append((link['code'], 'auto' if link['origin'] == 'auto' else 'manual'))

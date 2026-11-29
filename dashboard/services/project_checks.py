@@ -1008,6 +1008,25 @@ def _live_lead_items(records: List[dict]) -> List[dict]:
 
 
 # ── 일정 화면: 일정 하나 → 공사(11-30 부장님 '일정을 누르면 프로젝트 정보') ─────────────
+_REC_TTL = 300                  # 공사 4천여 건을 매번 읽으면 0.25초 — 일정 창이 늦게 채워져서 잠깐 들고 있음
+_rec_cache = {'at': 0.0, 'v': None}
+_rec_lock = threading.Lock()
+
+
+def cached_records(refresh: bool = False) -> List[dict]:
+    """일정 화면용 공사 목록(최대 5분 묵음 — 보여 주기만 하므로 충분). 4분마다 일정 미리 받기 때 새로 둔다."""
+    import time
+    now = time.monotonic()
+    if not refresh and _rec_cache['v'] is not None and now - _rec_cache['at'] < _REC_TTL:
+        return _rec_cache['v']
+    with _rec_lock:
+        if not refresh and _rec_cache['v'] is not None and time.monotonic() - _rec_cache['at'] < _REC_TTL:
+            return _rec_cache['v']
+        from dashboard.services.project_service import get_project_records
+        v = get_project_records(stale_ok=True) or []
+        _rec_cache.update(at=time.monotonic(), v=v)
+        return v
+
 def projects_for_event(ev: dict, records: Optional[List[dict]] = None) -> List[Tuple[str, List[str]]]:
     """일정 하나 → [(공사 코드, 근거)] — 확인할 공사와 같은 짝짓기(직원이 이어 준 것 먼저, 그다음 확실한 것만).
     일정 날짜를 기준으로 그 앞뒤 공사만 본다. 애매하면 빈 목록(틀린 공사를 보여 주지 않음)."""
@@ -1016,8 +1035,7 @@ def projects_for_event(ev: dict, records: Optional[List[dict]] = None) -> List[T
     except ValueError:
         return []
     if records is None:
-        from dashboard.services.project_service import get_project_records
-        records = get_project_records(stale_ok=True)
+        records = cached_records()
     projects = window_projects(records or [], d)
     if not projects:
         return []

@@ -1612,6 +1612,11 @@ def _safe_schedule_warm():
             gw_schedule.warm()
     except Exception as e:
         logger.warning(f'[SCHED] 일정 미리 받기 실패: {type(e).__name__}: {str(e)[:200]}')
+    try:                    # 일정 창 공사 정보 — 공사 목록도 미리(11-30, 누를 때 0.25초 기다리지 않게)
+        from dashboard.services import project_checks
+        project_checks.cached_records(refresh=True)
+    except Exception as e:
+        logger.warning(f'[SCHED] 일정용 공사 목록 미리 받기 실패: {type(e).__name__}: {str(e)[:200]}')
 
 
 def _safe_project_checks():
