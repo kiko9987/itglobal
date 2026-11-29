@@ -244,9 +244,9 @@
 .gw-sc-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: var(--sc-head) repeat(var(--sc-lanes), var(--sc-lh)) 1fr;
+  grid-template-rows: var(--sc-head) repeat(var(--sc-lanes), var(--sc-lh)) minmax(20px, 1fr);   /* 마지막 = '+N개' 줄 */
   /* 화면 아래 끝까지(--sc-week-h, JS) — 일정 줄이 그보다 많으면 그만큼 */
-  min-height: max(calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 8px), var(--sc-week-h, 0px));
+  min-height: max(calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 22px), var(--sc-week-h, 0px));
   border-bottom: 1px solid var(--sc-line);
   cursor: pointer;
 }
@@ -339,7 +339,9 @@
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--sc-ink-2);
-  height: calc(var(--sc-lh) - 2px);
+  height: 20px;
+  line-height: 20px;
+  align-self: start;
 }
 .gw-sc-more:hover { background: #eef1f5; color: var(--sc-ink); }
 

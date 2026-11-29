@@ -438,7 +438,8 @@
     if (isPhone()) return 3;
     // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 6주인 달·낮은 창은 줄이 줄고 넘치는 건 '+N개'.
     //   (예전엔 최소 5줄이라 6주인 달은 내려 봐야 했음) 그래도 3줄 아래로는 줄이지 않는다
-    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - 36) / 24)));
+    //   '+N개'는 일정 줄을 쓰지 않고 맨 아래 낮은 줄(20px)에 — 그만큼 일정이 한 줄 더 보임(11-29 부장님)
+    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - 50) / 24)));
   }
   function monthStyle(weeks) {
     return '--sc-lanes:' + lanesFor(weeks) + (isPhone() ? '' : ';--sc-week-h:' + weekHeight(weeks) + 'px');
@@ -478,7 +479,7 @@
         }
       });
       var used = occ.length;
-      var show = used > L ? L - 1 : L;           // 넘치면 마지막 줄은 '+N개' 자리
+      var show = L;                              // '+N개'는 일정 줄 아래 따로(예전엔 넘치면 마지막 일정 줄을 차지)
       var more = [0, 0, 0, 0, 0, 0, 0];
       segs.forEach(function (sg) {
         if (sg.lane >= show) for (var c = sg.col; c < sg.col + sg.span; c++) more[c]++;
