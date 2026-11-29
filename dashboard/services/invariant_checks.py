@@ -66,9 +66,11 @@ def _parse_amount(raw):
 
 
 class Violation(dict):
-    """위반 1건. key(dedup용), check(분류), title(코드 등), detail."""
-    def __init__(self, check, key, title, detail):
+    """위반 1건. key(dedup용), check(분류), title(코드 등), detail, ttl(다시 알리기까지 초, 없으면 하루)."""
+    def __init__(self, check, key, title, detail, ttl=None):
         super().__init__(check=check, key=key, title=title, detail=detail)
+        if ttl:
+            self['ttl'] = ttl
 
 
 # ─────────────────────────────────────────────────────────────
@@ -464,6 +466,40 @@ def _scan_project_folders(records, rc):
     return out
 
 
+# 공사-리드 연결 사후 점검 (11-29) — 고칠 때까지 매일 알리면 시끄러워 2주에 한 번만 다시 알림
+_LEAD_LINK_TTL = 14 * 86400
+
+
+def check_lead_link_missing(ctx):
+    """리드 번호 없이 등록된 최근 공사 중 방문 리드와 근거 두 가지 이상 맞는 것 (lead_link_postcheck)."""
+    out = []
+    for rec, lead, how in ctx.get('lead_link_missing') or []:
+        code = str(rec.get('프로젝트 코드') or '').strip()
+        no = str(lead.get('리드 No') or '').strip()
+        d = ctx.get('lead_dates', {}).get(no)
+        when = f'{d.month}/{d.day} ' if d else ''
+        plat = str(lead.get('플랫폼') or '').strip()
+        out.append(Violation(
+            'lead_link_missing', f'leadlink:{code}:{no}', code,
+            f'리드 번호 빈칸 — {no}({when}방문{"·" + plat if plat else ""})와 {"·".join(how)} 같음',
+            ttl=_LEAD_LINK_TTL))
+    return out
+
+
+def check_lead_confirmed_orphan(ctx):
+    """'공사 확정' 리드인데 어느 공사에도 안 붙음 (lead_link_postcheck)."""
+    out = []
+    for lead, d in ctx.get('lead_confirmed_orphans') or []:
+        no = str(lead.get('리드 No') or '').strip()
+        who = str(lead.get('영업 담당자') or '').strip()
+        name = str(lead.get('고객명') or '').strip()[:20]
+        out.append(Violation(
+            'lead_confirmed_orphan', f'leadorphan:{no}', no,
+            f'{name or "이름 없음"} · {d.month}/{d.day} 방문{" · " + who if who else ""} — 연결된 공사 없음',
+            ttl=_LEAD_LINK_TTL))
+    return out
+
+
 INVARIANTS = [
     check_phantom_codes,
     check_project_folders,
@@ -476,6 +512,8 @@ INVARIANTS = [
     check_backup_fresh,
     check_sheet_write_failed,
     check_note_sum,
+    check_lead_link_missing,
+    check_lead_confirmed_orphan,
 ]
 
 _CHECK_LABEL = {
@@ -490,6 +528,8 @@ _CHECK_LABEL = {
     'sheet_write_failed': '시트에 안 써진 편집(쓰기 실패)',
     'note_sum': '수금 칸 금액 ≠ 메모 입금 합',
     'project_folder': '공사 폴더 없음·휴지통(결재 서류 칸이 빔)',
+    'lead_link_missing': '공사에 리드 번호 빠짐(방문 리드와 맞음)',
+    'lead_confirmed_orphan': "'공사 확정' 리드에 공사 없음",
 }
 
 
@@ -545,12 +585,20 @@ def build_context():
     except Exception as exc:
         logger.warning(f'[INVARIANT] 수식 행 점검 준비 실패(건너뜀): {exc}')
 
-    inflow_gaps = []
+    inflow_gaps, leads = [], None
     try:
         from dashboard.services.lead_service import get_lead_records
-        inflow_gaps = lead_inflow_gaps(get_lead_records() or [])
+        leads = get_lead_records() or []
+        inflow_gaps = lead_inflow_gaps(leads)
     except Exception as exc:
         logger.warning(f'[INVARIANT] 문의 유입 점검 준비 실패(건너뜀): {exc}')
+
+    link_missing, link_orphans, lead_dates = [], [], {}
+    try:
+        if leads:     # 리드를 못 읽으면 건너뜀 — 빈 목록으로 돌리면 '리드 없음'으로 오탐
+            link_missing, link_orphans, lead_dates = _lead_link_findings(records, leads)
+    except Exception as exc:
+        logger.warning(f'[INVARIANT] 공사-리드 연결 점검 준비 실패(건너뜀): {exc}')
 
     note_mismatches, note_known = [], set()
     try:
@@ -590,10 +638,36 @@ def build_context():
         'known_cell_anomalies': known,
         'formula_mismatches': formula_mismatches,
         'lead_inflow_gaps': inflow_gaps,
+        'lead_link_missing': link_missing,
+        'lead_confirmed_orphans': link_orphans,
+        'lead_dates': lead_dates,
         'note_sum_mismatches': note_mismatches,
         'known_note_sum': note_known,
         'now': datetime.now(),
     }
+
+
+def _lead_link_findings(records, leads):
+    """공사-리드 연결 사후 점검 재료 — (빠진 연결, 공사 없는 확정 리드, {리드 번호: 방문일})."""
+    from dashboard.services import lead_link_postcheck as lp
+    from dashboard.services.project_state import is_cancelled
+    dismissed = set()
+    try:      # 매니저가 등록 창에서 '다른 현장입니다'로 넘긴 리드
+        from dashboard.utils.user_database import get_user_database
+        import sqlite3
+        db = sqlite3.connect(f'file:{get_user_database().db_path}?mode=ro', uri=True, timeout=10)
+        try:
+            dismissed = lp.dismissed_lead_nos(
+                r[0] for r in db.execute("select old_value from audit_logs where action='LEAD_MATCH_DISMISS'"))
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.warning(f'[INVARIANT] 다른 현장 표시 읽기 실패(그대로 진행): {exc}')
+    missing = lp.missing_lead_links(records, leads, dismissed, is_cancelled=is_cancelled)
+    shown = {str(l.get('리드 No') or '').strip() for _, l, _ in missing}
+    orphans = lp.orphan_confirmed_leads(records, leads, skip=shown)
+    dates = {str(l.get('리드 No') or '').strip(): lp._lead_date(l) for _, l, _ in missing}
+    return missing, orphans, dates
 
 
 def _read_sheet_cells():
@@ -748,7 +822,7 @@ def run_invariant_checks():
             h = hashlib.md5(v['key'].encode('utf-8')).hexdigest()[:16]
             seen_key = _SEEN_PREFIX + h
             try:
-                if rc.set(seen_key, '1', nx=True, ex=_SEEN_TTL):
+                if rc.set(seen_key, '1', nx=True, ex=int(v.get('ttl') or _SEEN_TTL)):
                     fresh.append(v)
             except Exception:
                 fresh.append(v)
