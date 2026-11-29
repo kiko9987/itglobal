@@ -720,6 +720,7 @@ def start_scheduler():
         'cron',
         hour=1, minute=40,
         id='project_checks',
+        misfire_grace_time=3600, coalesce=True,     # 01:40 에 재시작이 겹쳐도 1시간 안이면 돎(11-29)
         replace_existing=True,
     )
     import threading as _th_pc
@@ -1597,17 +1598,19 @@ def _safe_project_checks():
     from dashboard.services import project_checks
     try:
         project_checks.run()
-    except Exception as e:
-        logger.error(f'[SCHED] 확인할 공사 다시 맞추기 실패: {e}', exc_info=True)
+    except Exception as e:      # 밤 한 번 도는 작업 — 묻히지 않게 꼭 알림(11-29)
+        logger.error(f'[SCHED] 확인할 공사 다시 맞추기 실패 — 화면은 지난 결과: {e}', exc_info=True,
+                     extra={'force_alert': True})
 
 
 def _safe_project_checks_bootstrap():
+    """시작 5분 뒤 — 결과가 없거나 26시간 넘게 지났으면(밤 작업을 놓침) 한 번 맞춘다(11-29 넓힘)."""
     from dashboard.services import project_checks
     try:
-        if not project_checks.has_result():
+        if not project_checks.has_result() or project_checks.result_age_hours() > 26:
             project_checks.run()
-    except Exception as e:
-        logger.warning(f'[SCHED] 확인할 공사 첫 맞추기 실패: {e}')
+    except Exception as e:      # 예전엔 WARNING — 화면은 '처음 맞춰 보는 중'이 01:40 까지 계속(11-29)
+        logger.error(f'[SCHED] 확인할 공사 첫 맞추기 실패: {e}', exc_info=True, extra={'force_alert': True})
 
 
 def _safe_g2b_bootstrap():

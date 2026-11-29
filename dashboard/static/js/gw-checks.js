@@ -87,7 +87,8 @@
   function drawRows() {
     document.querySelectorAll('.gw-ck-table').forEach(function (t) { t.classList.toggle('gw-ck-mine', state.who === 'me'); });
     if (!state.ready) {
-      $('ckRows').innerHTML = empty(5, '처음 맞춰 보는 중이에요. 몇 분 뒤 새로 고쳐 주세요.');
+      $('ckRows').innerHTML = empty(5, state.lastError ? '처음 맞추기를 하지 못했어요(' + state.lastError + '). 잠시 뒤 새로 고쳐 주세요.'
+        : '처음 맞춰 보는 중이에요. 몇 분 뒤 새로 고쳐 주세요.');
       return;
     }
     var list = shownItems();
@@ -117,7 +118,9 @@
       return '<tr data-key="' + esc(x.key) + '">' +
         '<td class="gw-ck-who"><span class="gw-ck-ini">' + esc(x.owner || '-') + '</span></td>' +
         '<td class="gw-ck-date">' + esc(md(x.start) + (x.end && x.end !== x.start ? '~' + md(x.end) : '')) + '</td>' +
-        '<td class="gw-ck-q">' + esc(x.title) + '</td>' + goBtn(x.key) + '</tr>';
+        '<td class="gw-ck-q">' + esc(x.title) +
+          (x.link_out ? ' <span class="gw-ck-why">· ' + esc(x.link_out) + '에 이었지만 확인 범위 밖 공사라 붙지 않았어요</span>' : '') +
+          '</td>' + goBtn(x.key) + '</tr>';
     }).join('');
   }
   function drawAll() {
@@ -375,10 +378,16 @@
   function load() {
     api('/api/checks').then(function (j) {
       state.items = j.items || []; state.loose = j.loose || []; state.ready = !!j.ready;
-      state.me = j.me || ''; state.canEdit = !!j.can_edit;
-      if (!state.me && state.who === 'me') state.who = 'all';
+      state.me = j.me || ''; state.canEdit = !!j.can_edit; state.lastError = (j.last_error || {}).message || '';
+      if (!state.me && state.who === 'me') { state.who = 'all'; toast('내 이니셜을 찾지 못해 전체 공사를 보여 드려요.'); }
       $('ckRun').hidden = !j.admin;
-      if (j.at) $('ckFoot').textContent = '밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 봐요(마지막 ' + md(j.at.slice(0, 10)) + ' ' + j.at.slice(11, 16) + '). ‘시트가 맞아요’를 고른 공사는 값이 바뀌기 전까지 다시 묻지 않아요.';
+      // 마지막으로 맞춘 결과가 오래됐거나 마지막 맞추기가 실패했으면 아래 안내 앞에 붙임(11-29)
+      var warn = '';
+      var le = j.last_error || {};
+      if (le.message) warn = '⚠️ ' + md(String(le.at || '').slice(0, 10)) + ' ' + String(le.at || '').slice(11, 16) + ' 다시 맞추기를 하지 못했어요(' + le.message + '). 아래는 그 전 결과예요. ';
+      else if (j.at && (Date.now() - new Date(j.at.replace(' ', 'T')).getTime()) > 26 * 3600 * 1000) warn = '⚠️ 마지막으로 맞춘 결과가 오래됐어요. ';
+      if (j.at) $('ckFoot').textContent = warn + '밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 봐요(마지막 ' + md(j.at.slice(0, 10)) + ' ' + j.at.slice(11, 16) + '). ‘시트가 맞아요’를 고른 공사는 값이 바뀌기 전까지 다시 묻지 않아요.';
+      else if (warn) $('ckFoot').textContent = warn;
       drawAll();
     }).catch(function (e) {
       $('ckRows').innerHTML = empty(5, esc(e.message));

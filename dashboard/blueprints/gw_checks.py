@@ -41,6 +41,9 @@ def page_checks():
 def api_list():
     try:
         data = project_checks.open_items()
+    except project_checks.ChecksUnavailable as e:
+        logger.error(f'[확인할 공사] 목록 — 시트를 제대로 못 읽음: {e}')
+        return jsonify({'success': False, 'message': '공사 현황을 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.'}), 503
     except Exception as e:
         logger.error(f'[확인할 공사] 목록 실패: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.'}), 500
@@ -49,9 +52,10 @@ def api_list():
         from dashboard.services.gw_schedule import my_initial
         me = my_initial(_user().get('name') or '')
     except Exception as e:
-        logger.debug(f'[확인할 공사] 내 이니셜 찾기 실패: {e}')
+        logger.warning(f'[확인할 공사] 내 이니셜 찾기 실패: {e}')
     can_edit = _user().get('permission_level') in ('editor', 'admin', 'super_admin')
-    return jsonify({'success': True, **data, 'me': me, 'can_edit': can_edit, 'admin': _is_admin()})
+    return jsonify({'success': True, **data, 'me': me, 'can_edit': can_edit, 'admin': _is_admin(),
+                    'last_error': project_checks.last_error(), 'running': project_checks.running()})
 
 
 @gw_checks_bp.route('/api/checks/mark', methods=['POST'])
@@ -63,10 +67,12 @@ def api_mark():
         try:
             from dashboard.services.project_service import get_project_records
             known = {str(r.get('프로젝트 코드') or '').strip() for r in get_project_records() or []}
-        except Exception as e:
+        except Exception as e:      # 예전엔 확인을 건너뛰고 그냥 이었음(fail-open) → 막고 안내(11-29)
             logger.warning(f'[확인할 공사] 공사 코드 확인 실패: {e}')
-            known = None
-        if known is not None and link not in known:
+            return jsonify({'success': False, 'message': '지금 공사 코드를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 503
+        if len(known) < project_checks.MIN_SHEET_ROWS:
+            return jsonify({'success': False, 'message': '지금 공사 코드를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 503
+        if link not in known:
             return jsonify({'success': False, 'message': f'{link} 공사를 찾지 못했어요. 코드를 다시 확인해 주세요.'}), 400
     try:
         project_checks.mark(str(b.get('key') or ''), str(b.get('fp') or ''), str(b.get('choice') or ''),
@@ -100,11 +106,13 @@ def api_run():
     """관리자 — 밤을 기다리지 않고 지금 다시 맞춰 보기(견적은 바뀐 폴더만 다시 읽음). 뒤에서 돈다."""
     if not _is_admin():
         return jsonify({'success': False, 'message': '관리자만 할 수 있어요.'}), 403
+    if project_checks.running():
+        return jsonify({'success': False, 'message': '이미 맞춰 보는 중이에요. 몇 분 뒤 새로 고쳐 주세요.'}), 409
 
     def _go():
         try:
             project_checks.run()
         except Exception as e:
-            logger.error(f'[확인할 공사] 다시 맞추기 실패: {e}', exc_info=True)
+            logger.error(f'[확인할 공사] 다시 맞추기 실패: {e}', exc_info=True, extra={'force_alert': True})
     threading.Thread(target=_go, daemon=True).start()
     return jsonify({'success': True, 'message': '다시 맞춰 보고 있어요. 몇 분 뒤 새로 고쳐 주세요.'})

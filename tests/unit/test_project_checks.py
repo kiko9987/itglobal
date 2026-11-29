@@ -16,6 +16,7 @@ def db(tmp_path, monkeypatch):
     d = UserDatabase(db_path=str(tmp_path / 'users.db'))
     monkeypatch.setattr(pc, '_db', lambda: d)
     monkeypatch.setattr(pc, '_table_ready', False)
+    monkeypatch.setattr(pc, 'MIN_SHEET_ROWS', 1)          # 시험 공사는 몇 줄뿐(운영 하한 1000줄은 따로 시험)
     return d
 
 
@@ -237,3 +238,81 @@ def test_nav_has_checks_menu():
     nav = gw.build_nav('/checks', 'editor')
     sales = next(a for a in nav['areas'] if a['key'] == 'sales')
     assert any(i['href'] == '/checks' and i['active'] for i in sales['children'])
+
+
+# ── 11-29 조용한 실패 점검 ─────────────────────────────────────────────
+
+def test_run_keeps_last_result_when_sheet_read_fails(db, monkeypatch):
+    """시트를 못 읽어 대체 파일(2줄)이 오면 '모두 맞아요'로 덮지 않고 지난 결과를 지킨 채 실패로 남긴다."""
+    import dashboard.services.project_service as ps
+    monkeypatch.setattr(pc, 'MIN_SHEET_ROWS', 1000)
+    pc._kv_set('result', json.dumps({'items': [{'key': 'K'}], 'loose': [], 'at': '2026-11-28 01:40:00'}))
+    monkeypatch.setattr(ps, 'get_project_records', lambda *a, **k: [_rec('G1-AA'), _rec('G2-BB')])
+    with pytest.raises(pc.ChecksUnavailable):
+        pc.run(date(2026, 11, 29))
+    assert json.loads(pc._kv_get('result'))['items'] == [{'key': 'K'}]
+    assert '2줄' in pc.last_error()['message']
+    with pytest.raises(pc.ChecksUnavailable):                            # 화면도 '모두 맞아요' 대신 못 불러옴
+        pc.open_items()
+
+
+def test_estimate_download_failure_not_saved(db):
+    class Files:
+        def list(self, **k):
+            return type('R', (), {'execute': lambda self, num_retries=0: {'files': [
+                {'id': 'x1', 'name': '견적.xlsx', 'mimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                 'modifiedTime': 't1'}]}})()
+
+        def get_media(self, **k):
+            def boom(num_retries=0):
+                raise RuntimeError('HttpError 503')
+            return type('R', (), {'execute': lambda self, num_retries=0: boom()})()
+    svc = type('S', (), {'files': lambda self: Files()})()
+    p = {'code': 'G1-AA', 'folder': 'f1', 'amount': 1000}
+    r = pc.check_estimate(p, svc)
+    assert r['status'] == 'skip' and r['failed'] == 1
+    with pc._conn() as conn:                                              # '견적 엑셀이 없어요'로 굳지 않음
+        assert conn.execute('SELECT 1 FROM project_check_est WHERE code=?', ('G1-AA',)).fetchone() is None
+
+
+def test_quote_title_split_cells_does_not_crash():
+    """'견적'·'명'이 다른 칸에 나뉜 견적서 — 예전엔 StopIteration 으로 밤 작업 전체가 멈췄음."""
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(['견적', '명', ':', '가나 냉난방기 설치'])
+    ws.append(['품명', '규격', '수량', '단가', '금액'])
+    pc.quotes_in(wb)                                                     # 예외 없이
+
+
+def test_linked_event_outside_window_stays_visible(db):
+    """범위 밖 공사에 이은 일정은 붙지 않으니 '캘린더에만 있는 일정'에 남겨 둔다(예전엔 숨어 사라졌음)."""
+    recs = [_rec('G4178-MW', '2026-10-28', '2026-10-28', 'LG 천장형 40평 2대', '이경택', '용인 기흥구 예현로 41')]
+    projects = pc.window_projects(recs, date(2026, 11, 1))
+    ev = _ev('부산 해운대 상가 벽걸이 1대 설치', '2026-11-02', id_='e9')
+    out = pc.build(projects, [ev], {}, date(2026, 11, 1), {'e9': 'G1000-AA'})
+    x = next(l for l in out['loose'] if l['id'] == 'e9')
+    assert x['link_out'] == 'G1000-AA'
+    pc._kv_set('result', json.dumps(dict(out, at='2026-11-01 01:40:00'), ensure_ascii=False))
+    pc.mark(x['key'], x['fp'], 'link', '박민우', link_code='G1000-AA')
+    assert any(l['id'] == 'e9' for l in pc.open_items(recs)['loose'])
+
+
+def test_admin_run_says_already_running(client, monkeypatch):
+    with client.session_transaction() as s:
+        s['user'] = {'email': 'boss@example.com', 'name': '관리자', 'permission_level': 'super_admin'}
+    monkeypatch.setattr(pc, 'running', lambda: True)
+    r = client.post('/api/checks/run')
+    assert r.status_code == 409 and '이미' in r.get_json()['message']
+
+
+def test_link_code_check_failure_blocks(client, monkeypatch):
+    import dashboard.services.project_service as ps
+
+    def boom(*a, **k):
+        raise RuntimeError('502')
+    monkeypatch.setattr(ps, 'get_project_records', boom)
+    with client.session_transaction() as s:
+        s['user'] = {'email': 'staff@example.com', 'name': '박민우', 'permission_level': 'editor'}
+    r = client.post('/api/checks/mark', json={'key': 'ev|e1', 'fp': 'abc', 'choice': 'link', 'link_code': 'G4178-MW'})
+    assert r.status_code == 503

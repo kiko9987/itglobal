@@ -33,6 +33,8 @@ WINDOW_AHEAD = 60
 EVENT_PAD = 14            # 캘린더는 그 앞뒤 14일 더
 MAX_XLSX = 8              # 공사 하나에 읽는 엑셀 수
 NO_CAL_AFTER_DAYS = 3     # 공사 시작 뒤 사흘이 지나도 일정이 없으면 묻는다
+MIN_SHEET_ROWS = 1000     # 공사 현황 행 수 하한 — 시트를 못 읽으면 2줄짜리 대체 엑셀이 와서 '모두 맞아요'로 보였음(11-29)
+SKIP_ALERT_RATIO = 0.2    # 견적 폴더를 못 읽은 공사가 이 비율을 넘으면 꼭 알림(11-29)
 
 KINDS = ('date', 'crew', 'est', 'cal')
 
@@ -92,8 +94,47 @@ def _kv_get(key: str) -> str:
     return r[0] if r else ''
 
 
+class ChecksUnavailable(RuntimeError):
+    """시트·드라이브를 제대로 못 읽음 — 결과를 저장하지 않고(지난 결과 유지) 화면엔 '못 불러왔어요'."""
+
+
+def _records_ok(records) -> list:
+    """공사 현황 레코드 — 너무 적으면(시트 실패 → 대체 엑셀 2줄·빈 목록) 예외. 11-29 조용한 실패 점검."""
+    records = list(records or [])
+    if len(records) < MIN_SHEET_ROWS:
+        raise ChecksUnavailable(f'공사 현황을 {len(records)}줄만 읽었어요(시트 읽기 이상).')
+    return records
+
+
+def running() -> bool:
+    return _run_lock.locked()
+
+
+def last_error() -> dict:
+    try:
+        return json.loads(_kv_get('last_error') or '{}')
+    except ValueError:
+        return {}
+
+
+def _set_error(msg: str) -> None:
+    try:
+        _kv_set('last_error', json.dumps({'at': _now(), 'message': str(msg)[:200]}, ensure_ascii=False))
+    except Exception as e:
+        logger.error(f'[확인할 공사] 실패 기록 저장 실패: {e}')
+
+
 def has_result() -> bool:
     return bool(_kv_get('result'))
+
+
+def result_age_hours() -> float:
+    """마지막 결과가 몇 시간 전 것인지(모르면 큰 값)."""
+    try:
+        at = json.loads(_kv_get('result') or '{}').get('at') or ''
+        return (datetime.now() - datetime.strptime(at[:19], '%Y-%m-%d %H:%M:%S')).total_seconds() / 3600
+    except (ValueError, TypeError):
+        return 9999.0
 
 
 def _kv_set(key: str, value: str) -> None:
@@ -325,7 +366,7 @@ def _list_xlsx(svc, fid: str) -> List[dict]:
         while True:
             r = svc.files().list(q="'%s' in parents and trashed=false" % f, supportsAllDrives=True,
                                  includeItemsFromAllDrives=True, pageSize=200, pageToken=page,
-                                 fields='nextPageToken, files(id,name,mimeType,modifiedTime)').execute()
+                                 fields='nextPageToken, files(id,name,mimeType,modifiedTime)').execute(num_retries=3)
             for x in r.get('files', []):
                 if x['mimeType'].endswith('folder'):
                     if depth < 1 and not _PHOTO_DIR.search(x['name']):
@@ -347,7 +388,8 @@ def quotes_in(wb) -> List[dict]:
         items, cols = [], None
         try:
             rows = list(ws.iter_rows(min_row=1, max_row=140, max_col=60, values_only=True))
-        except Exception:
+        except Exception as e:
+            logger.warning(f'[확인할 공사] 견적 시트 읽기 실패({ws.title}): {type(e).__name__}: {e}')
             continue
         for r in rows:
             cells = list(r)
@@ -357,7 +399,11 @@ def quotes_in(wb) -> List[dict]:
                 continue
             joined = ' '.join(t for _, t in nz)
             if title is None and re.search(r'견\s*적\s*명', joined):
-                k = next(j for j, (i, t) in enumerate(nz) if re.search(r'견\s*적\s*명', t))
+                # '견적'·'명'이 다른 칸에 나뉘면 합친 줄엔 맞는데 칸 하나하나엔 없어 StopIteration 으로 밤 작업이
+                # 통째로 멈췄음(11-29) — 못 찾으면 나뉜 칸의 끝 칸 다음부터
+                k = next((j for j, (i, t) in enumerate(nz) if re.search(r'견\s*적\s*명', t)), None)
+                if k is None:
+                    k = next((j for j, (i, t) in enumerate(nz) if re.search(r'명\s*$', t)), 0)
                 after = [t for _, t in nz[k + 1:] if t not in (':', '：')]
                 if after:
                     title = after[0]
@@ -433,9 +479,9 @@ def check_estimate(p: dict, svc) -> dict:
         return {'status': 'nofile', 'why': 'no_folder'}
     try:
         xs = _list_xlsx(svc, p['folder'])
-    except Exception as e:
-        logger.info(f"[확인할 공사] 폴더 읽기 실패 {p['code']}: {str(e)[:80]}")
-        return {'status': 'skip'}
+    except Exception as e:      # 지난 결과로 대신(run) — 예전엔 INFO 로만 남고 견적 항목이 사라졌음(11-29)
+        logger.warning(f"[확인할 공사] 폴더 읽기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
+        return {'status': 'skip', 'why': 'list'}
     if not xs:
         return {'status': 'nofile', 'why': 'no_xlsx'}
     xs = sorted(xs, key=lambda x: (1 if _FLAG_FILE.search(x['name']) else 0, x['modifiedTime']), reverse=True)[:MAX_XLSX]
@@ -448,15 +494,26 @@ def check_estimate(p: dict, svc) -> dict:
         except ValueError:
             pass
     import openpyxl
-    cands = []
+    cands, failed = [], []
     for x in xs:
         try:
-            data = svc.files().get_media(fileId=x['id'], supportsAllDrives=True).execute()
-            wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=False)
-        except Exception:
+            data = svc.files().get_media(fileId=x['id'], supportsAllDrives=True).execute(num_retries=3)
+        except Exception as e:
+            failed.append(x['name'])
+            logger.warning(f"[확인할 공사] 견적 엑셀 내려받기 실패 {p['code']} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
             continue
-        for q in quotes_in(wb):
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=False)
+            qs = quotes_in(wb)
+        except Exception as e:      # 깨진 파일·양식 — 그 파일만 건너뜀(밤 작업 전체가 멈추지 않게)
+            logger.warning(f"[확인할 공사] 견적 엑셀 읽기 실패 {p['code']} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
+            continue
+        for q in qs:
             cands.append(({'id': x['id'], 'name': x['name']}, q))
+    if failed:
+        # 내려받지 못한 파일이 있으면 판정('견적 엑셀이 없어요' 등)을 저장하지 않는다 — 저장하면 폴더가 바뀔 때까지
+        # 틀린 질문이 굳었음(11-29). 지난 결과로 대신하고 다음 밤에 다시 읽음
+        return {'status': 'skip', 'why': 'download', 'failed': len(failed)}
     if not cands:
         res = {'status': 'nofile', 'why': 'no_quote', 'n': len(xs)}
     else:
@@ -595,6 +652,7 @@ def match_events(projects: List[dict], events: List[dict], links: Dict[str, str]
             p = by_code[links[e['id']]]
             out.setdefault(p['code'], []).append(dict(e, g=gap(p, e), why=['직원 연결']))
             continue
+        link_out = links.get(e['id'], '') if e['id'] in links else ''   # 연결한 공사가 확인 범위 밖(11-29)
         if kind != 'work':
             continue                                         # A/S·서비스는 공사와 짝짓지 않고 묻지도 않는다
         cands = []
@@ -630,7 +688,8 @@ def match_events(projects: List[dict], events: List[dict], links: Dict[str, str]
         else:
             g0 = cands[0] if cands and cands[0]['s'] >= 4 and (cands[0]['strong'] or cands[0]['place']) else None
             loose.append({'id': e['id'], 'start': e['start'], 'end': e['end'], 'title': t,
-                          'owner': e['explicit'] or e['owner'], 'guess': g0['code'] if g0 else '', '_e': e, '_g': g0})
+                          'owner': e['explicit'] or e['owner'], 'guess': g0['code'] if g0 else '', '_e': e, '_g': g0,
+                          'link_out': link_out})
     # 둘째 판: 일정이 하나도 없는 공사는 가장 그럴듯한 짝 없는 일정을 그 공사 일정으로(날짜만 하루이틀 어긋난 경우)
     rest = []
     for x in loose:
@@ -858,6 +917,17 @@ def build(projects: List[dict], events: List[dict], est: Dict[str, dict], today:
     return {'items': items, 'loose': loose}
 
 
+def _prev_estimates() -> Dict[str, dict]:
+    out = {}
+    with _conn() as conn:
+        for code, res in conn.execute('SELECT code, result FROM project_check_est').fetchall():
+            try:
+                out[code] = json.loads(res)
+            except ValueError:
+                pass
+    return out
+
+
 def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
     """밤 작업 — 시트·캘린더·견적 폴더를 다시 맞춰 결과를 저장. 여러 번 겹쳐 돌지 않는다."""
     if not _run_lock.acquire(blocking=False):
@@ -866,19 +936,42 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
         today = today or date.today()
         from dashboard.services.project_service import get_project_records
         from dashboard.services import gw_schedule
-        projects = window_projects(get_project_records() or [], today)
+        try:
+            records = _records_ok(get_project_records())
+        except Exception as e:
+            _set_error(str(e))
+            raise
+        projects = window_projects(records, today)
+        if not projects:      # 창 안 공사가 0 — 시트 머리 칸이 바뀌었거나 대체 파일. 저장하면 '모두 맞아요'(11-29)
+            _set_error('확인할 기간 안 공사가 0건이에요(시트 칸 이상).')
+            raise ChecksUnavailable('확인할 기간 안 공사가 0건이에요(시트 칸 이상).')
         a = today - timedelta(days=WINDOW_BACK + EVENT_PAD)
         b = today + timedelta(days=WINDOW_AHEAD + EVENT_PAD)
         g = gw_schedule.google_events(a, b, force=False)
         if g.get('error') or g.get('off'):
+            _set_error(f"캘린더를 읽지 못함: {g.get('error') or '꺼짐'}")
             raise RuntimeError(f"캘린더를 읽지 못함: {g.get('error') or '꺼짐'}")
         est = {}
+        skips = dl_fail = 0
         if with_estimate:
             from dashboard.utils.google_drive import _get_drive_service
             svc = _get_drive_service()
+            if svc is None:      # 인증·연결 실패 — 예전엔 모든 공사가 skip 이 돼 견적 항목이 통째로 사라졌음(11-29)
+                _set_error('드라이브에 연결하지 못했어요.')
+                raise ChecksUnavailable('드라이브에 연결하지 못했어요.')
+            prev = _prev_estimates()
             for p in projects:
                 if not p['nodate']:
-                    est[p['code']] = check_estimate(p, svc)
+                    r = check_estimate(p, svc)
+                    if r.get('status') == 'skip':
+                        skips += 1
+                        dl_fail += int(r.get('failed') or 0)
+                        r = prev.get(p['code']) or r       # 지난 결과로 대신(없으면 이번엔 묻지 않음)
+                    est[p['code']] = r
+            dated = sum(1 for p in projects if not p['nodate'])
+            if dated and skips / dated > SKIP_ALERT_RATIO:
+                logger.error(f'[확인할 공사] 견적 폴더를 못 읽은 공사 {skips}/{dated}건(내려받기 실패 파일 {dl_fail}개) — '
+                             '드라이브 상태를 확인해 주세요. 그 공사들은 지난 결과로 봤어요.', extra={'force_alert': True})
         else:
             with _conn() as conn:
                 for code, res in conn.execute('SELECT code, result FROM project_check_est').fetchall():
@@ -891,7 +984,9 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
         out['at'] = _now()
         out['n_projects'] = len(projects)
         _kv_set('result', json.dumps(out, ensure_ascii=False))
-        logger.info(f"[확인할 공사] 다시 맞춤: 공사 {len(projects)} · 물을 것 {len(out['items'])} · 짝 없는 일정 {len(out['loose'])}")
+        _kv_set('last_error', '')
+        logger.info(f"[확인할 공사] 다시 맞춤: 공사 {len(projects)} · 물을 것 {len(out['items'])} · 짝 없는 일정 {len(out['loose'])}"
+                    f" · 견적 폴더 못 읽음 {skips}(내려받기 실패 파일 {dl_fail})")
         return {'items': len(out['items']), 'loose': len(out['loose']), 'projects': len(projects)}
     finally:
         _run_lock.release()
@@ -910,7 +1005,8 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
     data = json.loads(raw)
     if records is None:
         from dashboard.services.project_service import get_project_records
-        records = get_project_records() or []
+        # 시트가 잠깐 안 되면 빈 목록·대체 파일로 모든 줄이 걸러져 '모두 맞아요'가 보였음 → 못 불러왔다고(11-29)
+        records = _records_ok(get_project_records())
     cur = {_s(r.get('프로젝트 코드')): r for r in records}
     marks = _marks()
     items = []
@@ -930,8 +1026,15 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
             continue                                         # 그 사이 누가 고침 — 밤에 다시 맞춰 본다
         it = dict(it, version=_s(r.get('_version')) or '0')
         items.append(it)
-    loose = [x for x in data.get('loose', []) if not (marks.get(x['key']) and marks[x['key']]['fp'] == x['fp'])
-             and not (marks.get(x['key']) and marks[x['key']]['mark'] == 'link')]
+    # '이 공사 일정이에요'로 이은 일정은 숨김 — 다만 이은 공사가 확인 범위 밖이라 붙지 않았으면(link_out) 그대로 보임(11-29)
+    def hidden(x):
+        m = marks.get(x['key'])
+        if not m:
+            return False
+        if m['mark'] == 'link':
+            return not x.get('link_out')
+        return m['fp'] == x['fp']
+    loose = [x for x in data.get('loose', []) if not hidden(x)]
     return {'items': items, 'loose': loose, 'at': data.get('at', ''), 'ready': True}
 
 
