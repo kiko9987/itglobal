@@ -71,6 +71,14 @@ class UserManager:
 # 전역 사용자 매니저 인스턴스
 user_manager = UserManager()
 
+SESSION_DAY_RESET_HOUR = 4   # 하루 로그인이 끝나는 시각(새벽 4시) — 밤늦게 일해도 자정에 끊기지 않게
+
+
+def session_workday(t: datetime):
+    """로그인 '하루' — 새벽 4시 전은 전날로 친다."""
+    return (t - timedelta(hours=SESSION_DAY_RESET_HOUR)).date()
+
+
 def _validate_session(require_admin=False):
     """세션 검증 공통 로직"""
     if 'user' not in session:
@@ -97,6 +105,17 @@ def _validate_session(require_admin=False):
                 if request.is_json:
                     return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
                 return redirect(url_for('auth.login_page', message='session_expired'))
+            # 하루 한 번 로그인(2026-11-29 부장님): 화면이 열려 있으면 30분마다 연장(ping)해 4시간에 안 걸리고,
+            #   대신 새벽 4시가 지나면 그날 로그인은 끝난다. 현장 휴대폰 세션은 기기 열쇠로 다시 열려서 제외.
+            if not user.get('gw_field'):
+                login_at_str = session.get('login_at')
+                if not login_at_str:
+                    session['login_at'] = login_at_str = login_time_str   # 첫 요청 = 로그인 직후(로그인 때 세션을 비움)
+                if session_workday(datetime.fromisoformat(login_at_str)) != session_workday(datetime.now()):
+                    session.clear()
+                    if request.is_json:
+                        return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
+                    return redirect(url_for('auth.login_page', message='session_expired'))
         except (ValueError, TypeError) as e:
             # 잘못된 날짜 형식으로 세션 무효화
             logger.warning(f"세션 시간 파싱 실패: {e}")

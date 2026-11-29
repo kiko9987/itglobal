@@ -108,16 +108,20 @@
     });
   }
 
-  function load(force) {
+  function load(force, quiet) {
     var r = range();
     var my = ++seq;
     var cal = $('scCal');
-    cal.classList.add('is-loading');
-    cal.setAttribute('aria-busy', 'true');
-    renderTitle();
-    syncUrl();
+    if (!quiet) {
+      cal.classList.add('is-loading');
+      cal.setAttribute('aria-busy', 'true');
+      renderTitle();
+      syncUrl();
+    }
     api('/api/schedule?start=' + iso(r.start) + '&end=' + iso(r.end) + (force ? '&force=1' : '')).then(function (j) {
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
+      loadedAt = Date.now();
+      if (quiet && !refreshOk()) return;   // 받는 사이 창을 열었으면 그리지 않음(다음 차례에)
       data = j;
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
@@ -130,6 +134,7 @@
       }
     }).catch(function (e) {
       if (my !== seq) return;
+      if (quiet) return;               // 저절로 새로 고침이 실패하면 보던 달력을 그대로 둔다(다음 차례에 다시)
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
       data = null;
@@ -773,7 +778,7 @@
     var p = $('scfPreview');
     if (!p) return;
     var t = previewTitle($('scfOwner').value, $('scfTitle').value);
-    p.textContent = t ? '달력에는 ‘' + t + '’로 보여요.' : '고른 사람 이니셜이 제목 앞에 붙어요.';
+    p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' : '고른 사람 이니셜이 제목 앞에 붙어요.';
   }
   function cancelForm() {
     if (form && form.ev) { var ev = form.ev, fr = form.from; form = null; openEvent(ev, fr, false); return; }
@@ -1017,6 +1022,22 @@
       if (!m || String(lanesFor(weeks)) !== m.style.getPropertyValue('--sc-lanes').trim()) renderMonth();
     }, 150);
   });
+
+  // ── 저절로 새로 고침(11-29 부장님 — 모니터 3개 중 하나에 일정을 띄워 두고 씀) ──────────
+  //   5분마다(서버도 5분마다 구글을 다시 읽음) + 창으로 돌아올 때. 일정 창·입력 창을 열어 두었거나
+  //   달력 안을 키보드로 다니는 중이면 건너뛴다 — 보던 것·쓰던 것이 사라지지 않게.
+  var REFRESH_MS = 5 * 60 * 1000;
+  var loadedAt = 0;
+  function refreshOk() {
+    if (document.hidden || !drawer.hidden) return false;
+    var a = document.activeElement;
+    return !(a && a !== document.body && $('scCal').contains(a));
+  }
+  function autoRefresh() {
+    if (Date.now() - loadedAt >= REFRESH_MS && refreshOk()) load(false, true);
+  }
+  setInterval(autoRefresh, 60 * 1000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) autoRefresh(); });
 
   load();
 })();

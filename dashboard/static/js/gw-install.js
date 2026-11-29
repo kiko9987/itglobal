@@ -19,6 +19,22 @@
 
   if (standalone()) { item.hidden = true; return; }
 
+  // 일정·프로젝트 화면은 그 화면만 여는 앱으로 따로 설치된다(11-29, 모니터 여러 대에 띄워 두기) — 문구도 그에 맞게
+  var link = document.querySelector('link[rel="manifest"]');
+  var appName = link ? (link.getAttribute('data-app-name') || '') : '';
+  if (appName) {
+    btn.innerHTML = '<i class="fas fa-window-restore me-2" aria-hidden="true"></i>';
+    btn.appendChild(document.createTextNode('‘' + appName + '’ 화면을 앱으로 설치'));
+    var lead = document.querySelector('#gwInstallModal .gw-install-body > p.mb-2');
+    if (lead) {
+      lead.textContent = '';
+      var b = document.createElement('strong');
+      b.textContent = appName;
+      lead.appendChild(b);
+      lead.appendChild(document.createTextNode(' 화면만 여는 앱을 따로 만들어요. 작업 표시줄에 아이콘이 따로 생기고, 창을 둔 모니터 자리를 기억해요.'));
+    }
+  }
+
   function os() {
     var ua = navigator.userAgent || '';
     // 아이패드 사파리는 맥처럼 보이므로 터치 지원으로 가린다

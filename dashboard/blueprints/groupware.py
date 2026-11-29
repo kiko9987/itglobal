@@ -65,7 +65,7 @@ _FIELD_API = [
 
 def field_path_allowed(method: str, path: str) -> bool:
     if path.startswith('/static/') or path == '/favicon.ico' or path.startswith('/gw/login/') \
-            or path == '/manifest.webmanifest' or path == '/gw/device/redeem':
+            or path in WEB_APP_MANIFESTS or path == '/gw/device/redeem':
         return True
     if path in _FIELD_PAGES:
         return True
@@ -203,17 +203,54 @@ def field_login(token):
 # 서비스 워커는 쓰지 않는다 — 2026-07-08 Cache First 워커가 배포마다 옛 화면을 보여 줘서 일부러 끔(sw.js 머리말).
 # 요즘 안드로이드 크롬·iOS 사파리는 워커 없이도 설치 정보(manifest)만으로 주소창 없는 앱으로 연다.
 # 로그인 없이 읽혀야 한다(브라우저가 쿠키 없이 가져감) — 회사 이름·아이콘만 담는다.
+#
+# 화면별 앱(11-29 부장님 — 다들 모니터 3개, 일정·프로젝트를 따로 띄워 두고 싶어 함):
+#   일정·프로젝트 화면은 각자 설치 정보를 내서 '일정'·'프로젝트' 앱으로 따로 설치된다(크롬·엣지 PC).
+#   작업 표시줄 아이콘이 따로 생기고, 브라우저가 앱마다 마지막 창 자리·크기를 기억한다.
+#   id 가 달라야 다른 앱으로 친다. scope 는 '/' 그대로 — 그 창에서 다른 메뉴로 가도 '범위 밖' 줄이 생기지 않게.
+#   그 밖의 화면은 예전 '아이티글로벌' 앱 하나(id /home)를 그대로 낸다 — 이미 설치한 직원 앱이 그대로 이어지게.
+_WEB_APPS = {
+    '/manifest.webmanifest': {'id': '/home', 'name': '아이티글로벌', 'short_name': '아이티글로벌',
+                              'description': '아이티글로벌 그룹웨어', 'start_url': '/home'},
+    '/manifest-schedule.webmanifest': {'id': '/schedule', 'name': '일정 - 아이티글로벌', 'short_name': '일정',
+                                       'description': '아이티글로벌 그룹웨어 일정', 'start_url': '/schedule'},
+    '/manifest-projects.webmanifest': {'id': '/projects', 'name': '프로젝트 - 아이티글로벌', 'short_name': '프로젝트',
+                                       'description': '아이티글로벌 그룹웨어 프로젝트', 'start_url': '/projects'},
+}
+WEB_APP_MANIFESTS = frozenset(_WEB_APPS)
+_PAGE_APPS = (('/schedule', '/manifest-schedule.webmanifest'), ('/projects', '/manifest-projects.webmanifest'))
+
+
+@groupware_bp.app_template_global()
+def web_app_manifest_url(path: str = '') -> str:
+    """이 화면이 낼 설치 정보 주소 — 일정·프로젝트 화면은 따로 설치되는 앱, 나머지는 '아이티글로벌'."""
+    for prefix, url in _PAGE_APPS:
+        if path == prefix or path.startswith(prefix + '/'):
+            return url
+    return '/manifest.webmanifest'
+
+
+@groupware_bp.app_template_global()
+def web_app_short_name(path: str = '') -> str:
+    """설치 메뉴 문구용 — 화면별 앱이면 그 이름('일정'), 아니면 ''."""
+    url = web_app_manifest_url(path)
+    return '' if url == '/manifest.webmanifest' else _WEB_APPS[url]['short_name']
+
+
 @groupware_bp.route('/manifest.webmanifest')
+@groupware_bp.route('/manifest-schedule.webmanifest')
+@groupware_bp.route('/manifest-projects.webmanifest')
 def web_app_manifest():
     from flask import Response
     import json as _json
+    app = _WEB_APPS[request.path]
     body = {
-        'id': '/home',
-        'name': '아이티글로벌',
-        'short_name': '아이티글로벌',
-        'description': '아이티글로벌 그룹웨어',
+        'id': app['id'],
+        'name': app['name'],
+        'short_name': app['short_name'],
+        'description': app['description'],
         'lang': 'ko',
-        'start_url': '/home',
+        'start_url': app['start_url'],
         'scope': '/',
         'display': 'standalone',
         # 설치 앱(크롬·엣지 PC)에서 제목 줄을 없애고 남색 메뉴 줄을 그 자리까지 올림 — 슬랙 앱처럼(11-28 부장님 확정).
