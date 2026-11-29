@@ -204,9 +204,11 @@
     var order = { mine: 0, field: 0, leave: 1, sat: 2 };
     // 토요일 스케줄 휴무는 그날 맨 위 줄, 그다음 휴가(연차 등), 그 아래 현장 일정(11-29 부장님) — 휴가가 등록 순서대로
     //   일정 사이에 끼어 있던 것. 줄은 먼저 놓인 막대부터 차지하므로 이 순서로 놓는다
+    //   외주 팀장님·일용직의 '개인일정·휴무'도 사람이 못 나오는 날이라 휴가와 같은 줄 묶음으로(11-29 부장님) — 공사 일정은 그 아래
     var GROUP = { sat: 0, leave: 1 };
+    function group(it) { return it.kind in GROUP ? GROUP[it.kind] : (it.ev && isOff(it.ev.title) ? 1 : 2); }
     out.sort(function (a, b) {
-      var sa = a.kind in GROUP ? GROUP[a.kind] : 2, sb = b.kind in GROUP ? GROUP[b.kind] : 2;
+      var sa = group(a), sb = group(b);
       if (sa !== sb) return sa - sb;
       return a.start < b.start ? -1 : a.start > b.start ? 1 :
         (diffDays(b.start, b.end) - diffDays(a.start, a.end)) ||
@@ -216,6 +218,11 @@
     });
     return out;
   }
+  // 사람이 못 나오는 날 일정 — '김경국 개인일정'·'이경택 : 개인 일정 휴무'·'김학현 : 건강검진 휴무'·'김태현 : 스케줄 휴가' 등.
+  //   공사 낱말이 있으면 공사('… 설치 공사 건 (종연휴무)'), '주말 공사 휴무'처럼 '공사'만 있는 건 휴무로 본다
+  var OFF_RE = /개인\s*(일정|휴무|정비|치료|사정)|휴무|스케줄\s*휴가|건강검진/;
+  var WORK_RE = /설치|선배관|배관|타공|교체|철거|제품|공사\s*건|A\/S|세척/;
+  function isOff(title) { return OFF_RE.test(title || '') && !WORK_RE.test(title || ''); }
   function label(it) {
     if (it.ev) return it.ev.title;
     if (it.lv) return it.lv.name + ' ' + it.lv.what;
