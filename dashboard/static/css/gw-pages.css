@@ -5018,6 +5018,11 @@ html.gw-tb body.gw-shell:has(.gw-page) .cr-tbl thead th:first-child { background
 @media (min-width: 1200px) {
   html.gw-tb body.gw-shell:has(.gw-page) .gw-stats:has(> .gw-stat:nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+/* 요약 칸이 여섯 개인 화면(확인할 공사 — '리드 연결'이 더해짐, 11-30 부장님)도 넓은 PC 에선 한 줄. 다섯 칸 고정이면 여섯째가 아래로 떨어졌음 */
+@media (min-width: 1200px) {
+  body.gw-shell .gw-stats:has(> :nth-child(6):last-child),
+  html.gw-tb body.gw-shell:has(.gw-page) .gw-stats:has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 #feStats { margin-bottom: 12px; }   /* 탭 줄과 사이(입출금 14px 와 비슷하게) */
 
 /* 작은 접힌 도움말(.gw-help.sm) — 화면에 늘 깔리던 설명 글을 접어 둠(11-28 부장님, 토스 원칙 '한 화면 하나').
