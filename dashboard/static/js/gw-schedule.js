@@ -198,7 +198,7 @@
   // 달력에 놓을 것 하나로 — {kind, start, end, ref}
   function items() {
     var out = [];
-    visibleEvents().forEach(function (e) { out.push({ kind: e.owner && e.owner === data.me ? 'mine' : 'field', start: e.start, end: e.end, ev: e }); });
+    visibleEvents().forEach(function (e) { out.push({ kind: e.owner && e.owner === data.me ? 'mine' : 'field', start: e.start, end: e.end, ev: e, off: offKind(e.title) }); });
     visibleLeave().forEach(function (l) { out.push({ kind: 'leave', start: l.start, end: l.end, lv: l }); });
     visibleSat().forEach(function (s) { out.push({ kind: 'sat', start: s.day, end: s.day, sat: s }); });
     var order = { mine: 0, field: 0, leave: 1, sat: 2 };
@@ -206,7 +206,7 @@
     //   일정 사이에 끼어 있던 것. 줄은 먼저 놓인 막대부터 차지하므로 이 순서로 놓는다
     //   외주 팀장님·일용직의 '개인일정·휴무'도 사람이 못 나오는 날이라 휴가와 같은 줄 묶음으로(11-29 부장님) — 공사 일정은 그 아래
     var GROUP = { sat: 0, leave: 1 };
-    function group(it) { return it.kind in GROUP ? GROUP[it.kind] : (it.ev && isOff(it.ev.title) ? 1 : 2); }
+    function group(it) { return it.kind in GROUP ? GROUP[it.kind] : (it.off ? 1 : 2); }
     out.sort(function (a, b) {
       var sa = group(a), sb = group(b);
       if (sa !== sb) return sa - sb;
@@ -223,6 +223,11 @@
   var OFF_RE = /개인\s*(일정|휴무|정비|치료|사정)|휴무|스케줄\s*휴가|건강검진/;
   var WORK_RE = /설치|선배관|배관|타공|교체|철거|제품|공사\s*건|A\/S|세척/;
   function isOff(title) { return OFF_RE.test(title || '') && !WORK_RE.test(title || ''); }
+  // 휴무(하루 못 나옴)와 개인일정(사정이 있는 날)은 모양을 나눈다(11-29 부장님 '그래도 구분해 줘야') — 휴무 진한 회색, 개인일정 옅은 회색 점선
+  var FULL_OFF_RE = /휴무|스케줄\s*휴가|건강검진/;
+  function offKind(title) { return !isOff(title) ? '' : (FULL_OFF_RE.test(title) ? 'full' : 'part'); }
+  function kindCls(it) { return it.kind + (it.off ? ' off-' + it.off : ''); }
+  var OFF_ICON = { full: '<i class="fas fa-user-slash gw-sc-off-i" aria-hidden="true"></i>', part: '<i class="fas fa-user-clock gw-sc-off-i" aria-hidden="true"></i>' };
   function label(it) {
     if (it.ev) return it.ev.title;
     if (it.lv) return it.lv.name + ' ' + it.lv.what;
@@ -250,7 +255,7 @@
     return (e.all_day ? '' : '<span class="gw-sc-time">' + esc(hm(e.time)) + '</span> ') + head + esc(t);
   }
   function itemHtml(it) {
-    if (it.ev) return evText(it.ev);
+    if (it.ev) return (it.off ? OFF_ICON[it.off] + ' ' : '') + evText(it.ev);
     if (it.lv) return '<i class="fas fa-umbrella-beach" aria-hidden="true"></i> <b>' + esc(it.lv.name) + '</b> ' + esc(it.lv.what);
     return '<i class="fas fa-calendar-check" aria-hidden="true"></i> <b>' + esc(it.sat.names.join(', ')) + '</b> ' + SAT_WORD;
   }
@@ -525,7 +530,7 @@
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
         // 막대·'+N개'는 Tab 으로 하나씩 돌지 않게(한 달이면 100개 넘음) — 키보드는 날짜 버튼 → 그날 목록 창
-        h += '<button type="button" tabindex="-1" class="gw-sc-ev ' + sg.it.kind + (sg.contL ? ' cont-l' : '') + (sg.contR ? ' cont-r' : '') +
+        h += '<button type="button" tabindex="-1" class="gw-sc-ev ' + kindCls(sg.it) + (sg.contL ? ' cont-l' : '') + (sg.contR ? ' cont-r' : '') +
           (sg.it.ev && !sg.it.ev.all_day ? ' timed' : '') + '" style="grid-column:' + (sg.col + 1) + ' / span ' + sg.span + ';grid-row:' + (sg.lane + 2) + '"' +
           ' data-key="' + esc(itemKey(sg.it)) + '" aria-label="' + esc(itemAria(sg.it)) + '" title="' + esc(label(sg.it)) + '">' + itemHtml(sg.it) + '</button>';
       });
@@ -585,8 +590,8 @@
       }
       evs.forEach(function (x) {
         var multi = x.ev.start !== x.ev.end;
-        h += '<button type="button" class="gw-sc-card ' + x.kind + '" data-key="' + esc(itemKey(x)) + '" aria-label="' + esc(itemAria(x)) + '">' +
-          '<span class="gw-sc-card-t">' + evText(x.ev) + '</span>' +
+        h += '<button type="button" class="gw-sc-card ' + kindCls(x) + '" data-key="' + esc(itemKey(x)) + '" aria-label="' + esc(itemAria(x)) + '">' +
+          '<span class="gw-sc-card-t">' + (x.off ? OFF_ICON[x.off] + ' ' : '') + evText(x.ev) + '</span>' +
           (multi ? '<span class="gw-sc-card-s">' + esc(shortMd(x.ev.start) + ' ~ ' + shortMd(x.ev.end) + ' · ' + (diffDays(di, x.ev.end) === 0 ? '마지막 날' : (diffDays(x.ev.start, di) + 1) + '일째')) + '</span>' : '') +
           (!x.ev.all_day && x.ev.time_end ? '<span class="gw-sc-card-s">' + esc(hm(x.ev.time) + ' ~ ' + hm(x.ev.time_end)) + '</span>' : '') +
           '</button>';
@@ -756,8 +761,8 @@
     if (evs.length) {
       h += '<h3 class="gw-sc-d-sec">현장 일정 <span>' + evs.length + '</span></h3><ul class="gw-sc-dlist">' + evs.map(function (x) {
         var multi = x.ev.start !== x.ev.end;
-        return '<li><button type="button" class="gw-sc-card ' + x.kind + '" data-key="' + esc(itemKey(x)) + '">' +
-          '<span class="gw-sc-card-t">' + evText(x.ev) + '</span>' +
+        return '<li><button type="button" class="gw-sc-card ' + kindCls(x) + '" data-key="' + esc(itemKey(x)) + '">' +
+          '<span class="gw-sc-card-t">' + (x.off ? OFF_ICON[x.off] + ' ' : '') + evText(x.ev) + '</span>' +
           (multi ? '<span class="gw-sc-card-s">' + esc(shortMd(x.ev.start) + ' ~ ' + shortMd(x.ev.end)) + '</span>' : '') + '</button></li>';
       }).join('') + '</ul>';
     }

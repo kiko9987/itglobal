@@ -320,6 +320,13 @@
 .gw-sc-ev.leave { background: #e6f4ea; color: #14532d; }
 .gw-sc-ev.leave:hover { background: #d4ecdc; }
 .gw-sc-ev.sat { background: #e0f2fe; color: #075985; }
+/* 외주 팀장님·일용직이 못 나오는 날(11-29 부장님) — 휴무는 진한 회색, 개인일정(사정 있는 날)은 옅은 회색 점선. 공사 파랑·휴가 초록과 구분 */
+.gw-sc-ev.off-full, .gw-sc-card.off-full { background: #e5e7eb; color: #1f2937; }
+.gw-sc-ev.off-full:hover, .gw-sc-card.off-full:hover { background: #d1d5db; }
+.gw-sc-ev.off-part, .gw-sc-card.off-part { background: #f8fafc; color: #374151; box-shadow: inset 0 0 0 1px #9ca3af; }
+.gw-sc-ev.off-part { box-shadow: none; outline: 1px dashed #9ca3af; outline-offset: -1px; }
+.gw-sc-ev.off-part:hover, .gw-sc-card.off-part:hover { background: #eef2f6; }
+.gw-sc-off-i { font-size: 0.85em; opacity: 0.8; }
 .gw-sc-ev.sat:hover { background: #cfeafc; }
 .gw-sc-ev.timed { background: transparent; color: var(--sc-ink); }
 .gw-sc-ev.timed:hover { background: var(--sc-hover); }
