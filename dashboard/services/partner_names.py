@@ -38,6 +38,8 @@ _ROMAN_RE = re.compile(r'^[IVX]+$')
 # 앞이 업종 이름뿐이면 영문 꼬리가 실제 상호 — '건축사사무소 VINZIP', '세무회계컨설팅 SONG&PARTNERS'
 _GENERIC_HEAD_RE = re.compile(r'(사무소|사무실|컨설팅|법무법인|회계법인|특허법인|세무법인|건축사)$')
 # 건물 관리 단체 꼬리 — '관악산 휴먼시아아파트 입주자대표회의' → '관악산 휴먼시아아파트' (10-23 사용자 요청)
+# 회사 이름 뒤 지점 꼬리 — '(송파지점)'·'(송파)'·'역촌점' (place_name ①-2, 정규화된 이름 기준)
+_BRANCH_TAIL_RE = re.compile(r'^(?:\([^()]{1,15}\)|[가-힣a-z0-9]{1,12}점)$')
 _ORG_SUFFIX_RE = re.compile(r'\s*(입주자\s*대표\s*회의?|관리\s*사무소|관리단|관리\s*위원회|운영\s*위원회)$')
 
 
@@ -128,6 +130,8 @@ def place_name(biz: str, prev: List[dict]) -> str:
     """같은 곳 공사들이 쓰는 그곳 이름.
 
     ① 같은 곳 공사의 거래처명 중 사업자명과 같은 곳을 가리키는 이름(띄어쓰기만 다른 것 포함)
+    ①-2 사업자명에서 지점 꼬리만 뺀 회사 이름 — '(주)산들해(송파지점)' 공사들을 '산들해'로 묶어 둔 경우
+        (한 법인 직영 지점, 2026-11-29 부장님). 꼬리가 지점('…점')이나 괄호일 때만이라 인테리어 이름은 안 걸림
     ② 직접 맡긴 공사(유입이 거래처가 아닌 것)에 붙은 이름 — 사람이 부르는 이름으로 고쳐 둔 경우
     ③ 짧은 사업자명. 거래처 유입 공사의 거래처명은 인테리어일 수 있어(고객이 돈 낸 경우) ②에서 뺀다.
     """
@@ -135,6 +139,10 @@ def place_name(biz: str, prev: List[dict]) -> str:
     names = Counter(str(r.get('거래처명') or '').strip() for r in prev if is_partner_name(r.get('거래처명')))
     for n, _ in names.most_common():
         if place_key(n) == k:
+            return n
+    for n, _ in names.most_common():
+        nk = place_key(n)
+        if len(nk) >= 2 and k.startswith(nk) and _BRANCH_TAIL_RE.match(k[len(nk):]):
             return n
     direct = Counter(str(r.get('거래처명') or '').strip() for r in prev
                      if str(r.get('유입 구분') or '').strip() != '거래처' and is_partner_name(r.get('거래처명')))

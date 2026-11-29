@@ -127,6 +127,20 @@ def test_place_name_ignores_interior_of_customer_paid_job():
     assert pn.place_name('한빛상사', recs) == '한빛 상사'
 
 
+def test_place_name_keeps_company_name_over_branch_tail():
+    """한 법인 지점 공사들을 회사 이름으로 묶어 두면 새 지점 공사도 그 이름 (11-29 산들해)."""
+    recs = [_rec('G1', '거래처', '(주)산들해(송파지점)', '산들해')]
+    assert pn.place_name('(주)산들해(송파지점)', recs) == '산들해'
+    name, _, _ = pn.resolve_new_partner('거래처', '(주)산들해(송파지점)', '', recs, code='G9')
+    assert name == '산들해'
+    assert pn.place_name('산들해(송파)', [_rec('G1', '거래처', '산들해(송파)', '산들해')]) == '산들해'
+    assert pn.place_name('피자알볼로 역촌점', [_rec('G1', '거래처', '피자알볼로 역촌점', '피자알볼로')]) == '피자알볼로'
+    # 지점 꼬리가 아니면(인테리어가 고객 이름의 앞부분과 같아도) 이어 쓰지 않음
+    assert pn.place_name('한빛상사', [_rec('G1', '거래처', '한빛상사', '한빛')]) == '한빛상사'
+    # 아무 이름도 묶지 않았으면 지점 이름 그대로
+    assert pn.place_name('(주)산들해(송파지점)', [_rec('G1', '거래처', '(주)산들해(송파지점)', '-')]) == '산들해(송파지점)'
+
+
 def test_known_partner_names_excludes_groups():
     recs = [_rec('G1', '', '', '온라인'), _rec('G2', '', '', '메이드바이'), _rec('G3', '', '', '메이드바이'),
             _rec('G4', '', '', '한빛')]
