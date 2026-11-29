@@ -465,12 +465,14 @@
   // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 6주인 달·낮은 창은 줄이 줄고 넘치는 건 '+N개'(아래 20px 줄).
   //   막대 높이를 20~24px 사이에서 맞춰 칸에 일정이 한 줄이라도 더 들어가게(11-29 '공사 하나씩 더') — 3줄 아래로는 안 줄임
   var LANE_MIN = 20, LANE_MAX = 24, WEEK_FIXED = 48;      // 날짜 줄 28 + '+N개' 줄 20
+  //   막대를 줄이는 건 6주인 달만(11-29 부장님 — 5주인 달까지 줄어 있었음). 5주 이하는 늘 24px
+  function minLane(weeks) { return weeks >= 6 ? LANE_MIN : LANE_MAX; }
   function lanesFor(weeks) {
     if (isPhone()) return 3;
-    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - WEEK_FIXED) / LANE_MIN)));
+    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - WEEK_FIXED) / minLane(weeks))));
   }
   function laneHeight(weeks) {
-    return Math.max(LANE_MIN, Math.min(LANE_MAX, Math.floor((weekHeight(weeks) - WEEK_FIXED) / lanesFor(weeks))));
+    return Math.max(minLane(weeks), Math.min(LANE_MAX, Math.floor((weekHeight(weeks) - WEEK_FIXED) / lanesFor(weeks))));
   }
   function monthStyle(weeks) {
     if (isPhone()) return '--sc-lanes:3';
