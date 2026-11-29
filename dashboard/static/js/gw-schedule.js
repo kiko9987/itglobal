@@ -1056,7 +1056,7 @@
     openDrawer(mode === 'edit' ? '일정 고치기' : '일정 만들기', h);
     syncPreview();
     if (ev && canLink()) loadFormProject(ev);
-    var t = mode === 'edit' ? $('scfTitle') : $('scfProj');
+    var t = mode === 'edit' ? $('scfTitle') : ($('scfProj') || $('scfTitle'));
     if (t) t.focus({ preventScroll: true });
   }
 
