@@ -38,7 +38,7 @@
   var state = {
     view: url.searchParams.get('view') || pref.view || (isPhone() ? 'week' : 'month'),
     cur: url.searchParams.get('date') ? parse(url.searchParams.get('date')) : new Date(),
-    layers: pref.layers || { field: true, leave: true, sat: true },
+    layers: Object.assign({ field: true, leave: true, sat: true, off: true }, pref.layers || {}),   // off = 외주 휴무·개인일정(11-30)
     hidden: pref.hidden || [],          // 숨긴 담당자 — 새 담당자는 기본으로 보이게 '숨긴 것'을 기억
     onlyMe: !!pref.onlyMe,              // [내 일정만] — 달을 넘겨도 계속(숨긴 목록과 따로)
     q: ''
@@ -170,9 +170,10 @@
   function norm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
 
   function visibleEvents() {
-    if (!data || !state.layers.field) return [];
+    if (!data || (!state.layers.field && !state.layers.off)) return [];
     var q = norm(state.q);
     return data.events.filter(function (e) {
+      if (!state.layers[offKind(e.title) ? 'off' : 'field']) return false;   // 외주 휴무·개인일정은 따로 켜고 끔
       if (state.onlyMe && data.me) { if (e.owner !== data.me) return false; }
       else if (state.hidden.indexOf(e.owner || '-') >= 0) return false;
       if (q && norm(e.title + ' ' + e.owner + ' ' + (e.owner_name || '')).indexOf(q) < 0) return false;
@@ -387,7 +388,8 @@
     var r = range();
     var inRange = function (it) { return it.end >= iso(r.start) && it.start <= iso(r.end); };
     var n = {
-      field: data.events.filter(inRange).length,
+      field: data.events.filter(function (e) { return inRange(e) && !offKind(e.title); }).length,
+      off: data.events.filter(function (e) { return inRange(e) && offKind(e.title); }).length,
       leave: data.leave.filter(inRange).length,
       sat: data.sat_off.length
     };
@@ -421,7 +423,7 @@
     var onlyMe = state.onlyMe && !!data.me;
     $('scOwnersMe').hidden = !data.me || onlyMe;
     $('scOwnersAll').hidden = !state.hidden.length && !onlyMe;
-    var off = (onlyMe ? 1 : state.hidden.length) + ['field', 'leave', 'sat'].filter(function (k) { return !state.layers[k]; }).length;
+    var off = (onlyMe ? 1 : state.hidden.length) + ['field', 'leave', 'sat', 'off'].filter(function (k) { return !state.layers[k]; }).length;
     var badge = $('scFilterN');
     badge.hidden = !off;
     badge.innerHTML = off ? ' ' + off + '<span class="visually-hidden">개 걸려 있음</span>' : '';
@@ -552,7 +554,7 @@
   }
 
   function filtered() {
-    return !!(state.q || state.hidden.length || state.onlyMe || !state.layers.field || !state.layers.leave || !state.layers.sat);
+    return !!(state.q || state.hidden.length || state.onlyMe || !state.layers.field || !state.layers.leave || !state.layers.sat || !state.layers.off);
   }
   function emptyNote(list) {
     if (!data || list.length || !filtered()) return '';
@@ -1090,7 +1092,7 @@
   function resetFilters() {
     state.hidden = [];
     state.onlyMe = false;
-    state.layers = { field: true, leave: true, sat: true };
+    state.layers = { field: true, leave: true, sat: true, off: true };
     state.q = '';
     $('scSearch').value = '';
     savePref();

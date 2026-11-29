@@ -180,13 +180,16 @@
 .gw-sc-check:hover { background: var(--sc-hover); }
 .gw-sc-check .form-check-input { margin: 0; flex: none; }
 /* 색 견본은 달력 막대 모양(가로 알약) — 네모면 체크박스가 두 개로 보임(11-29 부장님) */
-.gw-sc-sw { width: 18px; height: 8px; border-radius: 999px; flex: none; }
-.gw-sc-sw { box-shadow: inset 0 0 0 1px rgba(25, 31, 40, 0.12); }   /* 옅은 막대 색이라 테두리로 모양만 잡음 */
-.gw-sc-sw.field { background: #e8eef7; }
-.gw-sc-sw.leave { background: #e6f4ea; }
-.gw-sc-sw.sat { background: #e0f2fe; }
-.gw-sc-sw.mine { background: var(--sc-accent-soft); }
+/* 막대 색은 옅어서 견본만으론 안 보임(11-30 부장님) → 막대와 같은 바탕 + 같은 색 계열 진한 테두리, 크기도 키움 */
+.gw-sc-sw { width: 22px; height: 12px; border-radius: 999px; flex: none; box-sizing: border-box; border: 2px solid transparent; }
+.gw-sc-sw.field { background: #e8eef7; border-color: #7b8fae; }
+.gw-sc-sw.leave { background: #e6f4ea; border-color: #4f9d69; }
+.gw-sc-sw.sat { background: #e0f2fe; border-color: #3b9bd1; }
+.gw-sc-sw.mine { background: var(--sc-accent-soft); border-color: #ea8a4f; }
+.gw-sc-sw.off-full { background: #e5e7eb; border-color: #6b7280; }
+.gw-sc-sw.off-part { background: #f8fafc; border: 2px dashed #6b7280; }
 .gw-sc-legend { display: flex; align-items: center; gap: 8px; margin: 4px 4px 0; font-size: 0.75rem; color: var(--sc-ink-2); }
+.gw-sc-legend + .gw-sc-legend { margin-top: 2px; }
 .gw-sc-found { display: block; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 0.75rem; color: var(--sc-ink-2); pointer-events: none; background: #ffffff; padding-left: 4px; }
 .gw-sc-d-filter { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--s-bg, #f2f4f6); font-size: 0.8125rem; color: var(--sc-ink-2); }
 .gw-sc-retry { padding: 0 4px; vertical-align: baseline; color: var(--sc-accent-text); }
