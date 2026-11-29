@@ -52,6 +52,10 @@
   gap: 8px;
   margin-bottom: 12px;
 }
+/* 제목 '일정'을 달 이동 줄 맨 앞에, [일정 만들기]는 맨 끝(11-30 부장님) — 휴대폰은 아래 media 에서 제목·만들기 첫 줄 */
+.gw-sc-bar .gw-sc-h1 { margin: 0 10px 0 0; }
+.gw-sc-br { display: none; }
+.gw-sc-bar > .gw-sc-create { margin-left: 4px; }
 .gw-sc-arrows { display: flex; gap: 2px; }
 .gw-sc-icon {
   width: 32px;
@@ -320,7 +324,7 @@
   padding: 0 7px;
   border: 0;
   border-radius: 6px;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;      /* 13px(11-30 부장님 'PC 에서 작아 침침') — 휴대폰 달 보기는 아래 media 에서 11.5px */
   line-height: calc(var(--sc-lh) - 2px);
   height: calc(var(--sc-lh) - 2px);
   text-align: left;
@@ -331,7 +335,7 @@
   background: #e8eef7;
 }
 .gw-sc-ev b { font-weight: 700; }
-.gw-sc-ev i { font-size: 0.6875rem; opacity: 0.8; }
+.gw-sc-ev i { font-size: 0.75rem; opacity: 0.8; }
 .gw-sc-ev.field:hover { background: #dbe4f0; }
 .gw-sc-ev.mine { background: var(--sc-accent-soft); color: #7c2d12; }
 .gw-sc-ev.mine:hover { background: #ffe4d1; }
@@ -361,7 +365,7 @@
   border-radius: 6px;
   background: transparent;
   text-align: left;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   color: var(--sc-ink-2);
   height: 20px;
@@ -508,6 +512,9 @@
 @media (max-width: 767.98px) {
   .gw-page.gw-sc { --sc-lh: 19px; --sc-head: 26px; }
   .gw-sc-bar { gap: 6px; }
+  .gw-sc-bar .gw-sc-h1 { order: -3; flex: 1 1 auto; margin: 0; }
+  .gw-sc-bar > .gw-sc-create { order: -2; margin-left: 0; }
+  .gw-sc-br { display: block; order: -1; flex-basis: 100%; height: 0; }
   .gw-sc-title { font-size: 1.05rem; flex: 1; margin: 0; text-align: center; }
   .gw-sc-bar-end { margin-left: 0; width: 100%; }
   .gw-sc-find { flex: 1; }

@@ -363,6 +363,17 @@
 
   // 받은 시각·[새로 받기]는 달 제목 오른쪽에(11-29 부장님 — 달력 아래 줄은 화면을 내려야 보여서).
   //   자리(#scSync)는 여기서 만든다 — 템플릿을 고치면 재시작이 필요해서. 아래 줄(#scFoot)은 비워 둠
+  // 서버 재시작 전(옛 템플릿: 제목 줄 따로) — 제목·[일정 만들기]를 달 이동 줄로 옮겨 새 모양과 같게
+  (function mergeHead() {
+    var head = document.querySelector('#scPage > .gw-page-head'), bar = document.querySelector('#scPage .gw-sc-bar');
+    if (!head || !bar) return;
+    var h1 = head.querySelector('h1'), mk = $('scCreate');
+    if (h1) { h1.classList.add('gw-sc-h1'); bar.insertBefore(h1, bar.firstChild); }
+    var br = document.createElement('span'); br.className = 'gw-sc-br'; br.setAttribute('aria-hidden', 'true');
+    bar.insertBefore(br, h1 ? h1.nextSibling : bar.firstChild);
+    if (mk) bar.appendChild(mk);
+    head.remove();
+  })();
   function syncBox() {
     var box = $('scSync');
     if (!box) {
@@ -478,8 +489,9 @@
     return Math.max(112, Math.floor((avail - head) / weeks) - 1);     // 1 = 주 사이 줄
   }
   // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 넘치는 건 '+N개'(아래 20px 줄). 3줄 아래로는 안 줄임
-  var LANE_MAX = 24, WEEK_FIXED = 48;      // 날짜 줄 28 + '+N개' 줄 20(CSS 와 같게 — CSS 가 22 이던 때 6주 달이 넘쳐 스크롤됐음)
-  // 줄 수 = 막대 24px 로 몇 줄 들어가나 — 어느 달이든 같은 기준(11-30 부장님 '6주인 달은 구글처럼' — 예전엔 6주인 달 막대를
+  var LANE_MAX = 26, WEEK_FIXED = 48;      // 막대 기준 26px·글씨 13px(11-30 부장님 'PC 에서 칸이 작아 눈이 침침' — 제목 줄을 합쳐 늘어난 높이를 막대에)
+  //   WEEK_FIXED = 날짜 줄 28 + '+N개' 줄 20(CSS 와 같게 — CSS 가 22 이던 때 6주 달이 넘쳐 스크롤됐음)
+  // 줄 수 = 막대 26px 로 몇 줄 들어가나 — 어느 달이든 같은 기준(11-30 부장님 '6주인 달은 구글처럼' — 예전엔 6주인 달 막대를
   //   20px 로 얇게 해서 줄 수를 지켰음). 6주인 달은 하루에 보이는 줄이 줄고 나머지는 '+N개'.
   //   막대 높이 = 줄 수를 정한 뒤 남는 높이를 나눈 값 — 어느 달이든 '+N개' 아래가 비지 않게(11-30 부장님)
   function lanesFor(weeks) {
