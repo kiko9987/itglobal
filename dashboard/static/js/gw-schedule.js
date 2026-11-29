@@ -1299,12 +1299,14 @@
   window.addEventListener('resize', function () {
     clearTimeout(rz);
     rz = setTimeout(function () {      // 휴대폰 주소창이 숨고 나와도 resize — 줄 수가 바뀔 때만 다시 그림
-      if (data) renderWho();
-      if (!data || state.view !== 'month') return;
-      var m = $('scCal').querySelector('.gw-sc-month');
-      var weeks = $('scCal').querySelectorAll('.gw-sc-week').length;
-      if (!m || String(lanesFor(weeks)) !== m.style.getPropertyValue('--sc-lanes').trim()) renderMonth();
-      else m.setAttribute('style', monthStyle(weeks));                 // 줄 수는 같아도 높이는 창에 맞춤
+      if (!data) return;
+      if (state.view === 'month') {
+        var m = $('scCal').querySelector('.gw-sc-month');
+        var weeks = $('scCal').querySelectorAll('.gw-sc-week').length;
+        if (!m || String(lanesFor(weeks)) !== m.style.getPropertyValue('--sc-lanes').trim()) renderMonth();
+        else m.setAttribute('style', monthStyle(weeks));               // 줄 수는 같아도 높이는 창에 맞춤
+      }
+      renderWho();        // 달력 높이가 바뀐 뒤에 — 왼쪽 칸에 담당자·시공팀이 둘 다 들어가는지 다시 봄
     }, 150);
   });
 
