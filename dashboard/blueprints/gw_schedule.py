@@ -126,15 +126,57 @@ def api_links():
 @gw_schedule_bp.route('/api/schedule/links/by-event', methods=['GET'])
 @gw_page
 def api_link_by_event():
-    """일정 화면 — 이 일정이 어느 공사와 이어졌나(자동 일정이면 작업량 바꾸기)."""
+    """일정 화면 — 이 일정이 어느 공사와 이어졌나(자동 일정이면 작업량 바꾸기) + 그 공사 정보(11-30 부장님).
+    공사는 ① 자동 일정 연결 표 ② '확인할 공사'에서 직원이 이어 준 것 ③ 제목으로 확실히 찾은 것 순.
+    금액은 보내지 않는다(일정 화면은 시공팀·전 직원이 봄)."""
     from dashboard.services import auto_calendar as ac
     eid = (request.args.get('id') or '').strip()[:200]
     ln = ac.link_by_event(eid) if eid and ac.enabled() else None
-    if not ln or ln['state'] != 'live':
-        return jsonify({'success': True, 'link': None})
-    # 작업량 — 연결 표에 고른 값이 없으면(손 일정 등) 제목에 적힌 숫자를 보여 준다
-    wl = ac.wl_norm(ln['workload']) or ac.parse_workload(ln['written_title'])
-    return jsonify({'success': True, 'link': {'code': ln['code'], 'origin': ln['origin'], 'workload': wl}})
+    if ln and ln['state'] != 'live':
+        ln = None
+    link = None
+    if ln:
+        # 작업량 — 연결 표에 고른 값이 없으면(손 일정 등) 제목에 적힌 숫자를 보여 준다
+        wl = ac.wl_norm(ln['workload']) or ac.parse_workload(ln['written_title'])
+        link = {'code': ln['code'], 'origin': ln['origin'], 'workload': wl}
+    projects = []
+    try:
+        projects = _event_projects(eid, link)
+    except Exception as e:
+        logger.warning(f'[일정] 일정 → 공사 찾기 실패: {type(e).__name__}: {e}')
+    return jsonify({'success': True, 'link': link, 'projects': projects})
+
+
+def _event_projects(eid: str, link) -> list:
+    from dashboard.services import project_checks as pc
+    from dashboard.services.project_service import get_project_records
+    records = get_project_records(stale_ok=True) or []
+    found = []
+    if link:
+        found.append((link['code'], 'auto' if link['origin'] == 'auto' else 'manual'))
+    a = request.args
+    ev = {'id': eid, 'title': (a.get('title') or '')[:300], 'start': (a.get('start') or '')[:10],
+          'end': (a.get('end') or '')[:10], 'owner': (a.get('owner') or '')[:5]}
+    if ev['title'] and ev['start']:
+        for code, why in pc.projects_for_event(ev, records):
+            if all(code != c for c, _ in found):
+                found.append((code, 'staff' if '직원 연결' in why else 'match'))
+    by = {str(r.get('프로젝트 코드') or ''): r for r in records}
+    try:
+        names = sc.owner_names()
+    except Exception:
+        names = {}
+    out = []
+    for code, how in found[:3]:
+        r = by.get(code)
+        if not r:
+            continue
+        g = lambda k: '' if str(r.get(k) or '').strip() in ('', '-') else str(r.get(k)).strip()
+        ini = code.split('-')[-1] if '-' in code else ''
+        out.append({'code': code, 'how': how, 'client': g('거래처명') or g('사업자명'), 'addr': g('현장 주소'),
+                    'what': g('공사 내용'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10], 'crew': g('시공자'),
+                    'manager': names.get(ini, '') or g('담당자'), 'cancel': '취소' in g('수금 관련 특이사항')})
+    return out
 
 
 @gw_schedule_bp.route('/api/schedule/links/workload', methods=['POST'])

@@ -817,17 +817,36 @@
         return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + v + '</option>';
       }).join('') + '</select>';
   }
+  // 일정 → 공사 정보(11-30 부장님) — 자동 일정 연결·직원이 이어 준 것·제목으로 확실히 찾은 공사. 금액은 안 보임
+  var HOW = { auto: '자동으로 만든 일정', manual: '이어받은 일정', staff: '직원이 이어 준 공사', match: '일정 제목으로 찾은 공사' };
+  function projCard(p) {
+    var row = function (k, v) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + '</span></div>' : ''; };
+    var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
+    return '<div class="gw-sc-proj">' +
+      '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +
+      '<a href="/projects?search=' + encodeURIComponent(p.code) + '&fresh=1">' + esc(p.code) + '</a>' +
+      (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
+      '<span class="gw-sc-link-tag">' + esc(HOW[p.how] || '') + '</span></div>' +
+      row('거래처', p.client) + row('현장', p.addr) + row('내용', p.what) + row('기간', span) +
+      row('시공팀', p.crew) + row('담당', p.manager) + '</div>';
+  }
   function loadLink(e, canWrite) {
-    fetch('/api/schedule/links/by-event?id=' + encodeURIComponent(e.id), { credentials: 'same-origin' })
+    var q = '?id=' + encodeURIComponent(e.id) + '&title=' + encodeURIComponent(e.title || '') +
+      '&start=' + encodeURIComponent(e.start || '') + '&end=' + encodeURIComponent(e.end || '') + '&owner=' + encodeURIComponent(e.owner || '');
+    fetch('/api/schedule/links/by-event' + q, { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
       .then(function (j) {
         var box = $('scLinkBox');
-        if (!box || curEv !== e || !j || !j.link) return;
+        if (!box || curEv !== e || !j) return;
+        var projs = j.projects || [];
+        if (!j.link && !projs.length) return;
         var ln = j.link;
-        var h = '<div class="gw-sc-link"><div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +
+        var h = '<div class="gw-sc-link">';
+        if (projs.length) h += projs.map(projCard).join('');
+        else h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +      // 재시작 전 서버(공사 정보 없음)
           '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' +
           '<span class="gw-sc-link-tag">' + (ln.origin === 'auto' ? '자동으로 만든 일정' : '직접 올린 일정') + '</span></div>';
-        if (canWrite) {
+        if (ln && canWrite) {
           h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +
             '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scWlLabel">' + WL.map(function (w) {
               return '<button type="button" class="gw-seg-btn" data-wl="' + w[0] + '" aria-pressed="' + (ln.workload === w[0]) + '">' + w[1] + '</button>';

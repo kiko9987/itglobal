@@ -389,6 +389,19 @@ def test_lead_items_skip_when_leads_unreadable(db):
     assert pc.open_items([rec])['items'] == []                                           # 리드 0건 = 못 읽음 → 묻지 않음
 
 
+def test_projects_for_event_finds_sure_project_only(monkeypatch):
+    monkeypatch.setattr(pc, '_marks', lambda: {})
+    recs = [{'프로젝트 코드': 'G4311-TH', '현장 주소': '경기 용인시 기흥구 시험로 1 A53호', '공사 내용': '급기 덕트 설치',
+             '시공자': '우성덕트', '공사 시작': '2026-12-03', '공사 종료': '2026-12-14', '거래처명': '시험상사'},
+            {'프로젝트 코드': 'G4312-MJ', '현장 주소': '경기 의정부시 시험로 2', '공사 내용': '삼성 스탠드 2대 설치',
+             '시공자': '이경택', '공사 시작': '2026-11-29', '공사 종료': ''}]
+    got = pc.projects_for_event({'id': 'x', 'title': 'TH 우성덕트 용인 A53,A54호 급기 설치', 'start': '2026-12-03',
+                                 'end': '2026-12-14', 'owner': 'TH'}, recs)
+    assert [c for c, _ in got] == ['G4311-TH']
+    assert pc.projects_for_event({'id': 'y', 'title': '고척동 모델하우스 결재일', 'start': '2026-12-03', 'owner': 'YG'}, recs) == []
+    assert pc.projects_for_event({'id': 'z', 'title': 'x', 'start': ''}, recs) == []
+
+
 def test_py_one_apart_is_same_machine():
     # 30평·31평 — 제조사마다 표기만 조금 다른 같은 기계(11-30 부장님)
     assert pc.compare_est({'brand': set(), 'py': {'30'}, 'units': None}, {'brand': set(), 'py': {'31'}, 'units': None}) == []

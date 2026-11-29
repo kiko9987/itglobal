@@ -1007,6 +1007,29 @@ def _live_lead_items(records: List[dict]) -> List[dict]:
         return []
 
 
+# ── 일정 화면: 일정 하나 → 공사(11-30 부장님 '일정을 누르면 프로젝트 정보') ─────────────
+def projects_for_event(ev: dict, records: Optional[List[dict]] = None) -> List[Tuple[str, List[str]]]:
+    """일정 하나 → [(공사 코드, 근거)] — 확인할 공사와 같은 짝짓기(직원이 이어 준 것 먼저, 그다음 확실한 것만).
+    일정 날짜를 기준으로 그 앞뒤 공사만 본다. 애매하면 빈 목록(틀린 공사를 보여 주지 않음)."""
+    try:
+        d = date.fromisoformat(str(ev.get('start') or '')[:10])
+    except ValueError:
+        return []
+    if records is None:
+        from dashboard.services.project_service import get_project_records
+        records = get_project_records(stale_ok=True)
+    projects = window_projects(records or [], d)
+    if not projects:
+        return []
+    e = {'id': ev.get('id') or '', 'title': ev.get('title') or '', 'start': d.isoformat(),
+         'end': str(ev.get('end') or ev.get('start'))[:10], 'owner': ev.get('owner') or ''}
+    links = {k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')}
+    by_code, _ = match_events(projects, [e], links)
+    out = [(c, list(evs[0].get('why') or [])) for c, evs in by_code.items() if evs]
+    out.sort(key=lambda x: ('직원 연결' not in x[1], x[0]))
+    return out[:3]
+
+
 # ── 한 번 돌리기 ────────────────────────────────────────────────────
 def _marks() -> Dict[str, dict]:
     with _conn() as conn:

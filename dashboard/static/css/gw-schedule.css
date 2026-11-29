@@ -474,6 +474,13 @@
 .gw-sc-link-k { color: var(--sc-ink-3); font-size: 0.8125rem; min-width: 44px; }
 .gw-sc-link-row a { font-weight: 700; }
 .gw-sc-link-tag { font-size: 0.75rem; color: var(--sc-ink-3); }
+.gw-sc-link-tag.warn { color: #b91c1c; font-weight: 600; }
+.gw-sc-link-v { flex: 1; min-width: 0; color: var(--sc-ink); overflow-wrap: anywhere; }
+.gw-sc-link-row:has(.gw-sc-link-v) { align-items: flex-start; flex-wrap: nowrap; }
+.gw-sc-proj { display: grid; gap: 6px; }
+.gw-sc-proj + .gw-sc-proj { border-top: 1px solid var(--sc-line); padding-top: 8px; }
+/* 시공팀 칸 [모두 선택/해제] — 담당자 칸처럼 칸 오른쪽 위에(위치 기준이 없어 왼쪽 칸 맨 위로 떠 있었음, 11-30) */
+#scCrewBox { position: relative; }
 .gw-sc-wl .gw-seg-btn { min-height: 36px; }
 .gw-sc-d-hol { margin: 0 0 8px; color: #b91c1c; font-weight: 600; }
 .gw-sc-d-sec { margin: 16px 0 8px; font-size: 0.875rem; font-weight: 700; color: var(--sc-ink); }
