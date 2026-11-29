@@ -486,8 +486,9 @@
     if (isPhone()) return 3;
     return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - WEEK_FIXED) / minLane(weeks))));
   }
+  // 줄 수를 정한 뒤 남는 높이는 막대에 나눠 칸을 꽉 채움(11-30 부장님 — QHD 12월 '+1개' 아래가 비었음). 24px 를 넘어도 28px 까지
   function laneHeight(weeks) {
-    return Math.max(minLane(weeks), Math.min(LANE_MAX, Math.floor((weekHeight(weeks) - WEEK_FIXED) / lanesFor(weeks))));
+    return Math.max(minLane(weeks), Math.min(28, Math.floor((weekHeight(weeks) - WEEK_FIXED) / lanesFor(weeks))));
   }
   function monthStyle(weeks) {
     if (isPhone()) return '--sc-lanes:3';
