@@ -440,6 +440,15 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
 
 
+def test_active_staff_drops_people_who_left(monkeypatch):
+    from dashboard.services import hr
+    monkeypatch.setattr(hr, 'list_people', lambda: [{'name': '박용구'}, {'name': '권태훈'}])
+    out = sc.active_staff({'YG': '박용구', 'TH': '권태훈', 'SH': '퇴사한사람'})
+    assert [s['code'] for s in out] == ['TH', 'YG']                       # 이름 가나다순, 퇴사자 빠짐
+    monkeypatch.setattr(hr, 'list_people', lambda: (_ for _ in ()).throw(RuntimeError('db')))
+    assert len(sc.active_staff({'YG': '박용구', 'SH': '퇴사한사람'})) == 2   # 인사카드 못 읽으면 전체
+
+
 def test_with_crews_counts_our_team_and_leaders():
     evs = [{'title': 'JW 아이티(2) 강남 설치'}, {'title': 'MJ 노성현(0.5) : 안산 스탠드'},
            {'title': 'SH 아이티 태현+노성현 광명 마무리'}, {'title': 'MW 남진열(0.3) 광주'},

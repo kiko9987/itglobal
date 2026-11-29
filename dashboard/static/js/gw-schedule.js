@@ -1078,14 +1078,21 @@
     if (m) return tidy(t.slice(0, m.index) + (v ? '(' + (m[1] || '').trim() + num + il(m[0]) + ')' : '') + t.slice(m.index + m[0].length));
     m = WLB.exec(t);
     if (m) return tidy(t.slice(0, m.index + m[1].length) + (v ? num + il(m[2]) : '') + t.slice(m.index + m[0].length));
+    var c = v ? crewRe().exec(t) : null;      // 작업량이 없던 제목 — 시공팀 바로 뒤(서버 _crew_re 와 같게), 없으면 끝
+    if (c) return tidy(t.slice(0, c.index + c[0].length) + '(' + num + ')' + t.slice(c.index + c[0].length));
     return v ? tidy(t + ' (' + num + ')') : t;
+  }
+  function crewRe() {
+    var names = ((data && data.crew_names) || ['아이티']).slice().sort(function (a, b) { return b.length - a.length; });
+    var esc2 = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+    return new RegExp('(?:' + names.map(esc2).join('|') + ')\\d*(?=[\\s(:+,/]|$)(?:\\([^()]*\\))*');
   }
   function formWl(cur) {
     return '<div class="gw-sc-f"><span class="form-label d-block" id="scfWlLabel">작업량 <span class="gw-sc-opt">선택</span></span>' +
       '<div class="gw-sc-fwl"><div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scfWlLabel">' + WL.map(function (w) {
         return '<button type="button" class="gw-seg-btn" data-fwl="' + w[0] + '" aria-pressed="' + (cur === w[0]) + '">' + w[1] + '</button>';
       }).join('') + '</div>' + wlOther(cur).replace('data-wl-other', 'data-fwl-other') + '</div>' +
-      '<p class="gw-sc-f-help">제목 끝에 (0.5)처럼 붙어요. 하루는 (1일)이에요.</p></div>';
+      '<p class="gw-sc-f-help">제목의 시공팀 바로 뒤에 (0.5)처럼 붙어요. 하루는 (1일)이에요.</p></div>';
   }
   function setFormWl(v) {
     if (!form) return;

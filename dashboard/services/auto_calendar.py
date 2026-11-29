@@ -201,8 +201,18 @@ def with_workload(title: str, workload: str) -> str:
         if m:
             out = t[:m.start()] + (_wl_num(v) + il(m) if v else '') + t[m.end():]
         else:
-            out = f'{t} {wl_label(v)}' if v else t
+            c = _crew_re().search(t) if v else None
+            # 작업량이 없던 제목 — 직원들이 쓰는 모양대로 시공팀 바로 뒤('노성현(0.5)', '아이티(2)(태현+상흔)(1일)'),
+            #   시공팀이 없는 제목(메모 등)만 끝에(11-30 부장님 '원래 끝에 안 붙지 않았어?')
+            out = (t[:c.end()] + wl_label(v) + t[c.end():]) if c else (f'{t} {wl_label(v)}' if v else t)
     return re.sub(r'\s+', ' ', out).strip()
+
+
+def _crew_re():
+    """제목 속 시공팀 자리 — '아이티'·협력 팀장 이름(+숫자) 뒤 바로 붙은 괄호들까지('아이티1(종연)', '아이티(2)(태현+상흔)')."""
+    from dashboard.services.project_checks import OUTSIDE_CREW
+    names = sorted(['아이티'] + list(OUTSIDE_CREW), key=len, reverse=True)
+    return re.compile('(?:' + '|'.join(map(re.escape, names)) + r')\d*(?=[\s(:+,/]|$)(?:\([^()]*\))*')
 
 
 def span_of(rec: dict) -> Optional[Tuple[str, str]]:

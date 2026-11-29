@@ -112,7 +112,7 @@ def test_title_parts():
 def test_workload_swaps_only_its_part():
     assert ac.with_workload('MW 이경택 (1일) 용인 천장형', 'half') == 'MW 이경택 (0.5) 용인 천장형'
     assert ac.with_workload('MW 이경택 (0.5) 용인 천장형', '') == 'MW 이경택 용인 천장형'
-    assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택 용인 천장형 (1일)'
+    assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택(1일) 용인 천장형'
 
 
 def test_staff_link_and_unlink(monkeypatch):
@@ -168,9 +168,13 @@ def test_workload_values_and_title_forms():
     assert ac.with_workload('SH 아이티 2 (준연+정일) 0.4일 : 용산', '0.6') == 'SH 아이티 2 (준연+정일) 0.6일 : 용산'
     assert ac.with_workload('HS 아이티(0.5일) 하남 천1', 'day') == 'HS 아이티(1일) 하남 천1'
     assert ac.with_workload('YM 아이티2 0.3 (종연+승우) 효도로', '') == 'YM 아이티2 (종연+승우) 효도로'
-    # 인원 (2)·범위 0.5~6 은 작업량이 아님 → 끝에 붙임
-    assert ac.with_workload('JW 아이티(2) 영등포 앵글', '0.5') == 'JW 아이티(2) 영등포 앵글 (0.5)'
-    assert ac.with_workload('노성현 (0.5~6): 여의도 이동설치', '0.3') == '노성현 (0.5~6): 여의도 이동설치 (0.3)'
+    # 인원 (2)·범위 0.5~6 은 작업량이 아님 → 작업량이 없던 제목은 시공팀 바로 뒤에(11-30 부장님), 시공팀이 없으면 끝에
+    assert ac.with_workload('JW 아이티(2) 영등포 앵글', '0.5') == 'JW 아이티(2)(0.5) 영등포 앵글'
+    assert ac.with_workload('노성현 (0.5~6): 여의도 이동설치', '0.3') == '노성현(0.3) (0.5~6): 여의도 이동설치'
+    assert ac.with_workload('TH 아이티(2)(종연+준연) 영등포', 'day') == 'TH 아이티(2)(종연+준연)(1일) 영등포'
+    assert ac.with_workload('TH 우성덕트 용인 급기', '0.7') == 'TH 우성덕트(0.7) 용인 급기'
+    assert ac.with_workload('YG 아이티글로벌 결재일', '0.5') == 'YG 아이티글로벌 결재일 (0.5)'     # 회사 이름은 시공팀 아님
+    assert ac.with_workload('고척동 모델하우스 결재일', '0.5') == '고척동 모델하우스 결재일 (0.5)'
     assert ac.parse_workload('SH 남진열 (오후 0.2) 마곡') == '0.2'
     assert ac.parse_workload('아이티 2 0.7일(학현+준연) 용인') == '0.7'
     assert ac.parse_workload('SJ 아이티(2)(태현+상흔)(1일) 가산') == 'day'

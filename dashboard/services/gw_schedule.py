@@ -122,6 +122,27 @@ def team_codes(names: Dict[str, str]) -> List[str]:
     return out
 
 
+def crew_names() -> List[str]:
+    try:
+        from dashboard.services.project_checks import OUTSIDE_CREW
+        return ['아이티'] + list(OUTSIDE_CREW)
+    except Exception:
+        return ['아이티']
+
+
+def active_staff(names: Dict[str, str]) -> List[dict]:
+    """일정 만들기 '담당' 고르기 — 재직·휴직자 중 이니셜이 있는 사람만(퇴사자 빼기, 11-30 부장님). 부서는 가리지 않음.
+    인사카드를 못 읽으면 이니셜 표 전체(고를 수 없는 것보다 낫다). 퇴사자가 맡은 옛 일정을 고칠 땐 화면이 그 이니셜을 그대로 둔다."""
+    try:
+        from dashboard.services import hr
+        alive = {(p.get('name') or '').strip() for p in hr.list_people()} or None   # 퇴사자 빠짐(비어 있으면 전체)
+    except Exception as e:
+        logger.warning(f'[일정] 인사카드 읽기 실패 — 담당 고르기에 이니셜 표 전체: {e}')
+        alive = None
+    return [{'code': c, 'name': n} for c, n in sorted(names.items(), key=lambda kv: kv[1])
+            if alive is None or n in alive]
+
+
 def my_initial(name: str, names: Optional[Dict[str, str]] = None) -> str:
     """로그인한 사람의 이니셜(없으면 '')."""
     name = (name or '').strip()
@@ -515,7 +536,8 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'events': events, 'crews': crews,
         'leave': leave, 'holidays': hol, 'sat_off': sat,
         'owners': owners, 'me': me, 'admin': bool(admin),
-        'staff': [{'code': c, 'name': n} for c, n in sorted(names.items(), key=lambda kv: kv[1])],
+        'staff': active_staff(names),
+        'crew_names': crew_names(),                       # 작업량을 시공팀 뒤에 붙일 때 쓰는 이름(화면 미리 보기)
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
         'missing': g.get('missing', []),
         'notes': [x for x in (e1, e2, e3) if x],
