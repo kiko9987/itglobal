@@ -271,3 +271,21 @@ def test_leave_kind_shown_but_health_kept_private(env):
     got = [t for _, t in _titles(env)]
     assert got == ['🌴 [영업가] 연차', '🌴 [영업가] 배우자 출산 휴가', '🌴 [영업가] 경조사 휴가', '🌴 [영업가] 군소집훈련',
                    '🌴 [영업가] 보상 휴가'] + ['🌴 [영업가] 휴가'] * 5
+
+
+def test_leave_across_window_start_is_kept(env):
+    """11-29 점검 — 맞추는 범위 시작일(오늘-90일)이 START 를 지나 매일 밀려도, 그날에 걸친 여러 날 휴가를 지우지 않는다."""
+    _leave('영업가', lv.EVENT, '2026-12-01', '2026-12-10')
+    _leave('영업나', lv.ANNUAL, '2026-11-27', '2026-11-27')          # 범위 앞에서 이미 끝난 일정
+    lc.sync(TODAY, svc=env)
+    later = date(2027, 3, 5)                                           # 범위 시작 = 2026-12-05
+    assert lc._window(later)[0] == date(2026, 12, 5)
+    env.ev.calls.clear()
+    r = lc.sync(later, svc=env)
+    assert r['removed'] == 0 and not r['errors']
+    assert ('2026-12-01', '🌴 [영업가] 경조사 휴가') in _titles(env)
+    assert ('2026-11-27', '🌴 [영업나] 연차') in _titles(env)
+    # 범위에 걸친 휴가를 취소하면 그때는 지운다
+    with lv._conn() as conn:
+        conn.execute('UPDATE leave_requests SET status=? WHERE name=?', (lv.CANCELLED, '영업가'))
+    assert lc.sync(later, svc=env)['removed'] == 1

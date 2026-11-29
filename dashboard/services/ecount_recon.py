@@ -168,6 +168,12 @@ def load_read(path: Path) -> dict:
         raise ValueError(f"이카운트 읽기 실패: {data.get('error') or '사유 없음'}")
     if not data.get('sales') or not data.get('buy'):
         raise ValueError('매출·매입 중 한쪽을 읽지 않은 결과예요.')
+    # 지난 구간(마지막 구간 빼고)이 비면 읽기 이상 — 그대로 맞추면 그 구간 공사들이 '같아져 맞음'으로 자동 완료(11-29 점검)
+    for side, label in (('sales', '매출'), ('buy', '매입')):
+        parts = data[side].get('chunks') or []
+        empty = [f"{c.get('from')}~{c.get('to')}" for c in parts[:-1] if not c.get('rows')]
+        if empty:
+            raise ValueError(f"{label} 전표 구간 {', '.join(empty)} 이 비어 있어요(읽기 이상).")
     return data
 
 
@@ -524,10 +530,17 @@ def eco_mismatch() -> Dict[str, List[int]]:
     r = last_run(ok_only=True)
     if not r or not r.get('finished_at'):
         return {}
-    try:   # 이틀 넘은 결과는 쓰지 않음(대조가 멈췄으면 경고도 낡음)
-        if datetime.utcnow() - datetime.strptime(str(r['finished_at'])[:19], '%Y-%m-%d %H:%M:%S') > timedelta(hours=36):
-            return {}
+    try:   # 낡은 결과는 쓰지 않음(대조가 멈췄으면 경고도 낡음)
+        done = datetime.strptime(str(r['finished_at'])[:19], '%Y-%m-%d %H:%M:%S')
     except ValueError:
+        return {}
+    # 36시간으로 끊으면 토요일 00:10 대조 뒤 월요일이 늘 넘어 경고가 통째로 꺼졌음(11-29 점검) — 대조는 화~토 00:10(영업일 밤)
+    # 이라 '직전 영업일 이후에 돈 것'이면 씀. 연휴가 길어도 5일 넘은 결과는 버림
+    now = datetime.utcnow()
+    if now - done > timedelta(days=5):
+        return {}
+    today_kst = (now + timedelta(hours=9)).date()
+    if (done + timedelta(hours=9)).date() < prev_business_day(today_kst):
         return {}
     return r.get('eco_mismatch') or {}
 
@@ -706,7 +719,7 @@ def _dm_line(r: dict) -> str:
     return f"• `{r['code']}` {what}"
 
 
-def build_dm(run: Optional[dict], upload: Dict[str, int], sales_open: List[dict], buy_open: List[dict]) -> Tuple[str, List[dict]]:
+def build_dm(run: Optional[dict], upload: Optional[Dict[str, int]], sales_open: List[dict], buy_open: List[dict]) -> Tuple[str, List[dict]]:
     """(알림 글, 블록). upload = {'projects': ①, 'sales': ②}.
 
     고칠 것 = ①·② 건수 + ③ 매출·매입(이카운트를 고칠 것) 처리 전. 시트 원가 확인(원가 빈칸·원가 다름)은 SB 할 일이
@@ -719,20 +732,28 @@ def build_dm(run: Optional[dict], upload: Dict[str, int], sales_open: List[dict]
         return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': f':warning: {text}\n<{link}|이카운트 업로드 열기>'}}]
     summ = run.get('summary') or {}
     resolved = len((summ.get('sales') or {}).get('resolved') or []) + len((summ.get('buy') or {}).get('resolved') or [])
-    total = upload.get('projects', 0) + upload.get('sales', 0) + len(sales_open) + len(buy_open)
+    up = upload or {}
+    total = up.get('projects', 0) + up.get('sales', 0) + len(sales_open) + len(buy_open)
     head = (f":ledger: *이카운트 대조 · {summ['upto']}까지 기준*" if summ.get('upto')
             else f":ledger: *이카운트 대조 · {summ.get('md', '')} 자정 기준*")
     tail = []
     if resolved:
         tail.append(f'어제 알려 드린 것 중 {resolved}건은 이카운트와 공사 현황이 같아져 완료로 바꿨어요.')
     tail.append(f'<{link}|이카운트 업로드 열기>')
+    if upload is None:             # ①·② 건수를 못 읽음 — 0건으로 보고 '모두 맞아요'를 보내면 안 됨(11-29 점검)
+        lines = [head, '① 프로젝트 등록·② 매출전표 건수를 읽지 못했어요. 이카운트 업로드 화면에서 직접 확인해 주세요.']
+        if sales_open or buy_open:
+            lines.append(f'③ 이카운트 대조는 매출 {len(sales_open)}건 · 매입 {len(buy_open)}건이 남아 있어요.')
+        text = '\n'.join(lines[1:])
+        return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': ':warning: ' + '\n'.join(lines)}},
+                      {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]}]
     if not total:
         text = '수정할 것 없음 — 이카운트·공사 현황·장부가 모두 맞아요.'
         return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': f'{head}\n{text}'}},
                       {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]}]
     lines = [head, f'고칠 것이 {total}건 있어요.']
-    if upload.get('projects') or upload.get('sales'):
-        lines.append(f"• 이카운트 업로드 — ① 프로젝트 등록 {upload.get('projects', 0)}건 · ② 매출전표 {upload.get('sales', 0)}건")
+    if up.get('projects') or up.get('sales'):
+        lines.append(f"• 이카운트 업로드 — ① 프로젝트 등록 {up.get('projects', 0)}건 · ② 매출전표 {up.get('sales', 0)}건")
     blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': '\n'.join(lines)}}]
     for label, rows in (('매출', sales_open), ('매입', buy_open)):
         if not rows:
@@ -751,7 +772,9 @@ def build_dm(run: Optional[dict], upload: Dict[str, int], sales_open: List[dict]
 def upload_counts() -> Dict[str, int]:
     """① 프로젝트 등록·② 매출전표 건수 — 화면과 같은 기준(오늘 확정·변경분은 내일로)."""
     from dashboard.services import ecount_sales as es
-    items = es.collect_items(force_refresh=True) or []
+    items = es.collect_items(force_refresh=True)
+    if items is None:              # 장부 기준선 부족·공사 현황 못 읽음 — 빈 목록(0건)으로 보면 안 됨
+        raise ValueError('①·② 목록을 만들지 못했어요(장부 기준선 또는 공사 현황 읽기).')
     shown, _later = es.split_today(items)
     rows = es.upload_rows(shown)
     return {'projects': len(rows['projects']), 'sales': len(rows['sales'])}
@@ -819,8 +842,9 @@ def send_morning_dm(today: Optional[date] = None) -> dict:
         try:
             upload = upload_counts()
         except Exception as exc:
-            logger.warning(f'[ECOUNT_RECON] ①·② 건수 읽기 실패(DM 은 보냄): {exc}')
-            upload = {}
+            logger.error(f'[ECOUNT_RECON] ①·② 건수 읽기 실패 — DM 은 건수 못 읽음으로 보냄: {exc}',
+                         extra={'force_alert': True})
+            upload = None
     else:
         sales_open, buy_open, upload = [], [], {}
         logger.error('[ECOUNT_RECON] 오늘 자정 이카운트 대조 결과가 없어 SB 에게 쉬는 안내만 보냄', extra={'force_alert': True})

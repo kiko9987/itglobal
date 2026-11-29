@@ -403,3 +403,53 @@ def test_reader_task_start_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(er.subprocess, 'run', lambda cmd, **kw: _Proc(1, '오류: 작업 없음'.encode('cp949')))
     path, err = er._run_reader_task('ITG_ecount_read', 60)
     assert path is None and '실행하지 못함(코드 1)' in err
+
+
+# ── 11-29 조용한 실패 점검 ─────────────────────────────────────────────
+
+def test_dm_never_says_all_clear_when_upload_counts_unknown():
+    """①·② 건수를 못 읽으면(None) '모두 맞아요'가 아니라 '건수를 못 읽었어요'."""
+    ok = {'status': 'ok', 'summary': {'md': '11/29', 'sales': {}, 'buy': {}}}
+    text, blocks = er.build_dm(ok, None, [], [])
+    assert '모두 맞아요' not in text and '건수를 읽지 못했어요' in text
+    text, _ = er.build_dm(ok, None, [{'code': 'G1', 'side': 'sales'}], [])
+    assert '매출 1건' in text
+
+
+def test_upload_counts_raises_when_list_cannot_be_built(monkeypatch):
+    monkeypatch.setattr(es, 'collect_items', lambda force_refresh=True: None)
+    with pytest.raises(ValueError):
+        er.upload_counts()
+
+
+def test_eco_mismatch_still_used_on_monday_after_saturday_run(monkeypatch):
+    """토요일 00:10(금요일 밤) 대조 결과 — 36시간을 넘는 월요일에도 '이카운트에 이미 있음' 경고를 씀."""
+    from datetime import datetime as real
+    monkeypatch.setattr(er, '_is_bd', lambda d: d.weekday() < 5)
+    mism = {'G1': [100, 10]}
+    monkeypatch.setattr(er, 'last_run', lambda ok_only=False: {'finished_at': '2026-11-27 15:40:00', 'eco_mismatch': mism})
+
+    def at(kst):
+        class F(real):
+            @classmethod
+            def utcnow(cls):
+                return kst - __import__('datetime').timedelta(hours=9)
+        monkeypatch.setattr(er, 'datetime', F)
+    at(real(2026, 11, 30, 17, 0))           # 월요일 오후
+    assert er.eco_mismatch() == mism
+    at(real(2026, 12, 1, 10, 0))            # 화요일인데 월요일 밤 대조가 없음 → 낡음
+    assert er.eco_mismatch() == {}
+
+
+def test_load_read_rejects_empty_past_chunk(tmp_path):
+    p = tmp_path / 'read.json'
+    chunks = [{'from': '2025-01-01', 'to': '2025-03-31', 'rows': 120}, {'from': '2025-04-01', 'to': '2025-06-30', 'rows': 0},
+              {'from': '2026-10-01', 'to': '2026-12-31', 'rows': 0}]
+    p.write_text(json.dumps({'ok': True, 'sales': {'rows': [], 'chunks': chunks},
+                             'buy': {'rows': [], 'chunks': chunks[:1] + chunks[2:]}}), encoding='utf-8')
+    with pytest.raises(ValueError, match='2025-04-01~2025-06-30'):
+        er.load_read(p)
+    # 마지막 구간(이번 분기)만 비는 건 정상
+    p.write_text(json.dumps({'ok': True, 'sales': {'rows': [], 'chunks': chunks[:1] + chunks[2:]},
+                             'buy': {'rows': [], 'chunks': chunks[:1] + chunks[2:]}}), encoding='utf-8')
+    assert er.load_read(p)['ok']

@@ -32,6 +32,7 @@
     return fetch(url, init).then(function (r) {
       var isJson = (r.headers.get('content-type') || '').indexOf('application/json') !== -1;
       if (r.status === 401 || r.redirected || (r.ok && !isJson)) throw new Error(SESSION_ENDED);
+      if (r.status === 413) throw new Error('파일이 너무 커요. 한 파일 15MB까지 올릴 수 있어요.');
       return (isJson ? r.json() : Promise.reject()).catch(function () { return null; }).then(function (j) {
         if (!j || !r.ok || j.success === false) {
           throw new Error((j && j.message) || (method === 'GET'
@@ -486,12 +487,18 @@
           }, Promise.resolve());
         })
         .then(function () {
-          var files = newFiles.filter(Boolean);
-          if (!files.length) return null;
-          var fd = new FormData();
-          files.forEach(function (x) { fd.append('file', x, x.name); });
-          return api('/api/notices/' + id + '/files', { method: 'POST', form: fd })
-            .catch(function (x) { notes.push('첨부를 올리지 못했어요: ' + x.message); });
+          // 한 파일씩 올림 — 한 번에 보내면 합계가 서버 요청 한도를 넘어 큰 파일 몇 개면 늘 실패했음(11-29 점검)
+          var files = newFiles.filter(Boolean), failed = [];
+          return files.reduce(function (p, x) {
+            return p.then(function () {
+              var fd = new FormData();
+              fd.append('file', x, x.name);
+              return api('/api/notices/' + id + '/files', { method: 'POST', form: fd })
+                .catch(function (e) { failed.push(x.name + '(' + e.message + ')'); });
+            });
+          }, Promise.resolve()).then(function () {
+            if (failed.length) notes.push('첨부 ' + failed.length + '개를 올리지 못했어요: ' + failed.join(', '));
+          });
         })
         .then(function () {
           if (!wantSlack) return null;

@@ -1026,16 +1026,24 @@ def _next_dm_mode(day: str) -> str:
     return DM_HELD
 
 
+def _auto_send_time(target: date) -> datetime:
+    """그날 일정의 자동 발송 시각 — 전 근무일(월~토) 16:30. 월요일 일정은 토요일 16:30(일요일엔 자동 발송이 없음)."""
+    d = target - timedelta(days=1)
+    while d.weekday() == 6:
+        d -= timedelta(days=1)
+    return datetime(d.year, d.month, d.day, *AUTO_SEND_AT)
+
+
 def _past_auto_send(day: str, now: Optional[datetime] = None) -> bool:
-    """그날 일정의 자동 발송(전 근무일 16:30)이 이미 지났나 — 지금이 그 날 전 근무일 16:30 뒤이거나 그날 당일·지난날."""
+    """그날 일정의 자동 발송(전 근무일 16:30)이 이미 지났나.
+    예전엔 '지금이 전날이고 16:30 뒤'만 봐서, 일요일 16:30 전에 월요일 일정을 확정하면 토요일 16:30 발송이 이미 지났는데도
+    'DM 대기'로 남아 아무도 못 받았음(11-29 조용한 실패 점검)."""
     now = now or datetime.now()
     try:
         target = date.fromisoformat(day)
     except (TypeError, ValueError):
         return False
-    if now.date() >= target:
-        return True
-    return va.next_workday(now.date()) == day and (now.hour, now.minute) >= AUTO_SEND_AT
+    return now >= _auto_send_time(target)
 
 
 def _course_codes(plan: Optional[Dict]) -> List[str]:

@@ -195,3 +195,29 @@ def test_sat_off_members_stay_sales_dept_only():
         assert leave.work_pattern('x') == leave.WORK_WEEKDAY     # 첫 부서(CEO) 기준 — 월~금
     with patch.object(leave, '_department', lambda name: '기술영업'):
         assert leave.work_pattern('x') == leave.WORK_SAT_SCHEDULE
+
+
+def test_file_route_accepts_file_over_app_request_limit(monkeypatch):
+    """11-29 점검 — 운영 요청 한도는 8MB 인데 첨부는 한 파일 15MB 까지라 큰 파일은 늘 413 이었음.
+    첨부 경로만 한 파일 한도 + 여유로 올린다(그보다 크면 여전히 413)."""
+    import inspect
+    import io
+    from flask import Flask
+    from werkzeug.exceptions import RequestEntityTooLarge
+    from dashboard.blueprints import gw_notices as bp
+    view = inspect.unwrap(bp.api_file_add)
+    app = Flask(__name__)
+    app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
+    got = []
+    monkeypatch.setattr(bp, '_admin', lambda: True)
+    monkeypatch.setattr(ns, 'add_file', lambda nid, name, data, admin: got.append(len(data)) or {'name': name})
+    big = b'x' * (12 * 1024 * 1024)
+    with app.test_request_context('/api/notices/1/files', method='POST',
+                                  data={'file': (io.BytesIO(big), 'a.pdf')}, content_type='multipart/form-data'):
+        resp = view(1)
+        assert resp.get_json()['success'] and got == [len(big)]
+    too_big = b'x' * (ns.FILE_MAX_BYTES + 2 * 1024 * 1024)
+    with app.test_request_context('/api/notices/1/files', method='POST',
+                                  data={'file': (io.BytesIO(too_big), 'b.pdf')}, content_type='multipart/form-data'):
+        with pytest.raises(RequestEntityTooLarge):
+            view(1)

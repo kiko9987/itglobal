@@ -435,7 +435,7 @@ def _create_on_drive(svc, folder: str, name: str, path: str) -> dict:
     from googleapiclient.http import MediaFileUpload
     media = MediaFileUpload(path, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     return svc.files().create(body={'name': name, 'parents': [folder]}, media_body=media, supportsAllDrives=True,
-                              fields='id, name, modifiedTime').execute()
+                              fields='id, name, modifiedTime').execute(num_retries=3)
 
 
 def new_month_copy_path(d: date) -> str:
@@ -474,10 +474,17 @@ def ensure_month_file(today: date, m: str, svc, folder: str, files: Dict[str, di
 
 
 # ── 매일 ─────────────────────────────────────────────────────────────
-def prev_business_day(today: date) -> date:
+CATCH_UP_MAX = 6          # 한 번에 따라잡는 빠진 영업일 수(그보다 오래 멈췄으면 사람이 봐야 함)
+
+
+def _is_business_day(d: date) -> bool:
     from dashboard.services import company_holidays as ch
+    return d.weekday() < 5 and not ch.is_holiday(d)
+
+
+def prev_business_day(today: date) -> date:
     d = today - timedelta(days=1)
-    while d.weekday() >= 5 or ch.is_holiday(d):
+    while not _is_business_day(d):
         d -= timedelta(days=1)
     return d
 
@@ -511,7 +518,7 @@ def _folder_id(svc) -> str:
     fid = (os.getenv('FUND_DAILY_FOLDER_ID') or '').strip()
     if fid:
         return fid
-    drives = svc.drives().list(pageSize=100).execute().get('drives', [])
+    drives = svc.drives().list(pageSize=100).execute(num_retries=3).get('drives', [])
     drive = next((d for d in drives if d.get('name') == DRIVE_NAME), None)
     if not drive:
         raise RuntimeError(f"서비스 계정이 공유 드라이브 '{DRIVE_NAME}' 를 못 봄")
@@ -520,7 +527,7 @@ def _folder_id(svc) -> str:
         q = (f"name = '{name}' and '{parent}' in parents and mimeType = 'application/vnd.google-apps.folder' "
              "and trashed = false")
         found = svc.files().list(q=q, fields='files(id)', corpora='drive', driveId=drive['id'], supportsAllDrives=True,
-                                 includeItemsFromAllDrives=True).execute().get('files', [])
+                                 includeItemsFromAllDrives=True).execute(num_retries=3).get('files', [])
         if not found:
             raise RuntimeError(f"공유 드라이브에 '{'/'.join(FOLDER_PATH)}' 폴더가 없음")
         parent = found[0]['id']
@@ -533,7 +540,7 @@ def _files(svc, folder_id: str) -> Dict[str, dict]:
     while True:
         r = svc.files().list(q=f"'{folder_id}' in parents and trashed = false", pageSize=200, pageToken=token,
                              fields='nextPageToken, files(id, name, modifiedTime)', supportsAllDrives=True,
-                             includeItemsFromAllDrives=True).execute()
+                             includeItemsFromAllDrives=True).execute(num_retries=3)
         for f in r.get('files', []):
             if f['name'].endswith('자금일보.xlsx'):
                 out[f['name']] = f
@@ -549,7 +556,7 @@ def _download(svc, file_id: str, path: str) -> None:
     dl = MediaIoBaseDownload(buf, svc.files().get_media(fileId=file_id, supportsAllDrives=True))
     done = False
     while not done:
-        _st, done = dl.next_chunk()
+        _st, done = dl.next_chunk(num_retries=3)
     with open(path, 'wb') as f:
         f.write(buf.getvalue())
 
@@ -557,7 +564,7 @@ def _download(svc, file_id: str, path: str) -> None:
 def _upload(svc, file_id: str, path: str) -> None:
     from googleapiclient.http import MediaFileUpload
     media = MediaFileUpload(path, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    svc.files().update(fileId=file_id, media_body=media, supportsAllDrives=True).execute()
+    svc.files().update(fileId=file_id, media_body=media, supportsAllDrives=True).execute(num_retries=3)
 
 
 def work_dir() -> str:
@@ -653,23 +660,44 @@ def run(today: Optional[date] = None, force_mode: str = '', svc=None) -> dict:
     import openpyxl
     wb = openpyxl.load_workbook(path, read_only=True)
     prev_days = sorted(int(n) for n in wb.sheetnames if n.isdigit() and int(n) < day.day)
+    # 그 달 마지막 시트가 상세 내역이 빈 시트(새 달 첫 시트를 만들어만 두고 못 채운 날)면 그날부터 다시 채움
+    if prev_days and _detail_blank(wb[str(prev_days[-1])]):
+        prev_days.pop()
+    day_name = str(day.day) + (' 자동' if m == 'copy' else '')
+    day_done = day_name in wb.sheetnames and not _detail_blank(wb[day_name])
     wb.close()
-    start = day.replace(day=prev_days[-1]) + timedelta(days=1) if prev_days else day.replace(day=1)
-    end = day + timedelta(days=1)
-    txs = ledger_txs(start.isoformat(), end.isoformat())
+    # 07:00 실행을 건너뛴 날(재시작·드라이브 오류)이 있으면 그 영업일 시트를 먼저 따로 만든다 — 예전엔 빠진 날 거래가
+    # 다음 시트에 섞여 들어가고 빠진 날 시트는 안 생겼음(11-29 조용한 실패 점검). 같은 달 안에서만(시트가 그 달 파일에 있음)
+    first = day.replace(day=prev_days[-1]) + timedelta(days=1) if prev_days else day.replace(day=1)
+    days, d = [], first
+    while d < day:
+        if _is_business_day(d):
+            days.append(d)
+        d += timedelta(days=1)
+    days = ([] if day_done else days[-CATCH_UP_MAX:]) + [day]   # 그날 시트가 이미 있으면 앞을 끼워 넣지 않음
+    if len(days) > 1:
+        logger.warning(f"{_LOG} 빠진 영업일 {', '.join(x.isoformat() for x in days[:-1])} 시트도 함께 만듦")
     from dashboard.services.payment_sync import _project_cache_row
     from dashboard.services.e_approval import initial
-    projects = {}
-    for t in txs:
-        c = (t['project_code'] or '').split(',')[0]
-        if c and c not in projects:
-            projects[c] = _project_cache_row(c) or {}
-    ins, outs = build_rows(txs, learn_hints(hint_dir), projects,
-                           transfers_done((start - timedelta(days=1)).isoformat(), (end + timedelta(days=1)).isoformat()),
-                           initial)
-    res = add_day_sheet(path, path, day, ins, outs, suffix=' 자동' if m == 'copy' else '')
-    if res == 'made' and m == 'live':
-        now_meta = svc.files().get(fileId=meta['id'], fields='modifiedTime', supportsAllDrives=True).execute()
+    hints = learn_hints(hint_dir)
+    start, made, ins, outs, res = first, [], [], [], ''
+    for md in days:
+        end = md + timedelta(days=1)
+        txs = ledger_txs(start.isoformat(), end.isoformat())
+        projects = {}
+        for t in txs:
+            c = (t['project_code'] or '').split(',')[0]
+            if c and c not in projects:
+                projects[c] = _project_cache_row(c) or {}
+        ins, outs = build_rows(txs, hints, projects,
+                               transfers_done((start - timedelta(days=1)).isoformat(), (end + timedelta(days=1)).isoformat()),
+                               initial)
+        res = add_day_sheet(path, path, md, ins, outs, suffix=' 자동' if m == 'copy' else '')
+        if res == 'made':
+            made.append(md.isoformat())
+        start = end
+    if made and m == 'live':
+        now_meta = svc.files().get(fileId=meta['id'], fields='modifiedTime', supportsAllDrives=True).execute(num_retries=3)
         if now_meta.get('modifiedTime') != meta['modifiedTime']:
             logger.error(f'{_LOG} {month_file(day)} 이 받는 사이 바뀌어 올리지 않음 — 다시 돌리면 됨', extra={'force_alert': True})
             return {'status': 'changed_meanwhile', 'day': day.isoformat()}
@@ -677,4 +705,4 @@ def run(today: Optional[date] = None, force_mode: str = '', svc=None) -> dict:
     logger.info(f'{_LOG} {m} {day} 시트 {res} — 입금 {len(ins)} 출금 {len(outs)} (확인 필요 '
                 f'{sum(1 for r in ins + outs if r.get("check"))})')
     return {'status': res, 'day': day.isoformat(), 'mode': m, 'in': len(ins), 'out': len(outs), 'path': path,
-            'new_month': new_month}
+            'new_month': new_month, 'caught_up': [x for x in made if x != day.isoformat()]}

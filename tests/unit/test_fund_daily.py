@@ -222,3 +222,68 @@ def test_outflow_memo_no_double_project_code():
     assert fd.outflow_row(tx, a, HINTS, lambda n: '')['K'] == 'R4294-JW 22M 스틸파이프 구매 외 1건'
     a2 = dict(a, content='앵글')
     assert fd.outflow_row(tx, a2, HINTS, lambda n: '')['K'] == 'R4294-JW 앵글'
+
+
+def test_run_makes_missed_business_day_sheet_separately(tmp_path, monkeypatch):
+    """11-29 점검 — 07:00 실행이 하루 빠지면(재시작·드라이브 오류) 다음 날 실행이 빠진 날 시트를 따로 만들고
+    거래를 날짜대로 나눈다(예전엔 빠진 날 거래가 다음 시트에 섞이고 빠진 날 시트는 안 생겼음)."""
+    from dashboard.services import company_holidays as ch
+    from dashboard.services import payment_sync, e_approval, bank_ledger
+    monkeypatch.setattr(ch, 'is_holiday', lambda d: False)
+    hint = tmp_path / 'work' / 'hints'
+    hint.mkdir(parents=True)
+    _template(str(hint / '26.11 자금일보.xlsx'))                 # 시트 '24'(화)까지 있음
+    monkeypatch.setenv('FUND_DAILY_WORK_DIR', str(tmp_path / 'work'))
+    meta = {'id': 'f1', 'name': '26.11 자금일보.xlsx', 'modifiedTime': 't1'}
+    monkeypatch.setattr(fd, '_folder_id', lambda svc: 'folder')
+    monkeypatch.setattr(fd, '_files', lambda svc, fid: {meta['name']: meta})
+    (hint / (meta['name'] + '.mtime')).write_text('t1')
+    monkeypatch.setattr(fd, 'ensure_month_file', lambda *a: 'exists')
+    monkeypatch.setattr(fd, 'report_balances', lambda p, before: (None, {}))
+    monkeypatch.setattr(fd, 'learn_hints', lambda d=None: HINTS)
+    monkeypatch.setattr(fd, 'transfers_done', lambda s, e: [])
+    monkeypatch.setattr(payment_sync, '_project_cache_row', lambda c: {})
+    monkeypatch.setattr(e_approval, 'initial', lambda n: '')
+    asked = []
+
+    def txs(start, end):
+        asked.append((start, end))
+        return [{'code': '1011', 'direction': 'out', 'amount': 1000 + len(asked), 'counterparty': '유현세무법인',
+                 'project_code': '', 'at': start}]
+    monkeypatch.setattr(fd, 'ledger_txs', txs)
+    uploaded = []
+    monkeypatch.setattr(fd, '_upload', lambda svc, fid, path: uploaded.append(fid))
+    svc = type('S', (), {'files': lambda self: type('F', (), {'get': lambda self, **k: type('R', (), {
+        'execute': lambda self, num_retries=0: {'modifiedTime': 't1'}})()})()})()
+    res = fd.run(today=date(2026, 11, 27), force_mode='live', svc=svc)    # 금요일 → 목(26) 시트, 수(25)가 빠졌음
+    assert res['status'] == 'made' and res['caught_up'] == ['2026-11-25'], res
+    assert asked == [('2026-11-25', '2026-11-26'), ('2026-11-26', '2026-11-27')]
+    wb = openpyxl.load_workbook(str(tmp_path / 'work' / 'upload.xlsx'))
+    assert wb.sheetnames == ['24', '25', '26']
+    assert wb['26']['G6'].value == "=SUM('25'!L6:M6)"
+    assert uploaded == ['f1']
+    # 그날 시트가 이미 있으면 앞을 끼워 넣지 않음
+    asked.clear()
+    import shutil
+    shutil.copy2(str(tmp_path / 'work' / 'upload.xlsx'), str(hint / '26.11 자금일보.xlsx'))
+    wb = openpyxl.load_workbook(str(hint / '26.11 자금일보.xlsx'))
+    del wb['25']
+    wb.save(str(hint / '26.11 자금일보.xlsx'))
+    res = fd.run(today=date(2026, 11, 27), force_mode='live', svc=svc)
+    assert res['status'] == 'exists' and res['caught_up'] == [] and len(asked) == 1
+
+
+def test_scheduler_fund_daily_retries_and_alerts(monkeypatch):
+    from dashboard.services import sync_scheduler as ss
+    calls = []
+
+    def boom(**k):
+        calls.append(1)
+        raise RuntimeError('HttpError 503')
+    monkeypatch.setattr(fd, 'run', boom)
+    monkeypatch.setattr(ss, 'FUND_DAILY_RETRY_WAITS', (0, 0))
+    seen = []
+    monkeypatch.setattr(ss.logger, 'error', lambda msg, *a, **k: seen.append((msg, k)))
+    ss._safe_fund_daily()
+    assert len(calls) == 3
+    assert seen and (seen[-1][1].get('extra') or {}).get('force_alert')

@@ -371,9 +371,20 @@ try {
     for (const [i, [from, to]] of parts.entries()) {
       await setRange(from, to, i > 0);
       await runSearch(from, to);
-      const r = await readAll(`${label} ${from}~${to}`, from, to);
+      let r = await readAll(`${label} ${from}~${to}`, from, to), retried = false;
+      // 빈 표는 '전표 없음'과 '아직 안 그려짐'을 가릴 수 없음(5초 기다림) — 한 번 더 검색해 보고(11-29 조용한 실패 점검),
+      // 지난 분기가 그래도 비면 읽기 이상으로 멈춤(그대로 두면 그 구간 공사들이 '같아져 맞음'으로 자동 완료될 수 있음)
+      if (!r.rows.length) {
+        retried = true;
+        log(`${label} ${from}~${to}: 빈 표 — 한 번 더 검색`);
+        await setRange(from, to, true);
+        await runSearch(from, to);
+        r = await readAll(`${label} ${from}~${to}`, from, to);
+        if (!r.rows.length && i < parts.length - 1)
+          throw new Error(`${label}: ${from} ~ ${to} 구간이 두 번 모두 비어 있어요(읽기 이상으로 봄).`);
+      }
       rows.push(...r.rows.filter(keep));
-      info.push({ from, to, pages: r.pages, rows: r.rows.length });
+      info.push({ from, to, pages: r.pages, rows: r.rows.length, retried });
     }
     return { rows, chunks: info, total_rows: info.reduce((a, x) => a + x.rows, 0) };
   }

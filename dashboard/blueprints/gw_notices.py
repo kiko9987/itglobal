@@ -209,6 +209,9 @@ def api_delete(nid):
 @gw_notices_bp.route('/api/notices/<int:nid>/files', methods=['POST'])
 @gw_page
 def api_file_add(nid):
+    # 운영 요청 한도(8MB)보다 첨부 한도(한 파일 15MB)가 커서 큰 파일은 늘 413 이었음(11-29 점검) — 이 경로만 한 파일 + 여유
+    # (화면은 한 파일씩 보냄). Flask 3.1 부터 요청마다 정할 수 있음 — 본문을 읽기 전에 정해야 함
+    request.max_content_length = ns.FILE_MAX_BYTES + 1024 * 1024
     fs = request.files.getlist('file')
     if not fs:
         return jsonify({'success': False, 'message': '파일을 골라 주세요.'}), 400

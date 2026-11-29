@@ -601,8 +601,9 @@ def start_scheduler():
     # 2026-11-26 자금일보 자동 초안(services/fund_daily) — 07:00(SB 08:00 출근 전) 전 영업일 시트를 만든다.
     #   .env FUND_DAILY_MODE copy(사본 폴더에 'N 자동' 시트로 시험) / live(SB 파일에 직접) — 없거나 off 면 안 돎
     if (os.getenv('FUND_DAILY_MODE') or 'off').strip().lower() in ('copy', 'live'):
+        # 07:00 에 서버가 재시작 중이면 기본(60초)으로는 그날을 로그 없이 건너뛰었음 — 2시간 안이면 뒤늦게라도 돎(11-29 점검)
         _scheduler.add_job(_safe_fund_daily, 'cron', day_of_week='mon-sat', hour=7, minute=0, id='fund_daily',
-                           replace_existing=True)
+                           misfire_grace_time=7200, coalesce=True, replace_existing=True)
         jobs.append('자금일보 자동 초안 07:00')
     # 2026-11-28 이카운트 밤 자동 대조(services/ecount_recon) — 자정에 이카운트 회계거래조회를 읽어 공사 현황·장부와 맞춤
     #   (이카운트 = 시트일 때만 장부 맞춤, ③ 대조 매출·매입, 지난밤 알린 건 자동 완료). 아침 07:50 경영지원(SB) DM.
@@ -1260,14 +1261,30 @@ def _safe_leave_accrual():
         logger.error(f'[SCHED] 연차 자동 발생 실패: {exc}', exc_info=True)
 
 
+FUND_DAILY_RETRY_WAITS = (120, 300)     # 드라이브가 잠깐 흔들린 것이면 2분·5분 뒤 다시(SB 08:00 출근 전)
+
+
 def _safe_fund_daily():
-    try:
-        from dashboard.services import fund_daily
-        res = fund_daily.run()
+    import time as _time
+    from dashboard.services import fund_daily
+    for attempt in range(len(FUND_DAILY_RETRY_WAITS) + 1):
+        try:
+            res = fund_daily.run()
+        except Exception as exc:
+            if attempt < len(FUND_DAILY_RETRY_WAITS):
+                logger.warning(f'[SCHED] 자금일보 자동 초안 실패({attempt + 1}번째) — {FUND_DAILY_RETRY_WAITS[attempt]}초 뒤 다시: {exc}')
+                _time.sleep(FUND_DAILY_RETRY_WAITS[attempt])
+                continue
+            # 예전엔 꼭 알림이 없어 드라이브 502·503 같은 글자에 '일시 오류'로 걸러져 버려졌음(11-29 점검)
+            logger.error(f'[SCHED] 자금일보 자동 초안 실패({attempt + 1}번 시도) — 초안 없음: {exc}', exc_info=True,
+                         extra={'force_alert': True})
+            return
         if res.get('status') not in ('made', 'exists', 'off'):
             logger.error(f"[SCHED] 자금일보 자동 초안을 못 만듦: {res}", extra={'force_alert': True})
-    except Exception as exc:
-        logger.error(f'[SCHED] 자금일보 자동 초안 실패: {exc}', exc_info=True)
+        elif res.get('caught_up'):
+            logger.error(f"[SCHED] 자금일보 — 지난 실행이 빠져 {', '.join(res['caught_up'])} 시트도 함께 만듦(확인 필요)",
+                         extra={'force_alert': True})
+        return
 
 
 def _safe_ecount_recon():

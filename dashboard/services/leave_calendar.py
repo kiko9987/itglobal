@@ -114,7 +114,9 @@ def desired(today: Optional[date] = None) -> Dict[str, dict]:
                             (lv.APPROVED, we.isoformat(), ws.isoformat())).fetchall()
     for r in rows:
         s, e = lv._d(r['start']), lv._d(r['end'])
-        if not s or not e or s < ws:            # 범위 앞에서 시작한 휴가는 옛 기록 쪽에 있음
+        # START 전에 시작한 휴가만 옛 기록(손 일정) 쪽. 범위 시작일(ws)에 걸친 휴가는 계속 '있어야 할 것'에 둔다 —
+        # ws 는 2027-02-24 부터 매일 밀리는데, 빼 버리면 구글 목록엔 남아 있어 '지우기'로 사라졌음(11-29 점검)
+        if not s or not e or s < START:
             continue
         what = CAL_WHAT.get(r['ltype'], '휴가')
         out[f"lv:{r['id']}"] = _event(leave_title(r['name'], what), s, e, [r['name']])
@@ -292,7 +294,8 @@ def sync(today: Optional[date] = None, svc=None, dry: bool = False) -> dict:
             for x in cands:
                 manual[day].remove(x)
         for key, h in have.items():
-            if key not in want:
+            # 맞추는 범위 앞에서 이미 끝난 일정은 건드리지 않음(옛 기록) — 범위 밖 일정을 '없어졌다'로 보지 않게
+            if key not in want and (h.get('end') or {}).get('date', '9999') > ws.isoformat():
                 do('지우기', (h.get('start') or {}).get('date', ''), h.get('summary') or '', lambda h=h: rm(h['id']))
         if dry:
             return {'plan': todo}
