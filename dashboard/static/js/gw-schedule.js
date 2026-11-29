@@ -570,7 +570,7 @@
     box.innerHTML = crews.map(function (c) {
       var on = state.hiddenCrew.indexOf(c.name) < 0;
       return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
-        '<span class="gw-sc-oname">' + esc(c.name ? (c.name === '아이티' ? '아이티 (우리 시공팀)' : c.name) : '시공팀 모름') + '</span>' +
+        '<span class="gw-sc-oname">' + esc(c.name || '시공팀 모름') + '</span>' +
         '<span class="gw-sc-n">' + c.count + '</span></label>';
     }).join('');
     var all = $('scCrewsAll');
