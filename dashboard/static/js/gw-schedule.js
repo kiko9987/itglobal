@@ -423,8 +423,9 @@
   }
   function lanesFor(weeks) {
     if (isPhone()) return 3;
-    // 화면 높이에 맞추되 최소 5줄 — 하루 일정이 많아 3줄이면 '+7개'가 너무 많았음(조금 내려 보더라도 더 보이게)
-    return Math.max(5, Math.min(10, Math.floor((weekHeight(weeks) - 36) / 24)));
+    // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 6주인 달·낮은 창은 줄이 줄고 넘치는 건 '+N개'.
+    //   (예전엔 최소 5줄이라 6주인 달은 내려 봐야 했음) 그래도 3줄 아래로는 줄이지 않는다
+    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - 36) / 24)));
   }
   function monthStyle(weeks) {
     return '--sc-lanes:' + lanesFor(weeks) + (isPhone() ? '' : ';--sc-week-h:' + weekHeight(weeks) + 'px');
