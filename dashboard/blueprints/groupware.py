@@ -237,6 +237,24 @@ def web_app_short_name(path: str = '') -> str:
     return '' if url == '/manifest.webmanifest' else _WEB_APPS[url]['short_name']
 
 
+# 아이콘 — 일정·프로젝트는 회사 로고 오른쪽 아래에 표시(남색 달력·주황 폴더, 왼쪽 메뉴 아이콘과 같은 그림)를 붙인 것(11-29 부장님).
+#   작업 표시줄(앱)과 브라우저 탭(웹으로 띄운 직원) 둘 다에서 구분되게. 그림은 dashboard/static/images/app-<이름>-<크기>.png
+_APP_ICON_NAME = {'/manifest-schedule.webmanifest': 'schedule', '/manifest-projects.webmanifest': 'projects'}
+_DEFAULT_ICONS = {'32': 'images/favicon-32.png', '192': 'images/favicon-192.png', '512': 'images/icon-512.png',
+                  '180': 'images/apple-touch-icon.png'}
+
+
+def _app_icon(manifest_url: str, size: str) -> str:
+    name = _APP_ICON_NAME.get(manifest_url)
+    return gw_asset(f'images/app-{name}-{size}.png' if name else _DEFAULT_ICONS[size])
+
+
+@groupware_bp.app_template_global()
+def page_icon(path: str, size: str) -> str:
+    """이 화면의 탭·홈 화면 아이콘 주소(크기 '32'·'192'·'180')."""
+    return _app_icon(web_app_manifest_url(path), size)
+
+
 @groupware_bp.route('/manifest.webmanifest')
 @groupware_bp.route('/manifest-schedule.webmanifest')
 @groupware_bp.route('/manifest-projects.webmanifest')
@@ -260,9 +278,9 @@ def web_app_manifest():
         'background_color': '#ffffff',
         'theme_color': '#ffffff',   # 설치 앱 제목 줄 = 메뉴 줄 색(11-28 1안 밝은 틀 확정, 슬랙 앱처럼 이어짐)
         'icons': [
-            {'src': gw_asset('images/favicon-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'},
-            {'src': gw_asset('images/icon-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
-            {'src': gw_asset('images/apple-touch-icon.png'), 'sizes': '180x180', 'type': 'image/png', 'purpose': 'any'},
+            {'src': _app_icon(request.path, '192'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'},
+            {'src': _app_icon(request.path, '512'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
+            {'src': _app_icon(request.path, '180'), 'sizes': '180x180', 'type': 'image/png', 'purpose': 'any'},
         ],
     }
     resp = Response(_json.dumps(body, ensure_ascii=False), mimetype='application/manifest+json')

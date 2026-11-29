@@ -142,7 +142,7 @@
 .gw-sc-mini-d:hover { background: #e9ecef; border-radius: 999px; }
 .gw-sc-mini-d.today { background: var(--sc-accent); color: #ffffff; font-weight: 700; border-radius: 999px; }
 
-/* 보이는 것·담당자 */
+/* 달력에 표시·담당자 */
 .gw-sc-group { border: 0; margin: 16px 0 0; padding: 0; min-width: 0; }
 .gw-sc-group legend {
   float: none;
@@ -173,7 +173,8 @@
 }
 .gw-sc-check:hover { background: var(--sc-hover); }
 .gw-sc-check .form-check-input { margin: 0; flex: none; }
-.gw-sc-sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+/* 색 견본은 달력 막대 모양(가로 알약) — 네모면 체크박스가 두 개로 보임(11-29 부장님) */
+.gw-sc-sw { width: 18px; height: 8px; border-radius: 999px; flex: none; }
 .gw-sc-sw { box-shadow: inset 0 0 0 1px rgba(25, 31, 40, 0.12); }   /* 옅은 막대 색이라 테두리로 모양만 잡음 */
 .gw-sc-sw.field { background: #e8eef7; }
 .gw-sc-sw.leave { background: #e6f4ea; }

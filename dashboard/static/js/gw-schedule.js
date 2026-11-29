@@ -323,7 +323,7 @@
     $('scRefresh').addEventListener('click', function () { load(true); });
   }
 
-  // ── 왼쪽: 보이는 것·담당자 ───────────────────────────
+  // ── 왼쪽: 달력에 표시·담당자 ───────────────────────────
   function renderSide() {
     if (!data) return;
     var r = range();

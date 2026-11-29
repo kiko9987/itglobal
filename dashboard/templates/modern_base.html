@@ -94,10 +94,17 @@
 
 
     <!-- Favicon — 회사 로고 무늬(흰 둥근 네모, 11-10). 파일 시각 버전이라 바꾸면 바로 반영 -->
+    {#   일정·프로젝트 화면은 표시 붙은 로고(11-29) — 웹 창을 여러 개 띄워도 탭에서 구분되게. groupware.py page_icon #}
+    {% if web_app_short_name(request.path) %}
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ page_icon(request.path, '32') }}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ page_icon(request.path, '192') }}">
+    <link rel="apple-touch-icon" href="{{ page_icon(request.path, '180') }}">
+    {% else %}
     <link rel="icon" type="image/x-icon" href="{{ gw_asset('favicon.ico') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ gw_asset('images/favicon-32.png') }}">
     <link rel="icon" type="image/png" sizes="192x192" href="{{ gw_asset('images/favicon-192.png') }}">
     <link rel="apple-touch-icon" href="{{ gw_asset('images/apple-touch-icon.png') }}">
+    {% endif %}
 
     {% if gw_layout %}
     <!-- 홈 화면 앱 — 그룹웨어 틀에서만(예전 PM 화면엔 안 붙임) -->

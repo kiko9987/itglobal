@@ -112,3 +112,22 @@ def test_manifests_are_separate_apps(url, app_id, start, name):
     assert r.status_code == 200 and r.mimetype == 'application/manifest+json'
     m = r.get_json(force=True)
     assert (m['id'], m['start_url'], m['short_name'], m['scope']) == (app_id, start, name, '/')
+
+
+@pytest.mark.parametrize('url,name', [('/manifest-schedule.webmanifest', 'schedule'),
+                                      ('/manifest-projects.webmanifest', 'projects')])
+def test_page_apps_have_badge_icons(url, name):
+    import os
+    import struct
+    from dashboard.blueprints.groupware import groupware_bp
+    app = Flask(__name__, static_folder='../../dashboard/static')
+    app.register_blueprint(groupware_bp)
+    m = app.test_client().get(url).get_json(force=True)
+    srcs = {i['sizes']: i['src'] for i in m['icons']}
+    root = os.path.join(os.path.dirname(__file__), '..', '..', 'dashboard', 'static', 'images')
+    for size in ('512', '192', '180'):
+        assert srcs[f'{size}x{size}'].startswith(f'/static/images/app-{name}-{size}.png?v=')
+    for size in (512, 192, 180, 32):
+        with open(os.path.join(root, f'app-{name}-{size}.png'), 'rb') as fh:
+            head = fh.read(24)
+        assert head[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', head[16:24]) == (size, size)
