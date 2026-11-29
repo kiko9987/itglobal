@@ -469,6 +469,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         from dashboard.blueprints.hr import hr_bp
         from dashboard.blueprints.gw_approval import gw_approval_bp
         from dashboard.blueprints.gw_bids import gw_bids_bp
+        from dashboard.blueprints.gw_checks import gw_checks_bp
         from dashboard.blueprints.gw_vehicles import gw_vehicles_bp
         from dashboard.blueprints.gw_satoff import gw_satoff_bp
         from dashboard.blueprints.gw_notices import gw_notices_bp
@@ -498,6 +499,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         app.register_blueprint(hr_bp)  # 그룹웨어 인사 — 내 정보·구성원(인사카드)·그룹웨어 설정
         app.register_blueprint(gw_approval_bp)  # 그룹웨어 결재함·플렉스 보관함(슬랙 전자결재와 같은 장부)
         app.register_blueprint(gw_bids_bp)  # 그룹웨어 입찰 공고(나라장터, 11-18)
+        app.register_blueprint(gw_checks_bp)  # 그룹웨어 확인할 공사(견적·캘린더 대조, 11-29)
         app.register_blueprint(gw_vehicles_bp)  # 그룹웨어 차량 운행(U+커넥트 운행일지, 11-20)
         app.register_blueprint(gw_satoff_bp)  # 그룹웨어 토요일 휴무(기술영업 격주휴무, 11-20)
         app.register_blueprint(gw_notices_bp)  # 그룹웨어 공지사항·개발 노트(11-25)

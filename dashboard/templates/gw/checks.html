@@ -1,0 +1,84 @@
+{% extends "modern_base.html" %}
+
+{% block title %}확인할 공사 - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 확인할 공사(11-29) — 시트가 견적·캘린더와 다른 공사. 줄을 누르면 오른쪽 창에서 맞는 쪽을 고른다. 규칙은 services/project_checks.py #}
+<div class="gw-page gw-ck" id="ckPage">
+  <div class="gw-page-head">
+    <div>
+      <h1 class="gw-page-title">확인할 공사</h1>
+      <p class="gw-ck-sub">시트 내용이 견적이나 캘린더와 다른 공사예요. 맞는 쪽을 골라 주세요.</p>
+    </div>
+    <div class="gw-page-actions">
+      <div class="gw-seg" role="group" aria-label="누구 공사" id="ckWho">
+        <button type="button" class="gw-seg-btn" data-who="me" aria-pressed="true">내 공사</button>
+        <button type="button" class="gw-seg-btn" data-who="all" aria-pressed="false">전체</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="ckRun" hidden>
+        <i class="fas fa-rotate me-1" aria-hidden="true"></i>지금 다시 맞춰 보기</button>
+    </div>
+  </div>
+
+  <div class="gw-stats" id="ckStats" role="group" aria-label="종류로 거르기"></div>
+
+  <div class="gw-ap-tabs" role="tablist" id="ckTabs" aria-label="보기">
+    <button type="button" role="tab" data-tab="items" class="active" aria-selected="true" aria-controls="ckPaneItems" id="ckTabItems">공사</button>
+    <button type="button" role="tab" data-tab="loose" aria-selected="false" tabindex="-1" aria-controls="ckPaneLoose" id="ckTabLoose">캘린더에만 있는 일정</button>
+  </div>
+
+  <div class="gw-ap-filters gw-ck-filters" id="ckFilters">
+    <select class="gw-chip-select" id="ckOwner" aria-label="담당" hidden><option value="">담당 전체</option></select>
+    <span class="gw-ap-count" id="ckCount" aria-live="polite"></span>
+  </div>
+
+  <div id="ckPaneItems" role="tabpanel" aria-labelledby="ckTabItems">
+    <div class="gw-panel gw-ap-tablewrap">
+      <table class="gw-table gw-table-click gw-ck-table">
+        <thead><tr>
+          <th class="gw-ck-who">담당</th><th>공사</th><th class="gw-ck-site">현장</th><th>확인할 점</th><th><span class="visually-hidden">살펴보기</span></th>
+        </tr></thead>
+        <tbody id="ckRows"><tr><td colspan="5" class="gw-empty">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="ckPaneLoose" role="tabpanel" aria-labelledby="ckTabLoose" hidden>
+    <div class="gw-panel gw-ap-tablewrap">
+      <table class="gw-table gw-table-click gw-ck-table">
+        <thead><tr>
+          <th class="gw-ck-who">담당</th><th>날짜</th><th>캘린더 일정</th><th><span class="visually-hidden">살펴보기</span></th>
+        </tr></thead>
+        <tbody id="ckLooseRows"><tr><td colspan="4" class="gw-empty">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="gw-vh-foot" id="ckFoot">밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 봐요. ‘시트가 맞아요’를 고른 공사는 값이 바뀌기 전까지 다시 묻지 않아요.</p>
+</div>
+
+<div class="gw-drawer" id="ckDrawer" hidden>
+  <div class="gw-drawer-backdrop" data-close></div>
+  <aside class="gw-drawer-panel gw-ck-panel" role="dialog" aria-modal="true" aria-labelledby="ckDrawerTitle">
+    <div class="gw-drawer-head">
+      <h2 id="ckDrawerTitle" tabindex="-1">공사</h2>
+      <button type="button" class="btn-close" data-close aria-label="닫기"></button>
+    </div>
+    <div class="gw-drawer-body" id="ckDrawerBody"></div>
+  </aside>
+</div>
+
+<p class="visually-hidden" id="ckLive" aria-live="polite"></p>
+<div class="gw-ck-toast" id="ckToast" hidden>
+  <span id="ckToastText"></span>
+  <button type="button" id="ckUndo" hidden>되돌리기</button>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-checks.js') }}" defer></script>
+{% endblock %}

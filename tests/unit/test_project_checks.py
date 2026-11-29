@@ -1,0 +1,239 @@
+"""확인할 공사(2026-11-29) — 견적·캘린더 대조 규칙, 물을 것 만들기, '맞아요' 기록과 화면 API."""
+import json
+from datetime import date
+
+import pytest
+from flask import Blueprint, Flask
+
+from dashboard.services import project_checks as pc
+
+TODAY = date(2026, 11, 29)
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    from dashboard.utils.user_database import UserDatabase
+    d = UserDatabase(db_path=str(tmp_path / 'users.db'))
+    monkeypatch.setattr(pc, '_db', lambda: d)
+    monkeypatch.setattr(pc, '_table_ready', False)
+    return d
+
+
+def _rec(code, start='', end='', what='', crew='-', addr='', amount=None, folder='', client='', version='3', spec=''):
+    return {'프로젝트 코드': code, '공사 시작': start, '공사 종료': end, '공사 내용': what, '시공자': crew, '현장 주소': addr,
+            '총액 1': amount, '견적서 및 계약서 폴더 경로': folder, '거래처명': client, '사업자명': '', '_version': version,
+            '수금 관련 특이사항': spec}
+
+
+def _ev(title, start, end=None, owner='', id_=None):
+    return {'id': id_ or title[:20], 'title': title, 'start': start, 'end': end or start, 'owner': owner}
+
+
+# ── 글자 규칙 ──
+def test_feats_counts_indoor_units_only():
+    assert pc.feats('LG 멀티 10마력 1대 + 실내기 6대 신규설치')['units'] == 6
+    assert pc.feats('기존LG스탠드 40평 2대 철거후 2대 설치')['units'] == 2
+    assert pc.feats('총 30대 배관 및 제품설치')['units'] == 30
+    f = pc.feats('삼성 천장형 냉난방기 23평 1대')
+    assert f['brand'] == {'삼성'} and f['py'] == {'23'} and f['units'] == 1
+
+
+def test_rooms_ranges_lists_and_plus():
+    assert pc.rooms('오남프라자 501~504호') == {501, 502, 503, 504}
+    assert pc.rooms('LG 오남프라자 507,508호 7대') == {507, 508}
+    assert pc.rooms('오남프라자 307호+505 8대') == {307, 505}
+    assert pc.rooms('LG 145 4대') == set()
+
+
+def test_crew_text_names_and_unnamed_team():
+    assert pc.crew_text(['아이티(3) (학현,상흔,태현) 302호']) == '김태현, 남상흔, 김학현'
+    assert pc.crew_text(['JW 아이티(6) 306호']) == '아이티'
+    assert pc.crew_text(['JW 김경국 301호', 'JW 아이티(준연,학현) 마무리']) == '김경국, 김준연, 김학현'
+    assert pc.crew_text(['MW 김석호 강남 세척']) == '김석홍'            # 오타 별칭
+
+
+def test_place_words_drop_product_and_people():
+    w = pc.place_words('JW 아이티(5) 인천 LG 오남프라자 311호 스터디카페 공사')
+    assert '오남프라자' in w and '인천' in w
+    assert not ({'LG', '아이티', '공사', 'JW'} & w)
+    assert '양천구' in pc.place_words('아이티 2 : 양천구 삼성 주거용 3마력')       # '천'(천장형 줄임)이 지명을 깨지 않게
+
+
+def test_josa_dates_and_names():
+    assert pc._ro('10/27') == '로' and pc._ro('김경국') == '으로' and pc._ro('아이티') == '로' and pc._ro('남진열') == '로'
+    assert pc._ieyo('23평') == '이에요' and pc._ieyo('6대') == '예요' and pc._ieyo('10/10') == '이에요'
+
+
+# ── 캘린더 대조 → 물을 것 ──
+def _build(records, events, est=None, links=None):
+    projects = pc.window_projects(records, TODAY)
+    return pc.build(projects, events, est or {}, TODAY, links)
+
+
+def test_date_shift_asks_calendar_day():
+    out = _build([_rec('G4178-MW', '2026-10-28', '2026-10-28', 'LG 천장형 냉난방기 40평 2대 설치 공사', '이경택', '용인 기흥구 예현로 41')],
+                 [_ev('MW 이경택 용인 LG 천장형 냉난방기 40평 2대 설치', '2026-10-27', owner='MW')])
+    it = [i for i in out['items'] if i['kind'] == 'date'][0]
+    assert it['q'] == '캘린더는 10/27이에요' and it['ask'] == '공사한 날이 10/27인가요?'
+    assert it['action'] == {'type': 'set', 'fields': {'공사 시작': '2026-10-27', '공사 종료': '2026-10-27'}}
+    assert it['pri'] == '10/27로 바꾸기' and it['owner'] == 'MW' and it['version'] == '3'
+
+
+def test_nodate_rooms_fill_dates_and_crew():
+    recs = [_rec('G4100-JW', '2026-10-01', '2026-10-01', 'LG 스탠드', '이경택', '김포 걸포로 1'),   # 창 안 가장 낮은 코드보다 큰 날짜 없는 공사만 본다
+            _rec('G4144-JW', what='LG 8마력 5대', addr='인천 부평구 부영로189번길 51 오남프라자 301호'),
+            _rec('G4145-JW', addr='인천 부평구 부영로189번길 51 오남프라자 302호'),
+            _rec('G4153-JW', '2026-10-10', '2026-10-10', crew='정건우', addr='인천 부평구 부영로189번길 51 오남프라자 310호')]
+    evs = [_ev('JW 김경국 인천 LG 오남프라자 301호 8마력 5대 설치 공사 건', '2026-10-10', owner='JW'),
+           _ev('JW 아이티(3) (학현,상흔,태현) 인천 LG 오남프라자 302호 2대', '2026-10-09', owner='JW'),
+           _ev('JW 정건우 인천 LG 오남프라자 310호 3대', '2026-10-10', owner='JW')]
+    out = _build(recs, evs)
+    by = {(i['code'], i['kind']): i for i in out['items']}
+    assert by[('G4144-JW', 'date')]['action']['fields'] == {'공사 시작': '2026-10-10', '공사 종료': '2026-10-10'}
+    assert by[('G4144-JW', 'crew')]['action']['fields'] == {'시공자': '김경국'}
+    assert by[('G4145-JW', 'crew')]['action']['fields'] == {'시공자': '김태현, 남상흔, 김학현'}
+    assert ('G4153-JW', 'date') not in by and ('G4153-JW', 'crew') not in by        # 310호 일정·시공팀 맞음
+    assert not out['loose']
+
+
+def test_explicit_initial_limits_owner_and_far_weak_match_is_not_asked():
+    recs = [_rec('G4141-MJ', '2026-10-02', '2026-10-02', '삼성 천장형 4way 2대 세척', '김석홍', '강남구 봉은사로49길 26', client='해빛디자인'),
+            _rec('G4224-YG', '2026-10-28', '2026-11-18', '천장형 6대 설치공사', '정건우', '강남구 선릉로112길 13', client='해빛디자인')]
+    evs = [_ev('아이티 2(0.4)(종연,학현) : 해빛 서울숲 현장 제품 설치 마무리', '2026-10-07', owner='YG')]
+    out = _build(recs, evs)
+    assert not [i for i in out['items'] if i['code'] == 'G4141-MJ' and i['kind'] in ('date', 'crew')]
+
+
+def test_wider_period_and_no_calendar_and_team_extra():
+    recs = [_rec('G4234-MW', '2026-11-05', '2026-11-25', 'LG 주거용 멀티 냉방기 4대 설치 공사', '이경택', '관악구 서림3길 69-46'),
+            _rec('G4193-MW', '2026-10-20', '2026-10-20', 'LG 스탠드 냉난방기 30평 1대 설치', '이경택', '서초구 사임당로8길 13'),
+            _rec('R4287-JW', '2026-11-20', '2026-11-20', 'LG 싱글 80평 2대', '아이티', '안산 단원구 어딘가로 1')]
+    evs = [_ev('MW 이경택 관악구  LG주거용 멀티 4대 선배관', '2026-11-05', owner='MW'),
+           _ev('MW 이경택 관악구 주거용 제품 마무리', '2026-12-03', owner='MW'),
+           _ev('JW 이경택 안산 LG 싱글 80평 2대 설치 공사 건', '2026-11-20', owner='JW')]
+    by = {(i['code'], i['kind']): i for i in _build(recs, evs)['items']}
+    assert by[('G4234-MW', 'date')]['action']['fields'] == {'공사 종료': '2026-12-03'}
+    assert by[('G4193-MW', 'cal')]['action'] == {'type': 'schedule', 'date': '2026-10-20'}
+    assert by[('R4287-JW', 'crew')]['action']['fields'] == {'시공자': '아이티, 이경택'}
+
+
+def test_cancelled_skipped_and_future_without_event_not_asked():
+    recs = [_rec('G4175-MW', '2026-10-19', '2026-10-19', '삼성 스탠드', '이경택', '관악구 봉천로', spec='공사 취소'),
+            _rec('G4400-MW', '2026-12-10', '2026-12-10', 'LG 스탠드', '이경택', '관악구 봉천로')]
+    assert not _build(recs, [])['items']
+
+
+def test_loose_events_only_recent_new_work_and_links(db):
+    recs = [_rec('G4232-YG', '2026-11-04', '2026-12-04', '주거용 천장형 4대 설치공사 LG', '-', '수원 장안구 이목로 24', client='해빛디자인')]
+    evs = [_ev('JW 아이티3 (종연,상흔,학현) LG 벽걸이 반포1 대치2 설치공사', '2026-11-27', owner='JW', id_='e1'),
+           _ev('MJ 노성현 : 수원 LG 멀티 제품 설치 마무리', '2026-11-20', owner='MJ', id_='e2'),     # 마무리 — 묻지 않음
+           _ev('JW 아이티 반포 설치공사', '2026-09-01', owner='JW', id_='e3')]                       # 30일 밖
+    out = _build(recs, evs)
+    assert [x['id'] for x in out['loose']] == ['e1']
+    out2 = _build(recs, evs, links={'e1': 'G4232-YG'})                                             # 직원이 연결
+    assert not out2['loose']
+
+
+# ── 견적 ──
+def test_estimate_diff_suggests_quote_title():
+    p = pc.window_projects([_rec('R4104-SD', '2026-10-20', '2026-10-20', '컨버터블 18평 설치', addr='마포구 양화로6길')], TODAY)[0]
+    it = pc.est_items(p, {'status': 'ok', 'how': 'amount', 'file': 'x.xlsx', 'total': 2500000,
+                          'title': 'LG 천장형 컨버터블 냉난방기 설치 공사 건 (23평형 1대)', 'qf': {'brand': ['LG'], 'py': ['23'], 'units': 1}})[0]
+    assert it['q'] == '견적은 23평이에요' and it['qs'] == '시트 18평'
+    assert it['action'] == {'type': 'edit', 'field': '공사 내용', 'value': 'LG 천장형 컨버터블 냉난방기 설치 공사 (23평형 1대)'}
+
+
+def test_pick_quote_amount_then_final_file():
+    a = ({'name': '견적 1차.xlsx'}, {'total': 5_000_000})
+    b = ({'name': '견적 최종.xlsx'}, {'total': 4_800_000})
+    assert pc.pick_quote([a, b], 5_000_500) == (a, 'amount')
+    assert pc.pick_quote([a, b], 4_000_000) == (b, 'flag')
+    assert pc.pick_quote([a], 4_000_000) == (None, '')
+
+
+def test_noamt_and_nofile_items():
+    p = pc.window_projects([_rec('G4200-MW', '2026-10-22', '2026-11-21', 'LG 멀티-V', amount=53_000_000, folder='a' * 25)], TODAY)[0]
+    it = pc.est_items(p, {'status': 'noamt', 'n': 2})[0]
+    assert it['q'] == '총액과 같은 견적이 없어요' and '53,000,000원' in it['qs'] and it['action'] == {'type': 'folder'}
+    assert pc.est_items(p, {'status': 'nofile', 'why': 'no_folder'})[0]['action'] == {'type': 'project'}
+
+
+# ── 저장된 결과 → 화면 ──
+def _store(db_unused, items, loose=()):
+    pc._kv_set('result', json.dumps({'items': items, 'loose': list(loose), 'at': '2026-11-29 01:40:00'}, ensure_ascii=False))
+
+
+def test_open_items_hides_kept_changed_and_cancelled(db):
+    recs = [_rec('G4178-MW', '2026-10-28', '2026-10-28', 'LG 천장형 40평 2대', '이경택', '용인 기흥구 예현로 41')]
+    out = _build(recs, [_ev('MW 이경택 용인 LG 천장형 40평 2대 설치', '2026-10-27', owner='MW')])
+    _store(db, out['items'])
+    shown = pc.open_items(recs)
+    assert shown['ready'] and [i['kind'] for i in shown['items']] == ['date']
+    it = shown['items'][0]
+    pc.mark(it['key'], it['fp'], 'keep', '박민우')                                    # '시트 날짜가 맞아요'
+    assert not pc.open_items(recs)['items']
+    pc.unmark(it['key'])                                                                 # 되돌리기
+    assert pc.open_items(recs)['items']
+    moved = [dict(recs[0], **{'공사 시작': '2026-10-27', '공사 종료': '2026-10-27', '_version': '4'})]
+    assert not pc.open_items(moved)['items']                                             # 이미 고침
+    assert not pc.open_items([dict(recs[0], **{'수금 관련 특이사항': '공사 취소'})])['items']
+
+
+def test_mark_validates(db):
+    with pytest.raises(ValueError):
+        pc.mark('ev|x', 'abc', 'link', '나', link_code='nope')
+    with pytest.raises(ValueError):
+        pc.mark('G1-MW|date', 'abc', 'delete', '나')
+    pc.mark('ev|x', 'abc', 'link', '나', link_code='G4232-YG')
+    assert pc._marks()['ev|x']['link'] == 'G4232-YG'
+
+
+# ── 화면 API ──
+@pytest.fixture
+def client(db, monkeypatch):
+    from dashboard.blueprints.gw_checks import gw_checks_bp
+    from dashboard.services import gw_schedule
+    app = Flask('t')
+    app.secret_key = 't'
+    app.register_blueprint(gw_checks_bp)
+    a = Blueprint('auth', __name__)
+    a.add_url_rule('/login', 'login_page', lambda: 'login')
+    app.register_blueprint(a)
+    monkeypatch.setattr(gw_schedule, 'my_initial', lambda name, names=None: {'박민우': 'MW'}.get(name, ''))
+    import dashboard.auth as auth
+    monkeypatch.setattr(auth, '_validate_session', lambda *a, **k: None)          # 사용자 DB 계정 확인은 auth 시험이 맡음
+    recs = [_rec('G4178-MW', '2026-10-28', '2026-10-28', 'LG 천장형 40평 2대', '이경택', '용인 기흥구 예현로 41')]
+    import dashboard.services.project_service as ps
+    monkeypatch.setattr(ps, 'get_project_records', lambda *a, **k: recs)
+    _store(db, _build(recs, [_ev('MW 이경택 용인 LG 천장형 40평 2대 설치', '2026-10-27', owner='MW')])['items'])
+    return app.test_client()
+
+
+def test_api_list_mark_and_admin_run(client, monkeypatch):
+    with client.session_transaction() as s:
+        s['user'] = {'email': 'mw@itg-aircon.com', 'name': '박민우', 'permission_level': 'editor'}
+    r = client.get('/api/checks')
+    assert r.status_code == 200, (r.status_code, r.headers.get('Location'), r.data[:200])
+    j = r.get_json()
+    assert j['success'] and j['me'] == 'MW' and j['can_edit'] and not j['admin'] and len(j['items']) == 1
+    it = j['items'][0]
+    assert client.post('/api/checks/mark', json={'key': it['key'], 'fp': it['fp'], 'choice': 'keep'}).get_json()['success']
+    assert client.get('/api/checks').get_json()['items'] == []
+    assert client.post('/api/checks/mark', json={'key': it['key'], 'fp': it['fp'], 'choice': 'zap'}).status_code == 400
+    r = client.post('/api/checks/mark', json={'key': 'ev|e1', 'fp': 'abc', 'choice': 'link', 'link_code': 'G9999-MW'})
+    assert r.status_code == 400 and '찾지 못했어요' in r.get_json()['message']           # 없는 공사 코드로는 연결 안 됨
+    assert client.post('/api/checks/mark', json={'key': 'ev|e1', 'fp': 'abc', 'choice': 'link',
+                                                 'link_code': 'g4178-mw'}).get_json()['success']
+    assert client.post('/api/checks/run').status_code == 403                             # 관리자만
+    ran = []
+    monkeypatch.setattr(pc, 'run', lambda *a, **k: ran.append(1))
+    with client.session_transaction() as s:
+        s['user'] = {'email': 'kiko@itg-aircon.com', 'name': '고광일', 'permission_level': 'super_admin'}
+    assert client.post('/api/checks/run').get_json()['success']
+
+
+def test_nav_has_checks_menu():
+    from dashboard.services import groupware as gw
+    nav = gw.build_nav('/checks', 'editor')
+    sales = next(a for a in nav['areas'] if a['key'] == 'sales')
+    assert any(i['href'] == '/checks' and i['active'] for i in sales['children'])

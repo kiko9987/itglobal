@@ -5206,3 +5206,61 @@ html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-page table:not(.gw-bd-kv) > t
 .gw-home-sc-code { flex: none; min-width: 34px; padding: 1px 5px; border-radius: 5px; background: #eef1f5; color: #333d4b; font-size: 0.71875rem; font-weight: 700; text-align: center; }
 .gw-home-sc-code.mine { background: var(--s-accent-soft, #fff1e8); color: #9a3412; }
 .gw-home-sc-next { margin-top: 8px; font-size: 0.8125rem; }
+
+/* ── 확인할 공사(11-29) — 시트가 견적·캘린더와 다른 공사. 표 화면 틀(1400) + 오른쪽 창에서 맞는 쪽 고르기.
+   토스 원칙: 한 줄에 질문 하나(굵은 한 문장 + 옅은 근거 한 줄), 창에서는 큰 질문·비교 칸·버튼 둘. 강조색은 주 버튼 하나. */
+.gw-page.gw-ck { max-width: 1400px; margin-left: auto; margin-right: auto; }
+.gw-ck-sub { margin: 2px 0 0; color: var(--s-ink-2, #4e5968); font-size: 0.875rem; }
+html body .gw-ck .gw-stats .gw-ck-stat { text-align: left; font: inherit; color: inherit; cursor: pointer; }   /* 고른 칸은 다른 화면처럼 .active(1안 주황 안쪽 테두리) */
+.gw-ck-stat .k, .gw-ck-stat .v { display: block; }
+.gw-ck .gw-stats .gw-ck-stat:focus-visible { outline: 2px solid var(--s-ink, #191f28); outline-offset: 2px; }
+.gw-ck-table td { vertical-align: middle; }
+.gw-ck-table th { text-align: center; }   /* 표 머리 칸은 가운데(11-26 부장님 규칙) */
+.gw-ck-table th.gw-ck-who, .gw-ck-table td.gw-ck-who { width: 72px; text-align: center; }
+.gw-ck-ini { display: inline-block; min-width: 34px; padding: 1px 6px; border-radius: 6px; background: var(--s-bg, #f2f4f6); color: var(--s-ink-2, #4e5968); font-size: 0.75rem; font-weight: 600; text-align: center; }
+.gw-ck-code { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gw-ck-date { white-space: nowrap; color: var(--s-ink-2, #4e5968); font-variant-numeric: tabular-nums; text-align: center; }
+.gw-ck-site { color: var(--s-ink-2, #4e5968); }
+.gw-ck-site small, .gw-ck-q small { display: block; margin-top: 1px; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; font-weight: 400; }
+.gw-ck-q { font-weight: 600; color: var(--s-ink, #191f28); }
+.gw-ck-tag { display: inline-block; min-width: 64px; margin-right: 8px; padding: 0 7px; text-align: center; border-radius: 6px; background: var(--s-bg, #f2f4f6); color: var(--s-ink-2, #4e5968); font-size: 0.6875rem; font-weight: 700; vertical-align: 1px; }
+.gw-ck-go { width: 1%; text-align: right; white-space: nowrap; }
+.gw-ck-go-i { display: none; }
+.gw-ck-table.gw-ck-mine .gw-ck-who { display: none; }   /* '내 공사' 보기에선 담당 칸이 다 나라서 뺀다 */
+.gw-ck-table tbody tr { cursor: pointer; }
+/* 오른쪽 창 */
+.gw-ck-ask { margin: 4px 0 6px; font-size: 1.25rem; font-weight: 700; line-height: 1.4; letter-spacing: -0.02em; color: var(--s-ink, #191f28); text-wrap: balance; }
+.gw-ck-why { margin: 0 0 18px; color: var(--s-ink-2, #4e5968); }
+.gw-ck-cmp { display: grid; gap: 8px; margin-bottom: 18px; }
+.gw-ck-cmp-row { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--s-bg, #f2f4f6); word-break: keep-all; overflow-wrap: anywhere; }
+.gw-ck-cmp-row b { padding-top: 2px; color: var(--s-ink-2, #4e5968); font-size: 0.75rem; font-weight: 600; }   /* 회색 바탕에서 4.5:1 넘게 */
+.gw-ck-cmp-row.hl { background: var(--s-accent-soft, #fff1e8); }
+.gw-ck-cmp-row.hl b { color: var(--s-accent-text, #c2410c); }
+.gw-ck-field { display: grid; gap: 6px; margin-bottom: 12px; }
+.gw-ck-field label { font-size: 0.8125rem; font-weight: 600; color: var(--s-ink-2, #4e5968); }
+.gw-ck-choices { display: grid; gap: 8px; }
+.gw-ck-big { width: 100%; min-height: 48px; font-size: 0.9375rem; font-weight: 600; border-radius: 8px; }
+.gw-ck-note { margin: 10px 0 0; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
+.gw-ck-meta { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--s-line, #e5e8eb); color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
+.gw-ck-meta a { display: inline-block; padding: 8px 0; color: var(--s-ink-2, #4e5968); font-size: 0.875rem; text-decoration: underline; }
+.gw-ck-err { margin: 6px 0 0; color: #b91c1c; font-size: 0.8125rem; }
+.gw-ck-field input[aria-invalid="true"] { border-color: #b91c1c; }
+/* 아래 알림(되돌리기) */
+.gw-ck-toast { position: fixed; left: 50%; bottom: 28px; z-index: 1060; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 12px 16px; border-radius: 12px; background: #191f28; color: #fff; font-size: 0.875rem; }
+.gw-ck-toast[hidden] { display: none; }
+.gw-ck-toast button { flex: none; border: 0; background: none; color: #fed7aa; font-weight: 700; min-height: 32px; padding: 0 4px; }
+.gw-ck-toast button:focus-visible { outline: 2px solid #fed7aa; outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 767.98px) {
+  .gw-ck-table .gw-ck-who, .gw-ck-table .gw-ck-site { display: none; }
+  .gw-ck-go .btn { min-width: 44px; min-height: 44px; padding: 0 12px; }
+  .gw-ck-go-t { display: none; }
+  .gw-ck-go-i { display: inline; }
+  .gw-ck .gw-page-actions { width: 100%; justify-content: space-between; }
+  /* 요약 칸은 가로로 넘기는 한 줄로 — 다섯 칸이 첫 화면 절반을 차지하던 것(11-29 점검) */
+  html body .gw-ck .gw-stats { display: flex !important; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  .gw-ck-q .gw-ck-tag { display: table; min-width: 0; margin: 0 0 3px; }   /* 꼬리표는 질문 위 한 줄로 — 좁은 칸에서 질문이 덜 접히게 */
+  html body .gw-ck .gw-stats .gw-ck-stat { flex: none; min-width: 96px; padding: 8px 12px; }
+  html body .gw-ck .gw-stats .gw-ck-stat .v { font-size: 1.05rem !important; }
+  .gw-ck .gw-ck-filters .gw-chip-select:not([hidden]) { display: block; flex: 1 1 50%; height: 40px; font-size: 16px; }
+  .gw-ck-toast button { min-height: 44px; }
+}

@@ -190,6 +190,7 @@ AREAS = [
             {'href': '/bids', 'label': '입찰 공고', 'icon': 'fas fa-gavel'},   # 나라장터(11-18)
             {'href': '/case-posts', 'label': '시공 사례', 'icon': 'fas fa-camera', 'admin': True},
             {'href': '/stats', 'label': '매출 통계', 'icon': 'fas fa-chart-bar'},
+            {'href': '/checks', 'label': '확인할 공사', 'icon': 'fas fa-list-check'},   # 시트↔견적·캘린더(11-29)
         ],
     },
     {

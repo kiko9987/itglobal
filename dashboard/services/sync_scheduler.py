@@ -713,6 +713,19 @@ def start_scheduler():
         _th_g2b.Timer(120, _safe_g2b_bootstrap).start()
         jobs.append('나라장터 공고 모으기 07:20·12:20·16:20 + 평일 08:30 새 공고 DM')
 
+    # 2026-11-29 확인할 공사 — 밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 본다(그룹웨어 /checks).
+    #   결과가 아직 없으면(처음 배포) 시작 5분 뒤 한 번.
+    _scheduler.add_job(
+        _safe_project_checks,
+        'cron',
+        hour=1, minute=40,
+        id='project_checks',
+        replace_existing=True,
+    )
+    import threading as _th_pc
+    _th_pc.Timer(300, _safe_project_checks_bootstrap).start()
+    jobs.append('확인할 공사 다시 맞추기 01:40')
+
     # 2026-10-22 거래처 탭 캐시 10분마다 — 새 줄이 다음 날 아침까지 반영 안 되던 문제.
     #   (원래 07:00 국세청 증분에 묶여 있었음. 캐시는 시트 읽기뿐이라 국세청 키와 무관하게 등록.)
     _scheduler.add_job(
@@ -1571,6 +1584,23 @@ def _safe_g2b_digest():
         logger.info(f'[SCHED] 나라장터 아침 알림 — {r}')
     except Exception as e:
         logger.error(f'[SCHED] 나라장터 아침 알림 실패: {g2b_bids._safe_err(e)}')
+
+
+def _safe_project_checks():
+    from dashboard.services import project_checks
+    try:
+        project_checks.run()
+    except Exception as e:
+        logger.error(f'[SCHED] 확인할 공사 다시 맞추기 실패: {e}', exc_info=True)
+
+
+def _safe_project_checks_bootstrap():
+    from dashboard.services import project_checks
+    try:
+        if not project_checks.has_result():
+            project_checks.run()
+    except Exception as e:
+        logger.warning(f'[SCHED] 확인할 공사 첫 맞추기 실패: {e}')
 
 
 def _safe_g2b_bootstrap():

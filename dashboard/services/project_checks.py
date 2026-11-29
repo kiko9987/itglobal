@@ -1,0 +1,956 @@
+"""확인할 공사 (2026-11-29) — 시트 공사 정보를 견적 파일·일정공유 캘린더와 맞춰 보고, 다른 곳을 직원에게 묻는다.
+
+부장님 결정(11-29): 전 직원이 보고 고친다. 토스 원칙 — 한 줄에 질문 하나, 맞는 쪽 버튼 하나로 끝,
+'시트가 맞아요'를 고르면 값이 바뀌기 전까지 다시 묻지 않는다.
+
+  · 밤마다(run) 최근 공사를 다시 맞춰 결과를 users.db 에 둔다. 화면(open_items)은 그 결과에서
+    이미 고친 것·'맞아요'를 고른 것·그 사이 값이 바뀐 것을 빼고 보여 준다.
+  · 견적: 공사 폴더의 엑셀 견적 중 합계가 시트 '총액 1'과 같은 것(없으면 파일 이름에 '최종'·'공사확정'
+    붙은 것)을 확정 견적으로 보고 브랜드·평형·실내기 대수를 비교한다. 폴더 파일이 그대로면 다시 받지 않는다.
+  · 캘린더: 일정 제목의 장소(주소·건물·호실·동네 이름)·시공팀·제품·날짜로 공사와 짝을 짓는다.
+    제목 앞 이니셜이 있으면 그 담당 공사만 본다(없으면 만든 사람 이니셜이라 담당을 가리지 않음).
+  · 고치기는 화면이 프로젝트 수정 API(PUT /api/projects/<코드>)로 바로 보낸다 — 버전 확인·쓰기 대기열·
+    카드 댓글이 프로젝트 화면과 똑같다. 여기서는 시트를 쓰지 않는다.
+
+처음 분석: 스크래치패드 est_audit.py·recon3.py(11-29), 결과 기록 메모리 project_gw_schedule.
+"""
+
+import hashlib
+import io
+import json
+import re
+import threading
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+WINDOW_BACK = 75          # 공사 시작이 오늘부터 75일 전 ~ 60일 뒤인 공사
+WINDOW_AHEAD = 60
+EVENT_PAD = 14            # 캘린더는 그 앞뒤 14일 더
+MAX_XLSX = 8              # 공사 하나에 읽는 엑셀 수
+NO_CAL_AFTER_DAYS = 3     # 공사 시작 뒤 사흘이 지나도 일정이 없으면 묻는다
+
+KINDS = ('date', 'crew', 'est', 'cal')
+
+# ── 저장소 (users.db) ───────────────────────────────────────────────
+_DDL = [
+    '''CREATE TABLE IF NOT EXISTS project_check_kv (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL DEFAULT ''
+    )''',
+    # 직원이 고른 답 — keep: '시트가 맞아요'(fp 가 같을 때만 숨김), link: 캘린더 일정 → 공사 연결
+    '''CREATE TABLE IF NOT EXISTS project_check_marks (
+        item_key TEXT PRIMARY KEY,
+        code TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT '',
+        fp TEXT NOT NULL DEFAULT '',
+        mark TEXT NOT NULL DEFAULT 'keep',
+        link_code TEXT NOT NULL DEFAULT '',
+        by_name TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL DEFAULT ''
+    )''',
+    # 견적 검수 결과 — 폴더 파일(id·수정 시각)이 그대로면 다시 받지 않는다
+    '''CREATE TABLE IF NOT EXISTS project_check_est (
+        code TEXT PRIMARY KEY,
+        fp TEXT NOT NULL DEFAULT '',
+        result TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL DEFAULT ''
+    )''',
+]
+_table_ready = False
+_run_lock = threading.Lock()
+
+
+def _db():
+    from dashboard.utils.user_database import get_user_database
+    return get_user_database()
+
+
+@contextmanager
+def _conn():
+    global _table_ready
+    with _db()._get_connection() as conn:
+        if not _table_ready:
+            for ddl in _DDL:
+                conn.execute(ddl)
+            _table_ready = True
+        yield conn
+        conn.commit()
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _kv_get(key: str) -> str:
+    with _conn() as conn:
+        r = conn.execute('SELECT value FROM project_check_kv WHERE key=?', (key,)).fetchone()
+    return r[0] if r else ''
+
+
+def has_result() -> bool:
+    return bool(_kv_get('result'))
+
+
+def _kv_set(key: str, value: str) -> None:
+    with _conn() as conn:
+        conn.execute('INSERT OR REPLACE INTO project_check_kv (key, value) VALUES (?, ?)', (key, value))
+
+
+# ── 글자 규칙 ───────────────────────────────────────────────────────
+BRANDS = {'LG': r'LG|엘지', '삼성': r'삼성|SAMSUNG|DVM', '캐리어': r'캐리어|CARRIER', '위니아': r'위니아'}
+OUR_CREW = {'종연': '김종연', '태현': '김태현', '상흔': '남상흔', '정일': '박정일', '준연': '김준연', '학현': '김학현'}
+OUTSIDE_CREW = ['이경택', '남진열', '노성현', '정건우', '최태식', '김석홍', '김경국', '김재광', '이종혁']
+CREW_ALIAS = {'김석호': '김석홍', '남소장': '남진열'}
+BLANK_CREW = {'', '-', '미정'}
+LANDMARK = {'마곡': '강서구', '광교': '영통구', '구월': '남동구', '배곧': '시흥', '검단': '인천서구', '구래': '김포', '영종도': '영종',
+            '동탄': '동탄', '일산': '일산', '분당': '분당구', '판교': '분당구', '잠실': '송파구', '여의도': '영등포구', '성수': '성동구'}
+NONWORK = re.compile(r'휴무|개인일정|연차|반차|휴가|미팅|회의|교육|건강검진|예비군')
+NONPROJ = re.compile(r'A/?S|에이에스|견적|실측|방문|점검|서비스|누수')
+# 짝 없는 일정 중 묻지 않을 것 — 마무리·수정처럼 공사로 따로 등록하지 않는 일
+NOT_NEW = re.compile(r'마무리|마감|수정|보수|잔|정리|결재|철거|이동|매입|회수|타공|선배관|배관|누설|조치|커버|교체작업|시운전|가스|전기|청소|회사|사무실|창고')
+LOOSE_DAYS = 30
+_PRODV = sorted(['LG', '엘지', '삼성', '캐리어', '멀티', '싱글', '주거용', '천장형', '천장', '스탠드', '벽걸이', '실내기', '실외기',
+                 '냉난방기', '냉난방', '냉방기', '에어컨', '선배관', '배관', '설치', '공사', '마무리', '작업', '제품', '교체', '이전',
+                 '철거', '분해', '타공', '세척', '중고', '매입', '신규', '기존', '아이티', '오전', '오후', '미정', '팀장님', '팀장',
+                 '시스템', '덕트', '매립', '전열교환기', '전열', '환기', '서브', '마감', '정리', '수정', '추가', '마력', '특가', '판매',
+                 '진행', '리모컨', '유선', '중앙제어', '스파이럴', '드레인', '레벨', '시운전', '결재일', '일정', '자리', '다배관',
+                 '단배관', '가스', '누설', '전기', '재작업', '커버', '외부', '내부', '주방', '이동',
+                 '잔', '및', '외', '건', '대', '평', '호', '층', '인', '일', '천', '스', '벽', '실'], key=len, reverse=True)
+_GENERIC = {'아파트', '빌딩', '타워', '사무실', '주택', '병원', '한의원', '상가', '카페', '프라자', '센터', '월드', '현장', '프로젝트',
+            '모델하우스', '학교', '교회', '본사', '지점', '매장', '공장', '창고', '식당', '영업', '콜라보', '메인', '소장님', '남소장님'}
+_INITIALS = {'JW', 'YG', 'MJ', 'MW', 'YM', 'JK', 'SJ', 'TH', 'SD', 'JSH', 'WAY', 'V', 'RT', 'S'}
+_ISO = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+def feats(text: str) -> dict:
+    """제품 특징 — 브랜드·평형·실내기 대수(실외기·마력·철거·이전·매입 대수는 뺌, '총 N대'가 있으면 그것)."""
+    t = text or ''
+    brand = {k for k, p in BRANDS.items() if re.search(p, t, re.I)}
+    py = set(re.findall(r'(\d{1,3})\s*평', t)) | set(re.findall(r'[천스벽]\s*(\d{2})(?:평)?', t))
+    tot = re.search(r'총\s*(\d{1,3})\s*대', t)
+    u = re.sub(r'(마력|실외기|RT)\s*(실외기)?\s*\d{1,3}\s*대', ' ', t)
+    u = re.sub(r'\d{1,3}\s*대\s*(철거|이전|중고매입|매입)', ' ', u)
+    units = [int(x) for x in re.findall(r'(?<![총\d])(\d{1,3})\s*대', u)]
+    return {'brand': brand, 'py': py, 'units': int(tot.group(1)) if tot else (sum(units) if units else None)}
+
+
+def rooms(text: str) -> set:
+    """호실 번호 — '301호'·'507,508호'·'501~504호'·'307호+505'."""
+    out = set()
+    t = text or ''
+    for m in re.finditer(r'(\d{3,4})\s*~\s*(\d{1,4})\s*호', t):
+        a, b = m.group(1), m.group(2)
+        b = a[:len(a) - len(b)] + b if len(b) < len(a) else b
+        if int(b) - int(a) <= 50:
+            out |= set(range(int(a), int(b) + 1))
+    for m in re.finditer(r'((?:\d{3,4}\s*[,+]\s*)*\d{3,4})\s*호', t):
+        out |= {int(x) for x in re.findall(r'\d{3,4}', m.group(1))}
+    for m in re.finditer(r'호\s*\+\s*(\d{3,4})', t):
+        out.add(int(m.group(1)))
+    return out
+
+
+def crew_set(text: str) -> set:
+    """시공팀 묶음 — 외부 팀은 이름, 우리 시공팀(아이티·일용직 이름)은 '아이티' 하나로."""
+    t = text or ''
+    out = {n for n in OUTSIDE_CREW if n in t}
+    out |= {n for a, n in CREW_ALIAS.items() if a in t}
+    if '아이티' in t or any(f in t for f in OUR_CREW.values()) or any(s in t for s in OUR_CREW):
+        out.add('아이티')
+    return out
+
+
+def crew_text(titles: Iterable[str]) -> str:
+    """캘린더 제목들 → 시트 '시공자' 칸 글자. 외부 팀 이름 먼저, 우리 팀은 이름이 다 적혔으면 '김태현, 남상흔',
+    이름 없이 '아이티(6)'만 적힌 날이 있으면 '아이티'."""
+    outs, ours, unnamed = [], [], False
+    for t in titles:
+        for n in OUTSIDE_CREW:
+            if n in t and n not in outs:
+                outs.append(n)
+        for a, n in CREW_ALIAS.items():
+            if a in t and n not in outs:
+                outs.append(n)
+        names = [OUR_CREW[s] for s in OUR_CREW if s in t]
+        if '아이티' in t:
+            if not names:
+                unnamed = True
+            for n in names:
+                if n not in ours:
+                    ours.append(n)
+    if unnamed and ours:
+        ours = ['아이티']
+    elif unnamed:
+        ours = ['아이티']
+    return ', '.join(outs + ours)
+
+
+def place_words(title: str) -> set:
+    """일정 제목에서 장소로 쓸 만한 낱말(제품·작업·사람 이름 뺌)."""
+    out = set()
+    for w in re.findall(r'[가-힣]+|[A-Za-z]+', title or ''):
+        if w.upper() in _INITIALS or w in _PRODV:
+            continue
+        for v in _PRODV:
+            if len(v) >= 2:
+                w = w.replace(v, ' ')
+        for x in w.split():
+            if len(x) < 2 or x in _GENERIC or x in OUR_CREW or any(x in n for n in OUTSIDE_CREW):
+                continue
+            out.add(x)
+            if len(x) >= 3 and x[-1] in '구시동도군읍면':
+                out.add(x[:-1])
+    return out
+
+
+_DATEISH = re.compile(r'\d{1,2}/\d{1,2}$')
+
+
+def _batchim(word: str) -> int:
+    """마지막 소리의 받침 — 0 없음, 8 ㄹ, 그 밖은 있음. 날짜(10/27)는 '일'로 읽는다."""
+    w = (word or '').strip()
+    if not w:
+        return 0
+    if _DATEISH.search(w):
+        return 8
+    ch = w[-1]
+    if '가' <= ch <= '힣':
+        return (ord(ch) - 0xAC00) % 28
+    if ch.isdigit():
+        return {'0': 21, '1': 8, '3': 16, '6': 1, '7': 8, '8': 8}.get(ch, 0)
+    return 0
+
+
+def _ieyo(word: str) -> str:
+    """'23평이에요'·'6대예요'."""
+    return '이에요' if _batchim(word) else '예요'
+
+
+def _ro(word: str) -> str:
+    """'10/27로'·'김경국으로'·'아이티로'."""
+    b = _batchim(word)
+    return '으로' if b and b != 8 else '로'
+
+
+def md(s: str) -> str:
+    return f'{int(s[5:7])}/{int(s[8:10])}' if s and _ISO.match(s[:10]) else ''
+
+
+def span_text(a: str, b: str) -> str:
+    if not a:
+        return ''
+    return md(a) if (not b or a == b) else f'{md(a)}~{md(b)}'
+
+
+def _fp(*parts) -> str:
+    return hashlib.sha1(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+# ── 공사 목록 ───────────────────────────────────────────────────────
+def _s(v) -> str:
+    return '' if v is None else str(v).strip()
+
+
+def _code_num(code: str) -> int:
+    m = re.match(r'[A-Z](\d+)', code or '')
+    return int(m.group(1)) if m else 0
+
+
+def window_projects(records: List[dict], today: date) -> List[dict]:
+    """맞춰 볼 공사 — 공사 시작이 창 안인 공사 + 그 무렵 등록됐는데 날짜가 빈 공사. 취소는 뺀다."""
+    a = (today - timedelta(days=WINDOW_BACK)).isoformat()
+    b = (today + timedelta(days=WINDOW_AHEAD)).isoformat()
+    dated, nodate = [], []
+    for r in records:
+        code = _s(r.get('프로젝트 코드'))
+        if not code or '취소' in _s(r.get('수금 관련 특이사항')):
+            continue
+        st = _s(r.get('공사 시작'))[:10]
+        if _ISO.match(st):
+            en = _s(r.get('공사 종료'))[:10]
+            if not _ISO.match(en) or en < st:
+                en = st
+            if a <= st <= b:
+                dated.append((r, st, en))
+        else:
+            nodate.append(r)
+    low = min((_code_num(_s(r.get('프로젝트 코드'))) for r, _, _ in dated), default=0)
+    out = [_proj(r, st, en) for r, st, en in dated]
+    out += [_proj(r, '', '') for r in nodate if low and _code_num(_s(r.get('프로젝트 코드'))) >= low]
+    return out
+
+
+def _proj(r: dict, st: str, en: str) -> dict:
+    code = _s(r.get('프로젝트 코드'))
+    addr = _s(r.get('현장 주소'))
+    what = _s(r.get('공사 내용'))
+    crew = _s(r.get('시공자'))
+    return {'code': code, 'ini': code.split('-')[-1] if '-' in code else '', 'start': st, 'end': en, 'nodate': not st,
+            'addr': addr, 'what': what if what != '-' else '', 'crew': crew, 'crew_set': crew_set(crew),
+            'client': _s(r.get('거래처명')), 'biz': _s(r.get('사업자명')), 'amount': _num(r.get('총액 1')),
+            'folder': _folder_id(_s(r.get('견적서 및 계약서 폴더 경로'))), 'version': _s(r.get('_version')) or '0',
+            'rooms': rooms(addr), 'pf': feats(what),
+            'sheet': {'공사 시작': st, '공사 종료': en if st else '', '시공자': crew, '공사 내용': what}}
+
+
+def _num(v) -> Optional[int]:
+    if v is None or v == '':
+        return None
+    if isinstance(v, (int, float)):
+        return int(round(v))
+    d = re.sub(r'[^\d\-]', '', str(v))
+    return int(d) if d and d != '-' else None
+
+
+def _folder_id(v: str) -> str:
+    m = re.search(r'([A-Za-z0-9_-]{20,})', v or '')
+    return m.group(1) if m else ''
+
+
+# ── 견적 검수 ───────────────────────────────────────────────────────
+_FLAG_FILE = re.compile(r'공사확정|최종')
+_PHOTO_DIR = re.compile(r'사진|photo|현장|완료|before|after', re.I)
+
+
+def _list_xlsx(svc, fid: str) -> List[dict]:
+    out = []
+
+    def walk(f, depth):
+        page = None
+        while True:
+            r = svc.files().list(q="'%s' in parents and trashed=false" % f, supportsAllDrives=True,
+                                 includeItemsFromAllDrives=True, pageSize=200, pageToken=page,
+                                 fields='nextPageToken, files(id,name,mimeType,modifiedTime)').execute()
+            for x in r.get('files', []):
+                if x['mimeType'].endswith('folder'):
+                    if depth < 1 and not _PHOTO_DIR.search(x['name']):
+                        walk(x['id'], depth + 1)
+                elif x['name'].lower().endswith(('.xlsx', '.xlsm')) and not x['name'].startswith('~$'):
+                    out.append(x)
+            page = r.get('nextPageToken')
+            if not page:
+                break
+    walk(fid, 0)
+    return out
+
+
+def quotes_in(wb) -> List[dict]:
+    """견적서 모양 시트마다 {sheet, title, total, items}. 열 위치는 머리 줄(품명·수량)에서 찾는다."""
+    res = []
+    for ws in wb.worksheets:
+        title = total = None
+        items, cols = [], None
+        try:
+            rows = list(ws.iter_rows(min_row=1, max_row=140, max_col=60, values_only=True))
+        except Exception:
+            continue
+        for r in rows:
+            cells = list(r)
+            texts = [str(c).strip() if c is not None else '' for c in cells]
+            nz = [(i, t) for i, t in enumerate(texts) if t]
+            if not nz:
+                continue
+            joined = ' '.join(t for _, t in nz)
+            if title is None and re.search(r'견\s*적\s*명', joined):
+                k = next(j for j, (i, t) in enumerate(nz) if re.search(r'견\s*적\s*명', t))
+                after = [t for _, t in nz[k + 1:] if t not in (':', '：')]
+                if after:
+                    title = after[0]
+                continue
+            if cols is None and re.search(r'품\s*명', joined) and re.search(r'수\s*량', joined):
+                cols = {}
+                for i, t in nz:
+                    for key, pat in (('name', r'품\s*명'), ('spec', r'규\s*격'), ('qty', r'수\s*량'), ('unit', r'단\s*위')):
+                        if key not in cols and re.search(pat, t):
+                            cols[key] = i
+                continue
+            if re.search(r'합\s*계|TOTAL', joined, re.I):
+                nums = [_num(c) for c in cells if isinstance(c, (int, float)) and c > 1000]
+                if nums and total is None:
+                    total = nums[0]
+                if cols is not None and items:
+                    cols = {}
+                continue
+            if cols and 'name' in cols:
+                if not re.match(r'^\d{1,3}$', nz[0][1]):
+                    continue
+                name = texts[cols['name']] if cols['name'] < len(texts) else ''
+                if not name:
+                    continue
+                spec = texts[cols['spec']] if 'spec' in cols and cols['spec'] < len(texts) else ''
+                qty = _num(cells[cols['qty']]) if 'qty' in cols and cols['qty'] < len(cells) else None
+                unit = texts[cols['unit']] if 'unit' in cols and cols['unit'] < len(texts) else ''
+                items.append({'name': name, 'spec': spec, 'qty': qty, 'unit': unit})
+        if title or (items and total):
+            if title and re.search(r'000|○○', title) and len({i['name'] for i in items}) <= 1:
+                continue                                    # 빈 양식(갑지 자동 등)
+            res.append({'sheet': ws.title, 'title': title or '', 'total': total, 'items': items[:25]})
+    return res
+
+
+def quote_feats(q: dict) -> dict:
+    f = feats(q.get('title') or '')
+    if f['units'] is None:
+        n = [i['qty'] for i in q.get('items') or [] if i.get('qty')
+             and re.search(r'냉난방|냉방|실내기|에어컨|천장|스탠드|벽걸이|덕트', i.get('name') or '')]
+        f['units'] = sum(n) if n else None
+    if not f['brand']:
+        f['brand'] = {k for k, p in BRANDS.items()
+                      if any(re.search(p, (i.get('name') or '') + ' ' + (i.get('spec') or ''), re.I) for i in q.get('items') or [])}
+    return f
+
+
+def compare_est(pf: dict, qf: dict) -> List[str]:
+    diffs = []
+    if pf['brand'] and qf['brand'] and not (pf['brand'] & qf['brand']):
+        diffs.append('브랜드')
+    if pf['py'] and qf['py'] and not (pf['py'] & qf['py']):
+        diffs.append('평형')
+    if pf['units'] and qf['units'] and pf['units'] != qf['units']:
+        diffs.append('대수')
+    return diffs
+
+
+def pick_quote(cands: List[Tuple[dict, dict]], amount: Optional[int]) -> Tuple[Optional[Tuple[dict, dict]], str]:
+    """확정 견적 고르기 — 합계가 총액과 같은 것(±1,000원), 없으면 이름에 '최종'·'공사확정' 붙은 파일."""
+    exact = [c for c in cands if amount and c[1].get('total') and abs(c[1]['total'] - amount) <= 1000]
+    if exact:
+        return exact[0], 'amount'
+    flagged = [c for c in cands if _FLAG_FILE.search(c[0].get('name') or '')]
+    if flagged:
+        return flagged[0], 'flag'
+    return None, ''
+
+
+def check_estimate(p: dict, svc) -> dict:
+    """공사 하나의 견적 검수. {status: ok|diff|noamt|nofile, ...}. 폴더 파일이 그대로면 지난 결과를 쓴다."""
+    if not p['folder']:
+        return {'status': 'nofile', 'why': 'no_folder'}
+    try:
+        xs = _list_xlsx(svc, p['folder'])
+    except Exception as e:
+        logger.info(f"[확인할 공사] 폴더 읽기 실패 {p['code']}: {str(e)[:80]}")
+        return {'status': 'skip'}
+    if not xs:
+        return {'status': 'nofile', 'why': 'no_xlsx'}
+    xs = sorted(xs, key=lambda x: (1 if _FLAG_FILE.search(x['name']) else 0, x['modifiedTime']), reverse=True)[:MAX_XLSX]
+    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], p['amount'])
+    with _conn() as conn:
+        row = conn.execute('SELECT fp, result FROM project_check_est WHERE code=?', (p['code'],)).fetchone()
+    if row and row[0] == fp:
+        try:
+            return json.loads(row[1])
+        except ValueError:
+            pass
+    import openpyxl
+    cands = []
+    for x in xs:
+        try:
+            data = svc.files().get_media(fileId=x['id'], supportsAllDrives=True).execute()
+            wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=False)
+        except Exception:
+            continue
+        for q in quotes_in(wb):
+            cands.append(({'id': x['id'], 'name': x['name']}, q))
+    if not cands:
+        res = {'status': 'nofile', 'why': 'no_quote', 'n': len(xs)}
+    else:
+        picked, how = pick_quote(cands, p['amount'])
+        if not picked:
+            res = {'status': 'noamt', 'n': len(xs)}
+        else:
+            f, q = picked
+            qf = quote_feats(q)
+            res = {'status': 'ok', 'how': how, 'file': f['name'], 'title': q.get('title') or '', 'total': q.get('total'),
+                   'qf': {'brand': sorted(qf['brand']), 'py': sorted(qf['py']), 'units': qf['units']}}
+    with _conn() as conn:
+        conn.execute('INSERT OR REPLACE INTO project_check_est (code, fp, result, at) VALUES (?, ?, ?, ?)',
+                     (p['code'], fp, json.dumps(res, ensure_ascii=False), _now()))
+    return res
+
+
+# ── 캘린더 대조 ─────────────────────────────────────────────────────
+def gap(p: dict, e: dict) -> Optional[int]:
+    """일정이 공사 기간과 며칠 떨어졌나(겹치면 0, 앞이면 음수). 날짜 빈 공사는 None."""
+    if p['nodate']:
+        return None
+    if e['start'] <= p['end'] and e['end'] >= p['start']:
+        return 0
+    if e['end'] < p['start']:
+        return -(date.fromisoformat(p['start']) - date.fromisoformat(e['end'])).days
+    return (date.fromisoformat(e['start']) - date.fromisoformat(p['end'])).days
+
+
+class Matcher:
+    """공사 목록 하나에 대한 장소 낱말 사전(지역 이름·여러 공사에 걸리는 거래처 낱말)과 점수 계산."""
+
+    def __init__(self, projects: List[dict]):
+        self.projects = projects
+        self.region = set()
+        for p in projects:
+            p['ptext'] = ' '.join([p['addr'], p['client'], p['biz'], p.get('est_file', ''), p['what']]).replace(' ', '')
+            for w in p['addr'].split()[:3]:
+                w = re.sub(r'[\d\-]+.*$', '', w)
+                if len(w) >= 2 and not re.search(r'[로길]$', w):
+                    self.region.add(w)
+                    if len(w) >= 3 and w[-1] in '시구군동읍면도':
+                        self.region.add(w[:-1])
+        self._nh: Dict[str, int] = {}
+
+    def nhit(self, w: str) -> int:
+        if w not in self._nh:
+            self._nh[w] = sum(1 for p in self.projects if self._has(w, p['ptext']))
+        return self._nh[w]
+
+    @staticmethod
+    def _has(w: str, ptext: str) -> bool:
+        return w in ptext or (w in LANDMARK and LANDMARK[w] in ptext)
+
+    def score(self, e: dict, p: dict) -> dict:
+        g = gap(p, e)
+        s, why = 0, []
+        hit = {w for w in e['words'] if self._has(w, p['ptext'])}
+        spec = {w for w in hit if w not in self.region and self.nhit(w) <= 1}   # 한 공사에만 있는 낱말(건물·현장 이름)
+        reg = hit - spec
+        shared = {w for w in reg if w not in self.region}
+        if spec:
+            s += 5
+            why.append('현장')
+        elif shared:
+            s += 3
+            why.append('거래처')
+        elif reg:
+            s += 2
+            why.append('지역')
+        elif {w for w in e['words'] if w in self.region or w in LANDMARK}:
+            s -= 3                                           # 일정의 지역 이름이 그 공사 주소에 없음
+        named = (e['crew'] - {'아이티'}) & (p['crew_set'] - {'아이티'})
+        if named:
+            s += 3
+            why.append('시공팀')
+        elif '아이티' in e['crew'] and '아이티' in p['crew_set']:
+            s += 1
+        pf, ef = p['pf'], e['f']
+        if ef['brand'] and pf['brand']:
+            s += 1 if ef['brand'] & pf['brand'] else -2
+        pym = bool(ef['py'] and pf['py'] and ef['py'] & pf['py'])
+        if pym:
+            s += 2
+        if ef['units'] and pf['units'] and ef['units'] == pf['units']:
+            s += 1
+        if e['rooms'] and p['rooms']:
+            if e['rooms'] & p['rooms']:
+                s += 6
+                spec = spec | {'호실'}
+            else:
+                s -= 8
+        if g is not None:
+            if abs(g) > 14:
+                s -= 3
+            if g == 0:
+                s += 3
+            elif abs(g) <= 2:
+                s += 2
+            elif abs(g) <= 7:
+                s += 1
+        if e['owner'] == p['ini']:
+            s += 1
+        brm = bool(ef['brand'] and pf['brand'] and ef['brand'] & pf['brand'])
+        strong = bool(spec or named or (pym and brm) or (reg and g is not None and abs(g) <= 1)
+                      or (shared and g is not None and abs(g) <= 2))
+        if g is None:
+            strong = bool(spec)
+        if e['rooms'] and p['rooms'] and e['rooms'] & p['rooms']:
+            why.append('호실')
+        return {'code': p['code'], 's': s, 'g': g, 'strong': strong, 'place': sorted(spec | shared), 'why': why}
+
+
+def explicit_owner(title: str, codes: Iterable[str]) -> str:
+    from dashboard.services.gw_schedule import _INITIAL_RE
+    m = _INITIAL_RE.match((title or '').strip())
+    return m.group(1).upper() if m and m.group(1).upper() in set(codes) else ''
+
+
+def match_events(projects: List[dict], events: List[dict], links: Dict[str, str]) -> Tuple[Dict[str, list], List[dict]]:
+    """일정 → 공사 짝짓기. 반환 (공사 코드 → 일정 목록, 짝 못 찾은 공사 작업 일정 목록).
+    links = 직원이 '이 공사 일정이에요'로 이어 준 {일정 id: 공사 코드}."""
+    m = Matcher(projects)
+    by_code = {p['code']: p for p in projects}
+    codes = {p['ini'] for p in projects if p['ini']} | {'JW', 'YG', 'MJ', 'MW', 'YM', 'JK', 'SJ', 'TH', 'SD', 'JSH'}
+    out: Dict[str, list] = {}
+    loose = []
+    for ev in events:
+        t = ev.get('title') or ''
+        if NONWORK.search(t):
+            continue
+        kind = 'as' if NONPROJ.search(t) else 'work'
+        e = {'id': ev.get('id') or '', 'start': ev['start'], 'end': ev['end'], 'title': t, 'owner': ev.get('owner') or '',
+             'explicit': explicit_owner(t, codes), 'f': feats(t), 'crew': crew_set(t), 'words': place_words(t), 'rooms': rooms(t)}
+        if e['id'] in links and links[e['id']] in by_code:
+            p = by_code[links[e['id']]]
+            out.setdefault(p['code'], []).append(dict(e, g=gap(p, e), why=['직원 연결']))
+            continue
+        if kind != 'work':
+            continue                                         # A/S·서비스는 공사와 짝짓지 않고 묻지도 않는다
+        cands = []
+        for p in projects:
+            if e['explicit'] and p['ini'] != e['explicit']:
+                continue
+            g = gap(p, e)
+            if g is not None and abs(g) > 45:
+                continue
+            c = m.score(e, p)
+            if (c['g'] is None or abs(c['g']) > 14) and not c['place']:
+                continue
+            cands.append(c)
+        cands.sort(key=lambda c: (c['s'], -abs(c['g'] or 0)), reverse=True)
+        picked = []
+        if cands:
+            c0 = cands[0]
+            c1 = cands[1]['s'] if len(cands) > 1 else -99
+            who = e['explicit'] or e['owner']
+            alone = [c for c in cands if c['g'] == 0 and who and c['code'].endswith('-' + who)]
+            ok = ((c0['strong'] and c0['s'] >= 6 and c0['s'] - c1 >= 2) or (c0['strong'] and c0['s'] >= 8)
+                  or (c0['g'] == 0 and len(alone) == 1 and alone[0]['code'] == c0['code'] and c0['s'] >= 4))
+            if ok:
+                picked.append(c0)
+                for c in cands[1:]:                          # 같은 현장·같은 날 여러 공사(시립대 2대·호실 여럿)
+                    same = (c['g'] == 0 and c0['g'] == 0) or (c['g'] is None and c0['g'] is None and '호실' in c['place'])
+                    if set(c['place']) & set(c0['place']) and same and c['s'] >= c0['s'] - 2:
+                        picked.append(c)
+        if picked:
+            shared = len(picked) > 1
+            for c in picked:
+                out.setdefault(c['code'], []).append(dict(e, g=c['g'], shared=shared, why=c['why']))
+        else:
+            g0 = cands[0] if cands and cands[0]['s'] >= 4 and (cands[0]['strong'] or cands[0]['place']) else None
+            loose.append({'id': e['id'], 'start': e['start'], 'end': e['end'], 'title': t,
+                          'owner': e['explicit'] or e['owner'], 'guess': g0['code'] if g0 else '', '_e': e, '_g': g0})
+    # 둘째 판: 일정이 하나도 없는 공사는 가장 그럴듯한 짝 없는 일정을 그 공사 일정으로(날짜만 하루이틀 어긋난 경우)
+    rest = []
+    for x in loose:
+        g0 = x.pop('_g')
+        e = x.pop('_e')
+        if g0 and g0['code'] not in out:
+            out[g0['code']] = [dict(e, g=g0['g'], shared=False, why=g0['why'])]
+        else:
+            rest.append(x)
+    return out, rest
+
+
+# ── 물을 것 만들기 ──────────────────────────────────────────────────
+_SOLID = {'현장', '시공팀', '호실', '직원 연결'}
+
+
+def _solid(e: dict) -> bool:
+    """현장 이름·호실·시공팀·직원 연결로 맞춘 일정 — 날짜가 사흘 넘게 달라도 그 공사 일정으로 믿을 만하다."""
+    return bool(_SOLID & set(e.get('why') or []))
+
+def _item(p: dict, kind: str, **kw) -> dict:
+    it = {'key': f"{p['code']}|{kind}", 'code': p['code'], 'owner': p['ini'], 'kind': kind,
+          'site': _short_addr(p['addr']), 'sub': p['what'][:40], 'version': p['version'], 'sheet': p['sheet'],
+          'folder': p['folder']}
+    it.update(kw)
+    it['fp'] = _fp(kind, p['sheet'], kw.get('action'), kw.get('cmp'))
+    return it
+
+
+def _short_addr(a: str) -> str:
+    parts = (a or '').split()
+    return ' '.join(parts[:4])[:30]
+
+
+def _set(fields: dict) -> dict:
+    return {'type': 'set', 'fields': fields}
+
+
+def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
+    titles = [f"{span_text(e['start'], e['end'])}  {e['title']}" for e in evs]
+    if p['nodate']:
+        if not evs:
+            return []                                        # 날짜도 일정도 없으면 아직 정해지지 않은 공사
+        a = min(e['start'] for e in evs)
+        b = max(e['end'] for e in evs)
+        sp = span_text(a, b)
+        return [_item(p, 'date', q='공사 날짜가 비어 있어요', qs=f'캘린더 {sp}',
+                      ask=f'공사 날짜를 {sp}{_ro(sp)} 채울까요?', why='캘린더에 이 공사 일정이 있어요.',
+                      cmp=[['시트', '날짜 없음', 0], ['캘린더', ' · '.join(titles)[:240], 1]],
+                      action=_set({'공사 시작': a, '공사 종료': b}),
+                      pri=f'{sp}{_ro(sp)} 채우기', keep='아직 날짜가 안 정해졌어요',
+                      done=f'공사 날짜를 {sp}{_ro(sp)} 채웠어요')]
+    if not evs:
+        return []
+    inside = [e for e in evs if e['g'] == 0]
+    a = min(e['start'] for e in evs)
+    b = max(e['end'] for e in evs)
+    sheet_sp = span_text(p['start'], p['end'])
+    if not inside:
+        near = min(evs, key=lambda e: abs(e['g']))
+        if abs(near['g']) > 2 and not any(_solid(e) for e in evs):
+            return []                                        # 근거가 약한 먼 일정으로는 묻지 않는다
+        sp = span_text(a, b)
+        fields = {}
+        if a != p['start']:
+            fields['공사 시작'] = a
+        if b != p['end']:
+            fields['공사 종료'] = b
+        if not fields:
+            return []
+        return [_item(p, 'date', q=f'캘린더는 {sp}{_ieyo(sp)}', qs=f'시트 {sheet_sp}',
+                      ask=f'공사한 날이 {sp}인가요?',
+                      why=f"캘린더 일정이 시트 공사 기간과 {abs(near['g'])}일 떨어져 있어요.",
+                      cmp=[['시트', sheet_sp, 0], ['캘린더', ' · '.join(titles)[:240], 1]],
+                      action=_set(fields), pri=f'{sp}{_ro(sp)} 바꾸기', keep='시트 날짜가 맞아요',
+                      done=f'공사 날짜를 {sp}{_ro(sp)} 바꿨어요')]
+    if len(inside) == len(evs):
+        return []
+    na, nb = min(a, p['start']), max(b, p['end'])
+    fields = {}
+    if na != p['start']:
+        fields['공사 시작'] = na
+    if nb != p['end']:
+        fields['공사 종료'] = nb
+    if not fields:
+        return []
+    sp = span_text(na, nb)
+    out_titles = [f"{span_text(e['start'], e['end'])}  {e['title']}" for e in evs if e['g'] != 0]
+    return [_item(p, 'date', q='공사 기간 밖에도 일정이 있어요', qs=f'시트 {sheet_sp} · 캘린더 {span_text(a, b)}',
+                  ask=f'공사 기간을 {sp}{_ro(sp)} 넓힐까요?',
+                  why='마무리처럼 시트 공사 기간 밖에 잡힌 일정이 있어요.',
+                  cmp=[['시트', sheet_sp, 0], ['기간 밖', ' · '.join(out_titles)[:240], 1]],
+                  action=_set(fields), pri=f'{sp}{_ro(sp)} 넓히기', keep='그대로 둘게요',
+                  done=f'공사 기간을 {sp}{_ro(sp)} 바꿨어요')]
+
+
+def crew_items(p: dict, evs: List[dict]) -> List[dict]:
+    if not evs:
+        return []
+    own = [e for e in evs if not e.get('shared') and (e['g'] == 0 or e['g'] is None or _solid(e))]
+    if not own:
+        return []
+    titles = [e['title'] for e in own]
+    cal = crew_text(titles)
+    if not cal:
+        return []
+    cal_set = crew_set(cal)
+    sheet = p['crew']
+    blank = sheet in BLANK_CREW
+    if blank:
+        q, qs, ask = '시공자 칸이 비어 있어요', f'캘린더 {cal}', f'시공자를 {cal}{_ro(cal)} 채울까요?'
+        new = cal
+    elif not (cal_set & p['crew_set']) and p['crew_set'] != {'아이티'}:
+        q, qs, ask = '시공팀이 달라요', f'시트 {sheet} · 캘린더 {cal}', f'시공자를 {cal}{_ro(cal)} 바꿀까요?'
+        new = cal
+    else:                                                    # 시트가 '아이티'뿐이면 캘린더 팀을 보탠다
+        extra = (cal_set - p['crew_set']) - {'아이티'}
+        if not extra:
+            return []
+        new = ', '.join([sheet] + [n for n in cal.split(', ') if n in extra])
+        q, qs = '캘린더에 시공팀이 더 있어요', f'시트 {sheet} · 캘린더 {cal}'
+        ask = f'시공자를 {new}{_ro(new)} 바꿀까요?'
+    if new == sheet:
+        return []
+    return [_item(p, 'crew', q=q, qs=qs, ask=ask, why='캘린더 일정 제목의 시공팀이에요. 시공팀 정산에 쓰는 칸이에요.',
+                  cmp=[['시트', sheet if not blank else '비어 있음', 0],
+                       ['캘린더', ' · '.join(f"{span_text(e['start'], e['end'])}  {e['title']}" for e in own)[:240], 1]],
+                  action=_set({'시공자': new}), pri=f'{new}{_ro(new)} {"채우기" if blank else "바꾸기"}',
+                  keep='시트가 맞아요', done=f'시공자를 {new}{_ro(new)} {"채웠어요" if blank else "바꿨어요"}')]
+
+
+def cal_items(p: dict, evs: List[dict], today: date) -> List[dict]:
+    """공사 시작 뒤 사흘이 지났는데 캘린더에 일정이 없는 공사."""
+    if evs or p['nodate'] or p['start'] > (today - timedelta(days=NO_CAL_AFTER_DAYS)).isoformat():
+        return []
+    sp = span_text(p['start'], p['end'])
+    return [_item(p, 'cal', q='캘린더에 일정이 없어요', qs=f'시트 공사 {sp}',
+                  ask='이 공사 일정을 캘린더에 넣을까요?', why='일정공유 캘린더에서 이 공사로 볼 일정을 찾지 못했어요.',
+                  cmp=[['시트', f"{sp} · {p['what'][:40]}", 0]],
+                  action={'type': 'schedule', 'date': p['start']}, pri='일정 화면에서 넣기',
+                  keep='일정 없이 끝난 공사예요', done='')]
+
+
+def est_items(p: dict, est: dict) -> List[dict]:
+    st = est.get('status')
+    if st in (None, 'ok', 'skip'):
+        if st == 'ok' and est.get('qf'):
+            return _est_diff(p, est)
+        return []
+    if st == 'noamt':
+        amt = f"{p['amount']:,}원" if p['amount'] else '비어 있음'
+        return [_item(p, 'est', q='총액과 같은 견적이 없어요', qs=f"폴더 엑셀 {est.get('n', 0)}개 · 시트 총액 {amt}",
+                      ask='계약한 견적 파일 이름에 ‘최종’을 붙여 주세요',
+                      why='합계가 시트 총액과 같은 견적이 없어요. 이름에 ‘최종’이 붙은 파일을 다음 날부터 확정 견적으로 봐요.',
+                      cmp=[['시트 총액', amt, 0], ['폴더', f"견적 엑셀 {est.get('n', 0)}개 · 합계가 총액과 같은 견적 없음", 1]],
+                      action={'type': 'folder'}, pri='폴더 열기', keep='확인했어요', done='')]
+    if st == 'nofile':
+        if est.get('why') == 'no_folder':
+            return [_item(p, 'est', q='견적 폴더가 연결되지 않았어요', qs='시트 폴더 경로 칸이 비어 있어요',
+                          ask='공사 폴더를 연결해 주세요', why='프로젝트 화면에서 견적서 폴더 경로를 넣으면 견적과 맞춰 볼 수 있어요.',
+                          cmp=[['시트', '견적서 및 계약서 폴더 경로 비어 있음', 1]],
+                          action={'type': 'project'}, pri='프로젝트 화면에서 열기', keep='폴더 없이 진행한 공사예요', done='')]
+        return [_item(p, 'est', q='견적 엑셀이 없어요', qs='폴더에 엑셀 견적이 없어요(PDF만 있거나 비어 있음)',
+                      ask='견적 엑셀을 폴더에 넣어 주세요', why='엑셀 견적이 있어야 공사 내용과 맞춰 볼 수 있어요.',
+                      cmp=[['폴더', '엑셀 견적 없음', 1]],
+                      action={'type': 'folder'}, pri='폴더 열기', keep='엑셀 견적 없이 진행했어요', done='')]
+    return []
+
+
+def _est_diff(p: dict, est: dict) -> List[dict]:
+    qf = {'brand': set(est['qf'].get('brand') or []), 'py': set(est['qf'].get('py') or []), 'units': est['qf'].get('units')}
+    diffs = compare_est(p['pf'], qf)
+    if not diffs:
+        return []
+    pf = p['pf']
+    q_parts, s_parts = [], []
+    if '브랜드' in diffs:
+        q_parts.append('·'.join(sorted(qf['brand'])))
+        s_parts.append('·'.join(sorted(pf['brand'])))
+    if '평형' in diffs:
+        q_parts.append('·'.join(f'{x}평' for x in sorted(qf['py'])))
+        s_parts.append('·'.join(f'{x}평' for x in sorted(pf['py'])))
+    if '대수' in diffs:
+        q_parts.append(f"{qf['units']}대")
+        s_parts.append(f"{pf['units']}대")
+    qtxt = ' '.join(q_parts)
+    title = est.get('title') or ''
+    suggestion = re.sub(r'^\s*\d\s*안\s*', '', title)
+    suggestion = re.sub(r'\s*건\s*(?=\(|$)', ' ', suggestion).strip()
+    total = f" · {est['total']:,}원" if est.get('total') else ''
+    return [_item(p, 'est', q=f'견적은 {qtxt}{_ieyo(qtxt)}', qs=f"시트 {' '.join(s_parts)}",
+                  ask='공사 내용을 견적대로 고칠까요?',
+                  why=('합계가 시트 총액과 같은 견적의 내용이 달라요.' if est.get('how') == 'amount'
+                       else '이름에 ‘최종’이 붙은 견적의 내용이 달라요.'),
+                  cmp=[['시트', p['what'] or '비어 있음', 0], ['견적', f'{title}{total}', 1]],
+                  action={'type': 'edit', 'field': '공사 내용', 'value': suggestion or p['what']},
+                  pri='이렇게 고치기', keep='시트가 맞아요', done='공사 내용을 고쳤어요', file=est.get('file') or '')]
+
+
+# ── 한 번 돌리기 ────────────────────────────────────────────────────
+def _marks() -> Dict[str, dict]:
+    with _conn() as conn:
+        rows = conn.execute('SELECT item_key, code, kind, fp, mark, link_code, by_name, at FROM project_check_marks').fetchall()
+    return {r[0]: {'code': r[1], 'kind': r[2], 'fp': r[3], 'mark': r[4], 'link': r[5], 'by': r[6], 'at': r[7]} for r in rows}
+
+
+def build(projects: List[dict], events: List[dict], est: Dict[str, dict], today: date,
+          links: Optional[Dict[str, str]] = None) -> dict:
+    """공사·일정·견적 결과 → {items, loose}. 순수 함수(시험용)."""
+    for p in projects:
+        p['est_file'] = (est.get(p['code']) or {}).get('file', '')
+    by_code, loose = match_events(projects, events, links or {})
+    items = []
+    for p in projects:
+        evs = sorted(by_code.get(p['code'], []), key=lambda e: e['start'])
+        items += date_items(p, evs, today)
+        items += crew_items(p, evs)
+        items += cal_items(p, evs, today)
+        if not p['nodate']:
+            items += est_items(p, est.get(p['code']) or {})
+    a = (today - timedelta(days=LOOSE_DAYS)).isoformat()
+    b = (today + timedelta(days=LOOSE_DAYS)).isoformat()
+    loose = [dict(x, key='ev|' + x['id'], fp=_fp(x['title'], x['start'], x['end'])) for x in loose
+             if x['id'] and a <= x['start'] <= b and not NOT_NEW.search(x['title'])]
+    return {'items': items, 'loose': loose}
+
+
+def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
+    """밤 작업 — 시트·캘린더·견적 폴더를 다시 맞춰 결과를 저장. 여러 번 겹쳐 돌지 않는다."""
+    if not _run_lock.acquire(blocking=False):
+        return {'skipped': True}
+    try:
+        today = today or date.today()
+        from dashboard.services.project_service import get_project_records
+        from dashboard.services import gw_schedule
+        projects = window_projects(get_project_records() or [], today)
+        a = today - timedelta(days=WINDOW_BACK + EVENT_PAD)
+        b = today + timedelta(days=WINDOW_AHEAD + EVENT_PAD)
+        g = gw_schedule.google_events(a, b, force=False)
+        if g.get('error') or g.get('off'):
+            raise RuntimeError(f"캘린더를 읽지 못함: {g.get('error') or '꺼짐'}")
+        est = {}
+        if with_estimate:
+            from dashboard.utils.google_drive import _get_drive_service
+            svc = _get_drive_service()
+            for p in projects:
+                if not p['nodate']:
+                    est[p['code']] = check_estimate(p, svc)
+        else:
+            with _conn() as conn:
+                for code, res in conn.execute('SELECT code, result FROM project_check_est').fetchall():
+                    try:
+                        est[code] = json.loads(res)
+                    except ValueError:
+                        pass
+        links = {k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')}
+        out = build(projects, g['events'], est, today, links)
+        out['at'] = _now()
+        out['n_projects'] = len(projects)
+        _kv_set('result', json.dumps(out, ensure_ascii=False))
+        logger.info(f"[확인할 공사] 다시 맞춤: 공사 {len(projects)} · 물을 것 {len(out['items'])} · 짝 없는 일정 {len(out['loose'])}")
+        return {'items': len(out['items']), 'loose': len(out['loose']), 'projects': len(projects)}
+    finally:
+        _run_lock.release()
+
+
+# ── 화면 ────────────────────────────────────────────────────────────
+def _same(a: str, b: str) -> bool:
+    return _s(a) == _s(b) or (_s(a) in BLANK_CREW and _s(b) in BLANK_CREW)
+
+
+def open_items(records: Optional[List[dict]] = None) -> dict:
+    """화면용 — 저장된 결과에서 '맞아요'를 고른 것·그 사이 시트 값이 바뀐 것·취소된 공사를 뺀다."""
+    raw = _kv_get('result')
+    if not raw:
+        return {'items': [], 'loose': [], 'at': '', 'ready': False}
+    data = json.loads(raw)
+    if records is None:
+        from dashboard.services.project_service import get_project_records
+        records = get_project_records() or []
+    cur = {_s(r.get('프로젝트 코드')): r for r in records}
+    marks = _marks()
+    items = []
+    for it in data.get('items', []):
+        m = marks.get(it['key'])
+        if m and m['mark'] == 'keep' and m['fp'] == it['fp']:
+            continue
+        r = cur.get(it['code'])
+        if r is None or '취소' in _s(r.get('수금 관련 특이사항')):
+            continue
+        now = {'공사 시작': _s(r.get('공사 시작'))[:10], '공사 종료': _s(r.get('공사 종료'))[:10],
+               '시공자': _s(r.get('시공자')), '공사 내용': _s(r.get('공사 내용'))}
+        if not now['공사 시작']:
+            now['공사 종료'] = ''
+        changed = [f for f, v in (it.get('sheet') or {}).items() if f in now and not _same(now[f], v)]
+        if changed:
+            continue                                         # 그 사이 누가 고침 — 밤에 다시 맞춰 본다
+        it = dict(it, version=_s(r.get('_version')) or '0')
+        items.append(it)
+    loose = [x for x in data.get('loose', []) if not (marks.get(x['key']) and marks[x['key']]['fp'] == x['fp'])
+             and not (marks.get(x['key']) and marks[x['key']]['mark'] == 'link')]
+    return {'items': items, 'loose': loose, 'at': data.get('at', ''), 'ready': True}
+
+
+def mark(key: str, fp: str, choice: str, who: str, link_code: str = '') -> None:
+    """직원 답 기록 — keep(맞아요·확인했어요) 또는 link(캘린더 일정 → 공사)."""
+    if choice not in ('keep', 'link'):
+        raise ValueError('고를 수 없는 답이에요.')
+    if not key or len(key) > 200 or not fp or len(fp) > 40:
+        raise ValueError('잘못된 요청이에요.')
+    code, _, kind = key.partition('|')
+    if choice == 'link' and not re.match(r'^[A-Z]{1,2}\d{3,5}-[A-Z]{2,4}$', link_code or ''):
+        raise ValueError('공사 코드가 올바르지 않아요.')
+    with _conn() as conn:
+        conn.execute('INSERT OR REPLACE INTO project_check_marks (item_key, code, kind, fp, mark, link_code, by_name, at) '
+                     'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                     (key, link_code if code == 'ev' else code, kind, fp, choice, link_code or '', (who or '')[:60], _now()))
+
+
+def unmark(key: str) -> None:
+    """되돌리기."""
+    with _conn() as conn:
+        conn.execute('DELETE FROM project_check_marks WHERE item_key=?', (key,))
