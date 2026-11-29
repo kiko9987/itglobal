@@ -417,6 +417,10 @@ def update_lead(lead_no: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
 
         logger.info(f"[LEADS] 리드 {lead_no} 업데이트 완료: {len(updates)}개 필드")
 
+        new_status = next((v for k, v in update_data.items() if _normalize_field_name(k) == '상태'), None)
+        if new_status is not None:
+            _audit_lead_status(lead_no, str(df.at[lead_row_index, '상태'] if '상태' in df.columns else ''), str(new_status))
+
         invalidate_leads_cache()
 
         return {
@@ -429,6 +433,33 @@ def update_lead(lead_no: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
         logger.error(f"[LEADS] 리드 {lead_no} 업데이트 실패 ({', '.join(map(str, update_data.keys()))}): {exc}",
                      exc_info=True, extra={'force_alert': True})
         return {'success': False, 'message': f'리드 업데이트 중 오류 발생: {str(exc)}'}
+
+
+def _audit_lead_status(lead_no: str, old: str, new: str) -> None:
+    """리드 상태가 바뀌면 감사 로그(LEAD_STATUS) — 누가·언제·무엇에서 무엇으로 (2026-11-29 부장님).
+
+    예전엔 기록이 없어 '공사 확정'이 왜 붙었는지 시트 셀 수정 기록으로만 쫓을 수 있었다(서비스 계정 이름만 남음).
+    화면에서 바꾼 것은 로그인한 사람, 슬랙·밤 작업처럼 로그인 없는 곳은 'system' + 요청 경로."""
+    old, new = (old or '').strip(), (new or '').strip()
+    if old in ('nan', 'None'):
+        old = ''
+    if old == new:
+        return
+    who, where = 'system', ''
+    try:
+        from flask import has_request_context, request, session
+        if has_request_context():
+            who = ((session.get('user') or {}).get('email') or 'system')
+            where = request.path
+    except Exception:
+        pass
+    try:
+        from dashboard.utils.user_database import get_audit_repository
+        get_audit_repository().log_action(
+            who, 'LEAD_STATUS', details=f"리드 상태 '{old or '빈칸'}' → '{new}'" + (f' ({where})' if where else ''),
+            project_code=lead_no, field_name='상태', old_value=old, new_value=new)
+    except Exception as exc:
+        logger.warning(f'[LEADS] 리드 {lead_no} 상태 감사 로그 실패: {exc}')
 
 
 def update_lead_status(lead_no: str, new_status: str) -> Dict[str, Any]:

@@ -1416,6 +1416,15 @@ def update_project(project_code):
                     logger.warning(f"[PUT] 연결 리드 상태 갱신 실패 ({_no}): {_le}")
             import threading as _th_l
             _th_l.Thread(target=_confirm_linked_lead, daemon=True).start()
+        # 리드 번호를 지우거나 다른 리드로 바꾸면 빠진 리드는 '공사 확정' → '방문 완료' (11-29 L-03112·L-03155)
+        _lead_old = next((c for c in field_changes if c.get('field_name') == 'Lead No'), None)
+        if _lead_old:
+            try:
+                from ..services.lead_project_link import removed_leads, release_unlinked_leads_async
+                release_unlinked_leads_async(final_project_code,
+                                             removed_leads(_lead_old.get('old_value'), _lead_old.get('new_value')))
+            except Exception as _rl:
+                logger.warning(f"[PUT] 빠진 리드 상태 되돌리기 실패 ({final_project_code}): {_rl}")
         if code_change:
             # 코드가 바뀌면 계산서 스레드·입금 카드·등록증 상태 등 Redis 연결도 새 코드로 (2026-10-28 4차)
             try:

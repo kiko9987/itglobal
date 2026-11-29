@@ -128,3 +128,33 @@ def test_cancel_and_resume_hooks_call_sync(monkeypatch):
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-v']))
+
+
+# ── 공사에서 리드 번호를 빼면 리드 '공사 확정' → '방문 완료' (11-29) ──
+def test_removed_leads():
+    assert lpl.removed_leads('L-1', '') == ['L-1']
+    assert lpl.removed_leads('L-1', 'L-2') == ['L-1']
+    assert lpl.removed_leads('L-1, L-2', 'L-2') == ['L-1']
+    assert lpl.removed_leads('L-1', 'L-1') == []
+    assert lpl.removed_leads('', 'L-1') == []
+    assert lpl.removed_leads('ETC-0012', '') == []          # 기타 방문은 '공사 확정'을 안 씀
+
+
+def test_release_moves_confirmed_lead_back(env):
+    env.leads['L-1'] = '공사 확정'
+    env.projects.append(['G1-AA', 'L-1', '-'])                  # 캐시엔 아직 옛 값 — 자기 자신은 빼고 본다
+    assert lpl.release_unlinked_leads('G1-AA', ['L-1']) == ['L-1']
+    assert env.writes == [('L-1', '방문 완료')]
+
+
+def test_release_keeps_when_other_project_live_or_not_confirmed(env):
+    env.leads.update({'L-1': '공사 확정', 'L-2': '견적 제출'})
+    env.projects += [['G1-AA', 'L-1', '-'], ['G2-AA', 'L-1', '-']]
+    assert lpl.release_unlinked_leads('G1-AA', ['L-1', 'L-2']) == []
+    assert env.writes == []
+
+
+def test_release_keeps_when_projects_unreadable(env, monkeypatch):
+    env.leads['L-1'] = '공사 확정'
+    monkeypatch.setattr(lpl, '_projects_df', lambda: None)
+    assert lpl.release_unlinked_leads('G1-AA', ['L-1']) == []

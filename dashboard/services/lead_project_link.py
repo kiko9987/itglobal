@@ -125,6 +125,55 @@ def sync_lead_status(code: str, project: Optional[dict], cancelled: bool) -> Lis
     return changed
 
 
+STATUS_RELEASED = '방문 완료'
+
+
+def removed_leads(old_value, new_value) -> List[str]:
+    """공사 'Lead No' 칸이 바뀔 때 빠진 리드 번호."""
+    new = set(lead_nos_of(new_value))
+    return [no for no in lead_nos_of(old_value) if no not in new and no.startswith('L-')]
+
+
+def release_unlinked_leads(code: str, removed: List[str]) -> List[str]:
+    """공사에서 리드 번호를 지우거나 바꾸면 빠진 리드를 '공사 확정' → '방문 완료'로 (2026-11-29 부장님).
+
+    공사를 등록할 때 엉뚱한 방문을 골랐다가 공사만 고치면 리드가 '공사 확정'으로 남았다(L-03112·L-03155,
+    7월). 같은 리드에 다른 진행 공사가 있으면 그대로, 공사 목록을 못 읽으면 그대로(판단 못 함).
+    공사 연결 리드는 '방문 현장 불러오기'로 고른 방문한 리드라 '방문 완료'로 돌린다. 바꾼 리드 번호 목록을 돌려준다."""
+    changed = []
+    for lead_no in removed or []:
+        try:
+            cur = _lead_status(lead_no)
+            if cur != STATUS_CONFIRMED:
+                continue
+            others = _other_live_projects(lead_no, code)
+            if others is None:
+                logger.warning(f'[LEAD_LINK] {code} 리드 번호 뺌 — {lead_no} 다른 공사 확인 못 해 그대로 둠')
+                continue
+            if others:
+                logger.info(f'[LEAD_LINK] {code} 리드 번호 뺌 — {lead_no} 에 진행 중 공사 {others} 있어 공사 확정 유지')
+                continue
+            if _set_status(lead_no, STATUS_RELEASED):
+                changed.append(lead_no)
+                logger.info(f"[LEAD_LINK] {code} 리드 번호 뺌 → {lead_no} '{cur}' → '{STATUS_RELEASED}'")
+            else:
+                logger.error(f"[LEAD_LINK] {code} → {lead_no} '{STATUS_RELEASED}' 저장 실패 (리드는 '{cur}' 그대로)")
+        except Exception as exc:
+            logger.error(f'[LEAD_LINK] {code} → {lead_no} 리드 번호 뺌 처리 실패: {exc}')
+    return changed
+
+
+def release_unlinked_leads_async(code: str, removed: List[str]) -> None:
+    if not removed:
+        return
+    if os.environ.get('PYTEST_CURRENT_TEST') and not os.environ.get('LEAD_LINK_TEST'):
+        return
+    if os.getenv('LEAD_LINK_ENABLED', '1').strip().lower() in ('0', 'false', 'off'):
+        return
+    threading.Thread(target=release_unlinked_leads, args=(code, list(removed)),
+                     daemon=True, name=f'lead-release-{code}').start()
+
+
 def sync_lead_status_async(code: str, project: Optional[dict], cancelled: bool) -> None:
     # 다른 테스트가 취소·재개 함수를 부를 때 진짜 시트를 읽고 쓰지 않게 (이 모듈 테스트는 sync_lead_status 를 직접 부름)
     if os.environ.get('PYTEST_CURRENT_TEST') and not os.environ.get('LEAD_LINK_TEST'):
