@@ -814,6 +814,10 @@
     if (p && p.dm_mode === 'held') {
       bits.push('<span class="gw-badge gw-badge-wait">방문 일정 DM 대기</span> 확정하면 방문 일정과 차를 한 번에 보내요' +
         (S.canEdit ? ' <button type="button" class="btn btn-sm btn-outline-secondary gw-va-sendnow" data-act="sendnow">일정만 먼저 보내기</button>' : ''));
+    } else if (p && p.dm_mode === 'plain' && p.dm_at && p.dm_failed) {
+      // 먼저 보냈는데 못 받은 사람(당번·재배정 안내 포함) — 다시 보낼 버튼을 남긴다(11-29 점검)
+      bits.push('<span class="gw-badge gw-badge-wait">방문 일정 DM 못 받은 사람 있음</span> ' + esc(p.dm_failed) +
+        (S.canEdit ? ' <button type="button" class="btn btn-sm btn-outline-secondary gw-va-sendnow" data-act="sendnow" data-retry="1">못 받은 사람에게 다시 보내기</button>' : ''));
     } else if (p && p.dm_mode === 'plain' && p.dm_at) {
       bits.push('방문 일정 DM 은 먼저 보냄 ' + esc(p.dm_at.slice(11, 16)) + (S.confirmed ? '' : ' — 차는 확정할 때 따로 가요'));
     }
@@ -1243,14 +1247,18 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-act="sendnow"]');
     if (!b) return;
-    if (!window.confirm(S.dayLabel + ' 방문 일정 DM 을 지금 먼저 보낼까요?\n\n차는 차량 배정을 확정할 때 차량 안내로 따로 가요.')) return;
+    var retry = b.getAttribute('data-retry') === '1';
+    if (!window.confirm(retry
+      ? S.dayLabel + ' 방문 일정 DM 을 못 받은 사람에게 다시 보낼까요?\n\n이미 받은 사람에게는 다시 가지 않아요.'
+      : S.dayLabel + ' 방문 일정 DM 을 지금 먼저 보낼까요?\n\n차는 차량 배정을 확정할 때 차량 안내로 따로 가요.')) return;
     b.disabled = true;
     msg('방문 일정 DM 을 보내는 중…', 'info');
     post('/api/vehicles/plan/send-now', { day: S.day }).then(function (j) {
-      var bad = j.dm_failed || j.bot_missing;
+      // 당번 DM·재배정 안내 실패도 보인다(11-29 점검 — 전엔 담당자 DM 실패만)
+      var bad = j.fail_text || '';
       return load(S.day).then(function () {
-        msg('방문 일정 DM 을 ' + (j.dm || 0) + '명에게 먼저 보냈어요.' +
-          (bad ? ' ' + (j.bot_missing ? '방문봇 연결이 없어 못 보냈어요.' : j.dm_failed + '명은 받지 못했어요.') + ' 직접 알려 주세요.' : ''),
+        msg('방문 일정 DM 을 ' + (j.dm || 0) + '명에게 ' + (retry ? '다시' : '먼저') + ' 보냈어요.' +
+          (bad ? ' 못 받은 사람: ' + bad + '. 위 [못 받은 사람에게 다시 보내기]로 다시 보내거나 직접 알려 주세요.' : ''),
           bad ? 'err' : 'ok');
       });
     }).catch(function (er) { b.disabled = false; msg(er.message, 'err'); });

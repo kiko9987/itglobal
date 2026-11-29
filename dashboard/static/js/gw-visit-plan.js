@@ -461,7 +461,9 @@
     if (d.saved_at && !d.confirmed_at) parts.push('<span class="gw-va-when">임시 저장 ' + esc(d.saved_at.slice(11, 16)) + (d.saved_name ? ' · ' + esc(d.saved_name) : '') + ' · DM 아직 안 보냄</span>');
     var notes = [];
     if (d.confirmed_at && d.dm_mode === 'held') notes.push('DM 은 차량 배정을 확정할 때 방문 일정과 차를 한 번에 보내요.');
-    else if (d.confirmed_at && d.dm_mode === 'plain' && d.dm_at) notes.push('방문 일정 DM 만 먼저 보냈어요(' + d.dm_at.slice(11, 16) + ') — 차는 차량 배정을 확정할 때 따로 가요.');
+    else if (d.confirmed_at && d.dm_mode === 'plain' && d.dm_at) notes.push('방문 일정 DM 만 먼저 보냈어요(' + d.dm_at.slice(11, 16) + ') — 차는 차량 배정을 확정할 때 따로 가요.' +
+      // 못 받은 사람이 있으면(11-29 점검) — 차량 배정 화면에서 다시 보낼 수 있다
+      (d.dm_failed ? ' 못 받은 사람이 있어요(' + d.dm_failed + ') — 차량 배정 화면의 [못 받은 사람에게 다시 보내기]로 보내 주세요.' : ''));
     if (d.dropped) notes.push('저장한 뒤 날짜가 바뀌거나 취소된 현장 ' + d.dropped + '건은 코스에서 뺐어요.');
     if (d.changed_since_confirm || (d.confirmed_at && P.dirty)) notes.push('확정한 뒤 고친 내용이 있어요. 다시 확정해야 담당자 DM 이 바뀌어요.');
     var late = P.canEdit && d.confirmed_at ? inbox().filter(isLate).length : 0;

@@ -58,6 +58,19 @@ class UplusError(Exception):
     pass
 
 
+# 위치 API 만 실패한 것 기억(프로세스 안) — 차량 상태(운행·연료)는 받아 와 화면이 '연결 실패' 없이 옛 위치를 보이던 것
+#   (11-29 점검). 실패하면 횟수·까닭, 다시 되면 지운다. 화면(now_view)이 location_error() 로 읽는다.
+LOC_FAIL_ERROR_AT = 3                # 이만큼 연속 실패하면 ERROR(그 뒤로는 10번마다 한 번 더)
+_loc_fail: Dict = {'count': 0, 'msg': ''}
+_loc_lock = threading.Lock()
+
+
+def location_error() -> str:
+    """위치 API 가 마지막에 실패했으면 그 까닭, 아니면 ''."""
+    with _loc_lock:
+        return _loc_fail['msg'] if _loc_fail['count'] else ''
+
+
 def _host() -> str:
     return (os.getenv('UPLUS_API_HOST') or DEFAULT_HOST).rstrip('/')
 
@@ -367,8 +380,21 @@ def car_status() -> List[Dict]:
         try:
             locs = _location_map()
         except Exception as e:
-            logger.warning(f'[U+] 위치 API 실패 — 이번엔 위치 없이 상태만: {e}')
+            with _loc_lock:
+                _loc_fail['count'] += 1
+                _loc_fail['msg'] = str(e)[:200] or '위치 API 실패'
+                n = _loc_fail['count']
+            if n >= LOC_FAIL_ERROR_AT and (n - LOC_FAIL_ERROR_AT) % 10 == 0:
+                logger.error(f'[U+] 위치 API {n}회 연속 실패 — 실시간 위치가 옛 위치로 보여요(상태는 받음): {e}',
+                             extra={'force_alert': True})
+            else:
+                logger.warning(f'[U+] 위치 API 실패({n}회 연속) — 이번엔 위치 없이 상태만: {e}')
             locs = {}
+        else:
+            with _loc_lock:
+                if _loc_fail['count']:
+                    logger.info(f"[U+] 위치 API 다시 됨({_loc_fail['count']}회 실패 뒤)")
+                _loc_fail.update(count=0, msg='')
         for s in out:
             if s['lat'] is None and s['plate'] in locs:
                 s['lat'], s['lon'] = locs[s['plate']]

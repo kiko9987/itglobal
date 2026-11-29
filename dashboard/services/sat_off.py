@@ -457,12 +457,14 @@ def write_memo(day: Optional[date], target: str, kind: str, reason: str, sid: st
         conn.execute('INSERT OR REPLACE INTO sat_off_memos (month, day, name, kind, reason, written_by, written_at) '
                      'VALUES (?, ?, ?, ?, ?, ?, ?)', (month, key, target, kind, text, actor_name, _now()))
         _log(conn, actor_name, 'memo', month, f'{kday(day)} {target} 메모 — {MEMO_LABELS[kind]}: {text}')
-    picked, warn = target in picks(month).get(key, []), ''
+    picked, warn, direct = target in picks(month).get(key, []), '', None
     st = month_row(month)['status']
     if kind == MEMO_MUST and not picked:
         if st == OPEN or edit:
             try:
-                toggle(day, target, True, sid, actor_name, today=today, admin=admin)
+                # 확정된 달(관리자·승인권자 본인)이면 휴무 명단이 바뀐 것 — 직접 수정과 같은 알림을 화면 API 가 보낸다
+                #   (11-29 점검: 전엔 direct 를 버려 #휴가_일정·경영지원 누구도 몰랐음)
+                direct = toggle(day, target, True, sid, actor_name, today=today, admin=admin).get('direct')
                 picked = True
             except SatOffError as e:          # 절반이 찼음 — 메모는 남고, 보고 양보해 주면 넣을 수 있게
                 warn = f'{e} 다른 분이 보고 양보하면 그때 이름을 넣어 주세요.'
@@ -470,7 +472,7 @@ def write_memo(day: Optional[date], target: str, kind: str, reason: str, sid: st
             warn = '확정된 달이라 이름은 넣지 않았어요. 쉬려면 [변경 신청]을 해 주세요.'
         else:
             warn = '결재 대기 중인 달이라 이름은 넣지 않았어요.'
-    return {'day': key, 'name': target, 'kind': kind, 'reason': text, 'picked': picked, 'warn': warn}
+    return {'day': key, 'name': target, 'kind': kind, 'reason': text, 'picked': picked, 'warn': warn, 'direct': direct}
 
 
 def delete_memo(day: Optional[date], target: str, sid: str, actor_name: str, admin: bool = False) -> dict:
@@ -977,15 +979,21 @@ def _dm(client, uid: str, text: str, month: str) -> bool:
         return False
 
 
-def _dm_some(client, uids, text: str, month: str, what: str) -> None:
+def _dm_some(client, uids, text: str, month: str, what: str, names: Optional[Dict[str, str]] = None) -> None:
     """여러 사람 DM — 한 명도 못 받으면 ERROR 알림(11-24 조용한 실패 점검 5번: 결재 요청이 안 가도 아무도 몰랐음.
-    그룹웨어 알림 종에도 토요일 휴무는 없다)."""
+    그룹웨어 알림 종에도 토요일 휴무는 없다).
+    names({슬랙 ID: 이름})를 주면 일부만 못 받아도 그 이름으로 ERROR·화면 기록(11-29 점검: 돌려보내기 알림을
+    몇 명이 못 받아도 묻혔다)."""
     uids = list(dict.fromkeys(u for u in (uids or []) if u is not None))
-    sent = sum(1 for u in uids if _dm(client, u, text, month))
-    if not sent:
+    failed = [u for u in uids if not _dm(client, u, text, month)]
+    if len(failed) == len(uids):
         logger.error(f'{_LOG} {what} 알림을 아무에게도 못 보냄 ({month}, 대상 {len(uids)}명) — 직접 알려 주세요',
                      extra={'force_alert': True})
         _note_fail(what)
+    elif failed and names is not None:
+        who = ', '.join(names.get(u) or u or '슬랙 ID 없음' for u in failed)
+        logger.error(f'{_LOG} {what} 알림을 못 받은 사람 ({month}): {who} — 직접 알려 주세요', extra={'force_alert': True})
+        _note_fail(f'{what} — 못 받은 사람 {who}')
 
 
 def _post(client, text: str) -> bool:
@@ -1022,12 +1030,27 @@ def _record_fail(month: str, items: List[str]) -> None:
         logger.error(f'{_LOG} 알림 실패 기록 실패 ({month}): {e}', exc_info=True)
 
 
+# 알림이 따르는 처리 — 이것이 '알림 못 보냄' 뒤에 오면 그 실패는 지난 일로 본다. 메모·선택 완료처럼 알림이 없는
+# 기록은 넘긴다(11-29 점검: 전엔 마지막 한 줄만 봐서 메모 하나만 적어도 '알림 못 보냄' 표시가 사라졌다)
+_NOTIFYING = {'submit', 'approve', 'return', 'change_request', 'change_direct', 'change_approve', 'change_reject',
+              'full_off', 'full_off_undo', 'worked', 'worked_undo'}
+_DIRECT_MARK = '확정 뒤 직접 수정'     # toggle 기록 중 확정된 달 직접 수정(알림이 감)
+
+
+def _notifies(action: str, detail: str) -> bool:
+    return action in _NOTIFYING or (action == 'toggle' and _DIRECT_MARK in (detail or ''))
+
+
 def notify_fail(month: str) -> str:
-    """이 달 마지막 기록이 '알림 못 보냄'이면 그 문구 — 그 뒤 다른 처리가 있으면 ''(지난 일)."""
+    """이 달 마지막 '알림 못 보냄' 문구 — 그 뒤 알림이 따르는 다른 처리가 있으면 ''(지난 일)."""
     with lv._conn() as conn:
-        r = conn.execute('SELECT action, detail FROM sat_off_log WHERE month=? ORDER BY id DESC LIMIT 1',
-                         (month,)).fetchone()
-    return r['detail'] if r and r['action'] == NOTIFY_FAIL else ''
+        f = conn.execute('SELECT id, detail FROM sat_off_log WHERE month=? AND action=? ORDER BY id DESC LIMIT 1',
+                         (month, NOTIFY_FAIL)).fetchone()
+        if not f:
+            return ''
+        later = conn.execute('SELECT action, detail FROM sat_off_log WHERE month=? AND id>?',
+                             (month, f['id'])).fetchall()
+    return '' if any(_notifies(r['action'], r['detail']) for r in later) else (f['detail'] or '')
 
 
 def _client():
@@ -1087,9 +1110,20 @@ def notify(kind: str, month: str, actor: str, change: Optional[dict] = None, not
                                                        f'휴가 관리에서 일수를 고쳐 주세요.\n{lines}', month,
                              f'{t} 휴가 일수 고칠 신청 {len(bad)}건')
             else:
-                to = list(dict.fromkeys(to + [m['slack_id'] for m in members(_first(month)) if m['slack_id']]))
+                mems = members(_first(month))
+                to = list(dict.fromkeys(to + [m['slack_id'] for m in mems if m['slack_id']]))
+                # 못 받은 사람 이름을 남기게(11-29 점검) — 대상자·취합 담당·올린 사람
+                try:
+                    who = {p['slack_id']: p['name'] for p in coordinators() if p.get('slack_id')}
+                except Exception as e:          # 이름 찾기가 막혀도 DM 은 보낸다(실패 기록엔 슬랙 ID)
+                    logger.warning(f'{_LOG} 취합 담당 이름 찾기 실패: {e}')
+                    who = {}
+                who.update({m['slack_id']: m['name'] for m in mems if m['slack_id']})
+                if sub:
+                    who.setdefault(sub, row.get('submitted_by') or '')
                 _dm_some(client, to, f'↩️ {t} 스케줄 근무표를 {actor} 님이 돌려보냈어요.\n사유: {note}\n'
-                                     '휴무를 고친 뒤 다시 [선택 완료]를 눌러 주세요.', month, f'{t} 스케줄 근무표 돌려보냄')
+                                     '휴무를 고친 뒤 다시 [선택 완료]를 눌러 주세요.', month, f'{t} 스케줄 근무표 돌려보냄',
+                         names=who)
         elif kind == 'all_done':
             # 대상자 모두 선택 완료(11-27) — 취합 담당(SJ)이 검토하고 결재를 올림
             _dm_some(client, coordinator_ids(), f'📅 {t} 스케줄 근무 휴무 선택을 대상자 모두 완료했어요. '
@@ -1184,9 +1218,17 @@ def remind_not_done(today: Optional[date] = None, force_month: str = '') -> dict
     t = _month_title(month)
     text = (f'📅 {t} 스케줄 근무 휴무 선택이 아직 완료되지 않았어요. '
             f'그룹웨어 스케줄 근무에서 휴무를 고른 뒤 [선택 완료]를 눌러 주세요. 쉬는 날이 없어도 눌러 주세요.')
-    sent = sum(1 for m in left if _dm(client, m['slack_id'], text, month))
+    failed = [m['name'] for m in left if not _dm(client, m['slack_id'], text, month)]
+    sent = len(left) - len(failed)
     logger.info(f'{_LOG} {month} 선택 완료 알림 {sent}/{len(left)}명')
     if left and not sent:
-        logger.error(f'{_LOG} {month} 선택 완료 알림을 아무에게도 못 보냄 — 직접 알려 주세요', extra={'force_alert': True})
-    return {'month': month, 'sent': sent, 'left': [m['name'] for m in left]}
+        logger.error(f'{_LOG} {month} 선택 완료 알림을 아무에게도 못 보냄({", ".join(failed)}) — 직접 알려 주세요',
+                     extra={'force_alert': True})
+    elif failed:
+        # 일부만 못 받음 — 전엔 INFO 숫자만 남아 누가 못 받았는지 몰랐다(11-29 점검)
+        logger.error(f'{_LOG} {month} 선택 완료 알림을 못 받은 사람: {", ".join(failed)} — 직접 알려 주세요',
+                     extra={'force_alert': True})
+    if failed:
+        _record_fail(month, [f'선택 완료 안내 — 못 받은 사람 {", ".join(failed)}'])
+    return {'month': month, 'sent': sent, 'left': [m['name'] for m in left], 'failed': failed}
 

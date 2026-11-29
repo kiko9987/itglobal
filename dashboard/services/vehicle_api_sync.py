@@ -835,10 +835,12 @@ def now_view() -> Dict:
     if seen:
         last_ok = seen[11:16] if seen[:10] == today else f'{seen[5:7]}/{seen[8:10]} {seen[11:16]}'
     err = 'U+ 에서 차 위치를 받지 못했어요.' if isinstance(rs, dict) and rs.get('error') else ''
+    # 상태는 받았는데 위치 API 만 실패 — 전엔 표시가 없어 옛 자리를 지금 위치처럼 보였다(11-29 점검)
+    loc_err = '' if err or not up.enabled('location') or not up.location_error() else         'U+ 위치 연결이 안 돼 차마다 마지막으로 받은 위치를 보여요.'
     # .env 의 UPLUS_APP_* 를 잘못 적은 것 — '승인 전'과 구별해 화면 머리에 '설정 오류'(11-24 조용한 실패 점검)
     conf = up.config_errors()
     return {'enabled': up.enabled('status'), 'cars': out, 'company': company(),
-            'checked_at': datetime.now().strftime('%H:%M'), 'error': err, 'last_ok': last_ok,
+            'checked_at': datetime.now().strftime('%H:%M'), 'error': err, 'last_ok': last_ok, 'loc_error': loc_err,
             'config_error': ' · '.join(conf)}
 
 

@@ -688,6 +688,7 @@
         memoDraft = null;
         var said = md(j.day) + ' 토요일 메모를 남겼어요.' + (j.kind === 'must' && j.picked ? ' 휴무에 이름도 넣었어요.' : '');
         flash(j.warn ? said + ' ' + j.warn : said, j.warn ? 'warn' : 'ok');
+        watchNotify(String(j.day || '').slice(0, 7));   // 확정된 달에 이름이 들어가면 알림이 감 — 못 보냈는지 확인(11-29 점검)
         return load(true);
       }).catch(function (e) { err.textContent = e.message; })
         .then(function () { btn.disabled = false; });
@@ -806,6 +807,7 @@
       var warn = (r && r.warn) || '';
       if (k === 'must' && r && r.picked === false) said = md(day) + ' 토요일을 꼭 쉬어야 하는 날로 적었어요.';
       flash(warn ? said + ' ' + warn : said, warn ? 'warn' : 'ok');
+      watchNotify(day.slice(0, 7));     // 관리자가 확정된 달을 직접 고치면 알림이 감 — 못 보냈는지 확인(11-29 점검)
       return load();
     }).catch(function (e) { err.textContent = e.message; load(); })
       .then(function () { btn.disabled = false; });
@@ -877,6 +879,7 @@
       if (pickModal) pickModal.hide();
       var said = jobs.length ? md(pickDay) + ' 토요일을 고쳤어요.' : '';
       flash(warns.length ? (said + ' ' + warns.join(' ')).trim() : said, warns.length ? 'warn' : 'ok');
+      if (jobs.length) watchNotify(pickDay.slice(0, 7));   // 확정된 달 직접 수정 알림 — 못 보냈는지 확인(11-29 점검)
       return load();
     }).catch(function (e) {
       document.getElementById('soPickErr').textContent = e.message;
@@ -1069,6 +1072,7 @@
       .then(function (j) {
         if (fullModal) fullModal.hide();
         flash(md(day) + ' 토요일을 ' + (on ? '전체 휴무로 정했어요 (' + j.count + '명 넣음).' : '전체 휴무에서 풀었어요.'), 'ok');
+        watchNotify(day.slice(0, 7));     // 휴가 일수가 달라지면 경영지원 알림 — 못 보냈는지 확인(11-29 점검)
         return load(true);
       })
       .catch(function (e) { document.getElementById('soFullErr').textContent = e.message; })
@@ -1150,6 +1154,7 @@
     api('/api/satoff/worked', { method: 'POST', body: body }).then(function () {
       if (wkModal) wkModal.hide();
       flash(body.name + ' 님 ' + md(body.day) + ' 토요일을 휴무 출근으로 남겼어요. 그날은 근무로 바뀌었어요.', 'ok');
+      watchNotify(body.day.slice(0, 7));   // 휴가 일수가 달라지면 경영지원 알림 — 못 보냈는지 확인(11-29 점검)
       return load(true);
     }).catch(function (e) { err.textContent = e.message; })
       .then(function () { btn.disabled = false; });
@@ -1164,6 +1169,7 @@
       api('/api/satoff/worked', { method: 'POST', body: { on: false, day: day, name: who } }).then(function (j) {
         var said = who + ' 님 ' + md(day) + ' 토요일을 다시 쉬는 날로 되돌렸어요.';
         flash(j && j.warn ? said + ' ' + j.warn : said, j && j.warn ? 'warn' : 'ok');
+        watchNotify(day.slice(0, 7));     // 휴가 일수가 달라지면 경영지원 알림 — 못 보냈는지 확인(11-29 점검)
         return load(true);
       }).catch(function (e) { flash(e.message, 'err'); b.disabled = false; });
     });

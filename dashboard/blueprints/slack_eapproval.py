@@ -301,9 +301,12 @@ STALE_MSG = '이 결재는 그 사이 내용이 수정됐어요. 바뀐 내용�
 
 
 def apply_action(action: str, aid: int, uid: str, reason: str = '',
-                 expected_rev: Optional[int] = None) -> Optional[str]:
+                 expected_rev: Optional[int] = None, paid: Optional[int] = None,
+                 report: Optional[dict] = None) -> Optional[str]:
     """승인·반려·이체 완료·취소 처리. 실패면 사용자에게 보여 줄 문구, 성공이면 None.
-    expected_rev = 누른 사람이 본 수정 회차(슬랙 버튼 값·결재함 화면). 그 사이 고쳐졌으면 STALE_MSG."""
+    expected_rev = 누른 사람이 본 수정 회차(슬랙 버튼 값·결재함 화면). 그 사이 고쳐졌으면 STALE_MSG.
+    paid = 비품 [구매 완료] 창의 실제 결제 금액 — 요청자 DM·스레드에 요청 금액 대신(11-29 점검).
+    report = 넘기면 뒤 단계 결과를 채운다({'transfer_done': bool}) — 구매 완료가 다시 하기 경로를 남기는 데."""
     row = ea.get(aid)
     if not row:
         return '결재를 찾지 못했어요.'
@@ -389,8 +392,11 @@ def apply_action(action: str, aid: int, uid: str, reason: str = '',
             _thread_log(new, f'💸 {ex} 이체 완료 — 개인경비 {amt}')
             _notify(client, req, f'💸 {t} 이체가 끝났어요. ({amt})')
         elif new.get('form') == ea.FORM_SUPPLY:
-            _thread_log(new, f'🛒 {ex} 구매 완료 — {new.get("content")} {amt}')
-            _notify(client, req, f'🛒 {t} 구매가 끝났어요. ({new.get("content")} {amt})')
+            # 실제 결제 금액으로(11-29 점검 — 전엔 할인으로 덜 내도 요청 금액이 DM 에 갔다)
+            pamt = f'{int(paid):,}원' if paid else amt
+            _thread_log(new, f'🛒 {ex} 구매 완료 — {new.get("content")} {pamt}')
+            if not _notify(client, req, _supply_done_text(new, paid)):
+                raise RuntimeError('요청자에게 구매 완료 DM 을 못 보냄')
         else:
             _thread_log(new, f'💸 {ex} 이체 완료 — {new.get("partner")} {amt}')
             _notify(client, req, f'💸 {t} 이체가 끝났어요. ({new.get("partner")} {amt})')
@@ -422,7 +428,9 @@ def apply_action(action: str, aid: int, uid: str, reason: str = '',
         _after_commit(aid, '수정본 승인 다시 알림', _resubmit_ping)
         _after_commit(aid, '다음 처리자 DM', lambda: _dm_round(client, new))
     elif action == 'transfer':
-        _after_commit(aid, '완료 스레드 기록·요청자 알림', _transfer_done)
+        _ok = _after_commit(aid, '완료 스레드 기록·요청자 알림', _transfer_done)
+        if report is not None:
+            report['transfer_done'] = _ok
         if new.get('form') not in ea.TASK_FORMS and new.get('form') not in (ea.forms.FORM_EXPENSE, ea.FORM_SUPPLY):
             # 실제로 보낸 계좌만 다음 요청에 채운다(11-11 점검)
             _after_commit(aid, '거래처 계좌 기억', lambda: ea.remember_payee(
@@ -843,21 +851,107 @@ def process_edit(uid: str, aid: int, fields: dict, files: list, docs: Optional[l
 
 def process_purchase(uid: str, aid: int, paid: int, memo: str = '', rev: Optional[int] = None) -> Optional[str]:
     """구매 완료 + 실제 결제 금액·메모 기록(11-27). 실패면 사용자에게 보낸 문구."""
-    msg = apply_action('transfer', aid, uid, memo, expected_rev=rev)
+    report: dict = {}
+    msg = apply_action('transfer', aid, uid, memo, expected_rev=rev, paid=paid, report=report)
     if msg:
         _notify(eap_client(), uid, f'🔒 {msg}')
         return msg
     before = ea.get(aid) or {}
-    row = ea.record_purchase(aid, paid, memo)
-    if row:
-        req = int(before.get('amount') or 0)
-        if paid and paid < req:
-            _thread_log(row, f'🛒 실제 결제 {paid:,}원 (요청 {req:,}원 · 할인 {req - paid:,}원)'
-                             + (f'\n{memo}' if memo else ''))
-        elif memo:
-            _thread_log(row, f'🛒 구매 메모: {memo}')
-        _after_commit(aid, '카드·DM 새로 그리기', lambda: refresh(row))
-        _audit(row, 'purchase', _name(uid), f'실제 결제 {paid:,}원 / 요청 {req:,}원')
+    req = int(before.get('amount') or 0)
+    todo = []
+    if not _purchase_record(aid, paid, memo, uid, req):
+        todo.append('record')
+    if report.get('transfer_done') is False:
+        todo.append('dm')
+    if todo:
+        # 결재는 이미 '완료'라 카드에 [구매 완료] 버튼이 없다 — 못 한 단계를 남기고 누른 사람에게 [다시 하기](11-29 점검)
+        _purchase_hold(aid, uid, {'paid': int(paid or 0), 'memo': memo or '', 'req': req, 'todo': todo})
+    return None
+
+
+def _supply_done_text(row: dict, paid: Optional[int] = None) -> str:
+    amt = f"{int(paid or row.get('amount') or 0):,}원"
+    return f'🛒 {ea.title(row)} 구매가 끝났어요. ({row.get("content")} {amt})'
+
+
+def _purchase_record(aid: int, paid: int, memo: str, uid: str, req: int) -> bool:
+    """실제 결제 금액·메모 기록 + 할인 스레드 줄·카드 갱신·감사 로그. 금액 기록을 못 하면 False(ERROR)."""
+    try:
+        row = ea.record_purchase(aid, paid, memo)
+    except Exception as exc:
+        logger.error(f'{_LOG} #{aid} 구매 완료는 됐는데 실제 결제 금액 기록 실패: {exc}', exc_info=True,
+                     extra={'force_alert': True})
+        return False
+    if not row:
+        logger.error(f'{_LOG} #{aid} 구매 완료는 됐는데 실제 결제 금액을 기록할 결재를 못 찾음', extra={'force_alert': True})
+        return False
+    if paid and paid < req:
+        _thread_log(row, f'🛒 실제 결제 {paid:,}원 (요청 {req:,}원 · 할인 {req - paid:,}원)'
+                         + (f'\n{memo}' if memo else ''))
+    elif memo:
+        _thread_log(row, f'🛒 구매 메모: {memo}')
+    _after_commit(aid, '카드·DM 새로 그리기', lambda: refresh(row))
+    _audit(row, 'purchase', _name(uid), f'실제 결제 {int(paid or 0):,}원 / 요청 {req:,}원')
+    return True
+
+
+_PURCHASE_TODO = {'record': '실제 결제 금액 기록', 'dm': '요청자 구매 완료 DM'}
+
+
+def _purchase_key(aid: int) -> str:
+    return f'purchase_retry:{int(aid)}'
+
+
+def _purchase_hold(aid: int, uid: str, pend: dict) -> None:
+    """못 한 뒤 단계를 남기고(approval_kv) 누른 사람에게 [다시 하기] 버튼 DM. 기록·DM 이 모두 막히면 ERROR 로만."""
+    what = ' · '.join(_PURCHASE_TODO[k] for k in pend['todo'])
+    try:
+        ea.kv_set(_purchase_key(aid), json.dumps(pend, ensure_ascii=False))
+    except Exception as exc:
+        logger.error(f'{_LOG} #{aid} 구매 완료 뒤 못 한 단계({what}) 기록 실패 — 직접 처리해 주세요: {exc}',
+                     exc_info=True, extra={'force_alert': True})
+        return
+    logger.error(f'{_LOG} #{aid} 구매 완료 뒤 못 한 단계: {what} — 누른 사람에게 [다시 하기]를 보냄',
+                 extra={'force_alert': True})
+    text = f'⚠️ #{aid} 구매 완료는 저장됐는데 {what}을 하지 못했어요. 아래 [다시 하기]를 눌러 주세요.'
+    blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
+              {'type': 'actions', 'elements': [{'type': 'button', 'action_id': ea.A_PURCHASE_RETRY,
+                                                'text': {'type': 'plain_text', 'text': '다시 하기'},
+                                                'style': 'primary', 'value': str(int(aid))}]}]
+    try:
+        client = eap_client()
+        ch = client.conversations_open(users=uid)['channel']['id']
+        client.chat_postMessage(channel=ch, text=text, blocks=blocks)
+    except Exception as exc:
+        logger.error(f'{_LOG} #{aid} [다시 하기] DM 도 못 보냄 — 직접 처리해 주세요({what}): {exc}',
+                     extra={'force_alert': True})
+
+
+def retry_purchase(uid: str, aid: int) -> Optional[str]:
+    """[다시 하기] — 구매 완료 뒤 못 한 단계만 다시. 다 되면 None, 아니면 보여 줄 문구."""
+    if uid not in ea.executor_ids():
+        return '구매 완료는 경영지원 담당만 다시 할 수 있어요.'
+    raw = ea.kv_get(_purchase_key(aid))
+    if not raw:
+        return '다시 할 일이 없어요. 이미 끝났을 수 있어요.'
+    pend = json.loads(raw)
+    row = ea.get(aid)
+    if not row:
+        return '결재를 찾지 못했어요.'
+    left = []
+    if 'record' in pend.get('todo', []) and not _purchase_record(aid, pend.get('paid') or 0, pend.get('memo') or '',
+                                                                 uid, int(pend.get('req') or 0)):
+        left.append('record')
+    if 'dm' in pend.get('todo', []):
+        if not _notify(eap_client(), row.get('requester_id'), _supply_done_text(row, pend.get('paid'))):
+            logger.error(f'{_LOG} #{aid} 요청자 구매 완료 DM 다시 보내기도 실패 — 직접 알려 주세요', extra={'force_alert': True})
+            left.append('dm')
+    if left:
+        pend['todo'] = left
+        ea.kv_set(_purchase_key(aid), json.dumps(pend, ensure_ascii=False))
+        return '아직 못 한 것이 있어요: ' + ' · '.join(_PURCHASE_TODO[k] for k in left) + '. 잠시 뒤 다시 눌러 주세요.'
+    ea.kv_set(_purchase_key(aid), '')
+    logger.info(f'{_LOG} #{aid} 구매 완료 뒤 단계 다시 하기 끝 ({_name(uid)})')
     return None
 
 
@@ -2586,6 +2680,25 @@ def register_eapproval_handlers(app) -> None:
             except Exception as exc:
                 logger.error(f'{_LOG} 구매 완료 실패 (#{f["aid"]}): {exc}', exc_info=True, extra={'force_alert': True})
                 _notify(eap_client(), uid, f':warning: #{f["aid"]} 구매 완료 처리 중 오류가 났어요. 카드에서 다시 눌러 주세요.')
+        threading.Thread(target=_bg, daemon=True).start()
+
+    @app.action(ea.A_PURCHASE_RETRY)
+    def handle_purchase_retry(ack, body, client):
+        """구매 완료 뒤 못 한 단계 [다시 하기](11-29 점검) — 금액 기록·요청자 DM 만 다시."""
+        ack()
+        uid = (body.get('user') or {}).get('id', '')
+        try:
+            aid = int(body['actions'][0]['value'])
+        except (KeyError, IndexError, TypeError, ValueError):
+            return
+
+        def _bg():
+            try:
+                msg = retry_purchase(uid, aid)
+            except Exception as exc:
+                logger.error(f'{_LOG} 구매 완료 다시 하기 실패 (#{aid}): {exc}', exc_info=True, extra={'force_alert': True})
+                msg = '처리 중 오류가 났어요. 잠시 뒤 다시 눌러 주세요.'
+            _ephemeral(client, body, f'⚠️ {msg}' if msg else f'✅ #{aid} 구매 완료 뒤 못 한 일을 마쳤어요.')
         threading.Thread(target=_bg, daemon=True).start()
 
     @app.action(ea.A_REVISE)
