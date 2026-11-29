@@ -88,11 +88,12 @@ def owner_names() -> Dict[str, str]:
 
 # 담당자 목록에 늘 나오는 부서 — 그 달 일정이 없어도(11-29 부장님 "기술영업은 퇴사자 빼고 다").
 #   인사카드(퇴사 아님) × 이니셜 표를 화면을 열 때마다 새로 맞춘다 → 새로 입사해 로그인하면(이니셜이 생기면) 저절로 들어옴.
-TEAM_DEPARTMENTS = ('기술영업',)
+#   CEO(JW·YG)도 영업을 같이 해서 넣는다(11-29 부장님). 인사카드 부서 칸 그대로 — 부서가 비어 있는 대표는 빠짐.
+TEAM_DEPARTMENTS = ('기술영업', 'CEO')
 
 
 def team_codes(names: Dict[str, str]) -> List[str]:
-    """늘 보일 담당자 이니셜 — 기술영업 재직·휴직자 중 이니셜이 있는 사람. 실패하면 [](일정 있는 사람만 보임)."""
+    """늘 보일 담당자 이니셜 — 기술영업·CEO 재직·휴직자 중 이니셜이 있는 사람. 실패하면 [](일정 있는 사람만 보임)."""
     try:
         from dashboard.services import hr
         people = hr.list_people()                       # 퇴사자 빠짐
