@@ -284,6 +284,7 @@ def set_full_off(day: Optional[date], on: bool, actor_name: str, note: str = '')
     key, month = day.isoformat(), _month_of(day)
     note = (note or '').strip()[:100]
     now = _now()
+    people: List[dict] = []         # 이번에 쉬는 날·근무하는 날이 바뀐 사람 — 본인 DM 용(11-29 부장님)
     with lv._conn() as conn:
         if on:
             conn.execute('INSERT OR REPLACE INTO sat_off_full (day, note, set_by, set_at) VALUES (?, ?, ?, ?)',
@@ -296,14 +297,18 @@ def set_full_off(day: Optional[date], on: bool, actor_name: str, note: str = '')
                 cur = conn.execute('INSERT OR IGNORE INTO sat_off_days (day, name, slack_id, added_by, added_at) '
                                    'VALUES (?, ?, ?, ?, ?)', (key, m['name'], m['slack_id'], FULL_TAG, now))
                 n += cur.rowcount
+                if cur.rowcount:
+                    people.append({'name': m['name'], 'slack_id': m['slack_id'] or ''})
             _log(conn, actor_name, 'full_off', month, f'{kday(day)} 전체 휴무로 지정 — {n}명 넣음' + (f' ({note})' if note else ''))
         else:
             if not conn.execute('SELECT 1 FROM sat_off_full WHERE day=?', (key,)).fetchone():
                 raise SatOffError(f'{kday(day)}는 전체 휴무가 아니에요. 새로 고쳐 주세요.')
             conn.execute('DELETE FROM sat_off_full WHERE day=?', (key,))
+            people = [{'name': r[0], 'slack_id': r[1] or ''} for r in conn.execute(
+                'SELECT name, slack_id FROM sat_off_days WHERE day=? AND added_by=?', (key, FULL_TAG))]
             n = conn.execute('DELETE FROM sat_off_days WHERE day=? AND added_by=?', (key, FULL_TAG)).rowcount
             _log(conn, actor_name, 'full_off_undo', month, f'{kday(day)} 전체 휴무 풂 — {n}명 뺌')
-    return {'day': key, 'on': on, 'count': n}
+    return {'day': key, 'on': on, 'count': n, 'note': note, 'people': people}
 
 
 def worked(month: str) -> List[dict]:
@@ -1166,7 +1171,20 @@ def notify(kind: str, month: str, actor: str, change: Optional[dict] = None, not
                                                        '휴가 관리에서 확인해 주세요.', month,
                              f"{who} 님 직접 수정으로 휴가 일수 고칠 신청")
         elif kind == 'full_off' and change:
-            # 전체 휴무 지정·풀기(11-25) — 확정된 달이라 휴가 일수가 달라질 때만 경영지원에
+            # 전체 휴무 지정·풀기(11-25) — 확정된 달이면 직접 수정과 같이 바뀐 사람 본인 DM·#휴가_일정 한 번(11-29 부장님
+            # '본인들도 알아야 되고 휴가 채널에 가야'). 풀었을 때가 특히 — 쉬는 줄 알고 안 나올 수 있음. 휴가 일수는 전처럼 경영지원
+            label, on = change['label'], change.get('how') == '지정'
+            fnote = (change.get('note') or '').strip()      # note 는 바깥 함수 인자(돌려보내기 사유) — 이름 겹치면 안 됨
+            for p in change.get('people') or []:
+                if p['name'] == actor:
+                    continue
+                text = (f"📅 {actor} 님이 {label}를 전체 휴무로 정했어요. 그날은 쉬는 날이에요." + (f' ({fnote})' if fnote else '')
+                        if on else f"🔁 {actor} 님이 {label} 전체 휴무를 풀었어요. 그날은 근무하는 날이에요.")
+                sid = p.get('slack_id') or _who_sid(p['name'])
+                _dm_some(client, [sid], text,
+                         month, f"{p['name']} 님 {label} 전체 휴무 {change['how']}", names={sid: p['name']})
+            _post(client, (f"📅 {label}는 전체 휴무로 모두 쉬어요" + (f' ({fnote})' if fnote else '') + f'. ({actor} 님)') if on
+                  else f"🔁 {label} 전체 휴무를 풀었어요. 각자 쉬기로 고른 분 말고는 근무하는 날이에요. ({actor} 님)")
             if affected_leaves(month):
                 _dm_some(client, lv.manager_ids(), f"ℹ️ {change['label']} 전체 휴무 {change['how']}로 휴가 일수가 달라지는 신청이 있어요. "
                                                    '휴가 관리에서 확인해 주세요.', month, f"{change['label']} 전체 휴무로 휴가 일수 고칠 신청")

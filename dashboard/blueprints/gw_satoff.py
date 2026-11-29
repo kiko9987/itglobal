@@ -305,11 +305,13 @@ def api_full_off():
     logger.info(f'[토요휴무] {res["day"]} 전체 휴무 {"지정" if on else "풂"} by {name or _me()} ({res["count"]}명)')
     m = res['day'][:7]
     try:
-        if so.month_row(m)['status'] == so.CONFIRMED and so.affected_leaves(m):
-            so.notify('full_off', m, name, change={'label': so.kday(_day(body.get('day'))), 'how': '지정' if on else '풂'})
-    except Exception as e:            # 저장은 됨 — 알림 확인만 실패
-        logger.error(f'[토요휴무] 전체 휴무 뒤 휴가 일수 확인 실패 ({res["day"]}): {e}', exc_info=True, extra={'force_alert': True})
-    return jsonify({'success': True, **res})
+        # 확정된 달이면 바뀐 사람 본인 DM·#휴가_일정·(휴가 일수가 달라지면) 경영지원(11-29 부장님) — 작성 중인 달은 확정 때 알려짐
+        if so.month_row(m)['status'] == so.CONFIRMED:
+            so.notify('full_off', m, name, change={'label': so.kday(_day(body.get('day'))), 'how': '지정' if on else '풂',
+                                                   'note': res.get('note') or '', 'people': res.get('people') or []})
+    except Exception as e:            # 저장은 됨 — 알림만 실패
+        logger.error(f'[토요휴무] 전체 휴무 뒤 알림 실패 ({res["day"]}): {e}', exc_info=True, extra={'force_alert': True})
+    return jsonify({'success': True, **{k: v for k, v in res.items() if k != 'people'}})
 
 
 @gw_satoff_bp.route('/api/satoff/change/<int:cid>/cancel', methods=['POST'])

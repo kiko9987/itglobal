@@ -645,3 +645,38 @@ def test_pick_save_notifies_once(slack, monkeypatch):
     with app.test_request_context(json={'day': '2026-12-05', 'changes': []}):
         session['user'] = {'email': 'boss@example.com', 'permission_level': 'admin'}
         assert view()[1] == 400
+
+
+def test_full_off_on_confirmed_month_tells_people_and_channel(slack, monkeypatch):
+    """11-29 부장님 — 확정된 달 전체 휴무 지정·풀기는 바뀐 사람 본인 DM·#휴가_일정 한 번(전엔 경영지원만, 휴가 일수가 달라질 때만)."""
+    import inspect
+    from flask import Flask, session
+    from dashboard.blueprints import gw_satoff as so_bp
+    so.toggle(S26, '영업가', True, A, '영업가', TODAY)                  # 영업가는 원래 쉬기로 고름 → DM 없음
+    _confirm()
+    view = inspect.unwrap(so_bp.api_full_off)
+    monkeypatch.setattr(so_bp, '_who', lambda: ('박정우', JW, ''))
+    app = Flask(__name__)
+    app.secret_key = 'x'
+    slack.posts.clear()
+    with app.test_request_context(json={'day': '2026-12-26', 'on': True, 'note': '연말'}):
+        session['user'] = {'email': 'boss@example.com', 'permission_level': 'admin'}
+        j = view().get_json()
+    assert j['success'] and 'people' not in j
+    assert any('12/26(토)를 전체 휴무로 정했어요' in t and '(연말)' in t for t in slack.to(B))
+    assert slack.to(A) == [] and slack.to(JW) == []                     # 원래 쉬던 사람·정한 본인은 DM 없음
+    ch = [p['text'] for p in slack.posts if p['ch'] == 'C-ANNOUNCE']
+    assert len(ch) == 1 and '12/26(토)는 전체 휴무로 모두 쉬어요 (연말)' in ch[0]
+    slack.posts.clear()
+    with app.test_request_context(json={'day': '2026-12-26', 'on': False}):
+        session['user'] = {'email': 'boss@example.com', 'permission_level': 'admin'}
+        assert view().get_json()['success']
+    assert any('전체 휴무를 풀었어요. 그날은 근무하는 날이에요' in t for t in slack.to(B))
+    assert slack.to(A) == []                                             # 각자 고른 건 그대로라 안내 없음
+    assert len([p for p in slack.posts if p['ch'] == 'C-ANNOUNCE']) == 1
+
+
+def test_full_off_on_draft_month_sends_nothing(slack):
+    so.set_full_off(S26, True, '고광일')
+    import inspect  # noqa: F401
+    assert slack.posts == []                                             # 작성 중인 달은 확정 때 한꺼번에
