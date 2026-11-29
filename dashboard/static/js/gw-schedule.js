@@ -191,7 +191,11 @@
     visibleLeave().forEach(function (l) { out.push({ kind: 'leave', start: l.start, end: l.end, lv: l }); });
     visibleSat().forEach(function (s) { out.push({ kind: 'sat', start: s.day, end: s.day, sat: s }); });
     var order = { mine: 0, field: 0, leave: 1, sat: 2 };
+    // 토요일 스케줄 휴무는 그날 맨 위 줄(11-29 부장님) — 현장 일정이 많은 토요일엔 '+N개' 안에 숨던 것.
+    //   줄은 먼저 놓인 막대부터 차지하므로 가장 먼저 놓는다(토요일마다 한 개라 밀리는 건 한 줄뿐)
     out.sort(function (a, b) {
+      var sa = a.kind === 'sat' ? 0 : 1, sb = b.kind === 'sat' ? 0 : 1;
+      if (sa !== sb) return sa - sb;
       return a.start < b.start ? -1 : a.start > b.start ? 1 :
         (diffDays(b.start, b.end) - diffDays(a.start, a.end)) ||
         (order[a.kind] - order[b.kind]) ||
