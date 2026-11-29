@@ -622,12 +622,6 @@ td .gw-badge { vertical-align: 1px; line-height: 1.3; }
   white-space: nowrap;
 }
 
-.gw-open-all {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid #f1f5f9;
-}
-
 .gw-form-sec {
   font-size: 0.8rem;
   font-weight: 700;

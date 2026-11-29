@@ -37,10 +37,8 @@ def _token(url):
     return url.rsplit('/', 1)[1]
 
 
-def test_issue_only_field_and_pilot(db):
-    assert not gw_login.can_issue(FIELD_SLACK)            # 정식 오픈 전 + 시범 명단 밖
-    gw.add_pilot(FIELD_MAIL, ADMIN)
-    assert gw_login.can_issue(FIELD_SLACK)
+def test_issue_only_field(db):
+    assert gw_login.can_issue(FIELD_SLACK)                # 정식 오픈 뒤(11-29) — 현장 직원은 모두
     assert not gw_login.can_issue('USTAFF')                # 사무실 직원은 구글 로그인
     assert not gw_login.can_issue('UGONE')                 # 퇴사자
     assert not gw_login.can_issue('UNOBODY')
@@ -158,14 +156,12 @@ def test_nav_for_field():
     assert [i['label'] for i in gw.build_nav('/leave', 'field', field=True)['items']] == ['내 휴가']
 
 
-def test_slack_home_button_only_for_field_pilot(db, monkeypatch):
+def test_slack_home_button_only_for_field(db, monkeypatch):
     from dashboard.blueprints import slack_leave as sl
     monkeypatch.setattr(sl.lv, 'staff_by_slack', lambda uid: None)
     monkeypatch.setattr(sl.lv, 'is_open', lambda uid: False)
     ids = lambda v: [b.get('accessory', {}).get('action_id') for b in v['blocks']]
-    assert sl.A_GW_LINK not in ids(sl.home_view(FIELD_SLACK))                     # 시범 명단 밖
-    gw.add_pilot(FIELD_MAIL, ADMIN)
-    assert sl.A_GW_LINK in ids(sl.home_view(FIELD_SLACK))
+    assert sl.A_GW_LINK in ids(sl.home_view(FIELD_SLACK))                         # 정식 오픈 뒤 현장 직원 모두
     assert sl.A_GW_LINK not in ids(sl.home_view('USTAFF'))
     view = sl.gw_link_view('https://pm.example.test/gw/login/abc')
     assert view['blocks'][1]['elements'][0]['url'].endswith('/gw/login/abc')

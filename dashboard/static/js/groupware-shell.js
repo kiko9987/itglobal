@@ -1,5 +1,5 @@
 /* 그룹웨어 새 틀 — 왼쪽 줄(당근 비즈니스처럼 마우스를 대면 펼침), 묶음 접고 펴기,
-   ☰ 로 숨기기·가장자리 마우스로 잠깐 꺼내기, 예전 화면으로 돌아가기.
+   ☰ 로 숨기기·가장자리 마우스로 잠깐 꺼내기.
    새 틀(body.gw-shell)에서만 읽힌다. */
 (function () {
   'use strict';
@@ -53,7 +53,6 @@
   var hotzone = document.getElementById('gwRailHotzone');
   var toggleBtn = document.getElementById('gwRailToggle');
   var topMenuBtn = document.getElementById('gwTopbarMenu');
-  var classicBtn = document.getElementById('gwClassicBtn');
 
   var PEEK_DELAY = 220;    // 숨긴 상태에서 가장자리에 잠깐 머물러야 꺼냄(지나가다 열리는 것 방지)
   var CLOSE_DELAY = 150;   // 메뉴에서 마우스가 잠깐 삐져나가도 바로 닫히지 않게
@@ -256,24 +255,6 @@
     }
   });
 
-  // 예전 화면으로(이번 로그인 동안) — 사용자 메뉴에서 다시 새 화면으로 돌아올 수 있음
-  if (classicBtn) {
-    classicBtn.addEventListener('click', function () {
-      classicBtn.disabled = true;
-      fetch('/api/gw/layout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ 'new': false })
-      }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        window.location.reload();
-      }).catch(function () {
-        classicBtn.disabled = false;
-        alert('예전 화면으로 바꾸지 못했습니다. 잠시 후 다시 눌러 주세요.');
-      });
-    });
-  }
 })();
 
 /* 날짜·시각 칸(11-26 부장님 '그룹웨어 안에 캘린더 다 점검') — 마우스로 칸 어디를 눌러도 달력이 열리고,

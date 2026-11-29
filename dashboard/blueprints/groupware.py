@@ -334,9 +334,6 @@ def inject_groupware_layout():
                     'gw_nav': gw.build_nav(request.path, 'field', field=True)}
         if not gw.can_use(email):
             return {'gw_layout': False}
-        if session.get('gw_off'):
-            # 시범 사용자가 「예전 화면」으로 돌린 상태 — 사용자 메뉴에 「새 화면으로」만 보임
-            return {'gw_layout': False, 'gw_can_switch': True}
         from dashboard.services import hr
         return {
             'gw_layout': True,
@@ -349,23 +346,6 @@ def inject_groupware_layout():
         return {'gw_layout': False}
 
 
-@groupware_bp.route('/api/gw/layout', methods=['POST'])
-@login_required
-def set_layout():
-    """본인 화면 틀 바꾸기 — {"new": true|false}. 새 틀은 쓸 수 있는 사람만."""
-    data = request.get_json(silent=True) or {}
-    want_new = bool(data.get('new'))
-    email = (session.get('user') or {}).get('email', '')
-    if want_new and not gw.can_use(email):
-        return jsonify({'success': False, 'message': '아직 새 화면을 쓸 수 없는 계정입니다.'}), 403
-    if want_new:
-        session.pop('gw_off', None)
-    else:
-        session['gw_off'] = True
-    session.modified = True
-    return jsonify({'success': True, 'new': want_new})
-
-
 @groupware_bp.route('/api/gw/search', methods=['GET'])
 @login_required
 def quick_search():
@@ -376,29 +356,3 @@ def quick_search():
     return jsonify({'success': True, **result})
 
 
-@groupware_bp.route('/api/gw/pilots', methods=['GET'])
-@admin_required
-def get_pilots():
-    return jsonify({'success': True, 'pilots': gw.list_pilots(), 'open_all': gw.is_open_all()})
-
-
-@groupware_bp.route('/api/gw/pilots', methods=['POST'])
-@admin_required
-def change_pilots():
-    """{"email": "...", "on": true|false} 또는 {"open_all": true|false}."""
-    data = request.get_json(silent=True) or {}
-    by = (session.get('user') or {}).get('email', 'unknown')
-    try:
-        if 'open_all' in data:
-            gw.set_open_all(bool(data['open_all']), by)
-            logger.info(f'[GW] 전체 켜기={bool(data["open_all"])} by {by}')
-        else:
-            email = data.get('email', '')
-            if data.get('on'):
-                gw.add_pilot(email, by)
-            else:
-                gw.remove_pilot(email)
-            logger.info(f'[GW] 시범 명단 {"추가" if data.get("on") else "제외"} {email} by {by}')
-    except ValueError as e:
-        return jsonify({'success': False, 'message': str(e)}), 400
-    return jsonify({'success': True, 'pilots': gw.list_pilots(), 'open_all': gw.is_open_all()})

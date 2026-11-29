@@ -1,8 +1,7 @@
-"""그룹웨어 새 화면(왼쪽 줄 메뉴) — 시범 명단과 메뉴 구성.
+"""그룹웨어 새 화면(왼쪽 줄 메뉴) — 메뉴 구성.
 
-정식 오픈 전까지는 시범 명단에 있는 사람만 새 틀을 본다. 나머지는 기존 PM 화면 그대로.
-- 시범 명단·전체 켜기는 사용자 DB의 별도 표(gw_pilots·gw_settings)에 둔다 → 재시작 없이 바로 반영.
-- 시범 사용자 본인도 「예전 화면으로」를 누르면 세션 동안 기존 틀로 돌아간다(session['gw_off']).
+정식 오픈이 끝나(11-29 부장님) 시범 명단·전 직원 켜기·「예전 화면으로」를 뺐다 — 로그인한 직원은 모두 늘 새 화면.
+- gw_pilots 표는 지우지 않고 그대로 둔다(안 씀). gw_settings 는 다른 그룹웨어 설정(get_setting·set_setting)이 계속 쓴다.
 - 기존 users 표는 건드리지 않는다.
 """
 from __future__ import annotations
@@ -106,13 +105,8 @@ def dev_preview_ok(email: str) -> bool:
 
 
 def can_use(email: str) -> bool:
-    """새 틀을 쓸 수 있는 사람인가(전체 켜기 또는 시범 명단)."""
-    return bool(email) and (is_open_all() or is_pilot(email))
-
-
-def wants_new_layout(email: str, session_off: bool) -> bool:
-    """이번 화면을 새 틀로 그릴지 — 쓸 수 있고, 본인이 「예전 화면」으로 돌리지 않았을 때."""
-    return can_use(email) and not session_off
+    """새 틀을 쓸 수 있는 사람인가 — 정식 오픈 뒤로는 로그인한 사람 모두(11-29)."""
+    return bool(email)
 
 
 def list_pilots() -> list[dict]:

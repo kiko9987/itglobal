@@ -1,4 +1,4 @@
-/* 그룹웨어 설정 — 시범 명단·전체 켜기·인사카드 관리자·휴가 현황 열람자 */
+/* 그룹웨어 설정 — 인사카드 관리자·휴가 현황 열람자 (시범 명단·전체 켜기는 정식 오픈 뒤 뺌, 11-29) */
 (function () {
   'use strict';
 
@@ -13,7 +13,7 @@
     return r.json().catch(function () { return {}; });
   }
 
-  var data = { pilots: [], open_all: false, hr_admins: [], leave_viewers: [] };
+  var data = { hr_admins: [], leave_viewers: [] };
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -47,11 +47,6 @@
 
   // 빼기는 확인 뒤 — 누르는 즉시 권한이 사라졌음
   function render() {
-    chips(document.getElementById('gwPilotList'), data.pilots.map(function (p) { return p.email; }), function (email) {
-      if (!window.confirm(email + ' — 시범 명단에서 뺄까요?\n바로 예전 화면으로 돌아갑니다.')) return;
-      setPilot(email, false);
-    });
-    document.getElementById('gwOpenAll').checked = !!data.open_all;
     chips(document.getElementById('gwHrAdmins'), data.hr_admins, function (email) {
       if (!window.confirm(email + ' — 인사카드 관리자에서 뺄까요?\n바로 전 직원 인사카드를 볼 수 없게 됩니다.')) return;
       saveRole('hr_admins', data.hr_admins.filter(function (x) { return x !== email; }));
@@ -74,20 +69,10 @@
     api('/api/gw/roles').then(function (j) {
       data = j;
       render();
-    }).catch(function (e) { showErr('gwPilotError', e.message); });
+    }).catch(function (e) { showErr('gwHrAdminError', e.message); });
   }
 
   // 성공하면 true, 실패하면 false 로 끝남 — [추가]는 성공했을 때만 입력칸을 비움(실패하면 친 메일이 그대로 남게)
-  function setPilot(email, on) {
-    showErr('gwPilotError', '');
-    return api('/api/gw/pilots', { email: email, on: on }).then(function (j) {
-      data.pilots = j.pilots;
-      data.open_all = j.open_all;
-      render();
-      return true;
-    }).catch(function (e) { showErr('gwPilotError', e.message); return false; });
-  }
-
   function saveRole(key, emails) {
     showErr(ROLE_ERR[key], '');
     return api('/api/gw/roles', { key: key, emails: emails }).then(function (j) {
@@ -111,14 +96,6 @@
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   }
 
-  document.getElementById('gwPilotAdd').addEventListener('click', function () {
-    var input = document.getElementById('gwPilotInput');
-    var email = input.value.trim().toLowerCase();
-    if (!valid(email)) { showErr('gwPilotError', '이메일을 정확히 입력하세요.'); input.focus(); return; }
-    addFlow(this, input, setPilot(email, true));
-  });
-  document.getElementById('gwPilotInput').addEventListener('input', function () { showErr('gwPilotError', ''); });
-
   document.querySelectorAll('button[data-add]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var key = btn.getAttribute('data-add');
@@ -131,7 +108,7 @@
   });
 
   // 입력칸에서 Enter 로도 추가
-  [['gwPilotInput', 'gwPilotAdd'], ['gwHrAdminInput', null], ['gwLeaveViewerInput', null]].forEach(function (pair) {
+  [['gwHrAdminInput', null], ['gwLeaveViewerInput', null]].forEach(function (pair) {
     var input = document.getElementById(pair[0]);
     if (!input) return;
     input.addEventListener('keydown', function (e) {
@@ -140,16 +117,6 @@
       var b = pair[1] ? document.getElementById(pair[1]) : document.querySelector('button[data-input="' + pair[0] + '"]');
       if (b) b.click();
     });
-  });
-
-  document.getElementById('gwOpenAll').addEventListener('change', function (e) {
-    var on = e.target.checked;
-    var msg = on ? '전 직원에게 새 화면을 엽니다(정식 오픈). 계속할까요?' : '정식 오픈을 끄고 시범 명단만 새 화면을 보게 합니다. 계속할까요?';
-    if (!window.confirm(msg)) { e.target.checked = !on; return; }
-    api('/api/gw/pilots', { open_all: on }).then(function (j) {
-      data.open_all = j.open_all;
-      render();
-    }).catch(function (err) { e.target.checked = !on; showErr('gwPilotError', err.message); });
   });
 
   // 이메일 자동완성(웹 계정 목록)

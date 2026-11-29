@@ -278,11 +278,6 @@ body.gw-shell .gw-nav-bottom {
   border-top: 1px solid var(--gw-rail-line);
 }
 
-body.gw-shell .gw-rail-classic {
-  color: #6b7280;
-  font-size: 13px;
-}
-
 /* ── 위쪽 한 줄 ───────────────────────────────────── */
 body.gw-shell .gw-topbar {
   position: sticky;
@@ -2024,7 +2019,6 @@ html.gw-tb body.gw-shell .gw-nav-area:hover .gw-nav-icon,
 html.gw-tb body.gw-shell .gw-nav-group.active .gw-nav-icon { color: #ffffff; }
 html.gw-tb body.gw-shell .gw-nav-caret,
 html.gw-tb body.gw-shell .gw-rail-toggle,
-html.gw-tb body.gw-shell .gw-rail-classic { color: var(--tb-on-navy-2); }
 html.gw-tb body.gw-shell .gw-nav-bottom { border-top-color: var(--tb-navy-2); }
 html.gw-tb body.gw-shell.gw-expand .gw-rail { box-shadow: 4px 0 16px rgba(15, 30, 54, 0.35); }
 html.gw-tb body.gw-shell .gw-rail-logo { box-shadow: none; }
@@ -2124,7 +2118,7 @@ html.gw-soft.gw-tb body.gw-shell .gw-nav-group.active > .gw-nav-area,
 html.gw-soft.gw-tb body.gw-shell .gw-nav-group.active .gw-nav-icon,
 html.gw-soft.gw-tb body.gw-shell .gw-nav-subitem.active { color: var(--s-frame-active-fg); }
 html.gw-soft.gw-tb body.gw-shell .gw-nav-subitem { border-radius: 8px; }
-html.gw-soft.gw-tb body.gw-shell :is(.gw-nav-caret, .gw-rail-toggle, .gw-rail-classic) { color: var(--s-frame-fg2); }
+html.gw-soft.gw-tb body.gw-shell :is(.gw-nav-caret, .gw-rail-toggle) { color: var(--s-frame-fg2); }
 html.gw-soft.gw-tb body.gw-shell .gw-nav-bottom { border-top-color: var(--s-frame-line); }
 html.gw-soft.gw-tb body.gw-shell.gw-expand .gw-rail { box-shadow: 4px 0 20px rgba(0, 0, 0, 0.12); }
 html.gw-soft.gw-tb body.gw-shell :is(.gw-nav-area, .gw-nav-subitem, .gw-rail-logo, .gw-rail-toggle):focus-visible { outline-color: var(--s-focus); }

@@ -467,8 +467,7 @@ def api_reveal_ssn(pid):
 def api_roles():
     if not _is_admin():
         return jsonify({'success': False, 'message': '관리자만 볼 수 있습니다.'}), 403
-    return jsonify({'success': True, 'hr_admins': hr.hr_admins(), 'leave_viewers': hr.leave_viewers(),
-                    'pilots': gw.list_pilots(), 'open_all': gw.is_open_all()})
+    return jsonify({'success': True, 'hr_admins': hr.hr_admins(), 'leave_viewers': hr.leave_viewers()})
 
 
 @hr_bp.route('/api/gw/roles', methods=['POST'])

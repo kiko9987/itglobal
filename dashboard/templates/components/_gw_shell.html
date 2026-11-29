@@ -51,14 +51,7 @@
 
     <div class="gw-nav-list gw-nav-bottom">
         {% for area in gw_nav.areas if area.bottom %}{{ rail_group(area) }}{% endfor %}
-        {% if not gw_field %}
-        <div class="gw-nav-group">
-            <button type="button" class="gw-nav-area gw-rail-classic" id="gwClassicBtn" title="예전 PM 화면으로 돌아가기">
-                <span class="gw-nav-icon"><i class="fas fa-undo" aria-hidden="true"></i></span>
-                <span class="gw-nav-label">예전 화면</span>
-            </button>
-        </div>
-        {% endif %}
+        {# 「예전 화면」 버튼은 정식 오픈이 끝나 뺐다(11-29 부장님) #}
     </div>
 </nav>
 

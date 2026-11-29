@@ -16,48 +16,10 @@ def db(tmp_path, monkeypatch):
     gw._invalidate()
 
 
-def test_seed_only_kiko_and_others_keep_old(db):
-    assert gw.can_use('kiko@itg-aircon.com')
-    assert gw.can_use('KiKO@itg-aircon.com')            # 대소문자 무관
-    assert not gw.can_use('someone@itg-aircon.com')
+def test_everyone_uses_new_layout():
+    """정식 오픈이 끝나(11-29 부장님) 시범 명단·전체 켜기·「예전 화면」을 뺐다 — 로그인한 사람은 모두 새 화면."""
+    assert gw.can_use('kiko@itg-aircon.com') and gw.can_use('someone@itg-aircon.com')
     assert not gw.can_use('')
-    assert [p['email'] for p in gw.list_pilots()] == ['kiko@itg-aircon.com']
-
-
-def test_seed_runs_once_even_after_removal(db, monkeypatch):
-    gw.remove_pilot('kiko@itg-aircon.com')
-    monkeypatch.setattr(gw, '_table_ready', False)      # 서버 재시작 흉내
-    gw._invalidate()
-    assert gw.list_pilots() == []                      # 지운 사람이 되살아나지 않음
-
-
-def test_add_remove_and_open_all(db):
-    gw.add_pilot(' SB@itg-aircon.com ', by='kiko@itg-aircon.com')
-    assert gw.can_use('sb@itg-aircon.com')              # 캐시도 바로 비움 → 재시작 없이 반영
-    gw.remove_pilot('sb@itg-aircon.com')
-    assert not gw.can_use('sb@itg-aircon.com')
-    with pytest.raises(ValueError):
-        gw.add_pilot('이메일아님', by='x')
-    gw.set_open_all(True, by='kiko@itg-aircon.com')
-    assert gw.can_use('anyone@itg-aircon.com') and gw.is_open_all()
-    gw.set_open_all(False, by='kiko@itg-aircon.com')
-    assert not gw.can_use('anyone@itg-aircon.com')
-
-
-def test_session_off_returns_old_layout(db):
-    assert gw.wants_new_layout('kiko@itg-aircon.com', session_off=False)
-    assert not gw.wants_new_layout('kiko@itg-aircon.com', session_off=True)
-    assert not gw.wants_new_layout('someone@itg-aircon.com', session_off=False)
-
-
-def test_db_error_falls_back_to_old(monkeypatch):
-    def boom():
-        raise RuntimeError('db down')
-    monkeypatch.setattr(gw, '_db', boom)
-    monkeypatch.setattr(gw, '_table_ready', False)
-    gw._invalidate()
-    assert not gw.can_use('kiko@itg-aircon.com')      # 화면은 기존 틀로라도 뜬다
-    gw._invalidate()
 
 
 def test_build_nav_active_and_admin_only():
@@ -112,37 +74,22 @@ def _app():
     return app
 
 
-def test_context_processor_picks_layout(db):
+def test_context_processor_picks_layout():
     app = _app()
     tpl = "{{ gw_layout }}|{{ gw_can_switch|default(False) }}|{{ (gw_nav['items']|map(attribute='label')|join(',')) if gw_layout else '' }}"
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'admin'}
-        assert render_template_string(tpl) == 'False|False|'
+        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계'
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'kiko@itg-aircon.com', 'permission_level': 'super_admin'}
-        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계'   # 일정 담당(11-22)
-    with app.test_request_context('/projects'):
-        session['user'] = {'email': 'kiko@itg-aircon.com', 'permission_level': 'super_admin'}
-        session['gw_off'] = True
-        assert render_template_string(tpl) == 'False|True|'
+        session['gw_off'] = True                         # 옛 세션에 남은 값은 무시
+        assert render_template_string(tpl).startswith('True|False|')
 
 
-def test_layout_api_blocks_non_pilot(db, monkeypatch):
-    import dashboard.auth as auth
-    monkeypatch.setattr(auth, '_validate_session', lambda require_admin=False: None)
+def test_layout_switch_and_pilot_api_gone():
     app = _app()
-    c = app.test_client()
-    with c.session_transaction() as s:
-        s['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'viewer'}
-    assert c.post('/api/gw/layout', json={'new': True}).status_code == 403
-    with c.session_transaction() as s:
-        s['user'] = {'email': 'kiko@itg-aircon.com', 'permission_level': 'super_admin'}
-    assert c.post('/api/gw/layout', json={'new': False}).get_json()['new'] is False
-    with c.session_transaction() as s:
-        assert s.get('gw_off') is True
-    assert c.post('/api/gw/layout', json={'new': True}).status_code == 200
-    with c.session_transaction() as s:
-        assert 'gw_off' not in s
+    rules = {r.rule for r in app.url_map.iter_rules()}
+    assert '/api/gw/layout' not in rules and '/api/gw/pilots' not in rules
 
 
 def test_new_layout_renders_with_file_versioned_assets(db, tmp_path):
@@ -200,9 +147,11 @@ def test_favicon_links_and_templates_parse():
         src = open(os.path.join(root, name), encoding='utf-8').read()
         env.parse(src)                                   # 문법 오류면 여기서 실패
         links = re.findall(r'<link rel="(?:icon|apple-touch-icon)"[^>]*>', src)
-        assert len(links) == 4, name
-        for l in links:
+        base = [l for l in links if 'page_icon(' not in l]         # 일정·프로젝트 화면 아이콘(page_icon, 11-29)은 따로
+        assert len(base) == 4, name
+        for l in base:
             assert re.search(r'''href="\{\{ gw_asset\('(favicon\.ico|images/(favicon-32|favicon-192|apple-touch-icon)\.png)'\) \}\}"''', l), l
+        assert len(links) - len(base) == (3 if name == 'modern_base.html' else 0), name
     static = os.path.join(root, '..', 'static')
     for f in ('favicon.ico', 'images/favicon-32.png', 'images/favicon-192.png', 'images/apple-touch-icon.png'):
         assert os.path.getsize(os.path.join(static, f)) > 500, f        # 0바이트 파비콘이었던 것

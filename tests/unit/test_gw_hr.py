@@ -131,13 +131,7 @@ def test_api_permissions(client):
     staff_id = hr.find_by_email(STAFF)['id']
     jw_id = hr.find_by_email(JW)['id']
 
-    _as(client, STAFF)                                   # 시범 명단 밖 → 전부 막힘
-    assert client.get('/api/hr/people').status_code == 403
-    assert client.get(f'/api/hr/people/{staff_id}').status_code == 403
-    assert client.get('/hr/me').status_code == 302
-
-    gw.add_pilot(STAFF, ADMIN)
-    gw.add_pilot(JW, ADMIN)
+    _as(client, STAFF)                                   # 정식 오픈 뒤(11-29) — 시범 명단 없이 누구나 그룹웨어
     assert client.get('/api/hr/people').status_code == 403               # 목록은 HR 관리자만
     me = client.get(f'/api/hr/people/{staff_id}').get_json()
     assert me['success'] and 'access_log' not in me['person'] and 'ssn_enc' not in str(me)
