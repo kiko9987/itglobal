@@ -89,3 +89,108 @@ def test_month_of_sheet_names():
     assert vcc._month_of('2602').isoformat() == '2026-02-28'
     assert vcc._month_of('2412').isoformat() == '2024-12-31'
     assert vcc._month_of('메모') is None and vcc._month_of('2613') is None
+
+
+# ── 11-29 조용한 실패 점검 ─────────────────────────────────────────────
+class _Log:
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, level):
+        return lambda msg, *a, **k: self.calls.append((level, str(msg), k.get('extra')))
+
+
+def test_rerun_marks_rows_gone_from_sheet(db, tmp_path):
+    """SB 가 차 번호를 고치거나 줄을 지우면 옛 줄이 남아 두 번 잡히던 것 — 그 달 다시 읽을 때 0원 + '빠짐' 표시."""
+    vcc.run(path=_book(tmp_path / 'a.xlsx', {'2610': SHEET_10}))
+    before = sum(r['amount'] for r in vm.costs(limit=50))
+    changed = [list(r) for r in SHEET_10]
+    changed[2][3] = '231허 6854'                       # 포터 카드 줄의 차를 레이로 고침
+    del changed[1]                                      # 박민우 줄 지움
+    res = vcc.run(path=_book(tmp_path / 'b.xlsx', {'2610': changed}))
+    assert res['gone'] == 2 and res['added'] == 1
+    rows = vm.costs(limit=50)
+    old = [r for r in rows if r['plate'] in ('817루4904', '53우1783')]
+    assert len(old) == 2 and all(r['amount'] == 0 and r['item'].endswith(vcc.GONE_MARK) for r in old)
+    assert sum(r['amount'] for r in rows) == before - 416000          # 두 번 안 잡힘
+    # 시트에 다시 생기면 금액·내용이 돌아옴
+    vcc.run(path=_book(tmp_path / 'c.xlsx', {'2610': SHEET_10}))
+    mw = next(r for r in vm.costs(limit=50) if r['plate'] == '53우1783')
+    assert mw['amount'] == 416000 and vcc.GONE_MARK not in mw['item']
+    assert sum(r['amount'] for r in vm.costs(limit=50)) == before
+
+
+def test_rerun_keeps_other_months_and_empty_sheet(db, tmp_path):
+    vcc.run(path=_book(tmp_path / 'a.xlsx', {'2609': SHEET_10, '2610': SHEET_10}))
+    n = sum(r['amount'] for r in vm.costs(limit=50))
+    # 9월 시트가 없는 파일 → 9월은 그대로, 10월 시트가 비어 있음 → 지우지 않음(비우는 중일 수 있음)
+    res = vcc.run(path=_book(tmp_path / 'b.xlsx', {'2610': []}))
+    assert res['gone'] == 0 and res['rows'] == 0 and sum(r['amount'] for r in vm.costs(limit=50)) == n
+
+
+def test_text_amount_logged_not_silently_dropped(db, tmp_path, monkeypatch):
+    log = _Log()
+    monkeypatch.setattr(vcc, 'logger', log)
+    vcc.run(path=_book(tmp_path / 'a.xlsx', {'2610': SHEET_10}))
+    rows = [list(r) for r in SHEET_10]
+    rows[0][5] = '392,000'                               # 금액 칸이 글자
+    res = vcc.run(path=_book(tmp_path / 'b.xlsx', {'2610': rows}))
+    assert len(res['bad']) == 1 and res['bad'][0]['value'] == '392,000' and res['bad'][0]['sheet'] == '2610'
+    assert any(lv == 'warning' and '글자라 못 읽은 줄 1개' in m for lv, m, _ in log.calls)
+    ray = next(r for r in vm.costs(limit=50) if r['plate'] == '231허6854' and r['kind'] == '유류')
+    assert ray['amount'] == 392000 and res['gone'] == 0                  # 못 읽은 줄은 '빠짐'으로 두지 않음
+
+
+class _Files:
+    def __init__(self, names):
+        self.names = names
+
+    def files(self):
+        return self
+
+    def list(self, **kw):
+        return self
+
+    def execute(self):
+        return {'files': [{'id': str(i), 'name': n, 'modifiedTime': t} for i, (n, t) in enumerate(self.names)]}
+
+
+def test_year_files_skips_copies():
+    svc = _Files([('2026년 법인카드 월 지출결의서(SB).xlsx', '2026-11-01'),
+                  ('2026년 법인카드 월 지출결의서(SB) 사본.xlsx', '2026-11-20'),
+                  ('2026년 법인카드 월 지출결의서(SB) - 복사본.xlsx', '2026-11-21'),
+                  ('2025년 법인카드 월 지출결의서(SB).xlsx', '2025-12-01')])
+    assert [f['name'] for f in vcc._year_files(svc, 'f', [2026])] == ['2026년 법인카드 월 지출결의서(SB).xlsx']
+    assert len(vcc._year_files(svc, 'f', [2025, 2026])) == 2
+    only_copy = _Files([('2026년 법인카드 월 지출결의서 사본.xlsx', '2026-11-20')])
+    assert len(vcc._year_files(only_copy, 'f', [2026])) == 1      # 사본뿐이면 그거라도
+
+
+def test_scheduler_alerts_no_file_and_zero_rows(monkeypatch):
+    from dashboard.services import sync_scheduler as ss
+    log = _Log()
+    monkeypatch.setattr(ss, 'logger', log)
+    monkeypatch.setattr(vcc, 'run', lambda: {'status': 'no_file', 'years': [2026], 'overdue': True})
+    ss._safe_vehicle_card_costs()
+    assert log.calls[-1][0] == 'error' and log.calls[-1][2] == {'force_alert': True}
+    monkeypatch.setattr(vcc, 'run', lambda: {'status': 'no_file', 'years': [2026], 'overdue': False})
+    ss._safe_vehicle_card_costs()
+    assert log.calls[-1][0] == 'warning'
+    monkeypatch.setattr(vcc, 'run', lambda: {'status': 'ok', 'rows': 0, 'added': 0, 'changed': 0})
+    ss._safe_vehicle_card_costs()
+    assert log.calls[-1][0] == 'warning' and '0개' in log.calls[-1][1]
+    n = len(log.calls)
+    monkeypatch.setattr(vcc, 'run', lambda: {'status': 'ok', 'rows': 5, 'added': 0, 'changed': 0})
+    ss._safe_vehicle_card_costs()
+    assert len(log.calls) == n
+
+
+def test_no_file_overdue_after_grace(monkeypatch):
+    from datetime import date
+    from dashboard.services import fund_daily as fd
+    monkeypatch.setattr(vcc, '_folder', lambda svc: 'f')
+    monkeypatch.setattr(vcc, '_year_files', lambda svc, folder, years: [])
+    monkeypatch.setattr(fd, '_drive', lambda: object())
+    monkeypatch.setattr(vm, '_fleet', lambda: [])
+    assert vcc.run(today=date(2026, 12, 3))['overdue'] is False
+    assert vcc.run(today=date(2026, 12, 8))['overdue'] is True

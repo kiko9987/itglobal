@@ -247,7 +247,8 @@ def _uplus_on() -> bool:
     try:
         from dashboard.services import uplus_api as up
         return up.enabled('status') or bool(up.config_error('status'))
-    except Exception:
+    except Exception as e:      # 로그 없이 메뉴만 사라지던 것(11-29 점검)
+        logger.error(f'[GW] U+ 메뉴 판단 실패 → 숨김: {e}', exc_info=True)
         return False
 
 

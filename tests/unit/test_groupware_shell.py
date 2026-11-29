@@ -155,3 +155,46 @@ def test_favicon_links_and_templates_parse():
     static = os.path.join(root, '..', 'static')
     for f in ('favicon.ico', 'images/favicon-32.png', 'images/favicon-192.png', 'images/apple-touch-icon.png'):
         assert os.path.getsize(os.path.join(static, f)) > 500, f        # 0바이트 파비콘이었던 것
+
+
+# ── 11-29 조용한 실패 점검 — 메뉴 판단·틀 고르기 실패는 로그 ERROR ────────
+class _Log:
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, level):
+        return lambda msg, *a, **k: self.calls.append((level, str(msg)))
+
+
+def _boom(*a, **k):
+    raise RuntimeError('db locked')
+
+
+def test_menu_decision_failure_logs_error(monkeypatch):
+    import dashboard.blueprints.groupware as gbp
+    from dashboard.blueprints import gw_satoff
+    from dashboard.services import uplus_api
+    from dashboard.services import visit_plan
+    log = _Log()
+    monkeypatch.setattr(gbp, 'logger', log)
+    monkeypatch.setattr(gw_satoff, 'can_view_email', _boom)
+    monkeypatch.setattr(visit_plan, 'can_view', _boom)
+    assert gbp._sat_off_menu('a@itg-aircon.com') is False
+    assert gbp._planner_menu('a@itg-aircon.com', 'viewer') is False
+    assert [lv for lv, _ in log.calls] == ['error', 'error']
+    glog = _Log()
+    monkeypatch.setattr(gw, 'logger', glog)
+    monkeypatch.setattr(uplus_api, 'enabled', _boom)
+    assert gw._uplus_on() is False and glog.calls[0][0] == 'error'
+
+
+def test_layout_pick_failure_logs_error(monkeypatch):
+    import dashboard.blueprints.groupware as gbp
+    log = _Log()
+    monkeypatch.setattr(gbp, 'logger', log)
+    monkeypatch.setattr(gw, 'build_nav', _boom)
+    app = _app()
+    with app.test_request_context('/projects'):
+        session['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'admin'}
+        assert render_template_string('{{ gw_layout }}') == 'False'
+    assert log.calls and log.calls[-1][0] == 'error' and '틀 고르기 실패' in log.calls[-1][1]

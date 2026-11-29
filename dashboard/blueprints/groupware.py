@@ -307,7 +307,8 @@ def _sat_off_menu(email: str) -> bool:
     try:
         from dashboard.blueprints.gw_satoff import can_view_email
         return can_view_email(email)
-    except Exception:
+    except Exception as e:      # 로그 없이 메뉴만 사라지던 것(11-29 점검)
+        logger.error(f'[GW] 토요일 휴무 메뉴 판단 실패 → 숨김: {e}', exc_info=True)
         return False
 
 
@@ -318,7 +319,8 @@ def _planner_menu(email: str, level: str = '') -> bool:
     try:
         from dashboard.services.visit_plan import can_view
         return can_view(email)
-    except Exception:
+    except Exception as e:      # 로그 없이 메뉴만 사라지던 것(11-29 점검)
+        logger.error(f'[GW] 방문 일정 메뉴 판단 실패 → 숨김: {e}', exc_info=True)
         return False
 
 
@@ -342,7 +344,8 @@ def inject_groupware_layout():
                                    planner=_planner_menu(email, user.get('permission_level', ''))),
         }
     except Exception as e:
-        logger.warning(f'[GW] 틀 고르기 실패 → 기존 틀: {e}')
+        # 모든 화면이 옛 머리글로 돌아가는 일이라 WARNING 이 아니라 ERROR(11-29 점검)
+        logger.error(f'[GW] 틀 고르기 실패 → 기존 틀: {e}', exc_info=True)
         return {'gw_layout': False}
 
 

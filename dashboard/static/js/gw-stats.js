@@ -94,6 +94,7 @@
       '</section>' +
       '<section class="gw-panel gw-st-card gw-st-a-mgr" aria-labelledby="stMgrTitle">' +
         '<div class="gw-st-head"><h2 class="gw-st-title" id="stMgrTitle">담당자별 매출</h2>' + LEG_CP + '</div>' +
+        '<p class="gw-st-note gw-st-note-top" id="stMgrWarn" role="status" hidden></p>' +
         '<div class="gw-table-wrap"><table class="gw-table gw-st-table" id="stMgr" aria-labelledby="stMgrTitle"><tbody><tr><td>불러오는 중…</td></tr></tbody></table></div>' +
       '</section>' +
       '<section class="gw-panel gw-st-card gw-st-a-ch" aria-labelledby="stChTitle">' +
@@ -106,9 +107,7 @@
         '<p class="gw-st-note gw-st-note-top" id="stAmtNote"></p>' +
         '<div class="gw-st-chart gw-st-short"><canvas id="stAmt" role="img" aria-label="공사 금액 구간별 건수 그래프"></canvas></div>' +
       '</section>';
-    var foot = $('stFoot') || document.querySelector('#stPage .gw-vh-foot');
-    if (foot) foot.textContent = '공사 확정 날짜가 있는 공사의 총액1을 그 달 매출로 셉니다. 작년 비교는 모두 작년 같은 날짜까지만 더해요. ' +
-      '미수금은 확정한 해 기준이고, 담당자별에는 영업이 아닌 사람(경영지원 등)은 빼요.';
+    setFoot(true);
     if (!$('stDrawer')) {
       var d = document.createElement('div');
       d.className = 'gw-drawer'; d.id = 'stDrawer'; d.hidden = true;
@@ -118,6 +117,20 @@
             '<button type="button" class="btn-close" data-close aria-label="닫기"></button></div>' +
           '<div class="gw-drawer-body" id="stDrawerBody"></div></aside>';
       document.body.appendChild(d);
+    }
+  }
+
+  // 아래 안내 — 직원 명단을 못 읽으면 비영업 인원이 담당자별에 섞이므로 '빼요' 대신 사실대로(11-29 점검)
+  function setFoot(staffOk) {
+    var foot = $('stFoot') || document.querySelector('#stPage .gw-vh-foot');
+    if (foot) foot.textContent = '공사 확정 날짜가 있는 공사의 총액1을 그 달 매출로 셉니다. 작년 비교는 모두 작년 같은 날짜까지만 더해요. ' +
+      '미수금은 확정한 해 기준이고, ' + (staffOk
+        ? '담당자별에는 영업이 아닌 사람(경영지원 등)은 빼요.'
+        : '이번에는 직원 명단을 불러오지 못해 담당자별에 영업이 아닌 사람(경영지원 등)도 들어가 있어요.');
+    var warn = $('stMgrWarn');
+    if (warn) {
+      warn.hidden = staffOk;
+      warn.textContent = staffOk ? '' : '직원 명단을 불러오지 못해 영업이 아닌 사람(경영지원 등)도 들어가 있어요. \'새로고침\' 버튼을 눌러 다시 해 주세요.';
     }
   }
 
@@ -554,11 +567,16 @@
     if (btn) btn.disabled = true;
     Promise.all([
       getJson('/api/projects/list'),
-      getJson('/api/staff-directory').catch(function () { return {}; })
+      getJson('/api/staff-directory').catch(function (e) {
+        if (window.console) console.warn('[매출 통계] 직원 명단 못 불러옴', e);
+        return null;
+      })
     ]).then(function (res) {
       var j = res[0];
       var projects = Array.isArray(j) ? j : (Array.isArray(j.data) ? j.data : []);
-      var S = DATA = compute(projects, (res[1] && res[1].non_sales) || []);
+      var staffOk = !!(res[1] && res[1].ok !== false && Array.isArray(res[1].non_sales));
+      setFoot(staffOk);
+      var S = DATA = compute(projects, staffOk ? res[1].non_sales : []);
       renderStats(S);
       renderManagers(S);
       renderChannels(S);
