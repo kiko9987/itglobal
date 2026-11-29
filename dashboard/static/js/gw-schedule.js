@@ -479,7 +479,7 @@
   }
   // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 6주인 달·낮은 창은 줄이 줄고 넘치는 건 '+N개'(아래 20px 줄).
   //   막대 높이를 20~24px 사이에서 맞춰 칸에 일정이 한 줄이라도 더 들어가게(11-29 '공사 하나씩 더') — 3줄 아래로는 안 줄임
-  var LANE_MIN = 20, LANE_MAX = 24, WEEK_FIXED = 49;      // 날짜 줄 28 + '+N개' 줄 20 + 주 사이 줄 1(CSS 와 같게 — 48 이면 6주 달이 5px 넘쳐 스크롤됐음)
+  var LANE_MIN = 20, LANE_MAX = 24, WEEK_FIXED = 48;      // 날짜 줄 28 + '+N개' 줄 20(CSS 와 같게 — CSS 가 22 이던 때 6주 달이 넘쳐 스크롤됐음)
   //   6주인 달은 20px 까지, 5주 이하는 22px 까지(11-30 부장님 QHD — 24px 고정이면 5주인 달도 6주인 달과 같은 줄 수였음)
   function minLane(weeks) { return weeks >= 6 ? LANE_MIN : 22; }
   function lanesFor(weeks) {
