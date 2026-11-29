@@ -12,6 +12,7 @@ SB 가 카드 청구서가 나오면(다음 달 20일 무렵) 손으로 채우�
   차를 모르는 카드(퇴사자 강성환 등)는 UNASSIGNED('미지정') 로 넣고 내용에 누구 카드인지 적는다.
   차량 관리 첫 화면 표 아래 '지난 차·차량 미지정' 줄로 보이고 올해 차량비 합계에도 들어감.
 - 차량 관리엔 한 달에 한 줄(그 달 마지막 날, '10월 유류비 (월 합계)'). SB 가 금액을 고치면 다음 읽기 때 같이 고침.
+  SB 가 줄을 지우거나 차·카드를 고치면 옛 줄은 0원 + '지출결의서에서 빠짐'(mark_gone, 11-29 점검).
 - 서버(LocalSystem)는 G: 가 안 보여 서비스 계정 Drive API 로 받는다(자금일보와 같은 방식).
 """
 from __future__ import annotations
@@ -53,19 +54,21 @@ def _month_of(sheet: str) -> Optional[date]:
 
 
 def parse_workbook(path: str, fleet: List[Dict]) -> Dict[str, List[Dict]]:
-    """{'rows': [{month_end, kind, card, plate, amount, label}], 'unmatched': [{month, kind, card, label, amount}]}"""
+    """{'rows': [{month_end, kind, card, plate, amount, label, person}], 'unmatched': [...],
+        'months': [읽은 달 시트의 month_end], 'bad': [금액 칸이 글자라 못 읽은 줄]}"""
     import openpyxl
     from dashboard.services import vehicle_manage as vm
     plates = {c['plate'] for c in fleet}
-    out = {'rows': [], 'unmatched': []}
+    out = {'rows': [], 'unmatched': [], 'months': [], 'bad': []}
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
     try:
         for ws in wb.worksheets:
             end = _month_of(ws.title)
             if not end:
                 continue
+            out['months'].append(end.isoformat())
             kind = None
-            for row in ws.iter_rows(min_row=1, max_col=7, values_only=True):
+            for i, row in enumerate(ws.iter_rows(min_row=1, max_col=7, values_only=True), start=1):
                 row = list(row) + [None] * (7 - len(row))
                 b = str(row[1] or '').strip()
                 if b:
@@ -76,7 +79,9 @@ def parse_workbook(path: str, fleet: List[Dict]) -> Dict[str, List[Dict]]:
                     continue
                 card, who, model, amt = (str(row[3] or '').strip(), str(row[4] or '').strip(),
                                          str(row[5] or '').strip(), row[6])
-                if not isinstance(amt, (int, float)) or amt <= 0:
+                # 금액 칸이 글자('392,000' 등)면 조용히 버리지 않고 남긴다(11-29 점검) — 빈칸·0원은 그대로 건너뜀
+                text_amt = isinstance(amt, str) and amt.strip() != ''
+                if not text_amt and (isinstance(amt, bool) or not isinstance(amt, (int, float)) or amt <= 0):
                     continue
                 label = ' '.join(x for x in (who, model) if x)
                 found = vm.find_plates(who, fleet) if who else []
@@ -89,6 +94,12 @@ def parse_workbook(path: str, fleet: List[Dict]) -> Dict[str, List[Dict]]:
                         plate = sold
                     else:
                         plate, person = UNASSIGNED, PERSON_ALIAS.get(who, who) or '(빈칸)'
+                if text_amt:
+                    out['bad'].append({'month_end': end.isoformat(), 'kind': kind, 'card': card, 'plate': plate,
+                                       'person': person, 'label': label or '(빈칸)', 'sheet': ws.title, 'row': i,
+                                       'value': amt.strip()[:30]})
+                    continue
+                if plate not in plates:
                     out['unmatched'].append({'month': end.strftime('%Y-%m'), 'kind': kind, 'card': card,
                                              'label': label or '(빈칸)', 'amount': int(amt), 'plate': plate})
                 out['rows'].append({'month_end': end.isoformat(), 'kind': kind, 'card': card, 'plate': plate,
@@ -98,6 +109,16 @@ def parse_workbook(path: str, fleet: List[Dict]) -> Dict[str, List[Dict]]:
     return out
 
 
+def _key(r: Dict) -> str:
+    return f"card:{r['month_end'][:7]}:{r['kind']}:{r['card']}:{r['plate']}" + (f":{r['person']}" if r.get('person') else '')
+
+
+def _item(r: Dict) -> str:
+    m = int(r['month_end'][5:7])
+    name = '유류비' if r['kind'] == '유류' else '하이패스 통행료'
+    return f'{m}월 {name} (월 합계)' + (f" · {r['person']} 카드" if r.get('person') else '')
+
+
 def save_rows(rows: List[Dict]) -> Dict[str, int]:
     """차량 관리 비용에 넣기 — 같은 달·종류·카드·차는 한 줄(source_key). 금액이 바뀌면 고침."""
     from dashboard.services import vehicle_manage as vm
@@ -105,11 +126,9 @@ def save_rows(rows: List[Dict]) -> Dict[str, int]:
     now = vm._now()
     with vm._conn() as conn:
         for r in rows:
-            m = int(r['month_end'][5:7])
-            name = '유류비' if r['kind'] == '유류' else '하이패스 통행료'
-            item = f'{m}월 {name} (월 합계)' + (f" · {r['person']} 카드" if r.get('person') else '')
+            item = _item(r)
             vendor = f"법인카드 {r['card']}"[:40]
-            key = f"card:{r['month_end'][:7]}:{r['kind']}:{r['card']}:{r['plate']}" + (f":{r['person']}" if r.get('person') else '')
+            key = _key(r)
             cur = conn.execute('SELECT id, amount FROM vehicle_costs WHERE source_key = ?', (key,)).fetchone()
             if cur is None:
                 conn.execute('INSERT INTO vehicle_costs (plate, day, kind, item, amount, shared, vendor, source, source_key, '
@@ -120,6 +139,43 @@ def save_rows(rows: List[Dict]) -> Dict[str, int]:
                 conn.execute('UPDATE vehicle_costs SET amount = ?, item = ? WHERE id = ?', (r['amount'], item, cur['id']))
                 changed += 1
     return {'added': added, 'changed': changed}
+
+
+GONE_MARK = ' · 지출결의서에서 빠짐'
+
+
+def mark_gone(months: List[str], rows: List[Dict], keep: List[Dict]) -> Dict:
+    """다시 읽은 달에서 시트에 더는 없는 줄(SB 가 지우거나 차·카드를 고친 줄)을 0원 + '지출결의서에서 빠짐' 으로 둔다(11-29 점검).
+    지우지 않는 이유: 잘못 읽었을 때 흔적이 남고, 그 줄이 시트에 다시 생기면 save_rows 가 금액·내용을 되돌린다.
+    keep = 금액을 못 읽은 줄(빠진 게 아니라 못 읽은 것이라 그대로 둠).
+    읽을 줄이 하나도 없는 달은 시트를 비우는 중일 수 있어 건드리지 않고 알려 준다."""
+    from dashboard.services import vehicle_manage as vm
+    live = {_key(r) for r in rows} | {_key(r) for r in keep}
+    has_rows = {r['month_end'] for r in rows} | {r['month_end'] for r in keep}
+    gone, skipped = [], []
+    with vm._conn() as conn:
+        for end in sorted(set(months)):
+            cur_rows = conn.execute('SELECT id, source_key, item FROM vehicle_costs WHERE source = ? AND day = ? AND amount != 0',
+                                    (SOURCE, end)).fetchall()
+            stale = [r for r in cur_rows if r['source_key'] not in live]
+            if not stale:
+                continue
+            if end not in has_rows:
+                skipped.append(end[:7])
+                continue
+            for r in stale:
+                item = r['item'] or ''
+                if GONE_MARK not in item:
+                    item = (item + GONE_MARK)[:120]
+                conn.execute('UPDATE vehicle_costs SET amount = 0, item = ? WHERE id = ?', (item, r['id']))
+                gone.append(r['source_key'])
+    if gone:
+        logger.warning(f"[차량관리] 법인카드 지출결의서에서 빠진 유류·통행료 {len(gone)}줄 → 0원으로 둠(지출결의서에서 빠짐): "
+                       f"{', '.join(gone[:10])}{' 외' if len(gone) > 10 else ''}")
+    if skipped:
+        logger.warning(f"[차량관리] 법인카드 지출결의서 {', '.join(skipped)} 시트에 읽을 줄이 하나도 없어 장부 줄을 그대로 둠"
+                       ' — 시트를 비운 게 맞는지 확인해 주세요')
+    return {'gone': len(gone), 'skipped_months': skipped}
 
 
 def _folder(svc) -> str:
@@ -139,15 +195,31 @@ def _folder(svc) -> str:
     return parent
 
 
+COPY_RE = re.compile(r'사본|복사본|copy|백업|backup|\(\d+\)\.xlsx$', re.I)
+NO_FILE_GRACE_DAYS = 5      # 달이 바뀌고 이 날짜가 지나도 파일이 없으면 ERROR(그 전엔 WARNING) — 11-29 점검
+
+
 def _year_files(svc, folder: str, years: List[int]) -> List[dict]:
+    """해마다 파일 하나만 — 사본('… 사본'·'… - 복사본'·'(1)')은 빼고, 그래도 여럿이면 '(SB)' 이름·최근 고친 것 하나(11-29 점검).
+    같은 해 파일을 둘 다 읽으면 같은 달 줄이 서로 덮어써 금액이 오락가락했다."""
     r = svc.files().list(q=f"'{folder}' in parents and trashed = false", pageSize=200,
                          fields='files(id, name, modifiedTime)', supportsAllDrives=True,
                          includeItemsFromAllDrives=True).execute()
-    out = []
+    by_year: Dict[int, List[dict]] = {}
     for f in r.get('files', []):
         m = FILE_RE.match(f['name'])
         if m and int(m.group(1)) in years:
-            out.append(f)
+            by_year.setdefault(int(m.group(1)), []).append(f)
+    out = []
+    for y in sorted(by_year):
+        fs = by_year[y]
+        pool = [f for f in fs if not COPY_RE.search(f['name'])] or list(fs)
+        pool.sort(key=lambda f: ('(SB)' in f['name'], f.get('modifiedTime') or ''), reverse=True)
+        pick = pool[0]
+        if len(fs) > 1:
+            logger.warning(f"[차량관리] {y}년 법인카드 지출결의서가 {len(fs)}개 — '{pick['name']}' 하나만 읽음 "
+                           f"(뺀 것: {', '.join(f['name'] for f in fs if f is not pick)})")
+        out.append(pick)
     return out
 
 
@@ -167,24 +239,33 @@ def run(today: Optional[date] = None, path: Optional[str] = None) -> Dict:
         years = [today.year] + ([today.year - 1] if today.month <= 2 else [])
         files = _year_files(svc, _folder(svc), years)
         if not files:
-            return {'status': 'no_file', 'years': years}
+            return {'status': 'no_file', 'years': years, 'overdue': today.day > NO_FILE_GRACE_DAYS}
         tmp = tempfile.mkdtemp(prefix='card_costs_')
         for f in files:
             p = os.path.join(tmp, f"{f['id']}.xlsx")
             fd._download(svc, f['id'], p)
             paths.append(p)
-    res = {'status': 'ok', 'added': 0, 'changed': 0, 'unmatched': []}
+    res = {'status': 'ok', 'added': 0, 'changed': 0, 'gone': 0, 'rows': 0, 'unmatched': [], 'bad': []}
+    rows: List[Dict] = []
+    months: List[str] = []
     try:
         for p in paths:
             parsed = parse_workbook(p, fleet)
-            saved = save_rows(parsed['rows'])
-            res['added'] += saved['added']
-            res['changed'] += saved['changed']
+            rows += parsed['rows']
+            months += parsed['months']
             res['unmatched'] += parsed['unmatched']
+            res['bad'] += parsed['bad']
     finally:
         if tmp:
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
+    saved = save_rows(rows)
+    res['added'], res['changed'], res['rows'] = saved['added'], saved['changed'], len(rows)
+    res['gone'] = mark_gone(months, rows, res['bad'])['gone']
+    if res['bad']:      # 금액 칸이 글자라 못 읽은 줄(11-29 점검)
+        logger.warning(f"[차량관리] 법인카드 지출결의서 금액 칸이 글자라 못 읽은 줄 {len(res['bad'])}개: "
+                       + ', '.join(f"{b['sheet']} {b['row']}행 {b['label']} '{b['value']}'" for b in res['bad'][:10])
+                       + (' 외' if len(res['bad']) > 10 else '') + ' — 숫자로 고치면 다음 읽기 때 들어가요')
     if res['added'] or res['changed']:
         logger.info(f"[차량관리] 법인카드 지출결의서에서 유류·통행료 새로 {res['added']}줄, 고침 {res['changed']}줄")
     return res

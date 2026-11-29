@@ -35,9 +35,11 @@
       if (r.status === 413) throw new Error('파일이 너무 커요. 한 파일 15MB까지 올릴 수 있어요.');
       return (isJson ? r.json() : Promise.reject()).catch(function () { return null; }).then(function (j) {
         if (!j || !r.ok || j.success === false) {
-          throw new Error((j && j.message) || (method === 'GET'
+          var er = new Error((j && j.message) || (method === 'GET'
             ? '불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요. (오류 ' + r.status + ')'
             : '처리하지 못했어요. 잠시 뒤 다시 해 주세요. (오류 ' + r.status + ')'));
+          er.status = r.status;   // 첨부 빼기 404 = 이미 빠짐(11-29 점검)
+          throw er;
         }
         return j;
       });
@@ -482,18 +484,34 @@
           id = j.id || NID;
           dirty = false;
           // 빼기 → 올리기 → 알리기(앞 단계가 실패해도 글은 저장됨 — 남은 일을 안내)
-          return removeIds.reduce(function (p, fid) {
-            return p.then(function () { return api('/api/notices/files/' + fid + '/delete', { method: 'POST', body: {} }); });
-          }, Promise.resolve());
+          // 빼기 하나가 실패해도 뒤 단계는 계속, 실패는 안내에 모음. 404 = 이미 빠진 것(다시 누를 때 계속 404 로 멈추던 것, 11-29 점검)
+          var rmFailed = [];
+          return removeIds.slice().reduce(function (p, fid) {
+            return p.then(function () {
+              return api('/api/notices/files/' + fid + '/delete', { method: 'POST', body: {} })
+                .catch(function (e) { if (e.status !== 404) { rmFailed.push(fid); throw e; } })
+                .then(function () { removeIds = removeIds.filter(function (x) { return x !== fid; }); },
+                      function () { /* 실패는 아래에서 안내 */ });
+            });
+          }, Promise.resolve()).then(function () {
+            if (rmFailed.length) notes.push('첨부 ' + rmFailed.length + '개를 빼지 못했어요. 다시 고치기에서 빼 주세요.');
+          });
         })
         .then(function () {
           // 한 파일씩 올림 — 한 번에 보내면 합계가 서버 요청 한도를 넘어 큰 파일 몇 개면 늘 실패했음(11-29 점검)
-          var files = newFiles.filter(Boolean), failed = [];
-          return files.reduce(function (p, x) {
+          // 올라간 파일은 목록에서 지움 — 다시 누를 때 같은 파일이 두 번 올라가지 않게
+          var failed = [];
+          return newFiles.reduce(function (p, x, i) {
+            if (!x) return p;
             return p.then(function () {
               var fd = new FormData();
               fd.append('file', x, x.name);
               return api('/api/notices/' + id + '/files', { method: 'POST', form: fd })
+                .then(function (j) {
+                  if (j.failed && j.failed.length) {
+                    j.failed.forEach(function (y) { failed.push(y.name + '(' + y.message + ')'); });
+                  } else newFiles[i] = null;
+                })
                 .catch(function (e) { failed.push(x.name + '(' + e.message + ')'); });
             });
           }, Promise.resolve()).then(function () {

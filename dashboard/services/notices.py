@@ -36,6 +36,7 @@ FILE_EXT = ('.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.doc', '
             '.xls', '.xlsx', '.ppt', '.pptx', '.zip', '.txt')
 FILE_MAX_BYTES = 15 * 1024 * 1024
 FILES_PER_NOTICE = 10
+SLACK_SENDING = 'sending'      # 슬랙에 올리는 중(선점) — slack_ts 자리에 잠깐 둠(11-29 점검)
 
 
 class NoticeError(ValueError):
@@ -124,14 +125,41 @@ def _now() -> str:
 
 
 # ── 보는 사람 ─────────────────────────────────────────────────────────
-def viewer(person: Optional[dict], email: str = '', admin: bool = False, field: bool = False) -> dict:
-    """화면에서 넘겨주는 보는 사람 — {key, name, dept, field, admin}. 인사카드가 있으면 그 번호로 읽음을 남긴다."""
+_no_card_warned: set = set()     # 인사카드를 못 찾아 이미 남긴 메일(같은 사람은 한 번만)
+
+
+def _dept_by_name(name: str) -> str:
+    """인사카드를 메일로 못 찾았을 때 — 로그인 이름과 같은 재직자가 한 사람뿐이면 그 부서(11-29 점검)."""
+    from dashboard.services import hr
+    n = (name or '').strip()
+    if not n:
+        return ''
+    try:
+        same = [x for x in hr.list_people() if (x.get('name') or '').strip() == n]
+    except Exception as e:
+        logger.error(f'{_LOG} 이름으로 부서 찾기 실패: {e}', exc_info=True)
+        return ''
+    return (same[0].get('department') or '') if len(same) == 1 else ''
+
+
+def viewer(person: Optional[dict], email: str = '', admin: bool = False, field: bool = False, name: str = '') -> dict:
+    """화면에서 넘겨주는 보는 사람 — {key, name, dept, field, admin}. 인사카드가 있으면 그 번호로 읽음을 남긴다.
+    인사카드를 못 찾으면(로그인 메일이 카드에 없음) 부서 공지가 안 보이므로 로그를 남기고, 로그인 이름이
+    한 사람과만 맞으면 그 사람의 부서로 대신한다(name, 11-29 점검)."""
     from dashboard.services import hr
     p = person or {}
     is_field = bool(field) or p.get('access') == hr.ACCESS_FIELD
     key = f"p{p['id']}" if p.get('id') else (f'e{email.lower()}' if email else '')
-    return {'key': key, 'name': p.get('name') or (email.split('@')[0] if email else ''),
-            'dept': p.get('department') or '', 'field': is_field, 'admin': bool(admin) and not field}
+    dept = p.get('department') or ''
+    if not p and email and not is_field:
+        dept = _dept_by_name(name)
+        if email.lower() not in _no_card_warned:
+            _no_card_warned.add(email.lower())
+            logger.warning(f"{_LOG} 인사카드를 못 찾음({email}) — 부서 공지는 "
+                           + (f"이름이 같은 카드의 부서 '{dept}'로 보여 줌" if dept else '안 보임')
+                           + ' · 인사카드에 로그인 메일을 넣어 주세요')
+    return {'key': key, 'name': p.get('name') or name or (email.split('@')[0] if email else ''),
+            'dept': dept, 'field': is_field, 'admin': bool(admin) and not field}
 
 
 def _dept_match(dept: str, depts: List[str]) -> bool:
@@ -416,11 +444,14 @@ def add_file(nid: int, file_name: str, data: bytes, admin: bool) -> dict:
 
 
 def remove_file(fid: int, admin: bool) -> None:
+    """첨부 빼기. 이미 뺀 첨부를 다시 빼면 그대로 성공 — 고치기를 다시 누를 때 같은 첨부를 또 빼려다
+    404 로 멈추던 것(11-29 점검). 아예 없는 번호만 LookupError."""
     if not admin:
         raise PermissionError('첨부는 관리자만 지울 수 있어요.')
     with _conn() as conn:
         cur = conn.execute('UPDATE notice_files SET deleted_at=? WHERE id=? AND deleted_at IS NULL', (_now(), fid))
-    if not cur.rowcount:
+        done = bool(cur.rowcount) or conn.execute('SELECT 1 FROM notice_files WHERE id=?', (fid,)).fetchone() is not None
+    if not done:
         raise LookupError('없는 파일이에요.')
 
 
@@ -497,11 +528,30 @@ def notify(nid: int, admin: bool, client=None) -> dict:
     path = 'devnotes' if row['kind'] == DEVNOTE else 'notices'
     url = f'{gw_login.public_url()}/{path}/{nid}'
     text = f"📢 [{cat}] {row['title']}\n<{url}|그룹웨어에서 보기>"
+    # 올리기 전에 먼저 선점 — 올린 뒤 '올렸음' 기록이 실패하면 다시 누를 때 두 번 올라가던 것(11-29 점검).
+    #   선점 값(SLACK_SENDING)이 남아 있으면 '이미 알림'으로 보고 다시 올리지 않는다.
+    with _conn() as conn:
+        claimed = conn.execute("UPDATE notices SET slack_channel=?, slack_ts=? WHERE id=? AND COALESCE(slack_ts, '') = ''",
+                               (ch, SLACK_SENDING, nid)).rowcount
+    if not claimed:
+        raise NoticeError('이미 슬랙으로 알린 글이에요.')
     try:
         r = client.chat_postMessage(channel=ch, text=text, unfurl_links=False)
     except Exception as e:
         logger.error(f'{_LOG} #{nid} 슬랙 알림 실패({ch}): {e}')
+        try:
+            with _conn() as conn:
+                conn.execute('UPDATE notices SET slack_channel=NULL, slack_ts=NULL WHERE id=? AND slack_ts=?',
+                             (nid, SLACK_SENDING))
+        except Exception as e2:
+            logger.error(f'{_LOG} #{nid} 슬랙 알림 선점 풀기 실패 — 다시 알리려면 slack_ts 를 비워야 함: {e2}',
+                         exc_info=True, extra={'force_alert': True})
         raise NoticeError('슬랙으로 알리지 못했어요. 봇이 그 채널에 들어가 있는지 확인해 주세요. 글은 저장됐어요.')
-    with _conn() as conn:
-        conn.execute('UPDATE notices SET slack_channel=?, slack_ts=? WHERE id=?', (ch, r.get('ts'), nid))
-    return {'channel': ch, 'ts': r.get('ts')}
+    ts = r.get('ts') or SLACK_SENDING
+    try:
+        with _conn() as conn:
+            conn.execute('UPDATE notices SET slack_channel=?, slack_ts=? WHERE id=?', (ch, ts, nid))
+    except Exception as e:      # 슬랙엔 올라감 — 선점 값이 남아 있어 다시 눌러도 두 번 안 올라감
+        logger.error(f'{_LOG} #{nid} 슬랙엔 올렸는데 기록 못 함({ch} ts={ts}): {e}', exc_info=True,
+                     extra={'force_alert': True})
+    return {'channel': ch, 'ts': ts}

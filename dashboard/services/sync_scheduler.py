@@ -1322,8 +1322,15 @@ def _safe_vehicle_card_costs():
     try:
         from dashboard.services import vehicle_card_costs
         res = vehicle_card_costs.run()
+        # 파일 없음·0줄 읽힘을 조용히 넘기지 않는다 — 달이 바뀌고 며칠 지나도 파일이 없으면 꼭 알림(11-29 점검)
         if res.get('status') != 'ok':
-            logger.warning(f'[SCHED] 차량 유류·통행료: 법인카드 지출결의서를 못 찾음 {res}')
+            if res.get('overdue'):
+                logger.error(f'[SCHED] 차량 유류·통행료: 법인카드 지출결의서를 못 찾음 {res} — 파일 이름·위치가 바뀌었는지 확인',
+                             extra={'force_alert': True})
+            else:
+                logger.warning(f'[SCHED] 차량 유류·통행료: 법인카드 지출결의서를 아직 못 찾음 {res}')
+        elif not res.get('rows'):
+            logger.warning(f'[SCHED] 차량 유류·통행료: 법인카드 지출결의서에서 읽은 줄이 0개 — 시트 모양이 바뀌었는지 확인 {res}')
     except Exception as exc:
         logger.error(f'[SCHED] 차량 유류·통행료 읽기 실패: {exc}', exc_info=True)
 

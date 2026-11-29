@@ -221,3 +221,120 @@ def test_file_route_accepts_file_over_app_request_limit(monkeypatch):
                                   data={'file': (io.BytesIO(too_big), 'b.pdf')}, content_type='multipart/form-data'):
         with pytest.raises(RequestEntityTooLarge):
             view(1)
+
+
+# ── 11-29 조용한 실패 점검 ─────────────────────────────────────────────
+class _Log:
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, level):
+        return lambda msg, *a, **k: self.calls.append((level, str(msg), k.get('extra')))
+
+
+def test_remove_file_again_is_ok(env):
+    """고치기를 다시 누를 때 이미 뺀 첨부를 또 빼려다 404 로 멈추던 것 — 이미 빠졌으면 그대로 성공."""
+    nid = _post('전사 공지', '첨부')
+    got = ns.add_file(nid, 'a.pdf', b'%PDF-1', True)
+    ns.remove_file(got['id'], True)
+    ns.remove_file(got['id'], True)                         # 두 번째도 오류 없음
+    with pytest.raises(LookupError):
+        ns.remove_file(99999, True)                         # 아예 없는 번호만 404
+
+
+def test_file_route_reports_partial_save(monkeypatch):
+    """여러 파일 중 일부만 저장돼도 전체 실패로 답하던 것 — 저장된 것·못 올린 것을 나눠 답함."""
+    import inspect
+    import io
+    from flask import Flask
+    from dashboard.blueprints import gw_notices as bp
+    view = inspect.unwrap(bp.api_file_add)
+    app = Flask(__name__)
+    monkeypatch.setattr(bp, '_admin', lambda: True)
+
+    def add(nid, name, data, admin):
+        if name.endswith('.exe'):
+            raise ns.NoticeError('올릴 수 없는 파일 형식이에요(문서·사진·압축 파일만).')
+        return {'id': 1, 'name': name, 'size': len(data)}
+    monkeypatch.setattr(ns, 'add_file', add)
+    with app.test_request_context('/api/notices/1/files', method='POST', content_type='multipart/form-data',
+                                  data={'file': [(io.BytesIO(b'1'), 'a.pdf'), (io.BytesIO(b'2'), 'b.exe')]}):
+        j = view(1).get_json()
+    assert j['success'] and [f['name'] for f in j['files']] == ['a.pdf']
+    assert j['failed'] == [{'name': 'b.exe', 'message': '올릴 수 없는 파일 형식이에요(문서·사진·압축 파일만).'}]
+    with app.test_request_context('/api/notices/1/files', method='POST', content_type='multipart/form-data',
+                                  data={'file': (io.BytesIO(b'2'), 'b.exe')}):
+        resp, code = view(1)
+    assert code == 400 and resp.get_json()['success'] is False   # 하나도 못 올리면 예전처럼 오류
+
+
+def test_viewer_without_card_logs_and_uses_name_dept(env, monkeypatch):
+    """인사카드를 메일로 못 찾으면 부서 공지가 안 보이던 것 — 로그, 이름이 한 사람과만 맞으면 그 부서로."""
+    log = _Log()
+    monkeypatch.setattr(ns, 'logger', log)
+    monkeypatch.setattr(ns, '_no_card_warned', set())
+    _post('영업 공지', '매출계약서 양식')
+    v = ns.viewer(None, 'other@itg-aircon.com', name='사무가')        # 사무가 = 기술영업
+    assert v['dept'] == '기술영업' and v['key'] == 'eother@itg-aircon.com'
+    assert [n['title'] for n in ns.list_notices(ns.NOTICE, v)] == ['매출계약서 양식']
+    ns.viewer(None, 'other@itg-aircon.com', name='사무가')
+    assert sum(1 for lv, m, _ in log.calls if lv == 'warning' and '인사카드를 못 찾음' in m) == 1   # 한 번만
+    v2 = ns.viewer(None, 'nobody@itg-aircon.com', name='없는사람')
+    assert v2['dept'] == '' and any('안 보임' in m for _, m, _ in log.calls)
+
+
+class _FailSlack:
+    def __init__(self):
+        self.posts = 0
+
+    def chat_postMessage(self, channel, text, **kw):
+        self.posts += 1
+        raise RuntimeError('not_in_channel')
+
+
+def _with_channel():
+    c = _cat('전사 공지')
+    ns.save_category({'name': c['name'], 'audience': c['audience'], 'slack_channel': 'C0ABCDEF12'}, True, c['id'])
+
+
+def test_notify_claim_released_on_slack_failure(env):
+    nid = _post('전사 공지', '급여일')
+    _with_channel()
+    with pytest.raises(ns.NoticeError):
+        ns.notify(nid, True, client=_FailSlack())
+    assert ns._get_row(nid)['slack_ts'] is None                      # 선점을 풀어 다시 알릴 수 있음
+    fake = FakeSlack()
+    ns.notify(nid, True, client=fake)
+    assert len(fake.posts) == 1 and ns._get_row(nid)['slack_ts'] == '1.2'
+    with pytest.raises(ns.NoticeError):
+        ns.notify(nid, True, client=fake)                              # 이미 알린 글은 다시 안 올림
+    assert len(fake.posts) == 1
+
+
+def test_notify_record_failure_does_not_post_twice(env, monkeypatch):
+    """슬랙에 올린 뒤 '올렸음' 기록이 실패하면 다시 누를 때 두 번 올라가던 것 — 선점이 남아 막고, 꼭 알림 ERROR."""
+    from contextlib import contextmanager
+    log = _Log()
+    monkeypatch.setattr(ns, 'logger', log)
+    nid = _post('전사 공지', '급여일')
+    _with_channel()
+    real = ns._conn
+
+    class _BreakAfterPost(FakeSlack):
+        def chat_postMessage(self, channel, text, **kw):
+            r = super().chat_postMessage(channel, text, **kw)
+
+            @contextmanager
+            def broken():
+                raise RuntimeError('database is locked')
+                yield
+            monkeypatch.setattr(ns, '_conn', broken)
+            return r
+    fake = _BreakAfterPost()
+    ns.notify(nid, True, client=fake)
+    assert any(lv == 'error' and '기록 못 함' in m and ex == {'force_alert': True} for lv, m, ex in log.calls)
+    monkeypatch.setattr(ns, '_conn', real)
+    assert ns._get_row(nid)['slack_ts'] == ns.SLACK_SENDING
+    with pytest.raises(ns.NoticeError):
+        ns.notify(nid, True, client=fake)
+    assert len(fake.posts) == 1
