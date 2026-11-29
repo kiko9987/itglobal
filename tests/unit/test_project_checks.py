@@ -387,3 +387,9 @@ def test_lead_items_skip_when_leads_unreadable(db):
     rec, _ = _lead_case()
     _store(db, [])
     assert pc.open_items([rec])['items'] == []                                           # 리드 0건 = 못 읽음 → 묻지 않음
+
+
+def test_py_one_apart_is_same_machine():
+    # 30평·31평 — 제조사마다 표기만 조금 다른 같은 기계(11-30 부장님)
+    assert pc.compare_est({'brand': set(), 'py': {'30'}, 'units': None}, {'brand': set(), 'py': {'31'}, 'units': None}) == []
+    assert pc.compare_est({'brand': set(), 'py': {'18'}, 'units': None}, {'brand': set(), 'py': {'23'}, 'units': None}) == ['평형']

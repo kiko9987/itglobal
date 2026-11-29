@@ -452,11 +452,16 @@ def quote_feats(q: dict) -> dict:
     return f
 
 
+def py_close(a, b) -> bool:
+    """평형이 같은가 — 1평 차이는 같은 기계로 본다(30평·31평처럼 제조사마다 표기만 조금 다름, 11-30 부장님)."""
+    return any(abs(int(x) - int(y)) <= 1 for x in a for y in b)
+
+
 def compare_est(pf: dict, qf: dict) -> List[str]:
     diffs = []
     if pf['brand'] and qf['brand'] and not (pf['brand'] & qf['brand']):
         diffs.append('브랜드')
-    if pf['py'] and qf['py'] and not (pf['py'] & qf['py']):
+    if pf['py'] and qf['py'] and not py_close(pf['py'], qf['py']):
         diffs.append('평형')
     if pf['units'] and qf['units'] and pf['units'] != qf['units']:
         diffs.append('대수')
@@ -662,7 +667,7 @@ class Matcher:
         pf, ef = p['pf'], e['f']
         if ef['brand'] and pf['brand']:
             s += 1 if ef['brand'] & pf['brand'] else -2
-        pym = bool(ef['py'] and pf['py'] and ef['py'] & pf['py'])
+        pym = bool(ef['py'] and pf['py'] and py_close(ef['py'], pf['py']))
         if pym:
             s += 2
         if ef['units'] and pf['units'] and ef['units'] == pf['units']:
