@@ -74,6 +74,11 @@ DDL = [
     )''',
     'CREATE INDEX IF NOT EXISTS idx_bank_tx_at ON bank_tx(at)',
     'CREATE INDEX IF NOT EXISTS idx_bank_tx_acct ON bank_tx(account_id, at)',
+    # 계좌마다 자금일보 잔액을 마지막으로 확인한 날 — 잔액이 그대로면 줄을 안 늘리므로 줄 시각만으론 낡았는지 모름(11-29)
+    '''CREATE TABLE IF NOT EXISTS bank_report_seen (
+        code TEXT PRIMARY KEY,
+        day TEXT NOT NULL
+    )''',
 ]
 _table_ready = False
 
@@ -299,6 +304,7 @@ def summary(day: Optional[str] = None) -> List[dict]:
     upto = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
     out = []
     with _conn() as conn:
+        seen = {r[0]: r[1] for r in conn.execute('SELECT code, day FROM bank_report_seen')}
         for a in conn.execute('SELECT * FROM bank_accounts ORDER BY sort, id').fetchall():
             last = conn.execute('SELECT balance, at FROM bank_tx WHERE account_id=? AND deleted_at IS NULL AND balance IS NOT NULL '
                                 'AND at < ? ORDER BY at DESC, id DESC LIMIT 1', (a['id'], upto)).fetchone()
@@ -307,18 +313,20 @@ def summary(day: Optional[str] = None) -> List[dict]:
             s = {d: int(v or 0) for d, v in sums}
             out.append(dict(a, balance=last['balance'] if last else None, balance_at=last['at'] if last else '',
                             day_in=s.get(IN, 0), day_out=s.get(OUT, 0),
-                            balance_stale=_stale(a, last['at'] if last else '', day)))
+                            balance_stale=_stale(a, last['at'] if last else '', day, seen)))
     return out
 
 
-def _stale(acct, balance_at: str, day: str) -> bool:
-    """문자 안 오는 계좌의 잔액이 며칠 지난 것인지 — 자금일보에서 아침마다 옮겨 오므로 전 영업일보다 앞이면 낡음.
-    예전엔 화면 합계가 며칠 지난 잔액을 표시 없이 더했음(11-29 점검). 문자 오는 계좌는 거래마다 잔액이 와서 따로 안 봄."""
-    if acct['sms'] or not balance_at:
+def _stale(acct, balance_at: str, day: str, seen: Dict[str, str]) -> bool:
+    """문자 안 오는 계좌의 잔액이 며칠 지난 것인지 — 자금일보에서 아침마다 옮겨 오므로, 마지막으로 확인한 날(잔액이 그대로여도
+    bank_report_seen 에 남김)이 전 영업일보다 앞이면 낡음. 예전엔 화면 합계가 며칠 지난 잔액을 표시 없이 더했음(11-29 점검).
+    문자 오는 계좌는 거래마다 잔액이 와서 따로 안 봄. 확인 기록이 아직 하나도 없으면(이 기능 첫날) 판단하지 않음."""
+    if acct['sms'] or not balance_at or not seen:
         return False
     try:
         from dashboard.services.fund_daily import prev_business_day
-        return balance_at[:10] < prev_business_day(date.fromisoformat(day)).isoformat()
+        checked = max(balance_at[:10], seen.get(acct['code'], ''))
+        return checked < prev_business_day(date.fromisoformat(day)).isoformat()
     except Exception as e:
         logger.warning(f'{_LOG} 잔액 날짜 판단 실패: {e}')
         return False
@@ -464,6 +472,8 @@ def sync_report_balances(day: str, balances: Dict[str, int]) -> int:
                                          "AND source != ? LIMIT 1", (a['id'], REPORT)).fetchone():
                 continue                          # 문자 계좌는 은행 문자 잔액이 생기면 그걸로
             bal = int(round(balances[a['code']]))
+            conn.execute('INSERT INTO bank_report_seen (code, day) VALUES (?, ?) '
+                         'ON CONFLICT(code) DO UPDATE SET day = MAX(day, excluded.day)', (a['code'], day))
             uid = f'{REPORT}:{a["code"]}:{day}'
             cur = conn.execute('SELECT id, balance FROM bank_tx WHERE uid=?', (uid,)).fetchone()
             if cur:

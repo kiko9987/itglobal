@@ -194,7 +194,13 @@ def test_stale_report_balance_flagged(db, monkeypatch):
     bl.sync_report_balances('2026-11-23', {'1012': 1000})                 # 월요일 잔액만 있음
     s = {a['code']: a for a in bl.summary('2026-11-26')}                  # 목요일 — 전 영업일(수) 잔액이 와야 함
     assert s['1012']['balance_stale'] and not s['1011']['balance_stale']
-    bl.sync_report_balances('2026-11-25', {'1012': 900})
+    bl.sync_report_balances('2026-11-25', {'1012': 1000})                 # 잔액이 그대로여도(줄은 안 늘어남) 확인한 날로 봄
+    s = {a['code']: a for a in bl.summary('2026-11-26')}
+    assert not s['1012']['balance_stale'] and s['1012']['balance_at'].startswith('2026-11-23')
+
+
+def test_stale_not_judged_before_first_report_sync(db):
+    bl.add_manual({'account_id': _acct('1012')['id'], 'at': '2026-11-20 08:00', 'direction': 'bal', 'balance': '5'}, 'SB', True)
     assert not {a['code']: a for a in bl.summary('2026-11-26')}['1012']['balance_stale']
 
 
