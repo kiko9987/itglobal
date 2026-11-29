@@ -335,6 +335,7 @@
     renderSide();
     renderMini();
     renderCal();
+    renderWho();          // 달력을 그린 뒤 왼쪽 칸 높이가 정해짐 — 담당자·시공팀을 둘 다 펼칠지 다시 봄
     renderFoot();
     updateCreate();
     focusBack(fm);
@@ -600,10 +601,30 @@
   }
 
   // 담당자 | 시공팀 탭 — 시공팀 자료가 없으면(재시작 전) 탭 없이 담당자만. 다른 탭에 거르기가 걸려 있으면 점으로 알림
+  // 높이가 넉넉하면(QHD 등) 탭 없이 담당자·시공팀을 위아래로 둘 다 — 왼쪽 칸이 안에서 내려 보게 되면 탭으로(11-30 부장님).
+  //   1400px 아래(왼쪽 칸이 [필터]로 여는 가로 칸)·휴대폰은 늘 탭
+  function stackWho(wrap, tabs, on) {
+    wrap.classList.toggle('stacked', on);
+    wrap.classList.toggle('tabs-on', !on);
+    tabs.hidden = on;
+    ['scOwnerBox', 'scCrewBox'].forEach(function (id) {
+      var p = $(id);
+      if (!p) return;
+      if (on) { p.hidden = false; p.removeAttribute('role'); } else p.setAttribute('role', 'tabpanel');
+    });
+  }
   function renderWho() {
     var tabs = $('scWhoTabs'), wrap = $('scWho');
     if (!tabs || !wrap) return;
     var has = !!(data && data.crews && data.crews.length);
+    var crewHead = document.querySelector('#scCrewBox .gw-sc-group-head');      // 재시작 전 옛 템플릿엔 '시공팀' 머리가 없음
+    if (crewHead && !crewHead.querySelector('.gw-sc-h-solo')) crewHead.insertAdjacentHTML('afterbegin', '<span class="gw-sc-h-solo">시공팀</span>');
+    if (has && window.matchMedia('(min-width: 1400px)').matches) {
+      stackWho(wrap, tabs, true);
+      var side = $('scSide');
+      if (!side || side.scrollHeight <= side.clientHeight + 1) return;
+    }
+    stackWho(wrap, tabs, false);
     var who = has ? state.who : 'owner';
     tabs.hidden = !has;
     wrap.classList.toggle('tabs-on', has);
@@ -1278,6 +1299,7 @@
   window.addEventListener('resize', function () {
     clearTimeout(rz);
     rz = setTimeout(function () {      // 휴대폰 주소창이 숨고 나와도 resize — 줄 수가 바뀔 때만 다시 그림
+      if (data) renderWho();
       if (!data || state.view !== 'month') return;
       var m = $('scCal').querySelector('.gw-sc-month');
       var weeks = $('scCal').querySelectorAll('.gw-sc-week').length;

@@ -195,8 +195,9 @@
 .gw-sc-who.tabs-on .gw-sc-group { margin-top: 4px; }
 .gw-sc-h-tab { display: none; }
 .gw-sc-who.tabs-on .gw-sc-h-solo { display: none; }
-.gw-sc-who.tabs-on .gw-sc-h-tab { display: inline; font-weight: 400; font-size: 0.75rem; color: var(--sc-ink-3); }
-.gw-sc-who:not(.tabs-on) #scCrewBox { display: none; }
+.gw-sc-who.tabs-on .gw-sc-h-tab { display: inline; font-weight: 400; font-size: 0.8125rem; color: var(--sc-ink-2); }
+.gw-sc-who.stacked #scCrewBox { margin-top: 16px; }   /* 둘 다 펼침(높이 넉넉할 때) — 머리는 '담당자'·'시공팀' */
+.gw-sc-who:not(.tabs-on):not(.stacked) #scCrewBox { display: none; }
 /* 탭이 생기면 칸이 그만큼 길어져 1920×1080 에서 넘침 → 담당자·시공팀 줄만 32→28px(데스크톱 눌림 칸 24px 이상 유지) */
 .gw-sc-who.tabs-on .gw-sc-check { min-height: 28px; }
 
@@ -210,12 +211,12 @@
 .gw-sc-sw.mine { background: var(--sc-accent-soft); border-color: #ea8a4f; }
 .gw-sc-sw.off-full { background: #e5e7eb; border-color: #6b7280; }
 .gw-sc-sw.off-part { background: #f8fafc; border: 2px dashed #6b7280; }
-.gw-sc-legend { display: flex; align-items: center; gap: 8px; margin: 4px 4px 0; font-size: 0.75rem; color: var(--sc-ink-2); }
+.gw-sc-legend { display: flex; align-items: center; gap: 8px; margin: 4px 4px 0; font-size: 0.8125rem; color: var(--sc-ink-2); }   /* 12→13px(11-30 부장님) */
 .gw-sc-legend + .gw-sc-legend { margin-top: 2px; }
 .gw-sc-found { display: block; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 0.75rem; color: var(--sc-ink-2); pointer-events: none; background: #ffffff; padding-left: 4px; }
 .gw-sc-d-filter { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--s-bg, #f2f4f6); font-size: 0.8125rem; color: var(--sc-ink-2); }
 .gw-sc-retry { padding: 0 4px; vertical-align: baseline; color: var(--sc-accent-text); }
-.gw-sc-n { margin-left: auto; font-size: 0.75rem; color: var(--sc-ink-3); font-variant-numeric: tabular-nums; }
+.gw-sc-n { margin-left: auto; font-size: 0.8125rem; color: var(--sc-ink-2); font-variant-numeric: tabular-nums; }
 .gw-sc-oname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gw-sc-code {
   display: inline-block;
