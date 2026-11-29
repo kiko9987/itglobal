@@ -473,8 +473,9 @@ def sat_off(start: date, end: date) -> List[dict]:
     out = []
     for m in _months(start, end):
         y, mo = (int(x) for x in m.split('-'))
-        out += [{'day': s['day'], 'names': list(s['names'])} for s in so.calendar_month(y, mo)
-                if s.get('status') == so.CONFIRMED and a <= s['day'] <= b]
+        full = so.full_days(m)      # 관리자가 정한 전체 휴무 토요일 — 막대는 '전체 스케줄 휴무'(구글 '📅 [전체] …'와 같게, 11-29 부장님)
+        out += [{'day': s['day'], 'names': list(s['names']), 'full': s['day'] in full, 'note': full.get(s['day'], '')}
+                for s in so.calendar_month(y, mo) if s.get('status') == so.CONFIRMED and a <= s['day'] <= b]
     return out
 
 

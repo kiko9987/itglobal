@@ -484,3 +484,15 @@ def test_prefetch_asks_only_stale_neighbours(monkeypatch):
     queued.clear()
     sc.prefetch(date(2026, 10, 26), date(2026, 12, 6))
     assert queued == []
+
+
+def test_sat_off_marks_full_day(monkeypatch):
+    """관리자가 정한 전체 휴무 토요일은 막대에 '전체'로(11-29 부장님) — 자료에 full·note 를 싣는다."""
+    from dashboard.services import sat_off as so
+    monkeypatch.setattr(so, 'calendar_month', lambda y, m: [
+        {'day': '2026-12-19', 'names': ['가나다'], 'status': so.CONFIRMED},
+        {'day': '2026-12-26', 'names': ['가나다', '라마바', '사아자'], 'status': so.CONFIRMED}])
+    monkeypatch.setattr(so, 'full_days', lambda month: {'2026-12-26': '연말'})
+    out = sc.sat_off(date(2026, 12, 1), date(2026, 12, 31))
+    assert out[0]['full'] is False and out[1] == {'day': '2026-12-26', 'names': ['가나다', '라마바', '사아자'],
+                                                 'full': True, 'note': '연말'}

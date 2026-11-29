@@ -236,7 +236,9 @@
   // 토요일 스케줄 휴무 — 구글 캘린더('📅 [이름, 이름] 스케줄 휴무', leave_calendar.py)와 같게 이름을 늘어놓는다(11-29 부장님).
   //   예전엔 '토요 휴무 3명'이라 눌러 봐야 누군지 알았음
   var SAT_WORD = '스케줄 휴무';    // 연차 '휴가'와 헷갈리지 않게(11-29 부장님)
-  function satText(s) { return s.names.join(', ') + ' ' + SAT_WORD; }
+  // 관리자가 정한 전체 휴무 토요일은 이름 대신 '전체'(11-29 부장님 — 12/26 이름이 다 들어가 잘렸음). 이름은 창에서
+  function satWho(s) { return s.full ? '전체' : s.names.join(', '); }
+  function satText(s) { return satWho(s) + ' ' + SAT_WORD + (s.full && s.note ? ' (' + s.note + ')' : ''); }
   function onDay(list, di) { return list.filter(function (it) { return it.start <= di && di <= it.end; }); }
 
   // 막대 안 글자 — 이니셜은 굵게(구글에서 쓰던 제목 그대로), 시간 일정은 시각 먼저.
@@ -257,7 +259,8 @@
   function itemHtml(it) {
     if (it.ev) return (it.off ? OFF_ICON[it.off] + ' ' : '') + evText(it.ev);
     if (it.lv) return '<i class="fas fa-umbrella-beach" aria-hidden="true"></i> <b>' + esc(it.lv.name) + '</b> ' + esc(it.lv.what);
-    return '<i class="fas fa-calendar-check" aria-hidden="true"></i> <b>' + esc(it.sat.names.join(', ')) + '</b> ' + SAT_WORD;
+    return '<i class="fas fa-calendar-check" aria-hidden="true"></i> <b>' + esc(satWho(it.sat)) + '</b> ' + SAT_WORD +
+      (it.sat.full && it.sat.note ? ' ' + esc('(' + it.sat.note + ')') : '');
   }
   function itemAria(it) {
     if (it.ev) {
@@ -265,7 +268,7 @@
       return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : '');
     }
     if (it.lv) return '휴가 ' + it.lv.name + ' ' + it.lv.what + ', ' + (it.lv.start === it.lv.end ? md(it.lv.start) : md(it.lv.start) + '부터 ' + md(it.lv.end) + '까지');
-    return SAT_WORD + ' ' + it.sat.names.join(', ') + ', ' + md(it.sat.day);
+    return (it.sat.full ? '전체 ' + SAT_WORD + ', ' : SAT_WORD + ' ' + it.sat.names.join(', ') + ', ') + md(it.sat.day);
   }
   function itemKey(it) { return it.ev ? 'e:' + it.ev.id : it.lv ? 'l:' + it.lv.id : 's:' + it.sat.day; }
 
@@ -786,7 +789,8 @@
       openDrawer('휴가', h);
     } else {
       h += '<div class="gw-sc-d-kind sat">' + SAT_WORD + '</div>' +
-        '<p class="gw-sc-d-title">' + esc(mdw(it.sat.day)) + '</p>' +
+        '<p class="gw-sc-d-title">' + esc(mdw(it.sat.day)) + (it.sat.full ? ' · 전체 휴무' : '') + '</p>' +
+        (it.sat.full && it.sat.note ? '<p class="gw-sc-d-note">' + esc(it.sat.note) + '</p>' : '') +
         '<p>' + esc(it.sat.names.join(', ')) + '</p>' +
         '<a class="gw-home-more" href="/leave/saturday?month=' + esc(it.sat.day.slice(0, 7)) + '">스케줄 근무표 보기</a>';
       openDrawer(SAT_WORD, h);
