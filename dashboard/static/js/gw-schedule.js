@@ -413,15 +413,21 @@
   }
 
   // ── 달 보기 — 구글처럼 여러 날 일정은 막대 하나, 칸이 넘치면 '+N개' ──
-  function lanesFor(weeks) {
-    if (isPhone()) return 3;
+  // 한 주 줄 높이 — 달력이 화면 아래 끝까지 차게(11-29 부장님, 아래 안내 줄을 위로 옮긴 뒤). 휴대폰은 CSS 대로
+  function weekHeight(weeks) {
     var cal = $('scCal');
     var docTop = cal.getBoundingClientRect().top + window.scrollY;    // 문서 기준 — 내려 본 뒤 다시 그려도 줄 수가 같게
-    var avail = window.innerHeight - docTop - 56;                     // 아래 안내 줄 자리
+    var avail = window.innerHeight - docTop - 16;                     // 아래 여백만
     var head = 30;                                                    // 요일 줄
-    var weekH = Math.max(112, (avail - head) / weeks);
+    return Math.max(112, Math.floor((avail - head) / weeks) - 1);     // 1 = 주 사이 줄
+  }
+  function lanesFor(weeks) {
+    if (isPhone()) return 3;
     // 화면 높이에 맞추되 최소 5줄 — 하루 일정이 많아 3줄이면 '+7개'가 너무 많았음(조금 내려 보더라도 더 보이게)
-    return Math.max(5, Math.min(10, Math.floor((weekH - 30) / 24)));
+    return Math.max(5, Math.min(10, Math.floor((weekHeight(weeks) - 36) / 24)));
+  }
+  function monthStyle(weeks) {
+    return '--sc-lanes:' + lanesFor(weeks) + (isPhone() ? '' : ';--sc-week-h:' + weekHeight(weeks) + 'px');
   }
 
   function renderMonth() {
@@ -433,7 +439,7 @@
     for (var w = r.start; w <= r.end; w = addDays(w, 7)) weeks.push(w);
     var L = lanesFor(weeks.length);
     var month = state.cur.getMonth();
-    var h = '<div class="gw-sc-month" style="--sc-lanes:' + L + '">';
+    var h = '<div class="gw-sc-month" style="' + monthStyle(weeks.length) + '">';
     h += '<div class="gw-sc-wdrow" aria-hidden="true">' + WD.map(function (x, i) { return '<div class="gw-sc-wd' + (i >= 5 ? ' we' : '') + '">' + x + '</div>'; }).join('') + '</div>';
     weeks.forEach(function (ws) {
       var we = addDays(ws, 6);
@@ -1039,6 +1045,7 @@
       var m = $('scCal').querySelector('.gw-sc-month');
       var weeks = $('scCal').querySelectorAll('.gw-sc-week').length;
       if (!m || String(lanesFor(weeks)) !== m.style.getPropertyValue('--sc-lanes').trim()) renderMonth();
+      else m.setAttribute('style', monthStyle(weeks));                 // 줄 수는 같아도 높이는 창에 맞춤
     }, 150);
   });
 

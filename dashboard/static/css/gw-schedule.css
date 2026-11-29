@@ -3,6 +3,7 @@
    막대 글자는 모두 진한 글자(대비 7:1 넘음) — 색은 종류 구분을 돕기만 하고, 종류는 글자·창에서도 알 수 있음 */
 
 .gw-page.gw-sc {
+  padding-bottom: 16px;    /* 달력이 화면 아래 끝까지 — 아래 여백은 이만큼만(11-29) */
   --sc-ink: var(--s-ink, #191f28);
   --sc-ink-2: var(--s-ink-2, #4e5968);
   --sc-ink-3: var(--s-ink-3, #6b7684);
@@ -238,7 +239,8 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: var(--sc-head) repeat(var(--sc-lanes), var(--sc-lh)) 1fr;
-  min-height: calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 8px);
+  /* 화면 아래 끝까지(--sc-week-h, JS) — 일정 줄이 그보다 많으면 그만큼 */
+  min-height: max(calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 8px), var(--sc-week-h, 0px));
   border-bottom: 1px solid var(--sc-line);
   cursor: pointer;
 }
