@@ -660,6 +660,25 @@ def get_next_project_code():
 # 헬퍼 함수: update_project() 리팩토링
 # ============================================================================
 
+def _event_ids(v) -> list:
+    """확인 창이 보낸 구글 일정 id 목록 — 모양이 맞는 것만(최대 20개)."""
+    if not isinstance(v, list):
+        return []
+    import re as _re
+    return [str(x) for x in v if isinstance(x, str) and _re.match(r'^[A-Za-z0-9_\-]{5,200}$', x)][:20]
+
+
+def _calendar_decision(data):
+    """PM 날짜 저장 확인 창 결과 → {'move': [...], 'delete': [...], 'workload': 'half|day|', 'workload_event': id} 또는 None."""
+    d = (data or {}).get('_calendar')
+    if not isinstance(d, dict):
+        return None
+    wl = d.get('workload')
+    return {'move': _event_ids(d.get('move')), 'delete': _event_ids(d.get('delete')),
+            'workload': wl if wl in ('', 'half', 'day') else None,
+            'workload_event': (_event_ids([d.get('workload_event')]) or [''])[0] if d.get('workload_event') else ''}
+
+
 def _validate_update_request(data, project_code):
     """요청 데이터 검증 (Marshmallow 스키마)
 
@@ -1402,6 +1421,8 @@ def update_project(project_code):
             try:
                 from ..services.project_rekey import rekey_project_redis
                 rekey_project_redis(project_code, final_project_code)
+                from ..services import auto_calendar
+                auto_calendar.rekey(project_code, final_project_code)    # 공사 ↔ 캘린더 일정 연결도 새 코드로
             except Exception as _rk_exc:
                 logger.warning(f"[PUT] 코드 변경 Redis 연결 옮기기 실패 ({project_code}→{final_project_code}): {_rk_exc}")
         logger.info(
@@ -1432,6 +1453,8 @@ def update_project(project_code):
 
         # 편집자(변경 알림 댓글에 '수정: 누구' 표기) — 세션은 request 스코프라 스레드 진입 전 캡처.
         _editor_email = session.get('user', {}).get('email', '') or ''
+        # 공사 → 캘린더 확인 창 결과(PM 화면만 보냄) — 체크한 일정만 옮기거나 지운다. 없으면(다른 화면) 옮기지 않음
+        _cal_decision = _calendar_decision(data)
         _editor_name = _editor_email.split('@')[0] if '@' in _editor_email else _editor_email
 
         def _bg_notifications():
@@ -1483,6 +1506,16 @@ def update_project(project_code):
                 )
             except Exception as exc:
                 logger.warning(f"[BG/INFO-DM] {final_project_code} 경영지원 알림 오류: {exc}")
+            try:
+                from ..services import auto_calendar
+                if auto_calendar.enabled() and updated_project:
+                    _before = dict(updated_project)
+                    for _ch in field_changes or []:
+                        if _ch.get('field_name') in ('공사 시작', '공사 종료', '수금 관련 특이사항'):
+                            _before[_ch['field_name']] = _ch.get('old_value', '')
+                    auto_calendar.after_save(_before, updated_project, _editor_email, _cal_decision)
+            except Exception as exc:
+                logger.error(f"[자동 일정] {final_project_code} 저장 뒤 처리 오류: {exc}", extra={'force_alert': True})
             logger.info(f"[BG/DONE] {final_project_code} 알림 처리 완료")
 
         _th.Thread(target=_bg_notifications, daemon=True).start()
@@ -3182,6 +3215,15 @@ def _finalize_project_creation_bg(code, data, project_data, user_email='unknown'
         create_project_calendar_event(project_data)
     except Exception as calendar_error:
         logger.debug(f"[CALENDAR] 이벤트 생성 실패 ({code}): {calendar_error}")
+    # 3-1. 공사 → 일정공유 자동 일정(A안, .env GW_AUTO_CALENDAR=1 일 때만) — 날짜가 있으면 만들거나 손 일정을 이어받음
+    try:
+        from ..services import auto_calendar
+        if auto_calendar.enabled():
+            _rec = dict(project_data or {})
+            _rec['프로젝트 코드'] = code
+            auto_calendar.ensure(_rec, user_email, str((data or {}).get('_calendar_workload') or ''))
+    except Exception as exc:
+        logger.error(f"[자동 일정] 등록 뒤 처리 실패 ({code}): {type(exc).__name__}: {exc}", extra={'force_alert': True})
 
     # 4. 리드 연동
     lead_no = data.get('Lead No') or data.get('lead_no')
@@ -3992,6 +4034,11 @@ def cancel_project_api():
                     logger.warning(f"[BG/SLACK] {project_code} 매출0 요청 카드 오류: {exc}")
 
             _th.Thread(target=_bg_side_effects, daemon=True).start()
+            _cal_del = _event_ids((data or {}).get('_calendar_delete'))
+            if _cal_del:
+                from ..services import auto_calendar
+                if auto_calendar.enabled():
+                    auto_calendar.run_bg(auto_calendar.remove, project_code, _cal_del, user_email, '공사 취소')
 
             logger.info(f"프로젝트 취소 완료: {project_code} by {user_name}")
 
@@ -4155,6 +4202,11 @@ def resume_project_api():
 
             import threading as _th
             _th.Thread(target=_bg_resume_slack, daemon=True).start()
+            _cal_back = _event_ids((data or {}).get('_calendar_restore'))
+            if _cal_back:
+                from ..services import auto_calendar
+                if auto_calendar.enabled():
+                    auto_calendar.run_bg(auto_calendar.restore, project_code, _cal_back, user_email)
 
             logger.info(f"프로젝트 재개 완료: {project_code} by {user_name}")
 

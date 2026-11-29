@@ -175,8 +175,13 @@
       hasErr = true;
     } else {
       $('ckDrawerTitle').textContent = it.code;
-      var act = it.action || {}, change = act.type === 'set' || act.type === 'edit', href = goHref(it), pri;
-      if (change) {
+      var act = it.action || {}, cal = !!CAL_ACT[act.type], change = act.type === 'set' || act.type === 'edit' || cal, href = goHref(it), pri;
+      if (act.type === 'callink') {       // 애매한 손 일정 — 고르는 일정마다 버튼 하나(그 일정에 잇기)
+        pri = (act.events || []).map(function (e) {
+          return '<button type="button" class="btn btn-primary gw-ck-big" data-do="link-ev" data-ev="' + esc(e.id) + '"' + (state.canEdit ? '' : ' disabled') + '>' +
+            esc(md(e.start) + ' ' + e.title) + ' — 이 일정이에요</button>';
+        }).join('');
+      } else if (change) {
         pri = '<button type="button" class="btn btn-primary gw-ck-big" data-do="fix"' + (state.canEdit ? '' : ' disabled') + '>' + esc(it.pri) + '</button>';
       } else if (href) {
         pri = '<a class="btn btn-primary gw-ck-big" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(it.pri) + '</a>';
@@ -188,7 +193,8 @@
         '<div class="gw-ck-choices">' + pri +
         '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="keep">' + esc(it.keep) + '</button></div>' +
         '<p class="gw-ck-note">' + esc(change
-          ? (state.canEdit ? '바꾸면 프로젝트 화면과 슬랙 공사 카드도 같이 바뀌어요.' : '편집 권한이 있는 직원만 고칠 수 있어요.')
+          ? (!state.canEdit ? '편집 권한이 있는 직원만 고칠 수 있어요.'
+            : cal ? '일정공유 캘린더에 바로 반영돼요. 시트는 바뀌지 않아요.' : '바꾸면 프로젝트 화면과 슬랙 공사 카드도 같이 바뀌어요.')
           : (GO_NOTE[act.type] || '')) + '</p>' +
         '<p class="gw-ck-meta">' + esc(it.site || '') + (it.sub ? ' · ' + esc(it.sub) : '') +
         '<br><a href="' + projectLink(it.code) + '" target="_blank" rel="noopener">프로젝트 화면에서 열기</a></p>';
@@ -256,8 +262,26 @@
     state.items.forEach(function (x) { if (x.code === code) x.version = String(v); });
   }
 
+  // 공사 ↔ 캘린더 자동 일정 질문(11-29) — 시트가 아니라 캘린더를 바꾼다
+  var CAL_ACT = { calfollow: 'follow', calremove: 'remove', calensure: 'ensure', callink: 'link' };
+  function doCal(it, what, eventId, force) {
+    var act = it.action || {};
+    var body = { what: what, code: it.code, event_ids: act.event_ids || [], event_id: eventId || '', force: !!force };
+    busy(true);
+    api('/api/schedule/links/act', { method: 'POST', body: body }).then(function (j) {
+      closeDrawer(false); drop(it);
+      var done = what === 'link' ? '일정을 이었어요' : what === 'ensure' ? '캘린더에 일정을 넣었어요' : it.done;
+      var undo = what === 'remove' && j.done && j.done.length ? function () {
+        return api('/api/schedule/links/restore', { method: 'POST', body: { code: it.code, event_ids: j.done } }).then(function () {
+          putBack(state.items, it); toast(it.code + ' · 되돌렸어요');
+        });
+      } : null;
+      toast(it.code + ' · ' + done, undo);
+    }).catch(function (e) { busy(false); showErr(e.message); });
+  }
   function doFix(it) {
     var act = it.action || {}, fields = {};
+    if (CAL_ACT[act.type]) { doCal(it, CAL_ACT[act.type]); return; }
     if (act.type === 'set') fields = act.fields || {};
     else if (act.type === 'edit') {
       var v = ($('ckEdit').value || '').trim();
@@ -347,6 +371,8 @@
     var f = state.open, what = b.getAttribute('data-do');
     if (what === 'fix') doFix(f.it);
     else if (what === 'link') doLink(f.it);
+    else if (what === 'link-ev') doCal(f.it, 'link', b.getAttribute('data-ev'));
+    else if (what === 'keep' && (f.it.action || {}).type === 'callink') doCal(f.it, 'ensure', '', true);   // 따로 새로 만들기
     else if (what === 'keep') doMark(f.it, f.loose);
   });
   $('ckDrawer').addEventListener('keydown', function (e) {   // 입력칸에서 Enter = 주 버튼

@@ -13,6 +13,7 @@ import 'tom-select/dist/css/tom-select.bootstrap5.css';
 import AmountCalculator from '../utils/AmountCalculator.js';
 import { escHtml } from '../utils/escapeHtml.js';
 import { codeCopyButtonHtml, installCodeCopy } from '../utils/codeCopy.js';
+import { askOnSave, fetchLinks, calendarSection, wireSection, readChecked, showUndo } from './CalendarConfirm.js';
 import {
   renderItgfolderLink, bindItgfolderProtocolHandler as bindItgfolderProtocolHandlerShared, FOLDER_ID_RE,
 } from '../utils/itgfolder.js';
@@ -3250,8 +3251,13 @@ export default class ProjectRowAccordion {
    * 공사 취소 사유 입력 모달 (앱 표준 Bootstrap 모달, AsView 스타일과 통일). 2026-09-16.
    * @returns {Promise<string|null>} 입력한 사유(trim), 닫기/빈값이면 null.
    */
-  _promptCancelReason(projectCode) {
+  async _promptCancelReason(projectCode) {
+    // 공사 취소 때 연결된 캘린더 일정 — 같은 창에서 고르고, 버튼 글자가 결과를 말한다(11-29 부장님)
+    const info = await fetchLinks(projectCode);
+    this._calendarPick = [];
+    const cal = info.enabled && info.links && info.links.length ? { items: info.links, mode: 'delete', title: '연결된 캘린더 일정' } : null;
     return this._promptReasonModal(projectCode, {
+      calendar: cal,
       title: '공사 취소', icon: 'fa-ban', color: '#dc3545', submit: '취소 확정', label: '취소 사유',
       notice: '취소는 <b>바로 반영</b>되며, <b>매출 0원 처리</b>는 경영지원 확인(✅) 후 완료됩니다.',
       placeholder: '예: 고객 변심 / 타업체 진행 / 계약 해지',
@@ -3262,8 +3268,13 @@ export default class ProjectRowAccordion {
    * 공사 재개 사유 입력 모달 (2026-11-03 경영지원 요청 — 슬랙 [취소 되돌리기]도 사유 창).
    * @returns {Promise<string|null>}
    */
-  _promptResumeReason(projectCode) {
+  async _promptResumeReason(projectCode) {
+    // 취소 때 지운 캘린더 일정 — 다시 만들지 같은 창에서 고른다
+    const info = await fetchLinks(projectCode);
+    this._calendarPick = [];
+    const cal = info.enabled && info.deleted && info.deleted.length ? { items: info.deleted, mode: 'restore', title: '취소 때 지운 캘린더 일정' } : null;
     return this._promptReasonModal(projectCode, {
+      calendar: cal,
       title: '공사 재개', icon: 'fa-play', color: '#0d6efd', submit: '재개 확정', label: '재개 사유',
       notice: '공사 취소가 풀리고 <b>금액이 취소 전으로</b> 돌아갑니다. 경영지원에는 #영업_관리 카드로 알립니다.',
       placeholder: '예: 고객이 다시 진행 요청 / 잘못 취소함',
@@ -3294,6 +3305,7 @@ export default class ProjectRowAccordion {
               <textarea id="cancelReasonInput" class="form-control" rows="3" aria-required="true"
                 aria-describedby="cancelReasonAlert" placeholder="${o.placeholder}"></textarea>
               <div id="cancelReasonAlert" class="text-danger small mt-2" role="alert"></div>
+              ${o.calendar ? '<div id="cancelReasonCal" style="margin-top:.9rem;">' + calendarSection(o.calendar.items, o.calendar.mode, o.calendar.title) + '</div>' : ''}
             </div>
             <div class="modal-footer" style="background-color:var(--gray-50); border-top:1px solid var(--gray-200); padding:0.85rem 1.25rem;">
               <button type="button" class="btn as-btn-cancel" data-bs-dismiss="modal">닫기</button>
@@ -3315,7 +3327,10 @@ export default class ProjectRowAccordion {
       }
       let submitted = false;
       const submitBtn = el.querySelector('#cancelReasonSubmit');
+      const calBox = el.querySelector('#cancelReasonCal');
+      if (calBox) wireSection(calBox, submitBtn, o.submit, o.calendar.mode);
       submitBtn.addEventListener('click', () => {
+        this._calendarPick = calBox ? readChecked(calBox) : [];
         const v = (el.querySelector('#cancelReasonInput').value || '').trim();
         if (!v) {
           el.querySelector('#cancelReasonAlert').textContent = `${o.label}를 입력해야 합니다.`;
@@ -3368,7 +3383,7 @@ export default class ProjectRowAccordion {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ projectCode, reason }),
+          body: JSON.stringify({ projectCode, reason, _calendar_delete: this._calendarPick || [] }),
           ..._to,
         }),
         _minShow,
@@ -3386,6 +3401,7 @@ export default class ProjectRowAccordion {
       }
 
       if (result.success && result.updated_project) {
+        if (this._calendarPick && this._calendarPick.length) showUndo(projectCode, this._calendarPick);
         // 1. 아코디언 내부 UI 업데이트 (수금확인, 공사확정일, 특이사항)
         this.updateAccordionFields(projectCode, result.updated_project);
 
@@ -3479,7 +3495,7 @@ export default class ProjectRowAccordion {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ projectCode, reason }),
+          body: JSON.stringify({ projectCode, reason, _calendar_restore: this._calendarPick || [] }),
           ..._to,
         }),
         _minShow,
@@ -5858,6 +5874,14 @@ export default class ProjectRowAccordion {
       throw new Error('저장 버튼을 찾을 수 없습니다.');
     }
 
+    // 공사 → 캘린더 확인 창(자동 일정 A안, 11-29) — 날짜가 바뀌면 연결 일정을 옮길지·지울지, 첫 날짜면 작업량을 묻는다.
+    //   창을 닫으면 저장하지 않는다. 결과는 PUT 의 _calendar 로 보내고 서버는 체크한 일정만 처리한다.
+    let calDecision = null;
+    if ('공사 시작' in allChanges || '공사 종료' in allChanges) {
+      calDecision = await askOnSave(this.originalProjectCode || projectCode, this.currentProject || {}, allChanges);
+      if (calDecision === false) return;   // 플래그 해제는 finally에서
+    }
+
     // 버튼 비활성화 및 로딩 상태
     saveBtn.disabled = true;
     cancelBtn.disabled = true;
@@ -5906,6 +5930,7 @@ export default class ProjectRowAccordion {
         // 🔒 Optimistic Lock: 현재 버전 추가
         const currentVersion = this.currentProject?._version || '0';
         projectChanges._version = currentVersion;
+        if (calDecision) projectChanges._calendar = calDecision;
         logger.debug(`[Optimistic Lock] 버전 포함 저장 요청: ${currentVersion}`);
 
         const startTime = performance.now();
@@ -6002,6 +6027,9 @@ export default class ProjectRowAccordion {
           const err = new Error(result.message || result.error || '저장에 실패했습니다.');
           if (result.error_id) err.error_id = result.error_id;
           throw err;
+        }
+        if (calDecision && calDecision.delete && calDecision.delete.length) {
+          showUndo(apiProjectCode, calDecision.delete);     // 날짜를 지우며 캘린더 일정도 지웠으면 되돌리기
         }
       } else {
         // 프로젝트 변경사항이 없으면 가짜 result 생성

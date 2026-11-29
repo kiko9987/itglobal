@@ -450,6 +450,13 @@
 .gw-sc-dl { margin-bottom: 18px; }
 .gw-sc-desc { white-space: pre-wrap; }
 .gw-sc-d-note { margin: 10px 0 0; font-size: 0.78125rem; color: var(--sc-ink-3); }
+/* 공사와 이어진 일정(자동 일정, 11-29) — 공사 코드·작업량 */
+.gw-sc-link { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; display: grid; gap: 8px; }
+.gw-sc-link-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.875rem; }
+.gw-sc-link-k { color: var(--sc-ink-3); font-size: 0.8125rem; min-width: 44px; }
+.gw-sc-link-row a { font-weight: 700; }
+.gw-sc-link-tag { font-size: 0.75rem; color: var(--sc-ink-3); }
+.gw-sc-wl .gw-seg-btn { min-height: 36px; }
 .gw-sc-d-hol { margin: 0 0 8px; color: #b91c1c; font-weight: 600; }
 .gw-sc-d-sec { margin: 16px 0 8px; font-size: 0.875rem; font-weight: 700; color: var(--sc-ink); }
 .gw-sc-d-sec:first-child { margin-top: 0; }

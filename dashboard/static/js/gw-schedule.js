@@ -726,8 +726,48 @@
         '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>' +
         (e.place ? '<div><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
         (e.desc ? '<div><dt>메모</dt><dd class="gw-sc-desc">' + esc(e.desc) + '</dd></div>' : '') +
-        '</dl>' + acts;
+        '</dl><div id="scLinkBox"></div>' + acts;
     openDrawer('일정', h);
+    loadLink(e, canWrite && e.can_edit);
+  }
+
+  // 공사와 이어진 일정(자동 일정 A안, 11-29) — 공사 코드 링크, 자동 일정이면 작업량(반나절·하루) 바꾸기
+  var WL = [['half', '반나절 (0.5)'], ['day', '하루 (1일)'], ['', '없음']];
+  function loadLink(e, canWrite) {
+    fetch('/api/schedule/links/by-event?id=' + encodeURIComponent(e.id), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+      .then(function (j) {
+        var box = $('scLinkBox');
+        if (!box || curEv !== e || !j || !j.link) return;
+        var ln = j.link;
+        var h = '<div class="gw-sc-link"><div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +
+          '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' +
+          '<span class="gw-sc-link-tag">' + (ln.origin === 'auto' ? '자동으로 만든 일정' : '직접 올린 일정') + '</span></div>';
+        if (canWrite) {
+          h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +
+            '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scWlLabel">' + WL.map(function (w) {
+              return '<button type="button" class="gw-seg-btn" data-wl="' + w[0] + '" aria-pressed="' + (ln.workload === w[0]) + '">' + w[1] + '</button>';
+            }).join('') + '</div></div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 (0.5)·(1일) 자리만 바뀌어요.</p>';
+        }
+        box.innerHTML = h + '</div>';
+        box.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-wl]');
+          if (!b || b.getAttribute('aria-pressed') === 'true') return;
+          var wl = b.getAttribute('data-wl');
+          box.querySelectorAll('[data-wl]').forEach(function (x) { x.disabled = true; });
+          post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }).then(function (r) {
+            box.querySelectorAll('[data-wl]').forEach(function (x) { x.disabled = false; x.setAttribute('aria-pressed', String(x === b)); });
+            ln.workload = wl;
+            var t = drawer.querySelector('.gw-sc-d-title');
+            if (t && r.title) t.textContent = r.title;
+            $('scWlMsg').textContent = '작업량을 바꿨어요.';
+            load(true, true);
+          }).catch(function (er) {
+            box.querySelectorAll('[data-wl]').forEach(function (x) { x.disabled = false; });
+            $('scWlMsg').textContent = er.message;
+          });
+        });
+      });
   }
 
   function openItem(key, fromDay) {

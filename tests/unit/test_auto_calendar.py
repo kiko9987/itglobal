@@ -1,0 +1,261 @@
+"""공사 → 캘린더 자동 일정(A안, 2026-11-29) — 제목·만들기·이어받기·애매하면 묻기·옮기기·지우기·되돌리기·작업량."""
+import json
+
+import pytest
+
+from dashboard.services import auto_calendar as ac
+from dashboard.services import gw_schedule as sc
+
+NAMES = {'MW': '박민우', 'YG': '박용구', 'JW': '박정우', 'TH': '김태현'}
+
+
+class FakeGoogle:
+    """일정공유 캘린더 흉내 — 만든 사람 계정·일정공유 계정 모두 같은 일정 모음을 본다."""
+
+    def __init__(self):
+        self.store, self.n, self.calls = {}, 0, []
+
+    def __call__(self, subject=''):
+        self.subject = subject
+        return self
+
+    def _ev(self, body, eid=None):
+        self.n += 1
+        eid = eid or f'ev{self.n:05d}'
+        raw = {'id': eid, 'summary': body['summary'], 'start': body['start'], 'end': body['end'],
+               'description': body.get('description', ''), 'updated': f'u{self.n}',
+               'organizer': {'email': self.subject or 'mw@itg-aircon.com'}, 'creator': {'email': self.subject or 'mw@itg-aircon.com'}}
+        self.store[eid] = raw
+        return raw
+
+    def events(self):
+        return self
+
+    def insert(self, calendarId, body, sendUpdates):
+        assert sendUpdates == 'none'
+        self.calls.append(('insert', body['summary']))
+        self._pending = lambda: self._ev(body)
+        return self
+
+    def get(self, calendarId, eventId):
+        def go():
+            if eventId not in self.store:
+                err = RuntimeError('404')
+                err.resp = type('R', (), {'status': 404})()
+                raise err
+            return self.store[eventId]
+        self._pending = go
+        return self
+
+    def patch(self, calendarId, eventId, body, sendUpdates):
+        def go():
+            raw = self.store[eventId]
+            raw.update(body)
+            self.n += 1
+            raw['updated'] = f'u{self.n}'
+            self.calls.append(('patch', eventId, body))
+            return raw
+        self._pending = go
+        return self
+
+    def delete(self, calendarId, eventId, sendUpdates):
+        def go():
+            self.calls.append(('delete', eventId))
+            self.store.pop(eventId)
+        self._pending = go
+        return self
+
+    def execute(self):
+        return self._pending()
+
+
+@pytest.fixture
+def g(tmp_path, monkeypatch):
+    from dashboard.utils.user_database import UserDatabase
+    d = UserDatabase(db_path=str(tmp_path / 'users.db'))
+    monkeypatch.setattr(ac, '_db', lambda: d)
+    monkeypatch.setattr(ac, '_table_ready', False)
+    monkeypatch.setattr(ac, 'RETRIES', ())
+    monkeypatch.setenv('GW_SHARED_CALENDAR_ID', 'yg@itg-aircon.com')
+    monkeypatch.setenv('GW_SCHEDULE_GUESTS', 'office@itg-aircon.com')
+    monkeypatch.setenv('GW_AUTO_CALENDAR', '1')
+    monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))
+    monkeypatch.setattr(ac, 'owner_email', lambda ini: {'MW': 'mw@itg-aircon.com', 'YG': 'yg@itg-aircon.com'}.get(ini, ''))
+    fake = FakeGoogle()
+    monkeypatch.setattr(ac, '_factory', lambda: fake)
+    monkeypatch.setattr(ac, '_audit', lambda *a, **k: None)
+    monkeypatch.setattr(ac, 'find_manual', lambda rec, events=None, records=None, with_maybe=False: ([], []) if with_maybe else [])
+    sc.clear_cache()
+    return fake
+
+
+def rec(code='G4178-MW', start='2026-12-03', end='', crew='이경택', addr='용인 기흥구 예현로 41',
+        what='LG 천장형 냉난방기 40평 2대 설치 공사 건', spec=''):
+    return {'프로젝트 코드': code, '공사 시작': start, '공사 종료': end, '시공자': crew, '현장 주소': addr,
+            '공사 내용': what, '수금 관련 특이사항': spec}
+
+
+# ── 제목 ──
+def test_title_parts():
+    assert ac.crew_title('김태현, 남상흔') == '아이티(2) 태현,상흔'
+    assert ac.crew_title('김준연, YM+MW') == '아이티(1) 준연'
+    assert ac.crew_title('아이티') == '아이티' and ac.crew_title('-') == '' and ac.crew_title('이경택') == '이경택'
+    assert ac.crew_title('최태식, 아이티') == '최태식 아이티'
+    assert ac.region('용인 기흥구 예현로 41') == '용인' and ac.region('강남구 도산대로 1') == '강남'
+    assert ac.region('서울 송파구 법원로 128') == '송파' and ac.region('인천 부평구 부영로 1') == '인천'
+    assert ac.work_text('LG 천장형 냉난방기 40평 2대 설치 공사 건') == 'LG 천장형 40평 2대 설치'
+    assert ac.build_title('MW', '이경택', 'day', '용인 기흥구 예현로 41', 'LG 천장형 냉난방기 40평 2대 설치 공사 건') == \
+        'MW 이경택 (1일) 용인 LG 천장형 40평 2대 설치'
+
+
+def test_workload_swaps_only_its_part():
+    assert ac.with_workload('MW 이경택 (1일) 용인 천장형', 'half') == 'MW 이경택 (0.5) 용인 천장형'
+    assert ac.with_workload('MW 이경택 (0.5) 용인 천장형', '') == 'MW 이경택 용인 천장형'
+    assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택 용인 천장형 (1일)'
+
+
+def test_span_and_skip():
+    assert ac.span_of(rec(end='')) == ('2026-12-03', '2026-12-03')
+    assert ac.span_of(rec(end='2026-12-05')) == ('2026-12-03', '2026-12-05')
+    assert ac.span_of(rec(end='2026-12-01')) == ('2026-12-03', '2026-12-03')       # 종료가 앞이면 하루
+    assert ac.skip_reason(rec(start='')) == '날짜 없음'
+    assert ac.skip_reason(rec(spec='공사 취소')) == '취소 공사'
+    assert ac.skip_reason(rec(addr='김포 걸포로 134-84')) == '회사 주소(중고 판매)'
+
+
+# ── 만들기·이어받기 ──
+def test_ensure_creates_once_with_long_bar(g):
+    r = ac.ensure(rec(end='2026-12-05'), 'mw@itg-aircon.com', 'day')
+    assert r['did'] == 'created'
+    raw = g.store[r['event']]
+    assert raw['summary'] == 'MW 이경택 (1일) 용인 LG 천장형 40평 2대 설치'
+    assert raw['start'] == {'date': '2026-12-03'} and raw['end'] == {'date': '2026-12-06'}   # 구글 종일 끝 = 다음 날
+    assert ac.ensure(rec(), 'x')['did'] == 'exists'                                          # 두 번 저장해도 하나
+    assert len([c for c in g.calls if c[0] == 'insert']) == 1
+
+
+def test_ensure_off_skip_linked_and_ambiguous(g, monkeypatch):
+    monkeypatch.setenv('GW_AUTO_CALENDAR', '0')
+    assert ac.ensure(rec(), 'x')['did'] == 'off'
+    monkeypatch.setenv('GW_AUTO_CALENDAR', '1')
+    assert ac.ensure(rec(addr='김포 걸포로 134-84'), 'x')['did'] == 'skip'
+    hand = {'id': 'hand0001', 'title': 'MW 이경택 용인 천2', 'start': '2026-12-03', 'end': '2026-12-03', 'updated': 'h1'}
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([hand], []))
+    assert ac.ensure(rec(), 'x')['did'] == 'linked' and ac.links('G4178-MW')[0]['origin'] == 'manual'
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([], [hand]))
+    r = ac.ensure(rec(code='G4179-MW'), 'x')
+    assert r['did'] == 'ambiguous' and not ac.links('G4179-MW')                             # 겹칠 수 있으면 만들지 않음
+    assert ac.failures()[0]['what'] == 'ambiguous'
+    assert not [c for c in g.calls if c[0] == 'insert']
+
+
+# ── 확인 창·옮기기·지우기·되돌리기 ──
+def test_view_links_marks_touched_and_default_check(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    v = ac.view_links('G4178-MW')
+    assert v[0]['origin'] == 'auto' and not v[0]['touched'] and v[0]['checked']
+    g.store[eid]['updated'] = 'someone-moved-it'                                           # 사람이 구글에서 고침
+    v = ac.view_links('G4178-MW')
+    assert v[0]['touched'] and not v[0]['checked']
+
+
+def test_move_auto_to_sheet_span_and_manual_by_days(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    g.subject = 'mw@itg-aircon.com'
+    hand = g._ev({'summary': 'MW 용인 마무리', 'start': {'date': '2026-12-04'}, 'end': {'date': '2026-12-05'}})
+    ac._save_link('G4178-MW', {'id': hand['id'], 'start': '2026-12-04', 'end': '2026-12-04', 'updated': hand['updated']},
+                  'manual', '', '')
+    done = ac.move('G4178-MW', [eid, hand['id']], ('2026-12-03', '2026-12-03'), ('2026-12-07', '2026-12-08'), 'x')
+    assert set(done) == {eid, hand['id']}
+    assert g.store[eid]['start'] == {'date': '2026-12-07'} and g.store[eid]['end'] == {'date': '2026-12-09'}
+    assert g.store[hand['id']]['start'] == {'date': '2026-12-08'}                          # 4일 → 4일 밀어 8일
+    assert not ac.view_links('G4178-MW')[0]['touched']                                      # 우리가 옮긴 건 '사람이 고침' 아님
+
+
+def test_remove_then_restore_and_cancel_list(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    assert ac.remove('G4178-MW', [eid], 'x', reason='공사 취소') == [eid]
+    assert eid not in g.store and ac.links('G4178-MW') == []
+    back = ac.deleted_on_cancel('G4178-MW')
+    assert back and back[0]['title'].startswith('MW 이경택') and back[0]['checked']
+    new = ac.restore('G4178-MW', [eid], 'x')
+    assert len(new) == 1 and new[0] in g.store and ac.links('G4178-MW')[0]['event_id'] == new[0]
+
+
+def test_set_workload_changes_title_only(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    r = ac.set_workload('G4178-MW', eid, 'half', 'x')
+    assert '(0.5)' in r['title'] and g.store[eid]['summary'] == r['title']
+    assert not ac.view_links('G4178-MW')[0]['touched']
+    with pytest.raises(ValueError):
+        ac.set_workload('G4178-MW', eid, 'week', 'x')
+
+
+def test_gone_event_is_not_recreated(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    g.store.pop(eid)                                                                       # 사람이 구글에서 지움
+    assert ac.view_links('G4178-MW') == []
+    assert ac.links('G4178-MW', states=('gone',))[0]['event_id'] == eid
+
+
+# ── 저장 뒤 처리 ──
+def test_after_save_creates_on_first_date_and_moves_only_checked(g):
+    before = rec(start='')
+    out = ac.after_save(before, rec(), 'x', None)
+    assert out['ensure']['did'] == 'created'
+    eid = out['ensure']['event']
+    out = ac.after_save(rec(), rec(start='2026-12-10'), 'x', None)                       # 화면 밖 — 옮기지 않음
+    assert 'moved' not in out and g.store[eid]['start'] == {'date': '2026-12-03'}
+    out = ac.after_save(rec(), rec(start='2026-12-10'), 'x', {'move': [eid], 'delete': [], 'workload': None})
+    assert out['moved'] == [eid] and g.store[eid]['start'] == {'date': '2026-12-10'}
+    out = ac.after_save(rec(start='2026-12-10'), rec(start=''), 'x', {'move': [], 'delete': [eid], 'workload': None})
+    assert out['deleted'] == [eid] and eid not in g.store
+
+
+def test_rekey_moves_links(g):
+    ac.ensure(rec(), 'x')
+    ac.rekey('G4178-MW', 'G4178-YG')
+    assert ac.links('G4178-MW') == [] and len(ac.links('G4178-YG')) == 1
+
+
+def test_calendar_decision_parsing():
+    from dashboard.blueprints.projects import _calendar_decision, _event_ids
+    assert _event_ids(['abcde123', 'bad id!', 7, 'x']) == ['abcde123']
+    assert _calendar_decision({}) is None
+    d = _calendar_decision({'_calendar': {'move': ['abcde123'], 'workload': 'half', 'workload_event': 'abcde123'}})
+    assert d == {'move': ['abcde123'], 'delete': [], 'workload': 'half', 'workload_event': 'abcde123'}
+    assert _calendar_decision({'_calendar': {'workload': 'week'}})['workload'] is None
+
+
+# ── 확인할 공사 질문 ──
+def test_check_items_follow_cancel_and_failures(g, monkeypatch):
+    eid = ac.ensure(rec(), 'x')['event']
+    items, codes = ac.check_items([rec()])
+    assert items == [] and codes == {'G4178-MW'}                                            # 시트=캘린더 → 묻지 않음
+    items, _ = ac.check_items([rec(start='2026-12-10')])                                   # 화면 밖에서 시트만 바뀜
+    it = items[0]
+    assert it['q'] == '시트 날짜가 바뀌었어요' and it['action'] == {'type': 'calfollow', 'event_ids': [eid]}
+    assert ac.follow_sheet('G4178-MW', [eid], rec(start='2026-12-10'), 'x') == [eid]
+    assert g.store[eid]['start'] == {'date': '2026-12-10'}
+    items, _ = ac.check_items([rec(start='2026-12-10', spec='공사 취소')])
+    assert items[0]['action']['type'] == 'calremove' and items[0]['q'].startswith('취소된 공사')
+    hand = {'id': 'hand0002', 'title': 'MW 용인', 'start': '2026-12-03', 'end': '2026-12-03', 'updated': 'h'}
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([], [hand]))
+    ac.ensure(rec(code='G4179-MW'), 'x')
+    items, _ = ac.check_items([rec(code='G4179-MW')])
+    assert items[0]['action']['type'] == 'callink' and items[0]['action']['events'][0]['id'] == 'hand0002'
+    assert ac.ensure(rec(code='G4179-MW'), 'x', force=True)['did'] == 'created'          # '따로 새로 만들기'
+
+
+def test_link_manual(g):
+    g.subject = 'mw@itg-aircon.com'
+    raw = g._ev({'summary': 'MW 손 일정', 'start': {'date': '2026-12-03'}, 'end': {'date': '2026-12-04'}})
+    ac.link_manual('G4178-MW', raw['id'], 'x')
+    assert ac.links('G4178-MW')[0]['origin'] == 'manual'
+    with pytest.raises(ValueError):
+        ac.link_manual('G4180-MW', raw['id'], 'x')
+
+
+def test_check_items_off_when_switch_off(g, monkeypatch):
+    monkeypatch.setenv('GW_AUTO_CALENDAR', '0')
+    assert ac.check_items([rec()]) == ([], set())

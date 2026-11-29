@@ -101,6 +101,116 @@ def _write(action: str, event_id: str = ''):
     return jsonify({'success': True, 'event': ev})
 
 
+# ── 공사 ↔ 캘린더 일정 연결(자동 일정 A안, 11-29) — PM 확인 창·일정 화면·확인할 공사가 쓴다 ──
+def _can_write() -> bool:
+    return (session.get('user') or {}).get('permission_level') in ('editor', 'admin', 'super_admin')
+
+
+@gw_schedule_bp.route('/api/schedule/links', methods=['GET'])
+@gw_page
+def api_links():
+    """공사에 이어진 일정 — 확인 창에 보여 줄 지금 모습·자동/직접·사람이 고쳤나·기본 체크, 취소 때 지운 일정."""
+    from dashboard.services import auto_calendar as ac
+    code = (request.args.get('code') or '').strip()[:20]
+    if not code:
+        return jsonify({'success': False, 'message': '공사 코드가 필요해요.'}), 400
+    if not ac.enabled():
+        return jsonify({'success': True, 'enabled': False, 'links': [], 'deleted': []})
+    try:
+        return jsonify({'success': True, 'enabled': True, 'links': ac.view_links(code), 'deleted': ac.deleted_on_cancel(code)})
+    except Exception as e:
+        logger.error(f'[자동 일정] 연결 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '캘린더 일정을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
+
+
+@gw_schedule_bp.route('/api/schedule/links/by-event', methods=['GET'])
+@gw_page
+def api_link_by_event():
+    """일정 화면 — 이 일정이 어느 공사와 이어졌나(자동 일정이면 작업량 바꾸기)."""
+    from dashboard.services import auto_calendar as ac
+    eid = (request.args.get('id') or '').strip()[:200]
+    ln = ac.link_by_event(eid) if eid and ac.enabled() else None
+    if not ln or ln['state'] != 'live':
+        return jsonify({'success': True, 'link': None})
+    return jsonify({'success': True, 'link': {'code': ln['code'], 'origin': ln['origin'], 'workload': ln['workload']}})
+
+
+@gw_schedule_bp.route('/api/schedule/links/workload', methods=['POST'])
+@gw_page
+def api_link_workload():
+    from dashboard.services import auto_calendar as ac
+    if not _can_write():
+        return jsonify({'success': False, 'message': '편집 권한이 있는 직원만 바꿀 수 있어요.'}), 403
+    b = request.get_json(silent=True) or {}
+    try:
+        r = ac.set_workload(str(b.get('code') or ''), str(b.get('event_id') or ''), str(b.get('workload') or ''), _me())
+    except (ValueError, LookupError, PermissionError) as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[자동 일정] 작업량 바꾸기 실패: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '구글 캘린더에 저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
+    return jsonify({'success': True, **r})
+
+
+@gw_schedule_bp.route('/api/schedule/links/restore', methods=['POST'])
+@gw_page
+def api_link_restore():
+    """되돌리기 — 방금 지운 일정을 같은 날짜·제목으로 다시 만든다."""
+    from dashboard.services import auto_calendar as ac
+    if not _can_write():
+        return jsonify({'success': False, 'message': '편집 권한이 있는 직원만 할 수 있어요.'}), 403
+    b = request.get_json(silent=True) or {}
+    ids = [str(x) for x in (b.get('event_ids') or []) if isinstance(x, str)][:20]
+    try:
+        made = ac.restore(str(b.get('code') or ''), ids, _me())
+    except Exception as e:
+        logger.error(f'[자동 일정] 되돌리기 실패: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '되돌리지 못했어요. 일정 화면에서 다시 넣어 주세요.'}), 502
+    return jsonify({'success': True, 'restored': len(made)})
+
+
+def _record(code: str):
+    from dashboard.services.project_service import get_project_records
+    return next((r for r in get_project_records() or [] if str(r.get('프로젝트 코드') or '').strip() == code), None)
+
+
+@gw_schedule_bp.route('/api/schedule/links/act', methods=['POST'])
+@gw_page
+def api_link_act():
+    """'확인할 공사'의 캘린더 질문 버튼 — follow(시트 날짜로 옮기기)·remove(지우기)·ensure(다시 넣기·따로 새로 만들기)·link(이 일정에 잇기)."""
+    from dashboard.services import auto_calendar as ac
+    if not _can_write():
+        return jsonify({'success': False, 'message': '편집 권한이 있는 직원만 할 수 있어요.'}), 403
+    if not ac.enabled():
+        return jsonify({'success': False, 'message': '캘린더 자동 반영이 꺼져 있어요.'}), 409
+    b = request.get_json(silent=True) or {}
+    what, code = str(b.get('what') or ''), str(b.get('code') or '').strip()[:20]
+    ids = [str(x) for x in (b.get('event_ids') or []) if isinstance(x, str)][:20]
+    rec = _record(code)
+    if not rec:
+        return jsonify({'success': False, 'message': '공사를 찾지 못했어요.'}), 404
+    try:
+        if what == 'follow':
+            return jsonify({'success': True, 'done': ac.follow_sheet(code, ids, rec, _me())})
+        if what == 'remove':
+            return jsonify({'success': True, 'done': ac.remove(code, ids, _me(), reason='공사 취소' if '취소' in str(rec.get('수금 관련 특이사항') or '') else '날짜 지움')})
+        if what == 'ensure':
+            ac._clear_fail(code)
+            r = ac.ensure(rec, _me(), force=bool(b.get('force')))
+            if r.get('did') == 'failed':
+                return jsonify({'success': False, 'message': '이번에도 넣지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
+            return jsonify({'success': True, **r})
+        if what == 'link':
+            ac.link_manual(code, str(b.get('event_id') or ''), _me())
+            return jsonify({'success': True})
+    except (ValueError, LookupError, PermissionError) as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[자동 일정] 확인할 공사 동작 실패 {what} {code}: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '구글 캘린더에 저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
+    return jsonify({'success': False, 'message': '알 수 없는 동작이에요.'}), 400
+
+
 @gw_schedule_bp.route('/api/schedule/events', methods=['POST'])
 @gw_page
 def api_schedule_create():

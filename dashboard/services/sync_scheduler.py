@@ -719,7 +719,7 @@ def start_scheduler():
         'interval',
         minutes=4,
         id='schedule_warm',
-        next_run_time=_stagger(0.5),
+        next_run_time=_stagger(1.25),
         replace_existing=True,
     )
     jobs.append('일정 미리 받기 4분')

@@ -1,0 +1,756 @@
+"""공사 → 일정공유 캘린더 자동 반영 (A안, 2026-11-29 설계 docs/designs/schedule-auto-calendar-2026-12.md).
+
+  · 방향은 한쪽 — 시트(프로젝트) → 캘린더. 캘린더를 고쳐도 시트는 안 바뀐다. 예전 calendar_service(양방향)는 쓰지 않는다.
+  · 새로 만드는 것은 바로(지우거나 덮는 일이 아니라서). 옮기기·지우기는 **사람이 확인한 것만**(PM 확인 창의 체크) —
+    화면 밖(시트 직접·슬랙 수정)에서 바뀐 날짜는 옮기지 않고 '확인할 공사'가 묻는다.
+  · 공사와 일정의 연결은 users.db `schedule_links`(시트 열을 늘리지 않음). 우리가 마지막으로 쓴 값과 그때 구글 updated 를
+    기억해 사람이 구글에서 고쳤는지(touched) 안다.
+  · 켜기 스위치 .env GW_AUTO_CALENDAR=1 — 꺼져 있으면 아무것도 쓰지 않는다(미리보기·연결 조회만).
+"""
+
+import json
+import os
+import re
+import threading
+import time
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from typing import Dict, List, Optional, Tuple
+
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+COMPANY_ADDR = re.compile(r'걸포로\s*134-84')      # 회사 주소 = 우리 물건 중고 판매(설치 없음)
+WORKLOADS = {'half': '(0.5)', 'day': '(1일)'}
+_WORKLOAD_RE = re.compile(r'\s*\((?:0\.\d|\d(?:\.\d)?\s*일)\)')
+RETRIES = (2, 5, 12)                                 # 구글 일시 실패 재시도 간격(초)
+SEARCH_PAD = 14                                      # 손 일정 이어받기 — 시작일 앞뒤 며칠을 볼까
+
+_DDL = [
+    '''CREATE TABLE IF NOT EXISTS schedule_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        origin TEXT NOT NULL DEFAULT 'auto',
+        workload TEXT NOT NULL DEFAULT '',
+        written_start TEXT NOT NULL DEFAULT '',
+        written_end TEXT NOT NULL DEFAULT '',
+        written_title TEXT NOT NULL DEFAULT '',
+        written_updated TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'live',
+        reason TEXT NOT NULL DEFAULT '',
+        snapshot TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT ''
+    )''',
+    'CREATE INDEX IF NOT EXISTS ix_schedule_links_code ON schedule_links (code)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_schedule_links_event ON schedule_links (event_id)',
+    '''CREATE TABLE IF NOT EXISTS schedule_link_failures (
+        code TEXT PRIMARY KEY,
+        what TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL DEFAULT ''
+    )''',
+]
+_table_ready = False
+_code_locks: Dict[str, threading.Lock] = {}
+_locks_lock = threading.Lock()
+
+
+def enabled() -> bool:
+    from dashboard.services import gw_schedule
+    return os.getenv('GW_AUTO_CALENDAR', '').strip() == '1' and gw_schedule.enabled()
+
+
+def _db():
+    from dashboard.utils.user_database import get_user_database
+    return get_user_database()
+
+
+@contextmanager
+def _conn():
+    global _table_ready
+    with _db()._get_connection() as conn:
+        if not _table_ready:
+            for ddl in _DDL:
+                conn.execute(ddl)
+            conn.commit()
+            _table_ready = True
+        yield conn
+        conn.commit()
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _lock_for(code: str) -> threading.Lock:
+    with _locks_lock:
+        return _code_locks.setdefault(code, threading.Lock())
+
+
+def _s(v) -> str:
+    return '' if v is None else str(v).strip()
+
+
+# ── 제목 ────────────────────────────────────────────────────────────
+_OUR = {'김종연': '종연', '김태현': '태현', '남상흔': '상흔', '박정일': '정일', '김준연': '준연', '김학현': '학현'}
+_METRO = ('서울',)
+
+
+def crew_title(crew: str) -> str:
+    """시트 '시공자' → 제목 시공팀. 우리 시공팀은 '아이티(인원) 이름,이름'(성 뺌), 외주는 팀장 이름, 비면 ''."""
+    c = _s(crew)
+    if c in ('', '-', '미정'):
+        return ''
+    parts = [p.strip() for p in re.split(r'[,/+·]', c) if p.strip() and not re.fullmatch(r'[A-Za-z]{2,3}', p.strip())]   # 'YM+MW' 같은 이니셜은 뺌
+    ours = [_OUR[p] for p in parts if p in _OUR]
+    outs = [p for p in parts if p not in _OUR and p != '아이티']
+    team = ''
+    if ours:
+        team = f'아이티({len(ours)}) ' + ','.join(ours)
+    elif '아이티' in parts:
+        team = '아이티'
+    return ' '.join([x for x in [' '.join(outs), team] if x])
+
+
+def region(addr: str) -> str:
+    """주소 → 짧은 지역. 서울은 구(강남), 경기·인천 등은 시(용인·인천). '서울' 이 빠진 '강남구 …' 도 구로."""
+    toks = _s(addr).split()
+    if not toks:
+        return ''
+    if toks[0] in _METRO and len(toks) > 1:
+        toks = toks[1:]
+    t = toks[0]
+    if t.endswith('구') and len(t) >= 2:
+        return t[:-1] if len(t) > 2 else t
+    if t.endswith(('시', '군')) and len(t) > 2:
+        return t[:-1]
+    return t
+
+
+def work_text(what: str) -> str:
+    """공사 내용 → 제목용으로 짧게. '냉난방기·공사 건' 같은 말을 줄인다."""
+    t = _s(what)
+    t = re.sub(r'냉난방기\s*', '', t)
+    t = re.sub(r'\s*(설치\s*)?공사\s*건\s*$', ' 설치', t)
+    t = re.sub(r'\s*공사\s*$', '', t)
+    t = re.sub(r'\s+', ' ', t).strip()
+    return t[:40]
+
+
+def build_title(initial: str, crew: str, workload: str, addr: str, what: str) -> str:
+    bits = [initial, crew_title(crew), WORKLOADS.get(workload, ''), region(addr), work_text(what)]
+    return re.sub(r'\s+', ' ', ' '.join(b for b in bits if b)).strip()[:200]
+
+
+def with_workload(title: str, workload: str) -> str:
+    """제목의 작업량만 바꾼다 — 사람이 제목을 고쳤어도 (0.5)/(1일) 자리만. 없으면 이니셜·시공팀 뒤가 아니라 끝에 붙인다."""
+    new = WORKLOADS.get(workload, '')
+    if _WORKLOAD_RE.search(title or ''):
+        return re.sub(r'\s+', ' ', _WORKLOAD_RE.sub((' ' + new) if new else '', title, count=1)).strip()
+    return f'{title} {new}'.strip() if new else (title or '')
+
+
+def span_of(rec: dict) -> Optional[Tuple[str, str]]:
+    """공사 기간 → 일정 기간. 시작만 있으면 그날 하루, 종료가 뒤면 시작~종료 한 막대."""
+    st = _s(rec.get('공사 시작'))[:10]
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', st):
+        return None
+    en = _s(rec.get('공사 종료'))[:10]
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', en) or en < st:
+        en = st
+    return st, en
+
+
+def skip_reason(rec: dict) -> str:
+    """만들지 않을 공사면 그 이유('' = 만들어도 됨)."""
+    if '취소' in _s(rec.get('수금 관련 특이사항')):
+        return '취소 공사'
+    if COMPANY_ADDR.search(_s(rec.get('현장 주소'))):
+        return '회사 주소(중고 판매)'
+    if not span_of(rec):
+        return '날짜 없음'
+    return ''
+
+
+def owner_email(initial: str) -> str:
+    """담당 이니셜 → 회사 구글 계정(인사카드 회사 메일 → 로그인 메일). 못 찾으면 ''."""
+    from dashboard.services import gw_schedule, hr
+    name = gw_schedule.owner_names().get(initial, '')
+    if not name:
+        return ''
+    try:
+        for p in hr.list_people():
+            if _s(p.get('name')) == name:
+                for k in ('work_email', 'login_email'):
+                    e = _s(p.get(k)).lower()
+                    if e and gw_schedule._ours(e):
+                        return e
+    except Exception as e:
+        logger.warning(f'[자동 일정] 담당 메일 찾기 실패({initial}): {type(e).__name__}: {e}')
+    return ''
+
+
+# ── 연결 표 ─────────────────────────────────────────────────────────
+def links(code: str, states=('live',)) -> List[dict]:
+    with _conn() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM schedule_links WHERE code=? AND state IN ({','.join('?' * len(states))}) ORDER BY id",
+            (code, *states)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def link_by_event(event_id: str) -> Optional[dict]:
+    with _conn() as conn:
+        r = conn.execute('SELECT * FROM schedule_links WHERE event_id=?', (event_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def _save_link(code: str, ev: dict, origin: str, workload: str, subject: str) -> None:
+    with _conn() as conn:
+        conn.execute('''INSERT INTO schedule_links (code, event_id, origin, workload, written_start, written_end, written_title,
+                        written_updated, state, subject, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?, 'live', ?, ?, ?)
+                        ON CONFLICT(event_id) DO UPDATE SET code=excluded.code, state='live', updated_at=excluded.updated_at''',
+                     (code, ev['id'], origin, workload, ev.get('start', ''), ev.get('end', ''), ev.get('title', ''),
+                      ev.get('updated', ''), subject, _now(), _now()))
+
+
+def _update_link(event_id: str, **kw) -> None:
+    if not kw:
+        return
+    kw['updated_at'] = _now()
+    cols = ', '.join(f'{k}=?' for k in kw)
+    with _conn() as conn:
+        conn.execute(f'UPDATE schedule_links SET {cols} WHERE event_id=?', (*kw.values(), event_id))
+
+
+def rekey(old: str, new: str) -> None:
+    """공사 코드가 바뀌면(담당자·사업자 변경) 연결도 새 코드로 — project_rekey 와 같은 자리에서 부른다."""
+    if old and new and old != new:
+        with _conn() as conn:
+            conn.execute('UPDATE schedule_links SET code=?, updated_at=? WHERE code=?', (new, _now(), old))
+
+
+def _fail(code: str, what: str, detail: str) -> None:
+    with _conn() as conn:
+        conn.execute('INSERT OR REPLACE INTO schedule_link_failures (code, what, detail, at) VALUES (?,?,?,?)',
+                     (code, what, detail[:1500], _now()))
+
+
+def _clear_fail(code: str) -> None:
+    with _conn() as conn:
+        conn.execute('DELETE FROM schedule_link_failures WHERE code=?', (code,))
+
+
+def failures() -> List[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute('SELECT * FROM schedule_link_failures ORDER BY at').fetchall()]
+
+
+# ── 구글 ────────────────────────────────────────────────────────────
+def _factory():
+    from dashboard.services import gw_schedule
+    return gw_schedule._service
+
+
+def _retry(fn, what: str):
+    """일시 실패는 몇 번 더 — 권한·없는 일정(403·404)은 바로 올린다."""
+    last = None
+    for i, wait in enumerate((0,) + RETRIES):
+        if wait:
+            time.sleep(wait)
+        try:
+            return fn()
+        except Exception as e:
+            last = e
+            status = getattr(getattr(e, 'resp', None), 'status', None)
+            if status in (400, 403, 404, 410):
+                break
+            logger.warning(f'[자동 일정] {what} 실패 {i + 1}번째: {type(e).__name__}: {str(e)[:160]}')
+    raise last
+
+
+def _get(event_id: str, factory=None) -> Optional[dict]:
+    """일정공유 캘린더에서 지금 모습(normalize). 없으면 None."""
+    from dashboard.services import gw_schedule as sc
+    factory = factory or _factory()
+    names = sc.owner_names()
+    try:
+        raw = _retry(lambda: factory('').events().get(calendarId=sc.calendar_id(), eventId=event_id).execute(), '일정 읽기')
+    except Exception as e:
+        if getattr(getattr(e, 'resp', None), 'status', None) in (404, 410):
+            return None
+        raise
+    if (raw or {}).get('status') == 'cancelled':
+        return None
+    ev = sc.normalize(raw, set(names) | {'YG'}, names)
+    if ev is not None:
+        ev['_raw'] = raw
+    return ev
+
+
+def _all_day(start: str, end: str) -> Tuple[dict, dict]:
+    e = date.fromisoformat(end) + timedelta(days=1)          # 구글 종일 일정 끝 = 다음 날
+    return {'date': start}, {'date': e.isoformat()}
+
+
+def _insert(subject: str, title: str, start: str, end: str, code: str, factory=None) -> dict:
+    from dashboard.services import gw_schedule as sc
+    factory = factory or _factory()
+    s, e = _all_day(start, end)
+    body = {'summary': title, 'start': s, 'end': e,
+            'description': f'{code} · 공사 등록으로 자동으로 만든 일정이에요(그룹웨어).',
+            'attendees': [{'email': g} for g in sc.guests() if g.lower() != subject.lower()]}
+    raw = _retry(lambda: factory(subject).events().insert(calendarId='primary', body=body,
+                                                          sendUpdates=sc.SEND_UPDATES).execute(), '일정 만들기')
+    sc.clear_cache()
+    names = sc.owner_names()
+    return sc.normalize(raw, set(names) | {'YG'}, names) or {'id': raw.get('id'), 'title': title, 'start': start,
+                                                               'end': end, 'updated': raw.get('updated', '')}
+
+
+def _writer(ev: dict) -> Tuple[str, str]:
+    from dashboard.services import gw_schedule as sc
+    w = sc.writer_of(ev.get('_org', ''), ev.get('_creator', ''))
+    if not w:
+        raise PermissionError('회사 밖 계정이 만든 일정이라 고칠 수 없어요.')
+    return w
+
+
+def _patch(ev: dict, fields: dict, factory=None) -> dict:
+    from dashboard.services import gw_schedule as sc
+    factory = factory or _factory()
+    subject, cal = _writer(ev)
+    raw = _retry(lambda: factory(subject).events().patch(calendarId=cal, eventId=ev['id'], body=fields,
+                                                         sendUpdates=sc.SEND_UPDATES).execute(), '일정 고치기')
+    sc.clear_cache()
+    names = sc.owner_names()
+    return sc.normalize(raw, set(names) | {'YG'}, names) or {}
+
+
+def _delete(ev: dict, factory=None) -> None:
+    from dashboard.services import gw_schedule as sc
+    factory = factory or _factory()
+    subject, cal = _writer(ev)
+    _retry(lambda: factory(subject).events().delete(calendarId=cal, eventId=ev['id'],
+                                                    sendUpdates=sc.SEND_UPDATES).execute(), '일정 지우기')
+    sc.clear_cache()
+
+
+def _audit(actor: str, action: str, code: str, before: Optional[dict], after: Optional[dict]) -> None:
+    from dashboard.services import gw_schedule as sc
+    try:
+        from dashboard.utils.user_database import get_audit_repository
+        ev = after or before or {}
+        get_audit_repository().log_action(
+            user_email=actor or 'system', action=action, project_code=code,
+            details=f"[자동 일정] {ev.get('title', '')} ({ev.get('start', '')}~{ev.get('end', '')})"[:500],
+            field_name='gw_schedule', old_value=sc._brief(before), new_value=sc._brief(after))
+    except Exception as e:
+        logger.error(f'[자동 일정] 감사 기록 저장 실패({action} {code}): {type(e).__name__}: {e}', exc_info=True)
+
+
+# ── 손 일정 이어받기 ─────────────────────────────────────────────────
+_SURE = {'현장', '호실', '직원 연결'}
+
+
+def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optional[List[dict]] = None,
+                with_maybe: bool = False):
+    """이 공사로 보이는 손 일정 — '확인할 공사'의 짝짓기 규칙으로 **모든 공사를 함께 놓고** 경쟁시켜(공사 하나만 놓으면
+    다른 현장 일정까지 끌려옴, 11-29 미리보기), 현장 이름·호실이 맞거나 같은 날·같은 시공팀인 것만 이어받는다."""
+    from dashboard.services import gw_schedule as sc
+    from dashboard.services import project_checks as pc
+    sp = span_of(rec)
+    if not sp:
+        return []
+    code = _s(rec.get('프로젝트 코드'))
+    if records is None:
+        from dashboard.services.project_service import get_project_records
+        records = get_project_records() or []
+    projects = pc.window_projects(records, date.fromisoformat(sp[0]))
+    if not any(p['code'] == code for p in projects):
+        projects.append(pc._proj(rec, sp[0], sp[1]))
+    if events is None:
+        a = date.fromisoformat(sp[0]) - timedelta(days=SEARCH_PAD)
+        b = date.fromisoformat(sp[1]) + timedelta(days=SEARCH_PAD)
+        g = sc.google_events(a, b, stale_ok=False)
+        if g.get('error'):
+            raise RuntimeError(g['error'])
+        events = g['events']
+    events = [e for e in events if not link_by_event(e['id'])]
+    by_code, loose = pc.match_events(projects, events, {})
+    sure, maybe = [], []
+    for e in by_code.get(code, []):
+        why = set(e.get('why') or [])
+        if not e.get('shared') and (why & _SURE or ('시공팀' in why and e.get('g') == 0)):
+            sure.append(e)
+        else:
+            maybe.append(e)                           # 여러 공사가 같이 걸렸거나 근거가 약함 — 사람이 정하게
+    maybe += [x for x in loose if x.get('guess') == code]
+    # 같은 기간·같은 담당 이니셜인데 다른 공사에 짝지어지지 않은 일정 — 이 공사일 수 있으니 새로 만들지 않고 묻는다
+    #   (11-29 미리보기 G4336: 11/30 'YM아이티1(준연) 서브덕트…' 이 있는데 만들 뻔함)
+    taken = {e['id'] for c, evs in by_code.items() if c != code for e in evs}
+    have = {e['id'] for e in sure + maybe}
+    ini = code.split('-')[-1] if '-' in code else ''
+    for e in events:
+        if (e['id'] not in taken and e['id'] not in have and e.get('owner') == ini
+                and e['start'] <= sp[1] and e['end'] >= sp[0] and not pc.NONWORK.search(e.get('title') or '')):
+            maybe.append(e)
+    return (sure, maybe) if with_maybe else sure
+
+
+# ── 하는 일 ─────────────────────────────────────────────────────────
+def ensure(rec: dict, actor: str = '', workload: str = '', factory=None, force: bool = False) -> dict:
+    """공사에 일정이 없으면 — 손 일정이 있으면 이어받고, 없으면 만든다. 반환 {'did': created|linked|exists|skip, ...}.
+    새로 만드는 것은 확인 없이(지우거나 덮지 않음). 같은 공사는 한 번에 하나만(겹친 저장 막기)."""
+    code = _s(rec.get('프로젝트 코드'))
+    if not enabled():
+        return {'did': 'off'}
+    why = skip_reason(rec)
+    if why:
+        return {'did': 'skip', 'why': why}
+    with _lock_for(code):
+        if links(code):
+            return {'did': 'exists'}
+        found, maybe = ([], []) if force else find_manual(rec, with_maybe=True)
+        if found:
+            for e in found:
+                _save_link(code, e, 'manual', '', '')
+            _clear_fail(code)
+            logger.info(f"[자동 일정] {code} 손 일정 {len(found)}개 이어받음")
+            return {'did': 'linked', 'events': [e['id'] for e in found]}
+        if maybe:       # 같은 공사일지 모르는 손 일정이 있으면 새로 만들지 않는다(겹침 막기) — '확인할 공사'가 묻는다
+            _fail(code, 'ambiguous', json.dumps([{'id': e['id'], 'start': e['start'], 'end': e['end'], 'title': e['title']}
+                                                 for e in maybe[:5]], ensure_ascii=False))
+            logger.info(f"[자동 일정] {code} 애매한 손 일정 {len(maybe)}개 — 만들지 않고 확인으로")
+            return {'did': 'ambiguous', 'events': [e['id'] for e in maybe]}
+        initial = code.split('-')[-1] if '-' in code else ''
+        subject = owner_email(initial)
+        if not subject:
+            from dashboard.services import gw_schedule as sc
+            subject = sc.calendar_id()
+            logger.warning(f'[자동 일정] {code} 담당({initial}) 구글 계정을 못 찾아 일정공유 계정으로 만듦')
+        st, en = span_of(rec)
+        title = build_title(initial, _s(rec.get('시공자')), workload, _s(rec.get('현장 주소')), _s(rec.get('공사 내용')))
+        try:
+            ev = _insert(subject, title, st, en, code, factory)
+        except Exception as e:
+            _fail(code, 'create', f'{type(e).__name__}: {e}')
+            logger.error(f'[자동 일정] {code} 일정 만들기 실패: {type(e).__name__}: {str(e)[:200]}', extra={'force_alert': True})
+            return {'did': 'failed'}
+        _save_link(code, ev, 'auto', workload, subject)
+        _clear_fail(code)
+        _audit(actor, 'GW_AUTO_CALENDAR_CREATE', code, None, ev)
+        logger.info(f"[자동 일정] {code} 만듦: {title} {st}~{en}")
+        return {'did': 'created', 'event': ev.get('id')}
+
+
+def view_links(code: str, factory=None) -> List[dict]:
+    """확인 창에 보여 줄 연결 일정 — 지금 구글 모습 + 자동/직접 + 사람이 고쳤나 + 기본 체크."""
+    out = []
+    for ln in links(code):
+        try:
+            ev = _get(ln['event_id'], factory)
+        except Exception as e:
+            logger.warning(f"[자동 일정] {code} 일정 읽기 실패 {ln['event_id']}: {type(e).__name__}")
+            ev = None
+        if ev is None:
+            _update_link(ln['event_id'], state='gone', reason='구글에서 지워짐')
+            continue
+        touched = ln['origin'] == 'auto' and bool(ln['written_updated']) and ev.get('updated') != ln['written_updated']
+        out.append({'event_id': ev['id'], 'title': ev.get('title', ''), 'start': ev.get('start'), 'end': ev.get('end'),
+                    'origin': ln['origin'], 'touched': touched, 'workload': ln['workload'],
+                    'checked': ln['origin'] == 'auto' and not touched, 'updated': ev.get('updated', '')})
+    return out
+
+
+def _shift(day: str, delta: int) -> str:
+    return (date.fromisoformat(day) + timedelta(days=delta)).isoformat()
+
+
+def move(code: str, event_ids: List[str], old_span: Optional[Tuple[str, str]], new_span: Tuple[str, str],
+         actor: str, factory=None) -> List[str]:
+    """체크한 일정만 옮긴다. 자동 일정은 시트 기간 그대로, 직접 올린 일정은 같은 날수만큼 민다."""
+    done = []
+    with _lock_for(code):
+        for eid in event_ids:
+            ln = link_by_event(eid)
+            if not ln or ln['code'] != code or ln['state'] != 'live':
+                continue
+            ev = _get(eid, factory)
+            if ev is None:
+                _update_link(eid, state='gone', reason='구글에서 지워짐')
+                continue
+            if ln['origin'] == 'auto' or not old_span:
+                st, en = new_span
+            else:
+                delta = (date.fromisoformat(new_span[0]) - date.fromisoformat(old_span[0])).days
+                st, en = _shift(ev['start'], delta), _shift(ev['end'], delta)
+            s, e = _all_day(st, en)
+            after = _patch(ev, {'start': s, 'end': e}, factory)
+            _update_link(eid, written_start=st, written_end=en, written_updated=after.get('updated', ''),
+                         written_title=after.get('title', ev.get('title', '')))
+            _audit(actor, 'GW_AUTO_CALENDAR_MOVE', code, ev, after)
+            done.append(eid)
+    return done
+
+
+def remove(code: str, event_ids: List[str], actor: str, reason: str = '', factory=None) -> List[str]:
+    """체크한 일정만 지운다. 지우기 전 모습을 남겨 되돌리기에 쓴다."""
+    done = []
+    with _lock_for(code):
+        for eid in event_ids:
+            ln = link_by_event(eid)
+            if not ln or ln['code'] != code or ln['state'] != 'live':
+                continue
+            ev = _get(eid, factory)
+            if ev is None:
+                _update_link(eid, state='gone', reason='구글에서 지워짐')
+                continue
+            snap = {'title': ev.get('title', ''), 'start': ev['start'], 'end': ev['end'], 'subject': _writer(ev)[0],
+                    'desc': ev.get('desc', '')}
+            _delete(ev, factory)
+            _update_link(eid, state='deleted', reason=reason, snapshot=json.dumps(snap, ensure_ascii=False))
+            _audit(actor, 'GW_AUTO_CALENDAR_DELETE', code, ev, None)
+            done.append(eid)
+    return done
+
+
+def restore(code: str, event_ids: List[str], actor: str, factory=None) -> List[str]:
+    """되돌리기 — 지운 일정을 같은 날짜·제목·손님으로 다시 만들고 연결을 새 id 로."""
+    out = []
+    with _lock_for(code):
+        for eid in event_ids:
+            ln = link_by_event(eid)
+            if not ln or ln['code'] != code or ln['state'] != 'deleted' or not ln['snapshot']:
+                continue
+            snap = json.loads(ln['snapshot'])
+            ev = _insert(snap['subject'], snap['title'], snap['start'], snap['end'], code, factory)
+            with _conn() as conn:
+                conn.execute("UPDATE schedule_links SET event_id=?, state='live', reason='', snapshot='', written_start=?, "
+                             "written_end=?, written_title=?, written_updated=?, updated_at=? WHERE event_id=?",
+                             (ev['id'], ev.get('start', ''), ev.get('end', ''), ev.get('title', ''), ev.get('updated', ''),
+                              _now(), eid))
+            _audit(actor, 'GW_AUTO_CALENDAR_RESTORE', code, None, ev)
+            out.append(ev['id'])
+    return out
+
+
+def deleted_on_cancel(code: str) -> List[dict]:
+    """공사 취소 때 지운 일정 — 재개 창에서 '다시 만들까요?'에 쓴다."""
+    out = []
+    for ln in links(code, states=('deleted',)):
+        if ln['reason'] == '공사 취소' and ln['snapshot']:
+            s = json.loads(ln['snapshot'])
+            out.append({'event_id': ln['event_id'], 'title': s['title'], 'start': s['start'], 'end': s['end'],
+                        'origin': ln['origin'], 'checked': ln['origin'] == 'auto'})
+    return out
+
+
+def set_workload(code: str, event_id: str, workload: str, actor: str, factory=None) -> dict:
+    """작업량만 바꾼다(제목의 (0.5)/(1일) 자리) — 확인 없이 바로(지우거나 덮지 않음)."""
+    if workload not in ('', 'half', 'day'):
+        raise ValueError('작업량을 다시 골라 주세요.')
+    ln = link_by_event(event_id)
+    if not ln or ln['code'] != code or ln['state'] != 'live':
+        raise LookupError('이 공사와 이어진 일정이 아니에요.')
+    ev = _get(event_id, factory)
+    if ev is None:
+        _update_link(event_id, state='gone', reason='구글에서 지워짐')
+        raise LookupError('구글에서 이 일정을 찾지 못했어요.')
+    title = with_workload(ev.get('title', ''), workload)
+    after = _patch(ev, {'summary': title}, factory) if title != ev.get('title') else ev
+    kw = {'workload': workload, 'written_title': title}
+    if ln['origin'] == 'auto' and ev.get('updated') == ln['written_updated']:
+        kw['written_updated'] = after.get('updated', '')        # 우리만 고친 것 — '사람이 고침'으로 안 보이게
+    _update_link(event_id, **kw)
+    _audit(actor, 'GW_AUTO_CALENDAR_WORKLOAD', code, ev, after)
+    return {'title': title}
+
+
+# ── 저장 뒤 처리(프로젝트 등록·PM 수정에서 부름) ────────────────────────
+def after_save(rec_before: Optional[dict], rec_after: dict, actor: str, decision: Optional[dict]) -> dict:
+    """프로젝트가 저장된 뒤. decision = PM 확인 창 결과 {'move': [...], 'delete': [...], 'workload': ''} 또는 None(화면 밖).
+      · 날짜가 처음 생기면 만들기(이어받기)
+      · 날짜가 바뀌었고 PM 창에서 고른 것만 옮기기 / 날짜를 지웠으면 고른 것만 지우기
+      · 화면 밖(decision None)은 옮기거나 지우지 않음 — '확인할 공사'가 묻는다."""
+    if not enabled():
+        return {'did': 'off'}
+    code = _s(rec_after.get('프로젝트 코드'))
+    old, new = span_of(rec_before or {}), span_of(rec_after)
+    out = {}
+    try:
+        if new and not links(code):
+            out['ensure'] = ensure(rec_after, actor, (decision or {}).get('workload', ''))
+        elif decision and new and old != new and decision.get('move'):
+            out['moved'] = move(code, decision['move'], old, new, actor)
+        elif decision and not new and decision.get('delete'):
+            out['deleted'] = remove(code, decision['delete'], actor, reason='날짜 지움')
+        if decision and decision.get('workload') is not None and decision.get('workload_event'):
+            out['workload'] = set_workload(code, decision['workload_event'], decision['workload'], actor)
+    except Exception as e:
+        _fail(code, 'save', f'{type(e).__name__}: {e}')
+        logger.error(f'[자동 일정] {code} 저장 뒤 처리 실패: {type(e).__name__}: {str(e)[:200]}', extra={'force_alert': True})
+        out['error'] = str(e)[:200]
+    return out
+
+
+def run_bg(fn, *a, **kw) -> None:
+    """저장 응답을 기다리게 하지 않는다 — 실패는 _fail·로그로 남아 '확인할 공사'가 묻는다."""
+    def go():
+        try:
+            fn(*a, **kw)
+        except Exception as e:
+            logger.error(f'[자동 일정] 뒤에서 처리 실패: {type(e).__name__}: {str(e)[:200]}', extra={'force_alert': True})
+    threading.Thread(target=go, daemon=True, name='auto-calendar').start()
+
+
+def link_manual(code: str, event_id: str, actor: str, factory=None) -> None:
+    """'이 일정에 잇기' — 손 일정을 이 공사 일정으로 이어받는다(제목 안 건드림)."""
+    if link_by_event(event_id):
+        raise ValueError('이미 다른 공사와 이어진 일정이에요.')
+    ev = _get(event_id, factory)
+    if ev is None:
+        raise LookupError('구글에서 이 일정을 찾지 못했어요.')
+    _save_link(code, ev, 'manual', '', '')
+    _clear_fail(code)
+    _audit(actor, 'GW_AUTO_CALENDAR_LINK', code, None, ev)
+
+
+def follow_sheet(code: str, event_ids: List[str], rec: dict, actor: str, factory=None) -> List[str]:
+    """'캘린더를 시트 날짜로 옮기기' — 화면 밖에서 시트 날짜가 바뀐 공사. 직접 올린 일정은 같은 날수만큼."""
+    new = span_of(rec)
+    if not new:
+        raise ValueError('시트에 공사 날짜가 없어요.')
+    auto = [l for l in links(code) if l['origin'] == 'auto' and l['written_start']]
+    old = (auto[0]['written_start'], auto[0]['written_end']) if auto else None
+    return move(code, event_ids, old, new, actor, factory)
+
+
+def _ck(code: str, rec: dict, kind: str, sub: str, fp_parts, **kw) -> dict:
+    """'확인할 공사' 줄 하나 — project_checks 의 줄과 같은 모양."""
+    import hashlib
+    st, en = (span_of(rec) or ('', ''))
+    sheet = {'공사 시작': st, '공사 종료': en if st else '', '시공자': _s(rec.get('시공자')), '공사 내용': _s(rec.get('공사 내용'))}
+    it = {'key': f'{code}|{sub}', 'code': code, 'owner': code.split('-')[-1] if '-' in code else '', 'kind': kind,
+          'site': ' '.join(_s(rec.get('현장 주소')).split()[:4])[:30], 'sub': _s(rec.get('공사 내용'))[:40],
+          'version': _s(rec.get('_version')) or '0', 'sheet': sheet, 'folder': ''}
+    it.update(kw)
+    it['fp'] = hashlib.sha1(json.dumps([sub, fp_parts], ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+    return it
+
+
+def _md(s: str) -> str:
+    return f'{int(s[5:7])}/{int(s[8:10])}' if s and len(s) >= 10 else ''
+
+
+def _sp(a: str, b: str) -> str:
+    return _md(a) if not b or a == b else f'{_md(a)}~{_md(b)}'
+
+
+def check_items(records: List[dict]) -> Tuple[List[dict], set]:
+    """'확인할 공사'에 실시간으로 붙일 캘린더 질문 + 밤 결과에서 뺄 공사(자동 일정이 있어 방향이 반대인 날짜·일정 없음 질문).
+      · 시트 날짜가 자동 일정과 다름(화면 밖 수정) → 캘린더를 시트 날짜로 옮길까요?
+      · 취소된 공사에 일정이 남음 → 지울까요?
+      · 만들기 실패 → 다시 넣기 / 애매한 손 일정 → 이 일정에 잇기·따로 새로 만들기"""
+    if not enabled():
+        return [], set()
+    cur = {_s(r.get('프로젝트 코드')): r for r in records}
+    with _conn() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM schedule_links WHERE state='live' ORDER BY id").fetchall()]
+        fails = [dict(r) for r in conn.execute('SELECT * FROM schedule_link_failures').fetchall()]
+    by_code: Dict[str, List[dict]] = {}
+    for r in rows:
+        by_code.setdefault(r['code'], []).append(r)
+    items, suppress = [], set()
+    for code, lns in by_code.items():
+        rec = cur.get(code)
+        if not rec:
+            continue
+        auto = [l for l in lns if l['origin'] == 'auto']
+        if auto:
+            suppress.add(code)
+        ids = [l['event_id'] for l in lns]
+        listing = ' · '.join(f"{_sp(l['written_start'], l['written_end'])} {l['written_title']}".strip() for l in lns)[:240]
+        if '취소' in _s(rec.get('수금 관련 특이사항')):
+            items.append(_ck(code, rec, 'cal', 'calcancel', ids,
+                             q='취소된 공사에 일정이 남아 있어요', qs=f'캘린더 일정 {len(lns)}개',
+                             ask='캘린더 일정도 지울까요?', why='공사는 취소됐는데 일정공유 캘린더에 이 공사 일정이 남아 있어요.',
+                             cmp=[['캘린더', listing, 1]], action={'type': 'calremove', 'event_ids': ids},
+                             pri=f'일정 {len(lns)}개 지우기', keep='그대로 둘게요', done=f'캘린더 일정 {len(lns)}개를 지웠어요'))
+            continue
+        sp = span_of(rec)
+        if not auto:
+            continue
+        a = auto[0]
+        if sp and (a['written_start'], a['written_end']) != sp:
+            items.append(_ck(code, rec, 'date', 'calfollow', [sp, a['written_start'], a['written_end']],
+                             q='시트 날짜가 바뀌었어요', qs=f"시트 {_sp(*sp)} · 캘린더 {_sp(a['written_start'], a['written_end'])}",
+                             ask=f'캘린더 일정을 {_sp(*sp)}로 옮길까요?',
+                             why='프로젝트 화면 밖(시트 직접·슬랙)에서 날짜가 바뀌어 캘린더는 그대로예요.',
+                             cmp=[['시트', _sp(*sp), 0], ['캘린더', listing, 1]],
+                             action={'type': 'calfollow', 'event_ids': [l['event_id'] for l in auto]},
+                             pri=f'{_sp(*sp)}로 옮기기', keep='그대로 둘게요', done=f'캘린더 일정을 {_sp(*sp)}로 옮겼어요'))
+        elif not sp:
+            items.append(_ck(code, rec, 'date', 'calclear', ids,
+                             q='시트 날짜가 지워졌어요', qs=f"캘린더 {_sp(a['written_start'], a['written_end'])}",
+                             ask='캘린더 일정도 지울까요?', why='시트 공사 날짜가 비었는데 캘린더 일정은 남아 있어요.',
+                             cmp=[['캘린더', listing, 1]], action={'type': 'calremove', 'event_ids': [l['event_id'] for l in auto]},
+                             pri='일정 지우기', keep='그대로 둘게요', done='캘린더 일정을 지웠어요'))
+    for f in fails:
+        rec = cur.get(f['code'])
+        if not rec or skip_reason(rec):
+            continue
+        if f['what'] == 'ambiguous':
+            try:
+                evs = json.loads(f['detail'])
+            except ValueError:
+                evs = []
+            items.append(_ck(f['code'], rec, 'cal', 'calambig', [e.get('id') for e in evs],
+                             q='이 공사로 보이는 일정이 있어요', qs=' · '.join(f"{_md(e['start'])} {e['title']}" for e in evs)[:80],
+                             ask='이 일정이 이 공사 일정인가요?', why='겹치지 않게 새로 만들지 않고 기다리고 있어요. 맞는 일정을 골라 주세요.',
+                             cmp=[['캘린더', ' · '.join(f"{_md(e['start'])} {e['title']}" for e in evs)[:240], 1]],
+                             action={'type': 'callink', 'events': evs}, pri='이 일정이에요', keep='따로 새로 만들기',
+                             done='일정을 이었어요'))
+        else:
+            items.append(_ck(f['code'], rec, 'cal', 'calfail', [f['at']],
+                             q='캘린더에 일정을 못 넣었어요', qs=f"{_md(f['at'][:10])} 실패",
+                             ask='다시 넣어 볼까요?', why='구글 캘린더에 저장하지 못했어요. 잠시 뒤 다시 해 보면 대부분 들어가요.',
+                             cmp=[['시트', _sp(*(span_of(rec) or ('', ''))), 0]], action={'type': 'calensure'},
+                             pri='다시 넣기', keep='나중에 할게요', done='캘린더에 일정을 넣었어요'))
+    return items, suppress
+
+
+# ── 켜기 전 미리보기(쓰기 없음) ───────────────────────────────────────
+def preview(records: List[dict], today: Optional[date] = None) -> dict:
+    """앞으로 시작하는 공사 중 '만들 것 / 이어받을 것 / 만들지 않을 것' — 켜기 전에 부장님께 보여 드린다."""
+    from dashboard.services import gw_schedule as sc
+    today = today or date.today()
+    todo = [r for r in records if span_of(r) and span_of(r)[0] >= today.isoformat()]
+    if not todo:
+        return {'create': [], 'link': [], 'skip': []}
+    a = min(date.fromisoformat(span_of(r)[0]) for r in todo) - timedelta(days=SEARCH_PAD)
+    b = max(date.fromisoformat(span_of(r)[1]) for r in todo) + timedelta(days=SEARCH_PAD)
+    g = sc.google_events(a, b)
+    if g.get('error'):
+        raise RuntimeError(g['error'])
+    out = {'create': [], 'link': [], 'skip': []}
+    for r in todo:
+        code = _s(r.get('프로젝트 코드'))
+        why = skip_reason(r)
+        if why:
+            out['skip'].append({'code': code, 'why': why})
+            continue
+        found, maybe = find_manual(r, g['events'], records, with_maybe=True)
+        if found:
+            out['link'].append({'code': code, 'events': [f"{e['start']} {e['title']}" for e in found]})
+        elif maybe:
+            out.setdefault('ask', []).append({'code': code, 'events': [f"{e['start']} {e['title']}" for e in maybe]})
+        else:
+            ini = code.split('-')[-1] if '-' in code else ''
+            out['create'].append({'code': code, 'span': span_of(r), 'owner_email': bool(owner_email(ini)),
+                                  'title': build_title(ini, _s(r.get('시공자')), '', _s(r.get('현장 주소')), _s(r.get('공사 내용')))})
+    return out

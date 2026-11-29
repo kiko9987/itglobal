@@ -1139,6 +1139,20 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
         it = dict(it, version=_s(r.get('_version')) or '0')
         items.append(it)
     items += _live_lead_items(records)
+    # 공사 ↔ 캘린더 자동 일정(A안, 11-29) — 자동 일정이 있는 공사는 밤 결과의 날짜·일정 없음 질문을 빼고
+    #   '캘린더를 시트 날짜로 옮길까요?'(방향이 반대) 등 실시간 질문을 붙인다. 스위치가 꺼져 있으면 아무것도 안 함
+    try:
+        from dashboard.services import auto_calendar
+        cal_items, cal_codes = auto_calendar.check_items(records)
+    except Exception as e:
+        logger.error(f'[확인할 공사] 캘린더 질문 만들기 실패: {e}', exc_info=True)
+        cal_items, cal_codes = [], set()
+    if cal_codes:
+        items = [it for it in items if not (it.get('code') in cal_codes and it.get('kind') in ('date', 'cal'))]
+    for it in cal_items:
+        m = marks.get(it['key'])
+        if not (m and m['mark'] == 'keep' and m['fp'] == it['fp']):
+            items.append(it)
     # '이 공사 일정이에요'로 이은 일정은 숨김 — 다만 이은 공사가 확인 범위 밖이라 붙지 않았으면(link_out) 그대로 보임(11-29)
     def hidden(x):
         m = marks.get(x['key'])
