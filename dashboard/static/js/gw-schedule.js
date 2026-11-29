@@ -1024,13 +1024,13 @@
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '' };
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
-      projField() +
+      (canLink() ? projField() : '') +
       '<div class="gw-sc-f"><label class="form-label" for="scfTitle">현장·할 일</label>' +
         '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
       '<div class="gw-sc-f"><label class="form-label" for="scfOwner">담당</label>' +
         '<select class="form-select" id="scfOwner" name="owner" aria-describedby="scfPreview">' + staffOptions(owner) + '</select>' +
         '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>' +
-      formWl(ev ? titleWl(ev.title) : '') +
+      (canLink() ? formWl(ev ? titleWl(ev.title) : '') : '') +
       '<div class="gw-sc-f-row">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
@@ -1055,7 +1055,7 @@
       '</form>';
     openDrawer(mode === 'edit' ? '일정 고치기' : '일정 만들기', h);
     syncPreview();
-    if (ev) loadFormProject(ev);
+    if (ev && canLink()) loadFormProject(ev);
     var t = mode === 'edit' ? $('scfTitle') : $('scfProj');
     if (t) t.focus({ preventScroll: true });
   }
@@ -1095,6 +1095,10 @@
     if (o) { o.value = WL_OTHER.indexOf(v) >= 0 ? v : ''; o.classList.toggle('on', !!o.value); }
     syncPreview();
   }
+
+  // 공사 칸·작업량은 서버가 받을 때만(재시작 전 서버엔 공사 찾기 API 가 없어 404 HTML → 공용 로그인 감시가
+  //   '로그인 끝남'으로 보고 로그인 → 프로젝트 화면으로 튕겼음, 11-30)
+  function canLink() { return !!(data && data.form >= 2); }
 
   // ── 공사 칸(11-30 부장님 '일정 만들 때 프로젝트 연결 — 서브 일정 관리') ──────────────
   //   코드·현장·고객으로 찾아 고르면 이 공사 일정으로 이어짐. 제목·장소·담당이 비어 있거나 전에 채운 그대로면 채움(고칠 수 있음)

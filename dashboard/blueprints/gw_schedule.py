@@ -66,7 +66,8 @@ def api_schedule():
     except Exception as e:
         logger.error(f'[일정] 화면 자료 실패: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'}), 500
-    return jsonify({'success': True, **data})
+    # form: 만들기 창의 공사 칸·작업량을 이 서버가 받는다는 표시 — 재시작 전 서버엔 없어서 화면이 그 칸을 숨긴다(11-30)
+    return jsonify({'success': True, **data, 'form': 2})
 
 
 @gw_schedule_bp.route('/api/home/schedule', methods=['GET'])
