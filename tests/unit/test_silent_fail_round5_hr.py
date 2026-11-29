@@ -428,3 +428,38 @@ def test_yearend_js_slack_wording():
     src = open(os.path.join(os.path.dirname(__file__), '..', '..', 'dashboard', 'static', 'js', 'gw-yearend.js'),
                encoding='utf-8').read()
     assert '슬랙이 연결되지 않아' not in src and '슬랙 알림을 못 보낸' in src and 'e.status === 409' in src
+
+
+def test_reopen_does_not_overwrite_admin_decision(db, monkeypatch):
+    """11-29 — 직원 「수정하기」가 읽은 뒤 그 사이 경영지원이 완료·보완 요청을 하면, 그걸 '작성 중'으로 덮지 않는다."""
+    me = _person()
+    ye.set_season(Y, ADMIN, status='open')
+    ye.save_answers(me['id'], Y, {'method': 'bulk', 'bulk_consent': True, 'family_status': 'none'})
+    ye.submit(me['id'], Y, me)
+    real_sub = ye._sub
+
+    def racing(decision, reason=''):
+        state = {'n': 0}
+
+        def fake(year, pid):
+            state['n'] += 1
+            row = real_sub(year, pid)
+            if state['n'] == 1:          # 직원이 '제출'을 읽은 바로 뒤 경영지원이 처리
+                ye.set_status(pid, year, decision, ADMIN, reason)
+            return row
+        monkeypatch.setattr(ye, '_sub', fake)
+
+    racing(ye.DONE)
+    with pytest.raises(PermissionError, match='완료 처리'):
+        ye.reopen(me['id'], Y)
+    monkeypatch.setattr(ye, '_sub', real_sub)
+    assert ye._sub(Y, me['id'])['status'] == ye.DONE                    # 완료 그대로
+    ye.set_status(me['id'], Y, ye.SUBMITTED, ADMIN)                      # 완료 취소 → 다시 제출 상태
+    racing(ye.RETURNED, '등본 누락')
+    with pytest.raises(ye.StatusConflict):
+        ye.reopen(me['id'], Y)
+    monkeypatch.setattr(ye, '_sub', real_sub)
+    assert ye._sub(Y, me['id'])['status'] == ye.RETURNED                 # 보완 요청 그대로
+    # 그대로면 보통처럼 작성 중으로
+    ye.submit(me['id'], Y, me)
+    assert ye.reopen(me['id'], Y)['status'] == ye.DRAFT

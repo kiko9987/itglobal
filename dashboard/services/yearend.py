@@ -248,7 +248,19 @@ def reopen(person_id: int, year: int) -> dict:
     sub = _sub(year, person_id)
     if sub['status'] != SUBMITTED:
         raise PermissionError('제출한 상태에서만 수정할 수 있습니다.')
-    _save_sub(year, person_id, status=DRAFT)
+    # 지금 상태를 조건으로 건 UPDATE — 예전엔 읽고 나서 통째로 덮어써서, 그 사이 경영지원이 [완료]·[보완 요청]을
+    # 누르면 그걸 '작성 중'으로 덮었다(경영지원 쪽 set_status 는 11-24 에 막음, 이쪽은 11-29 부장님 '미리 수정')
+    with _conn() as conn:
+        changed = conn.execute('UPDATE ye_submissions SET status = ?, updated_at = ? '
+                               'WHERE year = ? AND person_id = ? AND status = ?',
+                               (DRAFT, _now(), year, person_id, SUBMITTED)).rowcount == 1
+    if not changed:
+        now = _sub(year, person_id)['status']
+        logger.info(f'[연말정산] 수정하기 충돌 #{person_id} {year}: 지금 {now}')
+        if now == DONE:
+            raise PermissionError('그 사이 경영지원이 완료 처리했어요. 고칠 게 있으면 경영지원에 말씀해 주세요.')
+        raise StatusConflict(STATUS_CONFLICT_MSG)
+    hr.log_access(person_id, f'person:{person_id}', 'ye_reopen', str(year))
     return _sub(year, person_id)
 
 

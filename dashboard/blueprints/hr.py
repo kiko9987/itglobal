@@ -1236,6 +1236,8 @@ def api_ye_reopen():
     try:
         ye.reopen(p['id'], _ye_year())
         return api_ye_me()
+    except ye.StatusConflict as e:     # 그 사이 경영지원이 상태를 바꿈(보완 요청 등) — 화면이 새로 불러옴(11-29)
+        return jsonify({'success': False, 'message': str(e), 'conflict': True}), 409
     except Exception as e:
         return _fail(e)
 

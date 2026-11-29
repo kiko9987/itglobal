@@ -214,7 +214,11 @@
           api('/api/yearend/me/reopen', { method: 'POST' }).then(function (j) {
             data = j.ye; render();
             announce('다시 고칠 수 있어요. 고친 뒤 다시 제출해 주세요.');
-          }).catch(function (e) { ro.disabled = false; window.alert(e.message); });
+          }).catch(function (e) {
+            window.alert(e.message);
+            // 그 사이 경영지원이 완료·보완 요청을 함(409·403) — 지금 상태로 다시 그림(11-29)
+            if (e.status === 409 || e.status === 403) load(); else ro.disabled = false;
+          });
         });
         return;
       }
