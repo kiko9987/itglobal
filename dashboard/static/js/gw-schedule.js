@@ -856,6 +856,15 @@
     var row = function (k, v) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + '</span></div>' : ''; };
     var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
     // 연락처 — 휴대폰에서 누르면 바로 전화
+    // 문서 폴더(11-30 부장님) — PC 는 탐색기(itgfolder://, PM 과 같음), 휴대폰은 탐색기가 없어 구글 드라이브 웹
+    var folder = function (id) {
+      if (!id || !/^[A-Za-z0-9_-]{20,}$/.test(id)) return '';
+      var a = isPhone()
+        ? '<a class="gw-sc-folder" href="https://drive.google.com/drive/folders/' + encodeURIComponent(id) + '" target="_blank" rel="noopener">구글 드라이브에서 열기</a>'
+        : '<a class="gw-sc-folder" href="itgfolder://' + esc(id) + '" title="탐색기에서 열기 — PC 에 폴더 열기가 설치돼 있어야 해요">' +
+          '<i class="fas fa-folder-open me-1" aria-hidden="true"></i>문서 폴더 열기</a>';
+      return '<div class="gw-sc-link-row"><span class="gw-sc-link-k">폴더</span>' + a + '</div>';
+    };
     var tel = function (v) {
       if (!v) return '';
       var n = String(v).replace(/[^\d+]/g, '');
@@ -867,7 +876,7 @@
       '<a href="/projects?search=' + encodeURIComponent(p.code) + '&fresh=1">' + esc(p.code) + '</a>' +
       (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
       '<span class="gw-sc-link-tag">' + esc(HOW[p.how] || '') + '</span></div>' +
-      row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr) + row('기간', span) + '</div>';
+      row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr) + row('기간', span) + folder(p.folder) + '</div>';
   }
   function loadLink(e, canWrite) {
     var q = '?id=' + encodeURIComponent(e.id) + '&title=' + encodeURIComponent(e.title || '') +

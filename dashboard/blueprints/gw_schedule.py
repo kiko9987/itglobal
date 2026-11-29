@@ -8,6 +8,9 @@ from flask import Blueprint, jsonify, redirect, render_template, request, sessio
 from dashboard.blueprints.hr import _is_admin, _is_field, _me, _my_person, gw_page
 from dashboard.services import gw_schedule as sc
 from dashboard.utils.logging_config import get_logger
+import re
+
+_FOLDER_ID = re.compile(r'^[A-Za-z0-9_-]{20,}$')    # itgfolder.js FOLDER_ID_RE 와 같게
 
 logger = get_logger(__name__)
 
@@ -167,11 +170,14 @@ def _event_projects(eid: str, link) -> list:
         if not r:
             continue
         g = lambda k: '' if str(r.get(k) or '').strip() in ('', '-') else str(r.get(k)).strip()
+        folder = g('견적서 및 계약서 폴더 경로')
         # 옛 캘린더 연동(2025-10 매니저 요청)과 같은 칸 — 코드·공사 내용·고객명·연락처·현장 + 기간(11-30 부장님)
         out.append({'code': code, 'how': how, 'contact': g('발주처 담당자'), 'phone': g('발주처 연락처'),
                     'client': g('거래처명') or g('사업자명'), 'addr': g('현장 주소'),
                     'what': g('공사 내용'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10],
-                    'cancel': '취소' in g('수금 관련 특이사항')})
+                    'cancel': '취소' in g('수금 관련 특이사항'),
+                    # 문서 폴더(11-30 부장님) — 드라이브 폴더 ID 만(옛 경로 문자열은 안 보냄). 볼 수 있는지는 드라이브 공유 권한이 정함
+                    'folder': folder if _FOLDER_ID.match(folder) else ''})
     return out
 
 
