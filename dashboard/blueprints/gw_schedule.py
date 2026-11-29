@@ -162,20 +162,17 @@ def _event_projects(eid: str, link) -> list:
             if all(code != c for c, _ in found):
                 found.append((code, 'staff' if '직원 연결' in why else 'match'))
     by = {str(r.get('프로젝트 코드') or ''): r for r in records}
-    try:
-        names = sc.owner_names()
-    except Exception:
-        names = {}
     out = []
     for code, how in found[:3]:
         r = by.get(code)
         if not r:
             continue
         g = lambda k: '' if str(r.get(k) or '').strip() in ('', '-') else str(r.get(k)).strip()
-        ini = code.split('-')[-1] if '-' in code else ''
-        out.append({'code': code, 'how': how, 'client': g('거래처명') or g('사업자명'), 'addr': g('현장 주소'),
-                    'what': g('공사 내용'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10], 'crew': g('시공자'),
-                    'manager': names.get(ini, '') or g('담당자'), 'cancel': '취소' in g('수금 관련 특이사항')})
+        # 옛 캘린더 연동(2025-10 매니저 요청)과 같은 칸 — 코드·공사 내용·고객명·연락처·현장 + 기간(11-30 부장님)
+        out.append({'code': code, 'how': how, 'contact': g('발주처 담당자'), 'phone': g('발주처 연락처'),
+                    'client': g('거래처명') or g('사업자명'), 'addr': g('현장 주소'),
+                    'what': g('공사 내용'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10],
+                    'cancel': '취소' in g('수금 관련 특이사항')})
     return out
 
 

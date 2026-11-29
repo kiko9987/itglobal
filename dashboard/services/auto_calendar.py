@@ -348,13 +348,32 @@ def _all_day(start: str, end: str) -> Tuple[dict, dict]:
     return {'date': start}, {'date': e.isoformat()}
 
 
-def _insert(subject: str, title: str, start: str, end: str, code: str, factory=None) -> dict:
+def event_details(rec: dict) -> Tuple[str, str]:
+    """장소·설명 칸 — 옛 캘린더 연동(2025-10 매니저 요청)과 같은 내용(11-30 부장님).
+    장소 = 현장 주소(구글 앱에서 누르면 지도), 설명 = 프로젝트 코드·공사 내용·고객명·연락처.
+    사업자·담당자는 코드(R/G·이니셜)로 알 수 있어 뺀다(옛 설계와 같음)."""
+    v = lambda k: '' if _s(rec.get(k)) in ('', '-') else _s(rec.get(k))
+    lines = [f"프로젝트 코드: {_s(rec.get('프로젝트 코드'))}",
+             f"공사 내용: {v('공사 내용') or '-'}",
+             f"고객명: {v('발주처 담당자') or '-'}",
+             f"연락처: {v('발주처 연락처') or '-'}",
+             '',
+             '그룹웨어 공사 등록으로 자동으로 만든 일정이에요.']
+    return v('현장 주소')[:300], '\n'.join(lines)[:2000]
+
+
+def _insert(subject: str, title: str, start: str, end: str, code: str, factory=None, rec: Optional[dict] = None) -> dict:
     from dashboard.services import gw_schedule as sc
     factory = factory or _factory()
     s, e = _all_day(start, end)
     body = {'summary': title, 'start': s, 'end': e,
             'description': f'{code} · 공사 등록으로 자동으로 만든 일정이에요(그룹웨어).',
             'attendees': [{'email': g} for g in sc.guests() if g.lower() != subject.lower()]}
+    if rec:
+        place, desc = event_details(rec)
+        body['description'] = desc
+        if place:
+            body['location'] = place
     raw = _retry(lambda: factory(subject).events().insert(calendarId='primary', body=body,
                                                           sendUpdates=sc.SEND_UPDATES).execute(), '일정 만들기')
     sc.clear_cache()
@@ -512,7 +531,7 @@ def ensure(rec: dict, actor: str = '', workload: str = '', factory=None, force: 
         workload = wl_norm(workload) or ''
         title = build_title(initial, _s(rec.get('시공자')), workload, _s(rec.get('현장 주소')), _s(rec.get('공사 내용')))
         try:
-            ev = _insert(subject, title, st, en, code, factory)
+            ev = _insert(subject, title, st, en, code, factory, rec=rec)
         except Exception as e:
             _fail(code, 'create', f'{type(e).__name__}: {e}')
             logger.error(f'[자동 일정] {code} 일정 만들기 실패: {type(e).__name__}: {str(e)[:200]}', extra={'force_alert': True})

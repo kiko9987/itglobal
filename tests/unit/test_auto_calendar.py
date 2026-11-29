@@ -115,6 +115,14 @@ def test_workload_swaps_only_its_part():
     assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택 용인 천장형 (1일)'
 
 
+def test_event_details_like_old_calendar():
+    place, desc = ac.event_details({'프로젝트 코드': 'G4178-MW', '현장 주소': '용인 기흥구 예현로 41', '공사 내용': 'LG 천장형 2대',
+                                    '발주처 담당자': '홍길동', '발주처 연락처': '010-0000-0000'})
+    assert place == '용인 기흥구 예현로 41'
+    assert desc.splitlines()[:4] == ['프로젝트 코드: G4178-MW', '공사 내용: LG 천장형 2대', '고객명: 홍길동', '연락처: 010-0000-0000']
+    assert '고객명: -' in ac.event_details({'프로젝트 코드': 'X', '발주처 담당자': '-'})[1]
+
+
 def test_workload_values_and_title_forms():
     # 실제 일정공유 제목 모양(11-30 1년치) — 0.3·0.7·(0.5일)·(오전0.5)·괄호 없는 0.3·0.4일
     assert ac.wl_norm('0.3') == '0.3' and ac.wl_norm('half') == '0.5' and ac.wl_norm('day') == 'day'

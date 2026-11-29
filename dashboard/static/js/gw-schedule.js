@@ -822,13 +822,19 @@
   function projCard(p) {
     var row = function (k, v) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + '</span></div>' : ''; };
     var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
+    // 연락처 — 휴대폰에서 누르면 바로 전화
+    var tel = function (v) {
+      if (!v) return '';
+      var n = String(v).replace(/[^\d+]/g, '');
+      return '<div class="gw-sc-link-row"><span class="gw-sc-link-k">연락처</span>' +
+        (n.length >= 8 ? '<a class="gw-sc-tel" href="tel:' + esc(n) + '">' + esc(v) + '</a>' : '<span class="gw-sc-link-v">' + esc(v) + '</span>') + '</div>';
+    };
     return '<div class="gw-sc-proj">' +
       '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +
       '<a href="/projects?search=' + encodeURIComponent(p.code) + '&fresh=1">' + esc(p.code) + '</a>' +
       (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
       '<span class="gw-sc-link-tag">' + esc(HOW[p.how] || '') + '</span></div>' +
-      row('거래처', p.client) + row('현장', p.addr) + row('내용', p.what) + row('기간', span) +
-      row('시공팀', p.crew) + row('담당', p.manager) + '</div>';
+      row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr) + row('기간', span) + '</div>';
   }
   function loadLink(e, canWrite) {
     var q = '?id=' + encodeURIComponent(e.id) + '&title=' + encodeURIComponent(e.title || '') +
