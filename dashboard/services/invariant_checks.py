@@ -652,15 +652,9 @@ def _lead_link_findings(records, leads):
     from dashboard.services import lead_link_postcheck as lp
     from dashboard.services.project_state import is_cancelled
     dismissed = set()
-    try:      # 매니저가 등록 창에서 '다른 현장입니다'로 넘긴 리드
+    try:      # 매니저가 '다른 현장'으로 넘긴 리드(등록 창·확인할 공사)
         from dashboard.utils.user_database import get_user_database
-        import sqlite3
-        db = sqlite3.connect(f'file:{get_user_database().db_path}?mode=ro', uri=True, timeout=10)
-        try:
-            dismissed = lp.dismissed_lead_nos(
-                r[0] for r in db.execute("select old_value from audit_logs where action='LEAD_MATCH_DISMISS'"))
-        finally:
-            db.close()
+        dismissed = lp.load_dismissed(get_user_database().db_path)
     except Exception as exc:
         logger.warning(f'[INVARIANT] 다른 현장 표시 읽기 실패(그대로 진행): {exc}')
     missing = lp.missing_lead_links(records, leads, dismissed, is_cancelled=is_cancelled)

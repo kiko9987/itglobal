@@ -36,7 +36,7 @@ NO_CAL_AFTER_DAYS = 3     # 공사 시작 뒤 사흘이 지나도 일정이 없�
 MIN_SHEET_ROWS = 1000     # 공사 현황 행 수 하한 — 시트를 못 읽으면 2줄짜리 대체 엑셀이 와서 '모두 맞아요'로 보였음(11-29)
 SKIP_ALERT_RATIO = 0.2    # 견적 폴더를 못 읽은 공사가 이 비율을 넘으면 꼭 알림(11-29)
 
-KINDS = ('date', 'crew', 'est', 'cal')
+KINDS = ('date', 'crew', 'est', 'cal', 'lead')
 
 # ── 저장소 (users.db) ───────────────────────────────────────────────
 _DDL = [
@@ -956,6 +956,51 @@ def _est_diff(p: dict, est: dict) -> List[dict]:
                   pri='이렇게 고치기', keep='시트가 맞아요', done='공사 내용을 고쳤어요', file=est.get('file') or '')]
 
 
+def _ga(word: str) -> str:
+    """'주소가'·'이름이'."""
+    return '이' if _batchim(word) else '가'
+
+
+def lead_items(records: List[dict], leads: List[dict], dismissed: set, today: Optional[date] = None) -> List[dict]:
+    """리드 번호 없이 등록된 최근 공사 중 방문 리드와 근거 두 가지 이상 맞는 것 (11-29 부장님, 사후 점검과 같은 규칙).
+
+    밤 결과가 아니라 화면을 열 때마다 새로 맞춘다 — 등록하자마자 보이고, 연결하면 바로 사라진다."""
+    from dashboard.services import lead_link_postcheck as lp
+    from dashboard.services.project_state import is_cancelled
+    out = []
+    for r, l, how in lp.missing_lead_links(records, leads, dismissed, today=today, is_cancelled=is_cancelled):
+        p = _proj(r, '', '')
+        no = _s(l.get('리드 No'))
+        d = lp._lead_date(l)
+        when = f'{d.month}/{d.day}' if d else ''
+        ev = '·'.join(how)
+        plat = _s(l.get('플랫폼'))
+        lead_txt = ' · '.join(x for x in (no, f'{when} 방문' if when else '', plat, _s(l.get('고객명'))[:20],
+                                          _short_addr(_s(l.get('방문 주소')))) if x)
+        p['sheet'] = {'Lead No': ''}
+        out.append(_item(p, 'lead', lead=no, q='리드 번호가 비어 있어요', qs=f'{no} · {when} 방문 · {ev} 같음',
+                         ask=f'{when} 방문({no})에서 나온 공사인가요?',
+                         why=f"{ev}{_ga(how[-1])} 이 방문 리드와 같아요. 연결하면 리드도 ‘공사 확정’이 돼요.",
+                         cmp=[['시트', f"리드 번호 비어 있음 · {p['addr'][:40]}", 0], ['리드', lead_txt[:240], 1]],
+                         action=_set({'Lead No': no}), pri='이 리드로 연결', keep='다른 현장이에요',
+                         done=f'{no} 리드를 연결했어요'))
+    return out
+
+
+def _live_lead_items(records: List[dict]) -> List[dict]:
+    try:
+        from dashboard.services.lead_service import get_lead_records
+        from dashboard.services import lead_link_postcheck as lp
+        leads = get_lead_records() or []
+        if not leads:          # 리드를 못 읽으면 묻지 않는다(빈 목록이면 '없음'으로 보임) — 사후 점검 DM 은 따로 돈다
+            logger.warning('[확인할 공사] 리드를 읽지 못해 리드 연결 질문을 건너뜀')
+            return []
+        return lead_items(records, leads, lp.load_dismissed(_db().db_path))
+    except Exception as e:
+        logger.error(f'[확인할 공사] 리드 연결 질문 만들기 실패: {e}', exc_info=True)
+        return []
+
+
 # ── 한 번 돌리기 ────────────────────────────────────────────────────
 def _marks() -> Dict[str, dict]:
     with _conn() as conn:
@@ -1093,6 +1138,7 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
             continue                                         # 그 사이 누가 고침 — 밤에 다시 맞춰 본다
         it = dict(it, version=_s(r.get('_version')) or '0')
         items.append(it)
+    items += _live_lead_items(records)
     # '이 공사 일정이에요'로 이은 일정은 숨김 — 다만 이은 공사가 확인 범위 밖이라 붙지 않았으면(link_out) 그대로 보임(11-29)
     def hidden(x):
         m = marks.get(x['key'])
@@ -1114,6 +1160,8 @@ def mark(key: str, fp: str, choice: str, who: str, link_code: str = '') -> None:
     code, _, kind = key.partition('|')
     if choice == 'link' and not re.match(r'^[A-Z]{1,2}\d{3,5}-[A-Z]{2,4}$', link_code or ''):
         raise ValueError('공사 코드가 올바르지 않아요.')
+    if kind == 'lead' and not re.match(r'^L-\d{1,6}$', link_code or ''):     # '다른 현장이에요' — 어느 리드인지 남겨야 사후 점검도 뺀다
+        raise ValueError('리드 번호가 올바르지 않아요.')
     with _conn() as conn:
         conn.execute('INSERT OR REPLACE INTO project_check_marks (item_key, code, kind, fp, mark, link_code, by_name, at) '
                      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

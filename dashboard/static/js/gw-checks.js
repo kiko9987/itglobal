@@ -6,8 +6,8 @@
 (function () {
   'use strict';
 
-  var KIND = { date: '날짜', crew: '시공팀', est: '견적', cal: '캘린더 일정' };
-  var KINDS = ['date', 'crew', 'est', 'cal'];
+  var KIND = { date: '날짜', crew: '시공팀', est: '견적', cal: '캘린더 일정', lead: '리드 연결' };
+  var KINDS = ['date', 'crew', 'est', 'cal', 'lead'];
   var SESSION_ENDED = '로그인이 끝났어요. 새로 고친 뒤 다시 해 주세요.';
   var CODE_RE = /^[A-Z]{1,2}\d{3,5}-[A-Z]{2,4}$/;
   function $(id) { return document.getElementById(id); }
@@ -282,7 +282,9 @@
   }
   function doMark(it, isLoose) {
     busy(true);
-    api('/api/checks/mark', { method: 'POST', body: { key: it.key, fp: it.fp, choice: 'keep' } }).then(function () {
+    var body = { key: it.key, fp: it.fp, choice: 'keep' };
+    if (it.kind === 'lead') body.link_code = it.lead;   // '다른 현장이에요' — 사후 점검 알림에서도 뺀다
+    api('/api/checks/mark', { method: 'POST', body: body }).then(function () {
       closeDrawer(false); drop(it);
       toast((isLoose ? '이 일정은' : it.code + ' ·') + ' 다시 묻지 않을게요', function () {
         return api('/api/checks/unmark', { method: 'POST', body: { key: it.key } }).then(function () {

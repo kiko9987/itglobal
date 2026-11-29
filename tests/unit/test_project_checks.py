@@ -17,7 +17,13 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setattr(pc, '_db', lambda: d)
     monkeypatch.setattr(pc, '_table_ready', False)
     monkeypatch.setattr(pc, 'MIN_SHEET_ROWS', 1)          # 시험 공사는 몇 줄뿐(운영 하한 1000줄은 따로 시험)
+    import dashboard.services.lead_service as ls
+    monkeypatch.setattr(ls, 'get_lead_records', lambda *a, **k: LEADS)   # 진짜 리드 시트를 읽지 않게
+    LEADS.clear()
     return d
+
+
+LEADS = []
 
 
 def _rec(code, start='', end='', what='', crew='-', addr='', amount=None, folder='', client='', version='3', spec=''):
@@ -333,3 +339,51 @@ def test_company_address_used_sales_skipped(db):
                                  '김포 걸포로 134-84')], TODAY)[0]
     assert pc.check_estimate(p, svc=None) == {'status': 'skip', 'why': 'company'}
     assert pc.cal_items(p, [], TODAY) == []
+
+
+# ── 리드 연결 (11-29 사후 점검과 같은 규칙, 화면을 열 때마다 새로 맞춤) ──
+def _lead_case():
+    from datetime import date as _d, timedelta
+    conf = (_d.today() - timedelta(days=5)).isoformat()
+    visit = (_d.today() - timedelta(days=12)).strftime('%Y.%m.%d')
+    rec = dict(_rec('G4400-YG', conf, conf, 'LG 천장형 2대', '-', '서울 강남구 테헤란로 123 3층'),
+               **{'공사 확정': conf, 'Lead No': '', '발주처 연락처': '010-1234-5678', '사업자명': '한빛상사', '유입 구분': '홈페이지'})
+    lead = {'리드 No': 'L-04500', '상태': '방문 완료', '방문 예정일': visit, '상담 시간': '', '고객 연락처': '01012345678',
+            '방문 주소': '강남구 테헤란로 123', '고객명': '한빛상사', '플랫폼': '홈페이지', '영업 담당자': 'YG'}
+    return rec, lead
+
+
+def test_lead_item_asks_and_links(db):
+    rec, lead = _lead_case()
+    LEADS.append(lead)
+    _store(db, [])
+    items = pc.open_items([rec])['items']
+    assert [i['kind'] for i in items] == ['lead']
+    it = items[0]
+    assert it['owner'] == 'YG' and it['lead'] == 'L-04500' and it['action'] == {'type': 'set', 'fields': {'Lead No': 'L-04500'}}
+    assert it['q'] == '리드 번호가 비어 있어요' and '연락처·주소·이름이 이 방문 리드와 같아요' in it['why']
+    assert it['keep'] == '다른 현장이에요' and it['sheet'] == {'Lead No': ''}
+    # 연결하고 나면(리드 번호가 들어가면) 바로 사라짐
+    assert pc.open_items([dict(rec, **{'Lead No': 'L-04500'})])['items'] == []
+
+
+def test_lead_item_other_site_hides_and_feeds_postcheck(db):
+    from dashboard.services import lead_link_postcheck as lp
+    rec, lead = _lead_case()
+    LEADS.append(lead)
+    _store(db, [])
+    it = pc.open_items([rec])['items'][0]
+    with pytest.raises(ValueError):
+        pc.mark(it['key'], it['fp'], 'keep', '나')                                     # 어느 리드인지 없으면 안 받음
+    pc.mark(it['key'], it['fp'], 'keep', '나', link_code='L-04500')                      # '다른 현장이에요'
+    assert pc.open_items([rec])['items'] == []
+    assert 'L-04500' in lp.load_dismissed(db.db_path)                                    # 사후 점검 DM 에서도 빠짐
+    pc.unmark(it['key'])                                                                 # 되돌리기
+    assert 'L-04500' not in lp.load_dismissed(db.db_path)
+    assert pc.open_items([rec])['items']
+
+
+def test_lead_items_skip_when_leads_unreadable(db):
+    rec, _ = _lead_case()
+    _store(db, [])
+    assert pc.open_items([rec])['items'] == []                                           # 리드 0건 = 못 읽음 → 묻지 않음

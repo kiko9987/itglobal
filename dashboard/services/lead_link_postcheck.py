@@ -62,16 +62,23 @@ def linked_lead_nos(records: Iterable[dict]) -> Set[str]:
     return out
 
 
-def _evidence(rec: dict, lead: dict) -> List[str]:
+def _lead_keys(lead: dict) -> Tuple[str, str, str]:
+    """리드 쪽 비교 키(연락처·주소·이름)를 한 번만 만든다 — 공사마다 다시 만들면 화면이 느려짐."""
+    return (_phone_key(lead.get('고객 연락처')), _addr_core(_s(lead.get('방문 주소'))), _name_key(lead.get('고객명')))
+
+
+def _evidence(rec: dict, lead: dict, keys: Optional[Tuple[str, str, str]] = None) -> List[str]:
+    lp, la, ln = keys or _lead_keys(lead)
     how = []
     partner = _s(rec.get('유입 구분')) == PARTNER or _s(lead.get('플랫폼')) == PARTNER
     p1 = _phone_key(rec.get('발주처 연락처'))
-    if p1 and not partner and p1 == _phone_key(lead.get('고객 연락처')):
+    if p1 and not partner and p1 == lp:
         how.append('연락처')
     a1 = _addr_core(_s(rec.get('현장 주소')))
-    if a1 and a1 == _addr_core(_s(lead.get('방문 주소'))):
+    if a1 and a1 == la:
         how.append('주소')
-    if _names_match(rec.get('사업자명'), lead.get('고객명')):
+    n1 = _name_key(rec.get('사업자명'))
+    if len(n1) >= 3 and len(ln) >= 3 and (n1 in ln or ln in n1):
         how.append('이름')
     return how
 
@@ -91,7 +98,7 @@ def missing_lead_links(records: List[dict], leads: List[dict], dismissed: Set[st
         d = _lead_date(l)
         if not d or (st == '방문 예약' and d > today):
             continue
-        pool.append((l, d))
+        pool.append((l, d, _lead_keys(l)))
 
     cands: Dict[str, List[Tuple[dict, dict, List[str]]]] = {}
     for r in records or []:
@@ -102,10 +109,10 @@ def missing_lead_links(records: List[dict], leads: List[dict], dismissed: Set[st
         if is_cancelled and is_cancelled(r):
             continue
         hits = []
-        for l, d in pool:
+        for l, d, keys in pool:
             if not (conf - timedelta(days=BEFORE_DAYS) <= d <= conf + timedelta(days=AFTER_DAYS)):
                 continue
-            how = _evidence(r, l)
+            how = _evidence(r, l, keys)
             if len(how) >= 2:
                 hits.append((r, l, how))
         if len(hits) == 1:
@@ -141,3 +148,21 @@ def dismissed_lead_nos(rows: Iterable[str]) -> Set[str]:
     for v in rows or []:
         out.update(re.findall(r'L-\d+', str(v or '')))
     return out
+
+
+def load_dismissed(db_path: str) -> Set[str]:
+    """'다른 현장' 표시된 리드 — 등록 창의 '다른 현장입니다'(감사 로그 LEAD_MATCH_DISMISS)와
+    확인할 공사의 '다른 현장이에요'(project_check_marks, kind=lead·keep, 되돌리면 지워짐)."""
+    import sqlite3
+    db = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True, timeout=10)
+    try:
+        out = dismissed_lead_nos(r[0] for r in db.execute(
+            "select old_value from audit_logs where action='LEAD_MATCH_DISMISS'"))
+        try:
+            out |= dismissed_lead_nos(r[0] for r in db.execute(
+                "select link_code from project_check_marks where kind='lead' and mark='keep'"))
+        except sqlite3.OperationalError:      # 확인할 공사 표가 아직 없는 DB
+            pass
+        return out
+    finally:
+        db.close()
