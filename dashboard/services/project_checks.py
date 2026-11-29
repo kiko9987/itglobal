@@ -473,26 +473,48 @@ def pick_quote(cands: List[Tuple[dict, dict]], amount: Optional[int]) -> Tuple[O
     return None, ''
 
 
-def check_estimate(p: dict, svc) -> dict:
-    """공사 하나의 견적 검수. {status: ok|diff|noamt|nofile, ...}. 폴더 파일이 그대로면 지난 결과를 쓴다."""
-    if not p['folder']:
-        return {'status': 'nofile', 'why': 'no_folder'}
-    try:
-        xs = _list_xlsx(svc, p['folder'])
-    except Exception as e:      # 지난 결과로 대신(run) — 예전엔 INFO 로만 남고 견적 항목이 사라졌음(11-29)
-        logger.warning(f"[확인할 공사] 폴더 읽기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
-        return {'status': 'skip', 'why': 'list'}
-    if not xs:
-        return {'status': 'nofile', 'why': 'no_xlsx'}
-    xs = sorted(xs, key=lambda x: (1 if _FLAG_FILE.search(x['name']) else 0, x['modifiedTime']), reverse=True)[:MAX_XLSX]
-    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], p['amount'])
-    with _conn() as conn:
-        row = conn.execute('SELECT fp, result FROM project_check_est WHERE code=?', (p['code'],)).fetchone()
-    if row and row[0] == fp:
+COMPANY_ADDR = re.compile(r'걸포로\s*134-84')     # 회사 주소로 등록한 공사 = 중고 판매(11-29 부장님) — 견적·설치 일정이 없다
+MAX_SEARCH = 6
+_XLSX_MIME = ("mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or "
+              "mimeType='application/vnd.ms-excel.sheet.macroEnabled.12'")
+_drive_id = {'v': None}
+
+
+def addr_key(addr: str) -> Optional[Tuple[str, str]]:
+    """현장 주소 → (도로명, 번지). '강남구 도산대로67길 7 파크빌딩' → ('도산대로67길', '7')."""
+    m = re.search(r'([가-힣]+(?:\d+(?:번)?[가-힣]*)?(?:로|길))\s*(\d+(?:-\d+)?)', addr or '')
+    return (m.group(1), m.group(2)) if m else None
+
+
+def addr_match(name: str, key: Tuple[str, str]) -> bool:
+    """파일 이름에 같은 도로명·번지가 있나 — 띄어쓰기는 무시('도산대로 67길 7'), '7'이 '72'에 걸리지 않게."""
+    return bool(re.search(re.escape(key[0] + key[1]) + r'(?![\d-])', re.sub(r'\s+', '', name or '')))
+
+
+def _shared_drive(svc, folder: str) -> str:
+    """공사 폴더가 있는 공유 드라이브 — 한 번 알아 두고 폴더 없는 공사 찾기에도 쓴다."""
+    if not _drive_id['v'] and folder:
         try:
-            return json.loads(row[1])
-        except ValueError:
-            pass
+            _drive_id['v'] = svc.files().get(fileId=folder, supportsAllDrives=True, fields='driveId').execute().get('driveId')
+        except Exception as e:
+            logger.warning(f'[확인할 공사] 공유 드라이브 알아내기 실패: {type(e).__name__}: {str(e)[:120]}')
+    return _drive_id['v'] or ''
+
+
+def _search_xlsx(svc, drive: str, key: Tuple[str, str], skip: set) -> List[dict]:
+    """공유 드라이브 전체(글로벌·플렌트 견적서 모음)에서 같은 주소가 들어간 엑셀 — 최근 것부터."""
+    token = re.match(r'[가-힣]+', key[0])
+    if not drive or not token:
+        return []
+    q = "name contains '%s' and trashed=false and (%s)" % (token.group(0).replace("'", ''), _XLSX_MIME)
+    r = svc.files().list(q=q, corpora='drive', driveId=drive, includeItemsFromAllDrives=True, supportsAllDrives=True,
+                         pageSize=100, fields='files(id,name,modifiedTime)').execute(num_retries=3)
+    hits = [x for x in r.get('files', []) if x['id'] not in skip and addr_match(x['name'], key) and not x['name'].startswith('~$')]
+    return sorted(hits, key=lambda x: x['modifiedTime'], reverse=True)[:MAX_SEARCH]
+
+
+def _quotes(svc, code: str, xs: List[dict]) -> Tuple[List[Tuple[dict, dict]], List[str]]:
+    """엑셀들 → (견적 후보, 내려받지 못한 파일). 깨진 파일·양식은 그 파일만 건너뜀(밤 작업 전체가 멈추지 않게)."""
     import openpyxl
     cands, failed = [], []
     for x in xs:
@@ -500,31 +522,75 @@ def check_estimate(p: dict, svc) -> dict:
             data = svc.files().get_media(fileId=x['id'], supportsAllDrives=True).execute(num_retries=3)
         except Exception as e:
             failed.append(x['name'])
-            logger.warning(f"[확인할 공사] 견적 엑셀 내려받기 실패 {p['code']} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
+            logger.warning(f"[확인할 공사] 견적 엑셀 내려받기 실패 {code} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
             continue
         try:
             wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=False)
             qs = quotes_in(wb)
-        except Exception as e:      # 깨진 파일·양식 — 그 파일만 건너뜀(밤 작업 전체가 멈추지 않게)
-            logger.warning(f"[확인할 공사] 견적 엑셀 읽기 실패 {p['code']} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
+        except Exception as e:
+            logger.warning(f"[확인할 공사] 견적 엑셀 읽기 실패 {code} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
             continue
         for q in qs:
             cands.append(({'id': x['id'], 'name': x['name']}, q))
-    if failed:
+    return cands, failed
+
+
+def check_estimate(p: dict, svc) -> dict:
+    """공사 하나의 견적 검수. {status: ok|noamt|nofile|skip, ...}.
+    ① 시트에 연결된 폴더의 엑셀 ② 거기서 총액이 맞는 견적이 없으면 같은 공유 드라이브에서 같은 주소가 든 엑셀
+    (글로벌·플렌트 견적서 모음 어디에 있든, 11-29 부장님 — 공사 폴더엔 계약서·사진만 있고 견적은 담당자 모음에 있는 경우)
+    ③ 그래도 없으면 폴더 안 '최종·공사확정' 파일. 주소로 찾은 파일은 총액이 맞을 때만 쓴다(같은 건물 다른 호실 막기).
+    파일 목록(id·수정 시각)이 그대로면 지난 결과를 쓴다. 읽기·찾기·내려받기에 실패하면 skip(지난 결과로 대신, 다음 밤 다시)."""
+    if COMPANY_ADDR.search(p.get('addr') or ''):
+        return {'status': 'skip', 'why': 'company'}
+    xs = []
+    if p['folder']:
+        try:
+            xs = _list_xlsx(svc, p['folder'])
+        except Exception as e:      # 지난 결과로 대신(run) — 예전엔 INFO 로만 남고 견적 항목이 사라졌음(11-29)
+            logger.warning(f"[확인할 공사] 폴더 읽기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
+            return {'status': 'skip', 'why': 'list'}
+    xs = sorted(xs, key=lambda x: (1 if _FLAG_FILE.search(x['name']) else 0, x['modifiedTime']), reverse=True)[:MAX_XLSX]
+    key = addr_key(p.get('addr') or '')
+    found = []
+    if key:
+        try:
+            found = _search_xlsx(svc, _shared_drive(svc, p['folder']), key, {x['id'] for x in xs})
+        except Exception as e:      # 찾기 실패도 판정을 굳히지 않는다
+            logger.warning(f"[확인할 공사] 주소로 견적 찾기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
+            return {'status': 'skip', 'why': 'search'}
+    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], [(x['id'], x['modifiedTime']) for x in found], p['amount'])
+    with _conn() as conn:
+        row = conn.execute('SELECT fp, result FROM project_check_est WHERE code=?', (p['code'],)).fetchone()
+    if row and row[0] == fp:
+        try:
+            return json.loads(row[1])
+        except ValueError:
+            pass
+    cands, failed = _quotes(svc, p['code'], xs)
+    picked, how = pick_quote(cands, p['amount'])
+    if how != 'amount' and found:
+        more, failed2 = _quotes(svc, p['code'], found)
+        failed += failed2
+        hit, how2 = pick_quote(more, p['amount'])
+        if how2 == 'amount':
+            picked, how = hit, 'search'
+        cands += more
+    if failed and how not in ('amount', 'search'):
         # 내려받지 못한 파일이 있으면 판정('견적 엑셀이 없어요' 등)을 저장하지 않는다 — 저장하면 폴더가 바뀔 때까지
         # 틀린 질문이 굳었음(11-29). 지난 결과로 대신하고 다음 밤에 다시 읽음
         return {'status': 'skip', 'why': 'download', 'failed': len(failed)}
-    if not cands:
-        res = {'status': 'nofile', 'why': 'no_quote', 'n': len(xs)}
+    if picked:
+        f, q = picked
+        qf = quote_feats(q)
+        res = {'status': 'ok', 'how': how, 'file': f['name'], 'title': q.get('title') or '', 'total': q.get('total'),
+               'qf': {'brand': sorted(qf['brand']), 'py': sorted(qf['py']), 'units': qf['units']}}
+    elif cands:
+        res = {'status': 'noamt', 'n': len(xs) + len(found)}
+    elif not p['folder']:
+        res = {'status': 'nofile', 'why': 'no_folder'}
     else:
-        picked, how = pick_quote(cands, p['amount'])
-        if not picked:
-            res = {'status': 'noamt', 'n': len(xs)}
-        else:
-            f, q = picked
-            qf = quote_feats(q)
-            res = {'status': 'ok', 'how': how, 'file': f['name'], 'title': q.get('title') or '', 'total': q.get('total'),
-                   'qf': {'brand': sorted(qf['brand']), 'py': sorted(qf['py']), 'units': qf['units']}}
+        res = {'status': 'nofile', 'why': 'no_quote' if xs else 'no_xlsx', 'n': len(xs)}
     with _conn() as conn:
         conn.execute('INSERT OR REPLACE INTO project_check_est (code, fp, result, at) VALUES (?, ?, ?, ?)',
                      (p['code'], fp, json.dumps(res, ensure_ascii=False), _now()))
@@ -822,8 +888,8 @@ def crew_items(p: dict, evs: List[dict]) -> List[dict]:
 
 
 def cal_items(p: dict, evs: List[dict], today: date) -> List[dict]:
-    """공사 시작 뒤 사흘이 지났는데 캘린더에 일정이 없는 공사."""
-    if evs or p['nodate'] or p['start'] > (today - timedelta(days=NO_CAL_AFTER_DAYS)).isoformat():
+    """공사 시작 뒤 사흘이 지났는데 캘린더에 일정이 없는 공사. 회사 주소로 등록한 중고 판매 건은 설치가 없어 묻지 않는다."""
+    if evs or p['nodate'] or COMPANY_ADDR.search(p.get('addr') or '') or p['start'] > (today - timedelta(days=NO_CAL_AFTER_DAYS)).isoformat():
         return []
     sp = span_text(p['start'], p['end'])
     return [_item(p, 'cal', q='캘린더에 일정이 없어요', qs=f'시트 공사 {sp}',
@@ -852,7 +918,7 @@ def est_items(p: dict, est: dict) -> List[dict]:
                           ask='공사 폴더를 연결해 주세요', why='프로젝트 화면에서 견적서 폴더 경로를 넣으면 견적과 맞춰 볼 수 있어요.',
                           cmp=[['시트', '견적서 및 계약서 폴더 경로 비어 있음', 1]],
                           action={'type': 'project'}, pri='프로젝트 화면에서 열기', keep='폴더 없이 진행한 공사예요', done='')]
-        return [_item(p, 'est', q='견적 엑셀이 없어요', qs='폴더에 엑셀 견적이 없어요(PDF만 있거나 비어 있음)',
+        return [_item(p, 'est', q='견적 엑셀이 없어요', qs='공사 폴더에도, 같은 주소로 찾아도 엑셀 견적이 없어요',
                       ask='견적 엑셀을 폴더에 넣어 주세요', why='엑셀 견적이 있어야 공사 내용과 맞춰 볼 수 있어요.',
                       cmp=[['폴더', '엑셀 견적 없음', 1]],
                       action={'type': 'folder'}, pri='폴더 열기', keep='엑셀 견적 없이 진행했어요', done='')]
@@ -882,8 +948,9 @@ def _est_diff(p: dict, est: dict) -> List[dict]:
     total = f" · {est['total']:,}원" if est.get('total') else ''
     return [_item(p, 'est', q=f'견적은 {qtxt}{_ieyo(qtxt)}', qs=f"시트 {' '.join(s_parts)}",
                   ask='공사 내용을 견적대로 고칠까요?',
-                  why=('합계가 시트 총액과 같은 견적의 내용이 달라요.' if est.get('how') == 'amount'
-                       else '이름에 ‘최종’이 붙은 견적의 내용이 달라요.'),
+                  why={'amount': '합계가 시트 총액과 같은 견적의 내용이 달라요.',
+                       'search': '공사 폴더 밖에서 같은 주소·같은 합계로 찾은 견적의 내용이 달라요.'}.get(
+                      est.get('how'), '이름에 ‘최종’이 붙은 견적의 내용이 달라요.'),
                   cmp=[['시트', p['what'] or '비어 있음', 0], ['견적', f'{title}{total}', 1]],
                   action={'type': 'edit', 'field': '공사 내용', 'value': suggestion or p['what']},
                   pri='이렇게 고치기', keep='시트가 맞아요', done='공사 내용을 고쳤어요', file=est.get('file') or '')]
@@ -963,7 +1030,7 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
             for p in projects:
                 if not p['nodate']:
                     r = check_estimate(p, svc)
-                    if r.get('status') == 'skip':
+                    if r.get('status') == 'skip' and r.get('why') != 'company':   # 회사 주소(중고 판매)는 일부러 안 봄
                         skips += 1
                         dl_fail += int(r.get('failed') or 0)
                         r = prev.get(p['code']) or r       # 지난 결과로 대신(없으면 이번엔 묻지 않음)

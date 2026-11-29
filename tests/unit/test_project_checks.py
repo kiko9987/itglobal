@@ -316,3 +316,20 @@ def test_link_code_check_failure_blocks(client, monkeypatch):
         s['user'] = {'email': 'staff@example.com', 'name': '박민우', 'permission_level': 'editor'}
     r = client.post('/api/checks/mark', json={'key': 'ev|e1', 'fp': 'abc', 'choice': 'link', 'link_code': 'G4178-MW'})
     assert r.status_code == 503
+
+
+# ── 폴더 밖 견적 찾기·회사 주소(11-29) ──
+def test_addr_key_and_match_ignore_spaces_and_longer_numbers():
+    k = pc.addr_key('강남구 도산대로67길 7 파크빌딩 4층')
+    assert k == ('도산대로67길', '7')
+    assert pc.addr_match('거래처 (YM) 강남구 도산대로 67길 7 ,4F 청담유니크클리닉.xlsx', k)
+    assert not pc.addr_match('강남구 도산대로67길 72 다른빌딩.xlsx', k)
+    assert not pc.addr_match('강남구 도산대로67길 7-1 다른빌딩.xlsx', k)
+    assert pc.addr_key('김포 걸포로 134-84') == ('걸포로', '134-84')
+
+
+def test_company_address_used_sales_skipped(db):
+    p = pc.window_projects([_rec('G4208-MJ', '2026-11-03', '2026-11-03', 'LG 10마력 실외기 + 실내기 3대 중고 판매', '-',
+                                 '김포 걸포로 134-84')], TODAY)[0]
+    assert pc.check_estimate(p, svc=None) == {'status': 'skip', 'why': 'company'}
+    assert pc.cal_items(p, [], TODAY) == []
