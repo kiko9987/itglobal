@@ -924,6 +924,8 @@
     api('/api/leave/calendar?month=' + cur.y + '-' + pad(cur.m)).then(function (j) {
       if (seq !== calSeq) return;
       renderCal(j.entries || [], j.sat_off || [], j.holidays || []);
+      // 쉬는 날을 못 불러왔으면 빨간 날이 빠졌다고 알림(11-29 점검)
+      if (j.holidays_error) calEl.insertAdjacentHTML('afterbegin', '<div class="gw-note mb-2" role="alert">' + esc(j.holidays_error) + '</div>');
     }).catch(function (e) {
       if (seq !== calSeq) return;
       calEl.innerHTML = '<div class="gw-empty">' + esc(e.message) + '</div>';

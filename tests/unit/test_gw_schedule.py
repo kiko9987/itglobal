@@ -84,6 +84,7 @@ def _clean(monkeypatch):
     monkeypatch.setenv('GW_SCHEDULE_GUESTS', 'office@itg-aircon.com, yg@itg-aircon.com')
     monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))
     monkeypatch.setattr(sc, 'team_codes', lambda names: [])     # 인사카드는 아래 시험에서만
+    monkeypatch.setattr(sc, 'holidays_note', lambda s, e: '')   # 휴가 DB 를 읽지 않게(11-29)
     yield
     sc.clear_cache()
 

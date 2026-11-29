@@ -43,22 +43,34 @@
   // 누구 자료인지 템플릿이 적어 준 이메일로 나눔. 재시작 전 옛 템플릿처럼 이메일이 없으면 먼저 보여 주기는 쓰지 않음
   var ME = (document.querySelector('.gw-home[data-me]') || { getAttribute: function () { return ''; } }).getAttribute('data-me') || '';
   function cacheKey(url) { return 'gw.home.' + ME + url; }
-  function cacheGet(url) {
+  function cacheEntry(url) {
     if (!ME) return null;
     try {
       var v = JSON.parse(sessionStorage.getItem(cacheKey(url)) || 'null');
-      return v && Date.now() - v.t < HOME_CACHE_MS ? v.j : null;
+      return v && Date.now() - v.t < HOME_CACHE_MS ? v : null;
     } catch (e) { return null; }
   }
+  function cacheGet(url) { var v = cacheEntry(url); return v ? v.j : null; }
   function cacheSet(url, j) {
     if (!ME) return;
     try { sessionStorage.setItem(cacheKey(url), JSON.stringify({ t: Date.now(), j: j })); } catch (e) { /* 저장소가 차면 그냥 넘어감 */ }
   }
-  function apiCached(url, draw) {
-    var c = cacheGet(url);
+  // boxes = 새로 받기에 실패하면 '받아 둔 내용'이라고 한 줄 붙일 칸 id(11-29 점검 — 예전엔 옛 내용이 새것처럼 보였음)
+  function apiCached(url, draw, boxes) {
+    var ce = cacheEntry(url);
+    var c = ce ? ce.j : null;
     if (c) { try { draw(c); } catch (e) { /* 예전 모양 자료면 새 결과로 다시 그림 */ } }
     return api(url).then(function (j) { cacheSet(url, j); draw(j); return j; })
-      .catch(function (e) { if (!c) throw e; });
+      .catch(function (e) {
+        if (!c) throw e;
+        var at = new Date(ce.t);
+        var note = at.getHours() + ':' + (at.getMinutes() < 10 ? '0' : '') + at.getMinutes() +
+          '에 받아 둔 내용이에요. 새로 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.';
+        (boxes || []).forEach(function (id) {
+          var b = el(id);
+          if (b && b.innerHTML) b.insertAdjacentHTML('beforeend', '<div class="gw-note mt-2" role="status">' + esc(note) + '</div>');
+        });
+      });
   }
 
   function el(id) { return document.getElementById(id); }
@@ -401,7 +413,7 @@
       renderApprovals(j.approvals);
       renderOff(j.off);
     }
-  }).catch(function (e) {
+  }, ['homeApprovals', 'homeLeave', 'homeOff']).catch(function (e) {
     ['homeApprovals', 'homeLeave', 'homeOff'].forEach(function (id) { fail(id, e.message); });
   });
 
@@ -423,7 +435,7 @@
   }
 
   if (el('homeMail')) {
-    apiCached('/api/home/mail', function (j) { renderMail(j.mail); })
+    apiCached('/api/home/mail', function (j) { renderMail(j.mail); }, ['homeMail'])
       .catch(function () { renderMail(null); });
   }
 
@@ -463,6 +475,6 @@
     box.innerHTML = h;
   }
   if (el('homeSchedule')) {
-    apiCached('/api/home/schedule', renderSchedule).catch(function (e) { fail('homeSchedule', e.message); });
+    apiCached('/api/home/schedule', renderSchedule, ['homeSchedule']).catch(function (e) { fail('homeSchedule', e.message); });
   }
 })();

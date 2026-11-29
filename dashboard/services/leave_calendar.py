@@ -44,7 +44,8 @@ LEAVE_ICON, SAT_ICON, SAT_WORD = '🌴', '📅', '스케줄 휴무'
 DESC = '그룹웨어 휴가·스케줄 근무에서 자동으로 올리는 일정입니다. 고칠 때는 그룹웨어에서 바꿔 주세요.'
 
 _run_lock = threading.Lock()
-_alerted_on: Optional[date] = None
+_alerted_on: Optional[date] = None          # 읽기 실패 알림(하루 한 번)
+_write_alerted_on: Optional[date] = None    # 반영(쓰기) 실패 알림 — 읽기와 하루 한 번 몫을 따로(11-29 점검)
 
 
 def calendar_id() -> str:
@@ -215,7 +216,7 @@ _COUNT = {'넣기': 'added', '이어받기': 'adopted', '고치기': 'changed'}
 
 def sync(today: Optional[date] = None, svc=None, dry: bool = False) -> dict:
     """그룹웨어 기록대로 캘린더를 맞춘다. 반환 {added, adopted, changed, removed, errors} (dry 면 {plan})."""
-    global _alerted_on
+    global _alerted_on, _write_alerted_on
     cal = calendar_id()
     if not cal:
         return {'skipped': 'off'}
@@ -303,9 +304,9 @@ def sync(today: Optional[date] = None, svc=None, dry: bool = False) -> dict:
             logger.info(f"{_LOG} 넣음 {n['added']} · 이어받음 {n['adopted']} · 고침 {n['changed']} · 지움 {n['removed']}")
         if errors:
             msg = f'{_LOG} {len(errors)}건 반영 실패(10분 뒤 다시 시도): ' + ' / '.join(errors[:5])
-            if _alerted_on != today:              # 계속 실패해도 알림은 하루 한 번
-                _alerted_on = today
-                logger.error(msg)
+            if _write_alerted_on != today:        # 계속 실패해도 알림은 하루 한 번(읽기 실패 알림과 따로, 11-29 점검)
+                _write_alerted_on = today
+                logger.error(msg, extra={'force_alert': True})
             else:
                 logger.warning(msg)
         return dict(n, errors=errors)

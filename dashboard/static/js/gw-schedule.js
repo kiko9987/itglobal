@@ -121,6 +121,8 @@
     api('/api/schedule?start=' + iso(r.start) + '&end=' + iso(r.end) + (force ? '&force=1' : '')).then(function (j) {
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
       loadedAt = Date.now();
+      quietFails = 0;
+      refreshNote = '';
       if (quiet && !refreshOk()) return;   // 받는 사이 창을 열었으면 그리지 않음(다음 차례에)
       data = j;
       cal.classList.remove('is-loading');
@@ -134,7 +136,16 @@
       }
     }).catch(function (e) {
       if (my !== seq) return;
-      if (quiet) return;               // 저절로 새로 고침이 실패하면 보던 달력을 그대로 둔다(다음 차례에 다시)
+      if (quiet) {                     // 저절로 새로 고침이 실패하면 보던 달력을 그대로 둔다(다음 차례에 다시)
+        // 두 번 넘게 잇달아 실패하면 화면에 한 줄 — 띄워 두고 보는 화면이 옛 일정인 줄 모르지 않게(11-29 점검)
+        if (++quietFails >= 2 && data) {
+          var at = new Date(loadedAt);
+          refreshNote = '일정을 새로 불러오지 못했어요. 지금 보이는 건 ' + at.getHours() + ':' + (at.getMinutes() < 10 ? '0' : '') +
+            at.getMinutes() + '에 받은 일정이에요. 잠시 뒤 새로 고쳐 주세요.';
+          renderAlert();
+        }
+        return;
+      }
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
       data = null;
@@ -314,9 +325,13 @@
   function renderAlert() {
     if (!data) return;
     var msgs = [];
+    if (refreshNote) msgs.push(refreshNote);
     if (data.error) {
+      // 못 받은 달은 '받아 둔 일정'이 아니라 비어 있다고 따로(11-29 점검)
+      var miss = (data.missing || []).map(function (m) { return Number(m.slice(5, 7)) + '월'; }).join(', ');
       msgs.push(data.stale && data.fetched_at
-        ? '구글 캘린더를 지금 읽지 못해 ' + data.fetched_at.slice(11) + '에 받아 둔 일정을 보여 드려요.'
+        ? '구글 캘린더를 지금 읽지 못해 ' + data.fetched_at.slice(11) + '에 받아 둔 일정을 보여 드려요.' +
+          (miss ? ' ' + miss + ' 일정은 받지 못해 비어 있어요.' : '')
         : data.error);
     }
     (data.notes || []).forEach(function (n) { msgs.push(n); });
@@ -1073,6 +1088,8 @@
   //   달력 안을 키보드로 다니는 중이면 건너뛴다 — 보던 것·쓰던 것이 사라지지 않게.
   var REFRESH_MS = 5 * 60 * 1000;
   var loadedAt = 0;
+  var quietFails = 0;      // 저절로 새로 고침이 잇달아 실패한 수(11-29 점검)
+  var refreshNote = '';
   function refreshOk() {
     if (document.hidden || !drawer.hidden) return false;
     var a = document.activeElement;

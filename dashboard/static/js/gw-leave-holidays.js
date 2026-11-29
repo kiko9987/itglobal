@@ -137,7 +137,9 @@
     if (bk.temp) parts.push('임시공휴일 ' + bk.temp + '일');
     parts.push('회사 지정 ' + (bk.company || 0) + '일');
     sumEl.innerHTML = '<strong>쉬는 날 ' + j.total + '일</strong><span class="gw-hd-sep" aria-hidden="true">·</span>평일 ' +
-      j.weekdays + '일<span class="gw-hd-sep" aria-hidden="true">·</span>' + esc(parts.join(' · '));
+      j.weekdays + '일<span class="gw-hd-sep" aria-hidden="true">·</span>' + esc(parts.join(' · ')) +
+      // 공휴일·회사 쉬는 날을 못 불러왔으면 목록이 빠졌다고 알림(11-29 점검)
+      (j.problem ? '<span class="gw-hd-sep" aria-hidden="true">·</span><strong role="alert">' + esc(j.problem) + '</strong>' : '');
 
     // 다음 쉬는 날 — 올해 목록에서 오늘 뒤 첫 줄(법정 연휴는 id 가 없어 시작 날짜로 표시)
     var nx = null;
@@ -404,6 +406,8 @@
         var msg = mode === 'add' ? obj + ' 쉬는 날로 넣었어요.' :
           (mode === 'edit' ? obj + ' 고쳤어요.' : '쉬는 날에서 지웠어요.');
         if (j.count) msg += ' 걸린 휴가 ' + j.count + '건을 다시 셌고, DM ' + (j.dm_sent || 0) + '건을 보냈어요.';
+        // DM 을 못 받은 사람은 이름으로(11-29 점검) — 직접 알려 줄 수 있게
+        if (j.dm_failed && j.dm_failed.length) msg += ' DM 을 못 보낸 분: ' + j.dm_failed.join(', ') + '. 직접 알려 주세요.';
         if (mode !== 'delete' && f.start.value) year = Number(f.start.value.slice(0, 4));
         form.hidden = true;
         if (addBtn) addBtn.setAttribute('aria-expanded', 'false');
