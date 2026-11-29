@@ -1054,14 +1054,17 @@ def api_leave_calendar():
     except Exception as e:
         logger.warning(f'[GW휴가] 토요일 휴무 달력 실패: {e}')
         sat = []
+    hol_error = ''
     try:
         from dashboard.services import company_holidays as ch
         hol = ch.month_days(y, m)                   # 쉬는 날(11-25) — 달력에 빨간 날로
+        hol_error = ch.problem([y])                 # 못 불러왔으면 화면에 한 줄(11-29 점검)
     except Exception as e:
-        logger.warning(f'[GW휴가] 쉬는 날 달력 실패: {e}')
+        logger.error(f'[GW휴가] 쉬는 날 달력 실패: {e}', exc_info=True)
         hol = []
+        hol_error = '쉬는 날을 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.'
     return jsonify({'success': True, 'month': f'{y:04d}-{m:02d}', 'entries': leave_view.calendar(y, m), 'sat_off': sat,
-                    'holidays': hol})
+                    'holidays': hol, 'holidays_error': hol_error})
 
 
 # ── 홈 ────────────────────────────────────────────────────────────────

@@ -53,6 +53,13 @@ _CACHE_TTL = 60.0
 _lock = threading.Lock()
 _rows_cache: Dict[str, object] = {'at': 0.0, 'rows': None}
 _legal_cache: Dict[int, Dict[date, str]] = {}
+# 불러오기 실패 표시(11-29 점검) — 실패를 '쉬는 날 없음'과 구분해 휴가 일수 계산·화면이 알 수 있게
+_legal_failed: Dict[int, str] = {}          # 해 → 공휴일 라이브러리 실패 사유
+_rows_failed: Dict[str, str] = {'err': ''}  # 회사 쉬는 날 첫 읽기 실패(받아 둔 값도 없음)
+_ALERT_GAP = 3600.0                         # 같은 실패의 꼭 알림은 1시간에 한 번
+_alerted_at: Dict[str, float] = {}
+PROBLEM_MSG = '공휴일·회사 쉬는 날을 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.'
+UNAVAILABLE_MSG = '공휴일·회사 쉬는 날을 불러오지 못해 휴가 일수를 셀 수 없어요. 잠시 뒤 다시 해 주세요.'
 _local = threading.local()      # 미리 보기용 가정(이 요청 스레드에만) — {'add': [row], 'drop': {id}}
 
 
@@ -65,6 +72,19 @@ def _d(s) -> Optional[date]:
         return date.fromisoformat(str(s)[:10])
     except (TypeError, ValueError):
         return None
+
+
+def _alert_once(key: str, msg: str) -> None:
+    """꼭 알림(ERROR)은 1시간에 한 번 — 날마다 셀 때마다 불리는 곳이라 나머지는 경고로(11-29 점검)."""
+    now = time.time()
+    with _lock:
+        due = now - _alerted_at.get(key, 0.0) >= _ALERT_GAP
+        if due:
+            _alerted_at[key] = now
+    if due:
+        logger.error(msg, extra={'force_alert': True})
+    else:
+        logger.warning(msg)
 
 
 # ── 법정 공휴일 ──────────────────────────────────────────────────────────
@@ -81,11 +101,14 @@ def legal(year: int) -> Dict[date, str]:
             for old, new in LEGAL_RENAME.items():
                 n = n.replace(old, new)
             out[d] = n
-    except Exception as e:      # 라이브러리 문제 — 노동절만이라도(휴가 일수가 공휴일을 세게 되므로 기록)
-        logger.warning(f'[쉬는 날] 공휴일 라이브러리 실패 {year}: {e}')
+    except Exception as e:      # 라이브러리 문제 — 노동절만 보이되, 휴가 일수는 ensure_ok 가 막는다(11-29 점검)
+        _legal_failed[year] = f'{type(e).__name__}: {e}'
+        _alert_once(f'legal:{year}', f'[쉬는 날] 공휴일 라이브러리 실패 {year} — 공휴일이 빠져 휴가 일수가 더 세질 수 있어 '
+                                     f'휴가 신청·다시 세기를 막아 둠: {e}')
         return {date(year, *LABOR_DAY): '노동절'}
     out.setdefault(date(year, *LABOR_DAY), '노동절')
     _legal_cache[year] = out
+    _legal_failed.pop(year, None)
     return out
 
 
@@ -110,11 +133,36 @@ def rows(fresh: bool = False) -> List[dict]:
     try:
         got = _load_rows()
     except Exception as e:
-        logger.warning(f'[쉬는 날] 회사 쉬는 날 읽기 실패 — 마지막 값으로: {e}')
-        return list(cached or [])                             # type: ignore[arg-type]
+        if cached is not None:
+            logger.warning(f'[쉬는 날] 회사 쉬는 날 읽기 실패 — 마지막 값으로: {e}')
+            return list(cached)                               # type: ignore[arg-type]
+        # 받아 둔 값도 없음 — 빈 목록을 '쉬는 날 없음'으로 쓰면 휴가 일수가 더 세진다 → 실패로 표시(11-29 점검)
+        _rows_failed['err'] = f'{type(e).__name__}: {e}'
+        _alert_once('rows', f'[쉬는 날] 회사 쉬는 날 첫 읽기 실패 — 휴가 신청·다시 세기를 막아 둠: {e}')
+        return []
     with _lock:
         _rows_cache['rows'], _rows_cache['at'] = got, time.time()
+    _rows_failed['err'] = ''
     return list(got)
+
+
+def problem(years: Iterable[int] = ()) -> str:
+    """쉬는 날을 제대로 못 불러왔으면 화면에 보일 문구, 괜찮으면 ''(11-29 점검).
+    years 의 법정 공휴일을 불러 보고(실패면 표시), 회사 쉬는 날 첫 읽기 실패도 본다(한 번 더 읽어 되살아났으면 풀림)."""
+    bad = False
+    for y in set(years):
+        legal(y)
+        bad = bad or y in _legal_failed
+    if _rows_failed['err']:
+        rows(fresh=True)
+        bad = bad or bool(_rows_failed['err'])
+    return PROBLEM_MSG if bad else ''
+
+
+def ensure_ok(years: Iterable[int]) -> None:
+    """휴가 일수를 세어 저장하기 전 — 못 불러왔으면 ValueError(화면 문구). 틀린 일수로 연차를 떼지 않게(11-29 점검)."""
+    if problem(years):
+        raise ValueError(UNAVAILABLE_MSG)
 
 
 def invalidate() -> None:
@@ -228,7 +276,8 @@ def year_list(year: int) -> dict:
         if d not in lg and k in by_kind:        # 법정 공휴일과 겹친 날은 법정 쪽으로만 센다
             by_kind[k] += 1
     return {'year': year, 'entries': entries, 'total': len(all_days),
-            'weekdays': sum(1 for d in all_days if d.weekday() < 5), 'by_kind': by_kind}
+            'weekdays': sum(1 for d in all_days if d.weekday() < 5), 'by_kind': by_kind,
+            'problem': problem([year])}     # 못 불러왔으면 화면에 한 줄(11-29 점검)
 
 
 # ── 넣기·고치기·지우기 ───────────────────────────────────────────────────
@@ -340,8 +389,14 @@ def _plan(action: str, data: dict, hid: int = 0) -> Tuple[List[dict], List[dict]
     return [new_row], ([old] if old else []), new, old
 
 
+def _years_around(today: Optional[date]) -> List[int]:
+    t = today or date.today()
+    return list(range(t.year - 1, t.year + 3))       # _changed_days 와 같은 범위
+
+
 def preview(action: str, data: dict, hid: int = 0, today: Optional[date] = None) -> dict:
     add, drop, new, _old = _plan(action, data, hid)
+    ensure_ok(_years_around(today))          # 공휴일을 못 불러온 채 세면 걸린 휴가·일수가 틀림(11-29 점검)
     aff = _affected(add, drop, today)
     return {'affected': aff, 'count': len(aff), 'clean': new}
 
@@ -372,20 +427,21 @@ def _dm_text(a: dict, name: str, action: str) -> str:
     return '\n'.join(x for x in (head, line, tail) if x)
 
 
-def _notify(affected: List[dict], name: str, action: str) -> int:
-    """본인 DM — 실패는 기록만(쉬는 날·일수는 이미 바뀜). 보낸 수."""
+def _notify(affected: List[dict], name: str, action: str) -> Tuple[int, List[str]]:
+    """본인 DM — 실패는 기록만(쉬는 날·일수는 이미 바뀜). (보낸 수, 못 보낸 사람 이름) — 화면이 이름을 알려 주게(11-29 점검)."""
     if not affected:
-        return 0
+        return 0, []
     try:
         from dashboard.blueprints.slack_leave import _client
         c = _client()
     except Exception as e:
         logger.warning(f'[쉬는 날] 휴가 봇 준비 실패 — DM {len(affected)}건 못 보냄: {e}')
-        return 0
-    sent = 0
+        return 0, sorted({a['name'] for a in affected})
+    sent, failed = 0, []
     for a in affected:
         if not a['slack_id']:
             logger.warning(f"[쉬는 날] 슬랙 ID 없음 — {a['name']} 휴가 #{a['id']} DM 못 보냄")
+            failed.append(a['name'])
             continue
         try:
             ch = c.conversations_open(users=a['slack_id'])['channel']['id']
@@ -393,7 +449,8 @@ def _notify(affected: List[dict], name: str, action: str) -> int:
             sent += 1
         except Exception as e:
             logger.warning(f"[쉬는 날] DM 실패 {a['name']} #{a['id']}: {e}")
-    return sent
+            failed.append(a['name'])
+    return sent, sorted(set(failed))
 
 
 def save(action: str, data: dict, actor_email: str, actor_name: str, hid: int = 0,
@@ -402,6 +459,7 @@ def save(action: str, data: dict, actor_email: str, actor_name: str, hid: int = 
     (미리 본 뒤 그사이 휴가가 바뀌었으면 다시 보여 주게). 연차가 모자라 다시 뗄 수 없으면 아무것도 바꾸지 않는다."""
     from dashboard.services import leave as lv
     add, drop, new, old = _plan(action, data, hid)
+    ensure_ok(_years_around(today))          # 11-29 점검 — preview 와 같은 이유
     aff = _affected(add, drop, today)
     if expect is not None and int(expect) != len(aff):
         raise ValueError(f'그사이 걸린 휴가가 바뀌었어요({len(aff)}건). 다시 확인해 주세요.')
@@ -455,5 +513,5 @@ def save(action: str, data: dict, actor_email: str, actor_name: str, hid: int = 
         conn.commit()
     invalidate()
     logger.info(f'[쉬는 날] {action} #{hid} 「{label}」 by {actor_name} — 휴가 {len(aff)}건 다시 셈')
-    sent = _notify(aff, label, action) if notify else 0
-    return {'id': hid, 'affected': aff, 'count': len(aff), 'dm_sent': sent}
+    sent, failed = _notify(aff, label, action) if notify else (0, [])
+    return {'id': hid, 'affected': aff, 'count': len(aff), 'dm_sent': sent, 'dm_failed': failed}

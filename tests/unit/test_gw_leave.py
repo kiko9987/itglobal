@@ -162,3 +162,19 @@ def test_nav_leave_menu():
     nav = gw.build_nav('/leave/holidays', 'admin')
     assert [i['label'] for i in nav['items'] if i['active']] == ['쉬는 날']
     assert [i['label'] for i in gw.build_nav('/leave', 'field', field=True)['items']] == ['내 휴가']
+
+
+def test_calendar_says_when_holidays_failed(client, monkeypatch):
+    """11-29 점검 — 쉬는 날을 못 불러오면 빨간 날이 빠진 달력을 조용히 보이지 않고 한 줄 알린다."""
+    from dashboard.services import company_holidays as ch
+    _as(client, VIEWER, 'viewer')
+    monkeypatch.setattr(ch, 'problem', lambda years=(): '')
+    assert client.get('/api/leave/calendar?month=2026-11').get_json()['holidays_error'] == ''
+    monkeypatch.setattr(ch, 'problem', lambda years=(): ch.PROBLEM_MSG)
+    assert client.get('/api/leave/calendar?month=2026-11').get_json()['holidays_error'] == ch.PROBLEM_MSG
+
+    def boom(y, m):
+        raise RuntimeError('db')
+    monkeypatch.setattr(ch, 'month_days', boom)
+    j = client.get('/api/leave/calendar?month=2026-11').get_json()
+    assert j['success'] and j['holidays'] == [] and '쉬는 날을 불러오지 못했어요' in j['holidays_error']

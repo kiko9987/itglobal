@@ -238,6 +238,9 @@ def days_preview(name: str, ltype: str, start: Optional[date], end: Optional[dat
         d += timedelta(days=1)
     lines = [f'휴가 일수: {fmt_days(days)}']
     lines += [f"{', '.join(kdate(x, True) for x in ds)} — {note}" for note, ds in notes.items()]
+    from dashboard.services import company_holidays as ch
+    if ch.problem(range(start.year, end.year + 1)):      # 공휴일이 빠진 일수일 수 있음(11-29 점검)
+        lines.append(ch.UNAVAILABLE_MSG)
     return {'days': days, 'lines': lines}
 
 
@@ -988,6 +991,11 @@ def validate(name: str, ltype: str, sub: str, start: Optional[date], end: Option
             errs['end'] = '마지막 날이 시작일보다 빨라요.'
             return errs
     end = start if ltype in HALF_TYPES else end
+    # 공휴일·회사 쉬는 날을 못 불러왔으면 일수가 더 세져 연차가 더 빠진다 → 신청을 막고 알림(11-29 점검)
+    from dashboard.services import company_holidays as ch
+    if ch.problem(range(start.year, end.year + 1)):
+        errs['start'] = ch.UNAVAILABLE_MSG
+        return errs
     days = count_days(ltype, start, end, name)
     if days <= 0:
         errs['start'] = '쉬는 날(주말·공휴일)이라 쓸 휴가가 없어요.'

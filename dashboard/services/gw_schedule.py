@@ -77,7 +77,7 @@ def _service(subject: str = ''):
 
 # ── 담당자 ───────────────────────────────────────────────────────────
 def owner_names() -> Dict[str, str]:
-    """이니셜 → 이름 (공사 코드 접미사 표). 실패하면 빈 표 — 이니셜만 보인다."""
+    """이니셜 → 이름 (공사 코드 접미사 표). 실패하면 빈 표 — 이니셜만 보인다(그때 받은 일정은 오래 캐시하지 않음)."""
     try:
         from dashboard.services import staff_directory
         return {k.upper(): v for k, v in staff_directory.suffix_to_owner().items()}
@@ -228,12 +228,13 @@ def _fetch_month(svc, cal: str, month: str) -> List[dict]:
 
 
 def _alert(msg: str) -> None:
-    """오류 알림은 하루 한 번만(나머지는 경고 로그)."""
+    """오류 알림은 하루 한 번만(나머지는 경고 로그). 위임이 끊겨도 알림이 가게 꼭 알림(11-29 점검 — 문구에
+    'timeout'·'503' 이 섞이면 일시 잡음으로 묻혀 슬랙 알림이 0이었음)."""
     global _alerted_on
     today = date.today()
     if _alerted_on != today:
         _alerted_on = today
-        logger.error(f'[일정] {msg}')
+        logger.error(f'[일정] {msg}', extra={'force_alert': True})
     else:
         logger.warning(f'[일정] {msg}')
 
@@ -254,30 +255,38 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
         return {'events': [], 'fetched_at': None, 'stale': False, 'error': '', 'off': True}
     now = now or time.time()
     months = _months(start, end)
-    need = [m for m in months
-            if not (m in _cache and now - _cache[m]['at'] < (FORCE_MIN_SEC if force else CACHE_SEC))]
+
+    def fresh(m: str) -> bool:
+        c = _cache.get(m)
+        if not c:
+            return False
+        # 담당자 표를 못 읽고 받은 달(partial)은 30초만 — 이니셜만 보이는 것이 5분 묵지 않게(11-29 점검)
+        return now - c['at'] < (FORCE_MIN_SEC if (force or c.get('partial')) else CACHE_SEC)
+
+    need = [m for m in months if not fresh(m)]
     error = ''
     if need:
         with _lock:     # 동시에 여러 명이 열어도 구글은 한 번만
-            need = [m for m in need
-                    if not (m in _cache and now - _cache[m]['at'] < (FORCE_MIN_SEC if force else CACHE_SEC))]
+            need = [m for m in need if not fresh(m)]
             if need:
                 names = owner_names()
+                names_ok = bool(names)          # 빈 표 = 못 읽음(직원이 있으니 실제로 빌 일은 없음)
                 codes = set(names) | {'YG'}
                 try:
                     svc = svc or _service()
                     for m in need:
                         raw = _fetch_month(svc, cal, m)
                         evs = [x for x in (normalize(e, codes, names) for e in raw) if x]
-                        _cache[m] = {'at': now, 'events': evs}
+                        _cache[m] = {'at': now, 'events': evs, 'partial': not names_ok}
                 except Exception as e:
                     _alert(f'구글 캘린더 읽기 실패({cal}): {type(e).__name__}: {str(e)[:200]}')
                     error = '구글 캘린더를 지금 읽지 못했어요.'
-    seen, events, oldest = set(), [], None
+    seen, events, oldest, missing = set(), [], None, []
     a, b = start.isoformat(), end.isoformat()
     for m in months:
         c = _cache.get(m)
         if not c or now - c['at'] > STALE_KEEP_SEC:      # 받아 둔 것이 없거나 하루 넘게 묵음 → 그 달은 비움
+            missing.append(m)                            # '받아 둔 일정'으로 보이지 않게 따로 알림(11-29 점검)
             continue
         oldest = c['at'] if oldest is None else min(oldest, c['at'])
         for ev in c['events']:
@@ -287,10 +296,12 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
             events.append(ev)
     if error and not events and oldest is None:
         error = '구글 캘린더를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.'
+    elif error and missing:
+        error += ' ' + ', '.join(f'{int(m[5:])}월' for m in missing) + ' 일정은 받지 못해 비어 있어요.'
     events.sort(key=lambda x: (x['start'], -(_d(x['end']) - _d(x['start'])).days, not x['all_day'], x['time'], x['title']))
     fetched = datetime.fromtimestamp(oldest).strftime('%Y-%m-%d %H:%M') if oldest else None
     return {'events': events, 'fetched_at': fetched, 'stale': bool(error) and oldest is not None, 'error': error,
-            'off': False}
+            'off': False, 'missing': missing if error else []}
 
 
 def clear_cache() -> None:
@@ -341,6 +352,16 @@ def holidays(start: date, end: date) -> List[dict]:
     return out
 
 
+def holidays_note(start: date, end: date) -> str:
+    """공휴일·회사 쉬는 날을 못 불러왔으면 화면에 보일 한 줄(빨간 날이 빠졌을 수 있음, 11-29 점검)."""
+    try:
+        from dashboard.services import company_holidays as ch
+        return ch.problem(range(start.year, end.year + 1))
+    except Exception as e:
+        logger.error(f'[일정] 쉬는 날 상태 확인 실패: {type(e).__name__}: {e}')
+        return '쉬는 날을 불러오지 못했어요.'
+
+
 def sat_off(start: date, end: date) -> List[dict]:
     """확정된 달의 토요 휴무만(구글 캘린더에 올라가는 것과 같게)."""
     from dashboard.services import sat_off as so
@@ -371,6 +392,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     g = google_events(start, end, force=force)
     leave, e1 = _safe(leave_items, '휴가', start, end)
     hol, e2 = _safe(holidays, '쉬는 날', start, end)
+    e2 = e2 or holidays_note(start, end)
     sat, e3 = _safe(sat_off, '토요 휴무', start, end)
     names = owner_names()
     me = my_initial(my_name, names)
@@ -388,6 +410,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'owners': owners, 'me': me, 'admin': bool(admin),
         'staff': [{'code': c, 'name': n} for c, n in sorted(names.items(), key=lambda kv: kv[1])],
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
+        'missing': g.get('missing', []),
         'notes': [x for x in (e1, e2, e3) if x],
         'create': create_info(),
     }
@@ -422,8 +445,11 @@ def today_view(my_name: str = '', today: Optional[date] = None) -> dict:
     todays = [e for e in g['events'] if e['start'] <= t <= e['end']]
     todays.sort(key=lambda e: (e['owner'] != me or not me, not e['all_day'], e['time'], e['owner'] or 'ZZ', e['title']))
     todays = [public_event(e, (), me, False) for e in todays]
+    stale, error = g['stale'], g['error']
+    if today.strftime('%Y-%m') in g.get('missing', []):     # 오늘이 든 달을 못 받았으면 '오늘 0건'이 아니라 못 읽음(11-29 점검)
+        stale, error = False, '구글 캘린더를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.'
     return {'today': todays, 'tomorrow': sum(1 for e in g['events'] if e['start'] <= n <= e['end']),
-            'me': me, 'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'],
+            'me': me, 'fetched_at': g['fetched_at'], 'stale': stale, 'error': error,
             'off': g.get('off', False)}
 
 
@@ -575,8 +601,8 @@ def _audit(actor: str, action: str, before: Optional[dict], after: Optional[dict
             user_email=actor or 'unknown', action=action,
             details=f"[일정] {ev.get('title', '')} ({ev.get('start', '')}~{ev.get('end', '')})"[:500],
             field_name='gw_schedule', old_value=_brief(before), new_value=_brief(after), ip_address=ip or None)
-    except Exception as e:
-        logger.warning(f'[일정] 감사 기록 저장 실패({action}): {e}')
+    except Exception as e:      # 누가 바꿨는지 기록이 빠짐 — 경고가 아니라 오류로(11-29 점검)
+        logger.error(f'[일정] 감사 기록 저장 실패({action}): {type(e).__name__}: {e}', exc_info=True)
 
 
 def _need_on():
