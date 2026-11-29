@@ -761,6 +761,8 @@
     openedKey = '';
   }
   drawer.addEventListener('click', function (e) {
+    var fw = e.target.closest('[data-fwl]');
+    if (fw) { setFormWl(fw.getAttribute('data-fwl')); return; }
     var po = e.target.closest('.gw-sc-popt');
     if (po) { pickProj(projHits[+po.getAttribute('data-pi')]); return; }
     if (e.target.closest('[data-proj-clear]')) { clearProj(); return; }
@@ -1020,6 +1022,7 @@
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '' };
+    form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
       projField() +
       '<div class="gw-sc-f"><label class="form-label" for="scfTitle">현장·할 일</label>' +
@@ -1027,6 +1030,7 @@
       '<div class="gw-sc-f"><label class="form-label" for="scfOwner">담당</label>' +
         '<select class="form-select" id="scfOwner" name="owner" aria-describedby="scfPreview">' + staffOptions(owner) + '</select>' +
         '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>' +
+      formWl(ev ? titleWl(ev.title) : '') +
       '<div class="gw-sc-f-row">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
@@ -1054,6 +1058,42 @@
     if (ev) loadFormProject(ev);
     var t = mode === 'edit' ? $('scfTitle') : $('scfProj');
     if (t) t.focus({ preventScroll: true });
+  }
+
+  // ── 작업량(11-30 부장님 '수동 일정 만들기에도 공수') — 일정 창 버튼과 같은 값, 고른 때만 서버로 ──────────
+  var WLP = /\((\s*(?:오전|오후)\s*)?(?:0?\.\d{1,2}\s*일?|\d(?:\.\d)?\s*일)\s*\)/;   // 서버 auto_calendar._WL_PAREN 과 같게
+  var WLB = /(^|[^\d.~(])(0\.\d{1,2}(?:\s*일)?)(?![\d.~])/;
+  function titleWl(t) {
+    var m = WLP.exec(t || ''), s = m ? m[0] : ((WLB.exec(t || '') || [])[2] || '');
+    if (!s) return '';
+    if (/(^|[^.\d])1\s*일/.test(s)) return 'day';
+    var n = (/\.(\d)(?!\d)/.exec(s) || [])[1];
+    return n && n !== '0' && !/[1-9]\./.test(s) ? '0.' + n : '';
+  }
+  function withWl(t, v) {                    // 미리 보기용 — 서버 with_workload 와 같은 규칙(작업량 자리만, 오전·오후와 '0.5일'의 '일'은 남김)
+    var num = v === 'day' ? '1일' : v;
+    var il = function (s) { return v && v !== 'day' && s.indexOf('일') >= 0 && s.indexOf('.') >= 0 ? '일' : ''; };
+    var tidy = function (s) { return s.replace(/\s+/g, ' ').trim(); };
+    var m = WLP.exec(t);
+    if (m) return tidy(t.slice(0, m.index) + (v ? '(' + (m[1] || '').trim() + num + il(m[0]) + ')' : '') + t.slice(m.index + m[0].length));
+    m = WLB.exec(t);
+    if (m) return tidy(t.slice(0, m.index + m[1].length) + (v ? num + il(m[2]) : '') + t.slice(m.index + m[0].length));
+    return v ? tidy(t + ' (' + num + ')') : t;
+  }
+  function formWl(cur) {
+    return '<div class="gw-sc-f"><span class="form-label d-block" id="scfWlLabel">작업량 <span class="gw-sc-opt">선택</span></span>' +
+      '<div class="gw-sc-fwl"><div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scfWlLabel">' + WL.map(function (w) {
+        return '<button type="button" class="gw-seg-btn" data-fwl="' + w[0] + '" aria-pressed="' + (cur === w[0]) + '">' + w[1] + '</button>';
+      }).join('') + '</div>' + wlOther(cur).replace('data-wl-other', 'data-fwl-other') + '</div>' +
+      '<p class="gw-sc-f-help">제목 끝에 (0.5)처럼 붙어요. 하루는 (1일)이에요.</p></div>';
+  }
+  function setFormWl(v) {
+    if (!form) return;
+    form.wl = v; form.wlTouched = true;
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-fwl]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-fwl') === v)); });
+    var o = drawer.querySelector('[data-fwl-other]');
+    if (o) { o.value = WL_OTHER.indexOf(v) >= 0 ? v : ''; o.classList.toggle('on', !!o.value); }
+    syncPreview();
   }
 
   // ── 공사 칸(11-30 부장님 '일정 만들 때 프로젝트 연결 — 서브 일정 관리') ──────────────
@@ -1173,7 +1213,7 @@
   function syncPreview() {
     var p = $('scfPreview');
     if (!p) return;
-    var t = previewTitle($('scfOwner').value, $('scfTitle').value);
+    var t = previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
     p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' : '고른 사람 이니셜이 제목 앞에 붙어요.';
   }
   function cancelForm() {
@@ -1220,6 +1260,7 @@
   drawer.addEventListener('change', function (e) {
     var t = e.target;
     if (t.id === 'scfOwner') syncPreview();
+    if (t.hasAttribute('data-fwl-other') && t.value) setFormWl(t.value);
     if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
     if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 끝도 따라감
   });
@@ -1248,6 +1289,7 @@
     err.textContent = '';
     var edit = form.mode === 'edit';
     if (edit) body.expect = form.ev.updated || '';
+    if (form.wlTouched) body.workload = form.wl;
     var pc = form.proj ? form.proj.code : '';
     if (!edit ? !!pc : (!form.auto && pc !== form.projOrig)) body.project = pc;
     btn.disabled = true;

@@ -89,6 +89,14 @@ def _write(action: str, event_id: str = ''):
     body = request.get_json(silent=True) or {}
     who = dict(actor=_me(), my_emails=_my_emails(), me=sc.my_initial(_my_name()), admin=_is_admin(),
                ip=request.remote_addr or '')
+    # 작업량(11-30 부장님 '수동 일정 만들기에도 공수') — 고른 때만 온다. 제목의 작업량 자리만 바꾸거나 끝에 붙임(자동 일정과 같은 규칙)
+    wl = None
+    if action in ('create', 'edit') and 'workload' in body:
+        from dashboard.services import auto_calendar as ac
+        wl = ac.wl_norm(body.get('workload'))
+        if wl is None:
+            return jsonify({'success': False, 'message': '작업량을 다시 골라 주세요.'}), 400
+        body['title'] = ac.with_workload(str(body.get('title') or ''), wl)
     # 공사 칸(11-30) — 만들기는 고른 공사, 고치기는 바꿨을 때만 'project' 가 온다('' = 빼기). 일정 저장 전에 코드를 확인
     proj = None
     if action in ('create', 'edit') and 'project' in body:
@@ -122,6 +130,15 @@ def _write(action: str, event_id: str = ''):
         except Exception as e:
             logger.error(f'[일정] 공사 연결 실패 {proj}: {type(e).__name__}: {e}', exc_info=True)
             out['link_error'] = '일정은 저장했는데 공사와 잇지 못했어요. 일정을 고쳐 공사를 다시 골라 주세요.'
+    if wl is not None and ev and ev.get('id'):
+        # 공사와 이어진 일정이면 연결 표의 작업량도 같게(일정 창 작업량 버튼이 이 값을 보여 줌)
+        try:
+            from dashboard.services import auto_calendar as ac
+            ln = ac.link_by_event(ev['id'])
+            if ln and ln['state'] == 'live':
+                ac._update_link(ev['id'], workload=wl)
+        except Exception as e:
+            logger.warning(f'[일정] 작업량 연결 표 반영 실패: {type(e).__name__}: {e}')
     return jsonify(out)
 
 
