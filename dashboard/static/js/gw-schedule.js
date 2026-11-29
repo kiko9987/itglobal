@@ -479,21 +479,19 @@
   }
   // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 넘치는 건 '+N개'(아래 20px 줄). 3줄 아래로는 안 줄임
   var LANE_MAX = 24, WEEK_FIXED = 48;      // 날짜 줄 28 + '+N개' 줄 20(CSS 와 같게 — CSS 가 22 이던 때 6주 달이 넘쳐 스크롤됐음)
-  // 막대 높이는 어느 달이든 같게 = 이 창에서 5주인 달의 막대(11-30 부장님 '6주인 달은 구글처럼').
-  //   5주인 달: 24px 로 들어가는 만큼 줄을 정하고 남는 높이를 막대에 나눠 칸을 꽉 채움(28px 까지, QHD 12월 '+1개' 아래 빈자리).
-  //   6주인 달: 막대는 그대로, 하루에 보이는 줄만 줄고 나머지는 '+N개'(예전엔 막대를 20px 로 얇게 해서 줄 수를 지켰음)
-  function laneHeight() {
-    var room = weekHeight(5) - WEEK_FIXED;
-    var n = Math.max(3, Math.min(10, Math.floor(room / LANE_MAX)));
-    return Math.max(LANE_MAX, Math.min(28, Math.floor(room / n)));
-  }
+  // 줄 수 = 막대 24px 로 몇 줄 들어가나 — 어느 달이든 같은 기준(11-30 부장님 '6주인 달은 구글처럼' — 예전엔 6주인 달 막대를
+  //   20px 로 얇게 해서 줄 수를 지켰음). 6주인 달은 하루에 보이는 줄이 줄고 나머지는 '+N개'.
+  //   막대 높이 = 줄 수를 정한 뒤 남는 높이를 나눈 값 — 어느 달이든 '+N개' 아래가 비지 않게(11-30 부장님)
   function lanesFor(weeks) {
     if (isPhone()) return 3;
-    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - WEEK_FIXED) / laneHeight())));
+    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - WEEK_FIXED) / LANE_MAX)));
+  }
+  function laneHeight(weeks) {
+    return Math.max(LANE_MAX, Math.min(34, Math.floor((weekHeight(weeks) - WEEK_FIXED) / lanesFor(weeks))));
   }
   function monthStyle(weeks) {
     if (isPhone()) return '--sc-lanes:3';
-    return '--sc-lanes:' + lanesFor(weeks) + ';--sc-lh:' + laneHeight() + 'px;--sc-week-h:' + weekHeight(weeks) + 'px';
+    return '--sc-lanes:' + lanesFor(weeks) + ';--sc-lh:' + laneHeight(weeks) + 'px;--sc-week-h:' + weekHeight(weeks) + 'px';
   }
 
   function renderMonth() {
