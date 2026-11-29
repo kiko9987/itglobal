@@ -56,6 +56,9 @@
 .gw-sc-bar .gw-sc-h1 { margin: 0 10px 0 0; }
 .gw-sc-br { display: none; }
 .gw-sc-bar > .gw-sc-create { margin-left: 4px; }
+@media (min-width: 768px) and (max-width: 1279.98px) {   /* 1024 에서 [일정 만들기]가 4px 모자라 다음 줄로 밀렸음 */
+  .gw-page.gw-sc .gw-sc-find .form-control { width: 180px; }
+}
 .gw-sc-arrows { display: flex; gap: 2px; }
 .gw-sc-icon {
   width: 32px;
