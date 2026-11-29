@@ -25,6 +25,15 @@ logger = get_logger(__name__)
 
 STATUS_ACTIVE, STATUS_LEAVE, STATUS_RESIGNED = '재직', '휴직', '퇴사'
 STATUSES = (STATUS_ACTIVE, STATUS_LEAVE, STATUS_RESIGNED)
+
+# 부서를 둘 겸하면 인사카드 부서 칸에 '·'로 잇는다(11-29 부장님) — JW·YG 는 'CEO · 기술영업'(영업도 하는 대표, 관리자 권한 그대로).
+#   공지 대상(영업 공지)·일정 담당자 목록은 이어 적은 부서 모두로 친다(dept_roles).
+#   휴가(근무 형태)는 첫 부서로만(leave.work_pattern), 토요일 스케줄 근무는 부서가 정확히 '기술영업'인 사람만(sat_off) —
+#   '휴가에는 넣지 않아도 돼'.
+def dept_roles(dept: str) -> tuple:
+    """'CEO · 기술영업' → ('CEO', '기술영업'). 하나면 (부서,)."""
+    parts = tuple(x.strip() for x in (dept or '').split('·') if x.strip())
+    return parts or ('',)
 ACCESS_STAFF, ACCESS_FIELD = 'staff', 'field'   # field = 현장·미화(로그인 번호·슬랙 링크 로그인, 제한 권한 — 구글 로그인 아님)
 
 # 화면·수정에 쓰는 칸(주민번호 제외). (키, 이름)

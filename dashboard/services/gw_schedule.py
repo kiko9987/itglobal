@@ -88,8 +88,8 @@ def owner_names() -> Dict[str, str]:
 
 # 담당자 목록에 늘 나오는 부서 — 그 달 일정이 없어도(11-29 부장님 "기술영업은 퇴사자 빼고 다").
 #   인사카드(퇴사 아님) × 이니셜 표를 화면을 열 때마다 새로 맞춘다 → 새로 입사해 로그인하면(이니셜이 생기면) 저절로 들어옴.
-#   CEO(JW·YG)도 영업을 같이 해서 넣는다(11-29 부장님). 인사카드 부서 칸 그대로 — 부서가 비어 있는 대표는 빠짐.
-TEAM_DEPARTMENTS = ('기술영업', 'CEO')
+#   부서를 겸하면('CEO · 기술영업', JW·YG) 겸한 부서로도 친다(11-29 부장님, hr.dept_roles).
+TEAM_DEPARTMENTS = ('기술영업',)
 
 
 def team_codes(names: Dict[str, str]) -> List[str]:
@@ -97,6 +97,7 @@ def team_codes(names: Dict[str, str]) -> List[str]:
     try:
         from dashboard.services import hr
         people = hr.list_people()                       # 퇴사자 빠짐
+        roles = hr.dept_roles
     except Exception as e:
         logger.warning(f'[일정] 인사카드 읽기 실패 — 담당자 목록은 일정 있는 사람만: {e}')
         return []
@@ -106,7 +107,7 @@ def team_codes(names: Dict[str, str]) -> List[str]:
     out = []
     for p in people:
         code = by_name.get((p.get('name') or '').strip())
-        if code and (p.get('department') or '').strip() in TEAM_DEPARTMENTS and code not in out:
+        if code and set(roles(p.get('department') or '')) & set(TEAM_DEPARTMENTS) and code not in out:
             out.append(code)
     return out
 

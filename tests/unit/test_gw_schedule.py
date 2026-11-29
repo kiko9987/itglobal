@@ -408,7 +408,8 @@ def test_team_codes_sales_only(monkeypatch):
     _people(monkeypatch, [
         {'name': '박정우', 'department': '기술영업'},
         {'name': '빈승정', 'department': '기술영업'},
-        {'name': '박용구', 'department': 'CEO'},            # 대표도 영업을 같이 함
+        {'name': '박용구', 'department': 'CEO · 기술영업'},  # 대표도 영업을 같이 함
+        {'name': '박정우', 'department': 'CEO'},            # 겸하지 않으면 빠짐(아래 첫 줄과 이름이 같아 한 번만)
         {'name': '박민우', 'department': '경영지원'},       # 다른 부서
         {'name': '새직원', 'department': '기술영업'},       # 아직 이니셜 없음(로그인 전)
     ])

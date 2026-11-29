@@ -135,7 +135,8 @@ def viewer(person: Optional[dict], email: str = '', admin: bool = False, field: 
 
 
 def _dept_match(dept: str, depts: List[str]) -> bool:
-    return any(d and (d == dept or d in dept) for d in depts)
+    from dashboard.services.hr import dept_roles      # CEO 는 영업 공지도(11-29)
+    return any(d and (d == x or d in x) for d in depts for x in dept_roles(dept) if x)
 
 
 def can_see(row: dict, cat: Optional[dict], v: dict) -> bool:

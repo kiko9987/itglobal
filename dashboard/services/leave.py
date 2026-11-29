@@ -151,7 +151,8 @@ def _department(name: str) -> str:
 
 
 def work_pattern(name: str) -> str:
-    dept = _department(name)
+    # 부서를 겸하면('CEO · 기술영업') 첫 부서로만 — 겸한 영업 때문에 토요일 근무표를 따르지 않게(11-29 부장님)
+    dept = (_department(name) or '').split('·')[0]
     if '시공' in dept:
         return WORK_SAT
     if '영업' in dept:

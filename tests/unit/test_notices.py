@@ -175,3 +175,23 @@ def test_body_kept_as_written(env):
                   AUTHOR, True)['id']
     n = ns.get(nid, V(env['사무가']))
     assert n['title'] == '제목' and n['body'] == '첫 줄\n둘째 줄'
+
+
+def test_ceo_counts_as_sales():
+    """'CEO · 기술영업'(JW·YG)은 영업 공지 대상(11-29). 시공 공지·CEO 만은 그대로."""
+    from dashboard.services import notices as nt
+    assert nt._dept_match('CEO · 기술영업', ['기술영업']) and nt._dept_match('CEO · 기술영업', ['CEO'])
+    assert not nt._dept_match('CEO · 기술영업', ['기술시공'])
+    assert not nt._dept_match('CEO', ['기술영업'])
+    assert nt._dept_match('기술영업', ['기술영업']) and not nt._dept_match('경영지원', ['기술영업'])
+
+
+def test_sat_off_members_stay_sales_dept_only():
+    """휴가·토요일 스케줄 근무는 CEO 를 넣지 않는다(11-29 부장님 '휴가에는 넣지 않아도 돼')."""
+    from dashboard.services import sat_off, leave
+    assert sat_off.MEMBER_DEPT == '기술영업'                    # 'CEO · 기술영업'은 정확히 같지 않아 빠짐
+    from unittest.mock import patch
+    with patch.object(leave, '_department', lambda name: 'CEO · 기술영업'):
+        assert leave.work_pattern('x') == leave.WORK_WEEKDAY     # 첫 부서(CEO) 기준 — 월~금
+    with patch.object(leave, '_department', lambda name: '기술영업'):
+        assert leave.work_pattern('x') == leave.WORK_SAT_SCHEDULE
