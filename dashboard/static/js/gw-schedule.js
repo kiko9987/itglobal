@@ -40,6 +40,8 @@
     cur: url.searchParams.get('date') ? parse(url.searchParams.get('date')) : new Date(),
     layers: Object.assign({ field: true, leave: true, sat: true, off: true }, pref.layers || {}),   // off = 외주 휴무·개인일정(11-30)
     hidden: pref.hidden || [],          // 숨긴 담당자 — 새 담당자는 기본으로 보이게 '숨긴 것'을 기억
+    hiddenCrew: pref.hiddenCrew || [],  // 숨긴 시공팀(11-30) — '아이티'·팀장 이름·''(모름)
+    who: pref.who === 'crew' ? 'crew' : 'owner',   // 왼쪽 탭 — 담당자 | 시공팀
     onlyMe: !!pref.onlyMe,              // [내 일정만] — 달을 넘겨도 계속(숨긴 목록과 따로)
     q: ''
   };
@@ -55,7 +57,7 @@
   }
   function savePref() {
     try {
-      localStorage.setItem(PREF_KEY, JSON.stringify({ view: state.view, layers: state.layers, hidden: state.hidden, onlyMe: state.onlyMe }));
+      localStorage.setItem(PREF_KEY, JSON.stringify({ view: state.view, layers: state.layers, hidden: state.hidden, hiddenCrew: state.hiddenCrew, who: state.who, onlyMe: state.onlyMe }));
     } catch (e) { /* 저장 못 해도 화면은 그대로 */ }
   }
 
@@ -176,6 +178,10 @@
       if (!state.layers[offKind(e.title) ? 'off' : 'field']) return false;   // 외주 휴무·개인일정은 따로 켜고 끔
       if (state.onlyMe && data.me) { if (e.owner !== data.me) return false; }
       else if (state.hidden.indexOf(e.owner || '-') >= 0) return false;
+      if (state.hiddenCrew.length) {      // 시공팀 — 두 팀이 함께 간 일정은 한 팀이라도 켜져 있으면 보임
+        var cs = e.crew && e.crew.length ? e.crew : [''];
+        if (cs.every(function (c) { return state.hiddenCrew.indexOf(c) >= 0; })) return false;
+      }
       if (q && norm(e.title + ' ' + e.owner + ' ' + (e.owner_name || '')).indexOf(q) < 0) return false;
       return true;
     });
@@ -420,10 +426,11 @@
           '<span class="gw-sc-n">' + (o.count || '') + '</span></label>';     // 그 기간 일정이 없는 기술영업은 숫자 없이
       }).join('');
     }
+    renderCrews();
     var onlyMe = state.onlyMe && !!data.me;
     $('scOwnersMe').hidden = !data.me || onlyMe;
     $('scOwnersAll').hidden = !state.hidden.length && !onlyMe;
-    var off = (onlyMe ? 1 : state.hidden.length) + ['field', 'leave', 'sat', 'off'].filter(function (k) { return !state.layers[k]; }).length;
+    var off = (onlyMe ? 1 : state.hidden.length) + state.hiddenCrew.length + ['field', 'leave', 'sat', 'off'].filter(function (k) { return !state.layers[k]; }).length;
     var badge = $('scFilterN');
     badge.hidden = !off;
     badge.innerHTML = off ? ' ' + off + '<span class="visually-hidden">개 걸려 있음</span>' : '';
@@ -553,8 +560,61 @@
     cal.innerHTML = h;
   }
 
+  // 시공팀(11-30 부장님) — 아이티(우리 팀)·협력 팀장별 건수, 체크 풀면 그 팀 일정 숨김. 서버 재시작 전(crews 없음)엔 칸을 숨김
+  function renderCrews() {
+    var box = $('scCrews');
+    renderWho();
+    if (!box) return;
+    var crews = data && data.crews;
+    if (!crews || !crews.length) { box.innerHTML = ''; return; }
+    box.innerHTML = crews.map(function (c) {
+      var on = state.hiddenCrew.indexOf(c.name) < 0;
+      return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
+        '<span class="gw-sc-oname">' + esc(c.name ? (c.name === '아이티' ? '아이티 (우리 시공팀)' : c.name) : '시공팀 모름') + '</span>' +
+        '<span class="gw-sc-n">' + c.count + '</span></label>';
+    }).join('');
+    var all = $('scCrewsAll');
+    if (all) all.hidden = !state.hiddenCrew.length;
+  }
+
+  // 담당자 | 시공팀 탭 — 시공팀 자료가 없으면(재시작 전) 탭 없이 담당자만. 다른 탭에 거르기가 걸려 있으면 점으로 알림
+  function renderWho() {
+    var tabs = $('scWhoTabs'), wrap = $('scWho');
+    if (!tabs || !wrap) return;
+    var has = !!(data && data.crews && data.crews.length);
+    var who = has ? state.who : 'owner';
+    tabs.hidden = !has;
+    wrap.classList.toggle('tabs-on', has);
+    var marks = { owner: !!(state.hidden.length || state.onlyMe), crew: !!state.hiddenCrew.length };
+    Array.prototype.forEach.call(tabs.querySelectorAll('[data-who]'), function (b) {
+      var k = b.getAttribute('data-who'), on = k === who;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      b.classList.toggle('has-filter', marks[k]);
+      var p = $(b.getAttribute('aria-controls'));
+      if (p) p.hidden = !on;
+    });
+  }
+  function setWho(k, focus) {
+    state.who = k;
+    savePref();
+    renderWho();
+    if (focus) { var b = document.querySelector('#scWhoTabs [data-who="' + k + '"]'); if (b) b.focus(); }
+  }
+  if ($('scWhoTabs')) {
+    $('scWhoTabs').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-who]');
+      if (b) setWho(b.getAttribute('data-who'), false);
+    });
+    $('scWhoTabs').addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      setWho(e.key === 'Home' ? 'owner' : e.key === 'End' ? 'crew' : (state.who === 'owner' ? 'crew' : 'owner'), true);
+    });
+  }
+
   function filtered() {
-    return !!(state.q || state.hidden.length || state.onlyMe || !state.layers.field || !state.layers.leave || !state.layers.sat || !state.layers.off);
+    return !!(state.q || state.hidden.length || state.hiddenCrew.length || state.onlyMe || !state.layers.field || !state.layers.leave || !state.layers.sat || !state.layers.off);
   }
   function emptyNote(list) {
     if (!data || list.length || !filtered()) return '';
@@ -1095,11 +1155,16 @@
       var code = t.getAttribute('data-owner');
       state.hidden = state.hidden.filter(function (x) { return x !== code; });
       if (!t.checked) state.hidden.push(code);
+    } else if (t.hasAttribute('data-crew')) {
+      var crew = t.getAttribute('data-crew');
+      state.hiddenCrew = state.hiddenCrew.filter(function (x) { return x !== crew; });
+      if (!t.checked) state.hiddenCrew.push(crew);
     } else return;
     savePref();
     renderAll();
   });
   $('scOwnersAll').addEventListener('click', function () { state.hidden = []; state.onlyMe = false; savePref(); renderAll(); });
+  if ($('scCrewsAll')) $('scCrewsAll').addEventListener('click', function () { state.hiddenCrew = []; savePref(); renderAll(); });
   $('scOwnersMe').addEventListener('click', function () {
     if (!data) return;
     state.onlyMe = true;
@@ -1109,6 +1174,7 @@
   });
   function resetFilters() {
     state.hidden = [];
+    state.hiddenCrew = [];
     state.onlyMe = false;
     state.layers = { field: true, leave: true, sat: true, off: true };
     state.q = '';

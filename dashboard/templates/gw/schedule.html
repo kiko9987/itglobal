@@ -63,15 +63,30 @@
         <p class="gw-sc-legend"><span class="gw-sc-sw mine" aria-hidden="true"></span>주황은 내가 맡은 일정이에요.</p>
         <p class="gw-sc-legend"><span class="gw-sc-sw off-part" aria-hidden="true"></span>점선은 외주 개인일정이에요.</p>
       </fieldset>
-      <fieldset class="gw-sc-group" id="scOwnerBox">
+      <div class="gw-sc-who" id="scWho">
+      <!-- 담당자·시공팀 탭(11-30 부장님) — 1920×1080에서 왼쪽 칸이 이미 꽉 차서 같은 자리에서 바꿔 봄 -->
+      <div class="gw-seg gw-sc-who-tabs" role="tablist" aria-label="담당자·시공팀으로 거르기" id="scWhoTabs" hidden>
+        <button type="button" class="gw-seg-btn" role="tab" id="scTabOwner" aria-controls="scOwnerBox" aria-selected="true" data-who="owner">담당자</button>
+        <button type="button" class="gw-seg-btn" role="tab" id="scTabCrew" aria-controls="scCrewBox" aria-selected="false" tabindex="-1" data-who="crew">시공팀</button>
+      </div>
+      <fieldset class="gw-sc-group" id="scOwnerBox" role="tabpanel" aria-labelledby="scTabOwner">
         <legend class="visually-hidden">담당자</legend>
-        <div class="gw-sc-group-head" aria-hidden="true">담당자</div>
+        <div class="gw-sc-group-head" aria-hidden="true"><span class="gw-sc-h-solo">담당자</span><span class="gw-sc-h-tab">이 기간 일정</span></div>
         <div class="gw-sc-owner-acts">
           <button type="button" class="btn btn-link btn-sm" id="scOwnersMe" hidden>내 일정만</button>
           <button type="button" class="btn btn-link btn-sm" id="scOwnersAll">모두 보기</button>
         </div>
         <div id="scOwners"></div>
       </fieldset>
+      <fieldset class="gw-sc-group" id="scCrewBox" role="tabpanel" aria-labelledby="scTabCrew" hidden>
+        <legend class="visually-hidden">시공팀</legend>
+        <div class="gw-sc-group-head" aria-hidden="true"><span class="gw-sc-h-tab">이 기간 일정</span></div>
+        <div class="gw-sc-owner-acts">
+          <button type="button" class="btn btn-link btn-sm" id="scCrewsAll" hidden>모두 보기</button>
+        </div>
+        <div id="scCrews"></div>
+      </fieldset>
+      </div>
     </aside>
 
     <section class="gw-sc-main" aria-labelledby="scTitle">

@@ -440,6 +440,17 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
 
 
+def test_with_crews_counts_our_team_and_leaders():
+    evs = [{'title': 'JW 아이티(2) 강남 설치'}, {'title': 'MJ 노성현(0.5) : 안산 스탠드'},
+           {'title': 'SH 아이티 태현+노성현 광명 마무리'}, {'title': 'MW 남진열(0.3) 광주'},
+           {'title': '정건우 개인휴무'}, {'title': 'TH 우성덕트 용인 급기'}]
+    out, crews = sc.with_crews(evs)
+    assert out[2]['crew'] == ['아이티', '노성현'] and out[5]['crew'] == []
+    assert crews[0] == {'name': '아이티', 'count': 2}                   # 아이티 먼저
+    assert crews[1] == {'name': '노성현', 'count': 2}                   # 그다음 건수 많은 팀장
+    assert crews[-1] == {'name': '', 'count': 1}                         # 시공팀 모름은 맨 끝
+
+
 # ── 빠르게(11-29): 받아 둔 것 먼저·동시에 받기·미리 받기 ─────────────────
 def test_stale_ok_shows_saved_copy_and_refreshes_in_background(monkeypatch):
     svc = FakeSvc([ev(id='a')])

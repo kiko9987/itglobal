@@ -509,9 +509,10 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     owners = [{'code': c, 'name': names.get(c, ''), 'count': n}
               for c, n in sorted(counts.items(), key=lambda kv: (kv[0] == '', kv[0] != me, names.get(kv[0]) or kv[0]))]
     emails = {e.strip().lower() for e in my_emails if e}
+    events, crews = with_crews([public_event(e, emails, me, admin) for e in g['events']])
     return {
         'start': start.isoformat(), 'end': end.isoformat(),
-        'events': [public_event(e, emails, me, admin) for e in g['events']],
+        'events': events, 'crews': crews,
         'leave': leave, 'holidays': hol, 'sat_off': sat,
         'owners': owners, 'me': me, 'admin': bool(admin),
         'staff': [{'code': c, 'name': n} for c, n in sorted(names.items(), key=lambda kv: kv[1])],
@@ -520,6 +521,20 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'notes': [x for x in (e1, e2, e3) if x],
         'create': create_info(),
     }
+
+
+def with_crews(events: List[dict]) -> Tuple[List[dict], List[dict]]:
+    """일정마다 시공팀(제목에서 — 우리 팀은 '아이티' 하나, 협력 팀장은 이름) + 시공팀별 건수(11-30 부장님).
+    순서: 아이티 → 건수 많은 팀장 → 시공팀 모름(name '') 맨 끝. 한 일정에 두 팀이면 두 팀 모두에 셈."""
+    from dashboard.services.project_checks import crew_set
+    n: Dict[str, int] = {}
+    for e in events:
+        cs = sorted(crew_set(e.get('title', '')), key=lambda x: (x != '아이티', x))
+        e['crew'] = cs
+        for c in cs or ['']:
+            n[c] = n.get(c, 0) + 1
+    crews = [{'name': c, 'count': k} for c, k in sorted(n.items(), key=lambda kv: (kv[0] == '', kv[0] != '아이티', -kv[1], kv[0]))]
+    return events, crews
 
 
 def create_info() -> dict:
