@@ -118,6 +118,12 @@
   overscroll-behavior: contain;
 }
 .gw-sc-main { min-width: 0; }
+/* 달 보기는 한 화면에(11-29) — 왼쪽 칸(담당자가 많으면 길어짐)이 달력보다 길어 화면이 내려가지 않게,
+   달력 높이에 맞추고 안에서 내려 보게. contain: size = 칸 높이를 정할 때 왼쪽 칸 내용은 안 셈 */
+@media (min-width: 1400px) {
+  .gw-sc-body:has(.gw-sc-month) { align-items: stretch; }
+  .gw-sc-body:has(.gw-sc-month) .gw-sc-side { contain: size; position: static; max-height: none; }
+}
 
 /* 작은 달력 */
 .gw-sc-mini-head { display: flex; align-items: center; gap: 2px; margin: 0 0 6px 4px; }
