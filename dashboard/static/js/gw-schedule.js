@@ -434,15 +434,19 @@
     var head = 30;                                                    // 요일 줄
     return Math.max(112, Math.floor((avail - head) / weeks) - 1);     // 1 = 주 사이 줄
   }
+  // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 6주인 달·낮은 창은 줄이 줄고 넘치는 건 '+N개'(아래 20px 줄).
+  //   막대 높이를 20~24px 사이에서 맞춰 칸에 일정이 한 줄이라도 더 들어가게(11-29 '공사 하나씩 더') — 3줄 아래로는 안 줄임
+  var LANE_MIN = 20, LANE_MAX = 24, WEEK_FIXED = 48;      // 날짜 줄 28 + '+N개' 줄 20
   function lanesFor(weeks) {
     if (isPhone()) return 3;
-    // 스크롤 없이 한 화면에(11-29 부장님 '한 화면에 맞추기') — 6주인 달·낮은 창은 줄이 줄고 넘치는 건 '+N개'.
-    //   (예전엔 최소 5줄이라 6주인 달은 내려 봐야 했음) 그래도 3줄 아래로는 줄이지 않는다
-    //   '+N개'는 일정 줄을 쓰지 않고 맨 아래 낮은 줄(20px)에 — 그만큼 일정이 한 줄 더 보임(11-29 부장님)
-    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - 50) / 24)));
+    return Math.max(3, Math.min(10, Math.floor((weekHeight(weeks) - WEEK_FIXED) / LANE_MIN)));
+  }
+  function laneHeight(weeks) {
+    return Math.max(LANE_MIN, Math.min(LANE_MAX, Math.floor((weekHeight(weeks) - WEEK_FIXED) / lanesFor(weeks))));
   }
   function monthStyle(weeks) {
-    return '--sc-lanes:' + lanesFor(weeks) + (isPhone() ? '' : ';--sc-week-h:' + weekHeight(weeks) + 'px');
+    if (isPhone()) return '--sc-lanes:3';
+    return '--sc-lanes:' + lanesFor(weeks) + ';--sc-lh:' + laneHeight(weeks) + 'px;--sc-week-h:' + weekHeight(weeks) + 'px';
   }
 
   function renderMonth() {
