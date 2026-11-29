@@ -360,7 +360,12 @@
       c.checked = !!state.layers[c.getAttribute('data-layer')];
     });
     var box = $('scOwners');
-    var owners = data.owners || [];
+    // 나 먼저 → 이름 가나다순 → 기타 맨 끝(11-29 부장님) — 서버도 같은 순서지만 재시작 전 서버를 위해 여기서도
+    var owners = (data.owners || []).slice().sort(function (a, b) {
+      var k = function (o) { return [o.code ? 0 : 1, o.code && o.code === data.me ? 0 : 1, o.name || o.code || '']; };
+      var x = k(a), y = k(b);
+      return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko');
+    });
     if (!owners.length) {
       box.innerHTML = '<p class="gw-sc-none">이 기간엔 현장 일정이 없어요.</p>';
     } else {

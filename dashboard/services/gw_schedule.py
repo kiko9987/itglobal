@@ -377,8 +377,9 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     counts: Dict[str, int] = {c: 0 for c in team_codes(names)}   # 일정 없는 기술영업도 0건으로
     for ev in g['events']:
         counts[ev['owner']] = counts.get(ev['owner'], 0) + 1
+    # 나 먼저 → 이름 가나다순(이름 모르면 이니셜) → 담당 모름(기타) 맨 끝 (11-29 부장님 '가나다순')
     owners = [{'code': c, 'name': names.get(c, ''), 'count': n}
-              for c, n in sorted(counts.items(), key=lambda kv: (kv[0] == '', kv[0] != me, kv[0]))]
+              for c, n in sorted(counts.items(), key=lambda kv: (kv[0] == '', kv[0] != me, names.get(kv[0]) or kv[0]))]
     emails = {e.strip().lower() for e in my_emails if e}
     return {
         'start': start.isoformat(), 'end': end.isoformat(),

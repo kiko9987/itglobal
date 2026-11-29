@@ -436,3 +436,4 @@ def test_range_view_lists_team_without_events(monkeypatch):
     got = {o['code']: o['count'] for o in r['owners']}
     assert got['SJ'] == 0 and got['JSH'] == 0 and got['JW'] >= 1
     assert r['owners'][0]['code'] == 'JW'                          # 나 먼저
+    assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
