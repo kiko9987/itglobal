@@ -264,7 +264,7 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: var(--sc-head) repeat(var(--sc-lanes), var(--sc-lh)) minmax(20px, 1fr);   /* 마지막 = '+N개' 줄 */
   /* 화면 아래 끝까지(--sc-week-h, JS) — 일정 줄이 그보다 많으면 그만큼 */
-  min-height: max(calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 22px), var(--sc-week-h, 0px));
+  min-height: max(calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 21px), var(--sc-week-h, 0px));   /* 21 = '+N개' 20 + 아래 줄 1(JS WEEK_FIXED) */
   border-bottom: 1px solid var(--sc-line);
   cursor: pointer;
 }
