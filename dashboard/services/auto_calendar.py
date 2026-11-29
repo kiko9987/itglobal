@@ -357,6 +357,17 @@ def _audit(actor: str, action: str, code: str, before: Optional[dict], after: Op
 _SURE = {'현장', '호실', '직원 연결'}
 
 
+def human_links() -> Dict[str, str]:
+    """'확인할 공사'에서 직원이 이은 일정 {구글 일정 id: 공사 코드}."""
+    try:
+        from dashboard.services import project_checks as pc
+        return {k[3:]: v['link'] for k, v in pc._marks().items()
+                if v['mark'] == 'link' and k.startswith('ev|') and v.get('link')}
+    except Exception as e:
+        logger.warning(f'[자동 일정] 직원이 이은 일정 읽기 실패: {type(e).__name__}: {e}')
+        return {}
+
+
 def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optional[List[dict]] = None,
                 with_maybe: bool = False):
     """이 공사로 보이는 손 일정 — '확인할 공사'의 짝짓기 규칙으로 **모든 공사를 함께 놓고** 경쟁시켜(공사 하나만 놓으면
@@ -381,7 +392,20 @@ def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optiona
             raise RuntimeError(g['error'])
         events = g['events']
     events = [e for e in events if not link_by_event(e['id'])]
-    by_code, loose = pc.match_events(projects, events, {})
+    # 직원이 '확인할 공사'의 '캘린더에만 있는 일정'에서 [이 공사 일정이에요]로 이어 둔 일정 — 사람이 정한 것이라 확실한 이어받기
+    #   (11-29 부장님 — 본 일정을 공사 등록보다 먼저 올리고 이어 둔 경우). 짝짓기 범위(앞뒤 14일) 밖이어도 이어받는다
+    human = human_links()
+    by_code, loose = pc.match_events(projects, events, human)
+    seen = {e['id'] for e in events}
+    for eid, c in human.items():
+        if c == code and eid not in seen and not link_by_event(eid):
+            try:
+                ev = _get(eid)
+            except Exception as e:
+                logger.warning(f'[자동 일정] 직원이 이은 일정 읽기 실패 {eid}: {type(e).__name__}')
+                ev = None
+            if ev:
+                by_code.setdefault(code, []).append(dict(ev, g=None, why=['직원 연결'], shared=False))
     sure, maybe = [], []
     for e in by_code.get(code, []):
         why = set(e.get('why') or [])

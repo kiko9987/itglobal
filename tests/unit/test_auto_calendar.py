@@ -7,6 +7,7 @@ from dashboard.services import auto_calendar as ac
 from dashboard.services import gw_schedule as sc
 
 NAMES = {'MW': '박민우', 'YG': '박용구', 'JW': '박정우', 'TH': '김태현'}
+_REAL_FIND = ac.find_manual
 
 
 class FakeGoogle:
@@ -259,3 +260,16 @@ def test_link_manual(g):
 def test_check_items_off_when_switch_off(g, monkeypatch):
     monkeypatch.setenv('GW_AUTO_CALENDAR', '0')
     assert ac.check_items([rec()]) == ([], set())
+
+
+def test_human_link_from_checks_is_sure(g, monkeypatch):
+    """'확인할 공사'에서 직원이 이은 일정 — 근거가 약해도·범위 밖이어도 확실한 이어받기(11-29 부장님)."""
+    monkeypatch.setattr(ac, 'find_manual', _REAL_FIND)                    # 픽스처가 고정해 둔 것을 진짜로
+    r = rec(code='G4300-MW', start='2026-12-10')
+    near = {'id': 'evnear001', 'title': '아무 제목', 'start': '2026-12-10', 'end': '2026-12-10', 'owner': ''}
+    monkeypatch.setattr(ac, 'human_links', lambda: {'evnear001': 'G4300-MW', 'evfar0001': 'G4300-MW'})
+    monkeypatch.setattr(ac, 'link_by_event', lambda eid: None)
+    far = {'id': 'evfar0001', 'title': '먼 일정', 'start': '2027-02-01', 'end': '2027-02-01', 'owner': 'MW', 'updated': 'x'}
+    monkeypatch.setattr(ac, '_get', lambda eid, factory=None: far if eid == 'evfar0001' else None)
+    sure, maybe = ac.find_manual(r, events=[near], records=[r], with_maybe=True)
+    assert {e['id'] for e in sure} == {'evnear001', 'evfar0001'} and not maybe
