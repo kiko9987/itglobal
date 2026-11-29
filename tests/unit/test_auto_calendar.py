@@ -115,6 +115,39 @@ def test_workload_swaps_only_its_part():
     assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택 용인 천장형 (1일)'
 
 
+def test_staff_link_and_unlink(monkeypatch):
+    rows = {}
+    monkeypatch.setattr(ac, 'link_by_event', lambda eid: rows.get(eid))
+    monkeypatch.setattr(ac, '_save_link', lambda code, ev, origin, wl, subj: rows.__setitem__(
+        ev['id'], {'code': code, 'origin': origin, 'state': 'live', 'written_title': ev['title'],
+                   'written_start': ev['start'], 'written_end': ev['end']}))
+    monkeypatch.setattr(ac, '_update_link', lambda eid, **kw: rows[eid].update(kw))
+    monkeypatch.setattr(ac, '_clear_fail', lambda code: None)
+    monkeypatch.setattr(ac, '_audit', lambda *a, **k: None)
+    ev = {'id': 'e1', 'title': 'TH 남진열 인천 선배관', 'start': '2026-12-02', 'end': '2026-12-02', 'updated': ''}
+    assert ac.staff_link('R4322-TH', ev, 'kiko') is True
+    assert rows['e1']['origin'] == 'staff'
+    assert ac.staff_link('R4322-TH', ev, 'kiko') is False                 # 같은 공사면 그대로
+    assert ac.staff_unlink('e1', 'kiko') is True and rows['e1']['state'] == 'unlinked'
+    assert ac.staff_unlink('e1', 'kiko') is False
+    rows['e2'] = {'code': 'G1-TH', 'origin': 'auto', 'state': 'live', 'written_title': '', 'written_start': '', 'written_end': ''}
+    with pytest.raises(ValueError):
+        ac.staff_link('R4322-TH', dict(ev, id='e2'), 'kiko')              # 자동 일정은 다른 공사로 못 옮김
+    with pytest.raises(ValueError):
+        ac.staff_unlink('e2', 'kiko')
+
+
+def test_find_projects_code_first_then_recent():
+    from dashboard.blueprints.gw_schedule import find_projects
+    recs = [{'프로젝트 코드': 'G4100-TH', '현장 주소': '인천 미추홀구 독정이로 1', '공사 시작': '2026-10-01'},
+            {'프로젝트 코드': 'R4322-TH', '현장 주소': '인천 미추홀구 독정이로 82', '공사 시작': '2026-12-02'},
+            {'프로젝트 코드': 'R4320-YM', '현장 주소': '서울 강남구', '공사 시작': ''},
+            {'프로젝트 코드': 'G4300-SJ', '현장 주소': '수원', '공사 내용': 'R432 교체'}]
+    assert [r['프로젝트 코드'] for r in find_projects(recs, '독정이로')] == ['R4322-TH', 'G4100-TH']
+    assert [r['프로젝트 코드'] for r in find_projects(recs, 'r432')] == ['R4322-TH', 'R4320-YM', 'G4300-SJ']
+    assert find_projects(recs, '없는곳') == []
+
+
 def test_event_details_like_old_calendar():
     place, desc = ac.event_details({'프로젝트 코드': 'G4178-MW', '현장 주소': '용인 기흥구 예현로 41', '공사 내용': 'LG 천장형 2대',
                                     '발주처 담당자': '홍길동', '발주처 연락처': '010-0000-0000'})

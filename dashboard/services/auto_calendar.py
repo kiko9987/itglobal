@@ -726,6 +726,47 @@ def link_manual(code: str, event_id: str, actor: str, factory=None) -> None:
     _audit(actor, 'GW_AUTO_CALENDAR_LINK', code, None, ev)
 
 
+# ── 일정 화면에서 직원이 고른 공사로 잇기(11-30 부장님 '서브 일정 관리') ──────────────────
+#   일정 만들기·고치기 창의 '공사' 칸. origin 'staff' — 자동 일정이 아닌 다른 연결('manual')과 똑같이 다룬다
+#   (PM 날짜 옮기기 창에 나오지만 기본은 안 옮김, 이 공사에 일정이 있으니 자동 일정은 따로 안 만듦).
+def staff_link(code: str, ev: dict, actor: str) -> bool:
+    """ev = 화면용 일정(id·title·start·end·updated). 바뀐 게 없으면 False."""
+    eid = str(ev.get('id') or '')
+    if not code or not eid:
+        raise ValueError('공사와 일정을 다시 골라 주세요.')
+    ln = link_by_event(eid)
+    if ln and ln['state'] == 'live':
+        if ln['code'] == code:
+            return False
+        if ln['origin'] == 'auto':
+            raise ValueError('공사 등록으로 자동으로 만든 일정이라 다른 공사로 옮길 수 없어요.')
+    with _lock_for(code):
+        if ln:
+            with _conn() as conn:
+                conn.execute("""UPDATE schedule_links SET code=?, origin='staff', state='live', reason='', snapshot='',
+                                written_start=?, written_end=?, written_title=?, written_updated=?, updated_at=? WHERE event_id=?""",
+                             (code, ev.get('start', ''), ev.get('end', ''), ev.get('title', ''), ev.get('updated', ''), _now(), eid))
+        else:
+            _save_link(code, ev, 'staff', '', '')
+        _clear_fail(code)
+    _audit(actor, 'GW_SCHEDULE_LINK', code, None, ev)
+    logger.info(f"[일정] 공사 연결 {actor}: {code} ← {ev.get('title', '')}")
+    return True
+
+
+def staff_unlink(event_id: str, actor: str) -> bool:
+    ln = link_by_event(event_id)
+    if not ln or ln['state'] != 'live':
+        return False
+    if ln['origin'] == 'auto':
+        raise ValueError('공사 등록으로 자동으로 만든 일정은 공사에서 뺄 수 없어요.')
+    _update_link(event_id, state='unlinked', reason='직원이 뺌')
+    _audit(actor, 'GW_SCHEDULE_UNLINK', ln['code'],
+           {'title': ln['written_title'], 'start': ln['written_start'], 'end': ln['written_end']}, None)
+    logger.info(f"[일정] 공사 연결 뺌 {actor}: {ln['code']} ← {ln['written_title']}")
+    return True
+
+
 def follow_sheet(code: str, event_ids: List[str], rec: dict, actor: str, factory=None) -> List[str]:
     """'캘린더를 시트 날짜로 옮기기' — 화면 밖에서 시트 날짜가 바뀐 공사. 직접 올린 일정은 같은 날수만큼."""
     new = span_of(rec)

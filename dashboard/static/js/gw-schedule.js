@@ -761,6 +761,9 @@
     openedKey = '';
   }
   drawer.addEventListener('click', function (e) {
+    var po = e.target.closest('.gw-sc-popt');
+    if (po) { pickProj(projHits[+po.getAttribute('data-pi')]); return; }
+    if (e.target.closest('[data-proj-clear]')) { clearProj(); return; }
     if (e.target.closest('[data-close]')) { closeDrawer(); return; }
     if (e.target.closest('[data-reset]')) { resetFilters(); closeDrawer(); return; }
     if (e.target.closest('[data-edit]') && curEv) { openForm('edit', curEv, null, curFrom); return; }
@@ -1016,7 +1019,9 @@
     var s = ev ? ev.start : (day || defaultDay());
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
+    form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '' };
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
+      projField() +
       '<div class="gw-sc-f"><label class="form-label" for="scfTitle">현장·할 일</label>' +
         '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
       '<div class="gw-sc-f"><label class="form-label" for="scfOwner">담당</label>' +
@@ -1046,9 +1051,125 @@
       '</form>';
     openDrawer(mode === 'edit' ? '일정 고치기' : '일정 만들기', h);
     syncPreview();
-    var t = $('scfTitle');
+    if (ev) loadFormProject(ev);
+    var t = mode === 'edit' ? $('scfTitle') : $('scfProj');
     if (t) t.focus({ preventScroll: true });
   }
+
+  // ── 공사 칸(11-30 부장님 '일정 만들 때 프로젝트 연결 — 서브 일정 관리') ──────────────
+  //   코드·현장·고객으로 찾아 고르면 이 공사 일정으로 이어짐. 제목·장소·담당이 비어 있거나 전에 채운 그대로면 채움(고칠 수 있음)
+  function projField() {
+    return '<div class="gw-sc-f gw-sc-pf"><label class="form-label" for="scfProj">공사 <span class="gw-sc-opt">선택</span></label>' +
+      '<div class="gw-sc-picked" id="scfPicked" hidden></div>' +
+      '<div class="gw-sc-pbox" id="scfPBox"><input type="search" class="form-control" id="scfProj" role="combobox" aria-expanded="false" ' +
+        'aria-controls="scfProjList" aria-autocomplete="list" aria-describedby="scfProjHelp" placeholder="코드·현장·고객으로 찾기" autocomplete="off" spellcheck="false">' +
+      '<ul class="gw-sc-plist" id="scfProjList" role="listbox" aria-label="찾은 공사" hidden></ul></div>' +
+      '<p class="gw-sc-f-help" id="scfProjHelp">고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.</p></div>';
+  }
+  function projLine(p) {
+    var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
+    return [p.addr || p.client || '', p.what || '', span].filter(Boolean).join(' · ');
+  }
+  function renderPicked() {
+    var box = $('scfPicked'), pbox = $('scfPBox'), help = $('scfProjHelp');
+    if (!box || !form) return;
+    var p = form.proj;
+    box.hidden = !p;
+    pbox.hidden = !!p;
+    if (!p) { box.innerHTML = ''; if (help) help.textContent = '고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.'; return; }
+    box.innerHTML = '<div class="gw-sc-picked-main"><b>' + esc(p.code) + '</b>' + (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
+      '<span class="gw-sc-picked-sub">' + esc(projLine(p)) + '</span></div>' +
+      (form.auto ? '' : '<button type="button" class="btn btn-sm btn-outline-secondary" data-proj-clear aria-label="' + esc(p.code + ' 공사 연결 빼기') + '">빼기</button>');
+    if (help) help.textContent = form.auto ? '공사 등록으로 자동으로 만든 일정이라 공사를 바꿀 수 없어요.' : '이 공사 일정으로 이어져요.';
+  }
+  function loadFormProject(ev) {
+    var f0 = form;
+    var q = '?id=' + encodeURIComponent(ev.id) + '&title=' + encodeURIComponent(ev.title || '') +
+      '&start=' + encodeURIComponent(ev.start || '') + '&end=' + encodeURIComponent(ev.end || '') + '&owner=' + encodeURIComponent(ev.owner || '');
+    fetch('/api/schedule/links/by-event' + q, { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+      .then(function (j) {
+        if (form !== f0 || !j || !j.link) return;          // 이어진 공사만(제목으로 짐작한 공사는 고르지 않음)
+        var p = (j.projects || []).filter(function (x) { return x.code === j.link.code; })[0] || { code: j.link.code };
+        form.proj = p; form.projOrig = p.code; form.auto = j.link.origin === 'auto';
+        renderPicked();
+      });
+  }
+  var projT = null, projSeq = 0, projHits = [];
+  function searchProj(v) {
+    clearTimeout(projT);
+    var q = String(v || '').trim();
+    if (!q) { showProjList([], ''); return; }
+    projT = setTimeout(function () {
+      var seq = ++projSeq;
+      fetch('/api/schedule/projects?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+        .then(function (j) { if (seq === projSeq && $('scfProj')) showProjList((j && j.projects) || [], q); });
+    }, 200);
+  }
+  function showProjList(list, q) {
+    var ul = $('scfProjList'), inp = $('scfProj');
+    if (!ul || !inp) return;
+    projHits = list;
+    inp.removeAttribute('aria-activedescendant');
+    if (!q) { ul.hidden = true; ul.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); return; }
+    ul.innerHTML = list.length ? list.map(function (p, i) {
+      return '<li role="option" id="scfPO' + i + '" class="gw-sc-popt" data-pi="' + i + '" aria-selected="false">' +
+        '<b>' + esc(p.code) + '</b>' + (p.cancel ? ' <span class="gw-sc-link-tag warn">취소</span>' : '') +
+        '<span>' + esc(projLine(p)) + '</span></li>';
+    }).join('') : '<li class="gw-sc-pnone" role="presentation">찾은 공사가 없어요.</li>';
+    ul.hidden = false;
+    inp.setAttribute('aria-expanded', 'true');
+  }
+  function moveProj(d) {
+    var ul = $('scfProjList'), inp = $('scfProj');
+    var opts = ul ? ul.querySelectorAll('[role="option"]') : [];
+    if (!opts.length) return;
+    var cur = -1;
+    Array.prototype.forEach.call(opts, function (o, i) { if (o.getAttribute('aria-selected') === 'true') cur = i; });
+    var n = (cur + d + opts.length) % opts.length;
+    Array.prototype.forEach.call(opts, function (o, i) { o.setAttribute('aria-selected', String(i === n)); });
+    inp.setAttribute('aria-activedescendant', opts[n].id);
+    opts[n].scrollIntoView({ block: 'nearest' });
+  }
+  function pickProj(p) {
+    if (!form || !p) return;
+    form.proj = p;
+    var t = $('scfTitle'), pl = $('scfPlace'), ow = $('scfOwner');
+    if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
+    if (pl && p.addr && (!pl.value.trim() || pl.value === form.fill.place)) { pl.value = p.addr.slice(0, 200); form.fill.place = pl.value; }
+    if (ow && p.initial && Array.prototype.some.call(ow.options, function (o) { return o.value === p.initial; })) ow.value = p.initial;   // 메인 일정처럼 공사 담당 이니셜
+    showProjList([], '');
+    renderPicked();
+    syncPreview();
+    if (t) t.focus({ preventScroll: true });
+  }
+  function clearProj() {
+    if (!form || form.auto) return;
+    form.proj = null;
+    renderPicked();
+    var inp = $('scfProj');
+    if (inp) { inp.value = ''; inp.focus(); }
+  }
+  drawer.addEventListener('mousedown', function (e) {      // 고르는 동안 입력 칸이 포커스를 잃어 목록이 닫히지 않게
+    if (e.target.closest('.gw-sc-popt')) e.preventDefault();
+  });
+  drawer.addEventListener('keydown', function (e) {
+    if (e.target.id !== 'scfProj') return;
+    var ul = $('scfProjList');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (ul && !ul.hidden) moveProj(e.key === 'ArrowDown' ? 1 : -1); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();                       // 공사 칸의 Enter 는 저장이 아니라 고르기
+      var a = ul && ul.querySelector('[aria-selected="true"]');
+      if (a) pickProj(projHits[+a.getAttribute('data-pi')]);
+      else if (projHits.length === 1) pickProj(projHits[0]);
+      return;
+    }
+    if (e.key === 'Escape' && ul && !ul.hidden) { e.preventDefault(); e.stopPropagation(); showProjList([], ''); }
+  });
+  drawer.addEventListener('focusout', function (e) {
+    if (e.target.id === 'scfProj') setTimeout(function () { if (document.activeElement !== $('scfProj')) showProjList([], ''); }, 0);
+  });
   function syncPreview() {
     var p = $('scfPreview');
     if (!p) return;
@@ -1089,6 +1210,7 @@
 
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle') syncPreview();
+    if (e.target.id === 'scfProj') searchProj(e.target.value);
     if (e.target.getAttribute('aria-invalid')) {       // 고치기 시작하면 빨간 안내는 걷음
       e.target.removeAttribute('aria-invalid');
       var er = $('scfErr');
@@ -1126,11 +1248,15 @@
     err.textContent = '';
     var edit = form.mode === 'edit';
     if (edit) body.expect = form.ev.updated || '';
+    var pc = form.proj ? form.proj.code : '';
+    if (!edit ? !!pc : (!form.auto && pc !== form.projOrig)) body.project = pc;
     btn.disabled = true;
     btn.textContent = '저장 중…';
     post(edit ? '/api/schedule/events/' + encodeURIComponent(form.ev.id) + '/edit' : '/api/schedule/events', body).then(function (j) {
       var t = (j.event && j.event.title) || previewTitle(body.owner, body.title);
-      afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요.' : '만들었어요.'), body.start);
+      if (j.link_error) { afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요. ' : '만들었어요. ') + j.link_error, body.start); flash($('scFlash').textContent, true); return; }
+      var pm = j.project ? ' ' + j.project + ' 공사에 이었어요.' : (j.project === '' && 'project' in body ? ' 공사 연결을 뺐어요.' : '');
+      afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요.' : '만들었어요.') + pm, body.start);
     }).catch(function (er) {
       if (er.status === 409 && edit || er.status === 404) { staleClose(er); return; }
       err.textContent = er.message;

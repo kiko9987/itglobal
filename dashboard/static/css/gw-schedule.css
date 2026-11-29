@@ -583,6 +583,20 @@
 .gw-sc-f-row[hidden] { display: none; }
 .gw-sc-f-help { margin: 6px 0 0; font-size: 0.78125rem; color: var(--sc-ink-3); word-break: keep-all; overflow-wrap: anywhere; }
 .gw-sc-opt { margin-left: 4px; font-weight: 400; color: var(--sc-ink-3); }
+/* 공사 칸(11-30) — 찾기 목록은 입력 칸 바로 아래 겹쳐서, 고른 공사는 카드로 */
+.gw-sc-pbox { position: relative; }
+.gw-sc-plist { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
+  max-height: 288px; overflow-y: auto; background: #ffffff; border: 1px solid var(--sc-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); }
+.gw-sc-popt { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 0.875rem; color: var(--sc-ink); }
+.gw-sc-popt b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.gw-sc-popt span:not(.gw-sc-link-tag) { font-size: 0.8125rem; color: var(--sc-ink-2); overflow-wrap: anywhere; }
+.gw-sc-popt:hover, .gw-sc-popt[aria-selected="true"] { background: var(--sc-hover, #f1f5f9); }
+.gw-sc-pnone { padding: 10px; font-size: 0.8125rem; color: var(--sc-ink-3); }
+.gw-sc-picked { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--sc-line); border-radius: 10px; background: #f8fafc; }
+.gw-sc-picked-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.gw-sc-picked-main b { font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.gw-sc-picked-sub { font-size: 0.8125rem; color: var(--sc-ink-2); overflow-wrap: anywhere; }
+.gw-sc-picked .btn { flex: none; min-height: 32px; }
 .gw-sc-form-err { min-height: 0; margin: 0 0 10px; font-size: 0.8125rem; font-weight: 600; color: #b91c1c; }
 .gw-sc-form-err:empty { display: none; }
 .gw-sc-form [aria-invalid="true"] { border-color: #b91c1c; }

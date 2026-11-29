@@ -89,6 +89,12 @@ def _write(action: str, event_id: str = ''):
     body = request.get_json(silent=True) or {}
     who = dict(actor=_me(), my_emails=_my_emails(), me=sc.my_initial(_my_name()), admin=_is_admin(),
                ip=request.remote_addr or '')
+    # 공사 칸(11-30) — 만들기는 고른 공사, 고치기는 바꿨을 때만 'project' 가 온다('' = 빼기). 일정 저장 전에 코드를 확인
+    proj = None
+    if action in ('create', 'edit') and 'project' in body:
+        proj = str(body.get('project') or '').strip()[:20]
+        if proj and not _project_rec(proj):
+            return jsonify({'success': False, 'message': f'{proj} 공사를 찾지 못했어요. 공사를 다시 골라 주세요.'}), 400
     try:
         if action == 'create':
             ev = sc.create_event(body, **who)
@@ -101,7 +107,82 @@ def _write(action: str, event_id: str = ''):
     except Exception as e:
         logger.error(f'[일정] {action} 실패: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
-    return jsonify({'success': True, 'event': ev})
+    out = {'success': True, 'event': ev}
+    if proj is not None and ev:
+        # 일정은 이미 저장됨 — 연결만 실패하면 그 사실을 알려 다시 잇게(조용히 넘기지 않음)
+        from dashboard.services import auto_calendar as ac
+        try:
+            if proj:
+                ac.staff_link(proj, ev, _me())
+            elif action == 'edit':
+                ac.staff_unlink(ev.get('id') or event_id, _me())
+            out['project'] = proj
+        except ValueError as e:
+            out['link_error'] = str(e)
+        except Exception as e:
+            logger.error(f'[일정] 공사 연결 실패 {proj}: {type(e).__name__}: {e}', exc_info=True)
+            out['link_error'] = '일정은 저장했는데 공사와 잇지 못했어요. 일정을 고쳐 공사를 다시 골라 주세요.'
+    return jsonify(out)
+
+
+def _project_rec(code: str):
+    """공사 하나 — 받아 둔 목록에 없으면(방금 등록한 공사) 한 번 새로 읽는다."""
+    from dashboard.services import project_checks as pc
+    for refresh in (False, True):
+        for r in pc.cached_records(refresh=refresh) or []:
+            if str(r.get('프로젝트 코드') or '').strip() == code:
+                return r
+    return None
+
+
+@gw_schedule_bp.route('/api/schedule/projects', methods=['GET'])
+@gw_page
+def api_schedule_projects():
+    """일정 만들기·고치기 창의 '공사' 칸 — 코드·현장 주소·공사 내용·거래처·고객으로 찾기(11-30 부장님).
+    최대 8개, 코드가 맞는 것 먼저 그다음 최근 공사. 금액은 보내지 않는다."""
+    if _is_field():
+        return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
+    q = re.sub(r'\s+', '', (request.args.get('q') or '')).lower()[:40]
+    if not q:
+        return jsonify({'success': True, 'projects': []})
+    from dashboard.services import project_checks as pc
+    from dashboard.services import auto_calendar as ac
+    hits = []
+    for refresh in (False, True):            # 받아 둔 목록에 없으면(방금 등록) 한 번 새로 읽기
+        hits = find_projects(pc.cached_records(refresh=refresh) or [], q)
+        if hits:
+            break
+    out = []
+    for r in hits[:8]:
+        g = lambda k: '' if str(r.get(k) or '').strip() in ('', '-') else str(r.get(k)).strip()
+        code = g('프로젝트 코드')
+        out.append({'code': code, 'initial': code.split('-')[-1] if '-' in code else '',
+                    'addr': g('현장 주소'), 'what': g('공사 내용'), 'client': g('거래처명') or g('사업자명'),
+                    'contact': g('발주처 담당자'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10],
+                    'cancel': '취소' in g('수금 관련 특이사항'),
+                    # 제목 채우기 — 자동 일정과 같은 규칙에서 이니셜만 뺀 것(이니셜은 '담당' 칸이 붙임)
+                    'text': ac.build_title('', g('시공자'), '', g('현장 주소'), g('공사 내용'))})
+    return jsonify({'success': True, 'projects': out})
+
+
+def find_projects(records: list, q: str) -> list:
+    """q(공백 없앤 소문자)가 코드 앞부분이면 먼저, 그다음 코드·주소·내용·거래처·고객에 들어 있는 것. 같은 묶음은 최근 공사 먼저."""
+    flat = lambda v: re.sub(r'\s+', '', str(v or '')).lower()
+    scored = []
+    for r in records:
+        code = flat(r.get('프로젝트 코드'))
+        if not code:
+            continue
+        if code.startswith(q):
+            rank = 0
+        elif q in code or any(q in flat(r.get(k)) for k in ('현장 주소', '공사 내용', '거래처명', '사업자명', '발주처 담당자')):
+            rank = 1
+        else:
+            continue
+        scored.append((rank, str(r.get('공사 시작') or '')[:10], r))
+    scored.sort(key=lambda x: x[1], reverse=True)      # 최근 먼저(날짜 없는 공사는 뒤로)
+    scored.sort(key=lambda x: x[0])                     # 그다음 코드가 맞는 것 먼저(안정 정렬)
+    return [r for _, _, r in scored]
 
 
 # ── 공사 ↔ 캘린더 일정 연결(자동 일정 A안, 11-29) — PM 확인 창·일정 화면·확인할 공사가 쓴다 ──
@@ -155,7 +236,7 @@ def _event_projects(eid: str, link) -> list:
     records = pc.cached_records()
     found = []
     if link:
-        found.append((link['code'], 'auto' if link['origin'] == 'auto' else 'manual'))
+        found.append((link['code'], {'auto': 'auto', 'staff': 'staff'}.get(link['origin'], 'manual')))
     a = request.args
     ev = {'id': eid, 'title': (a.get('title') or '')[:300], 'start': (a.get('start') or '')[:10],
           'end': (a.get('end') or '')[:10], 'owner': (a.get('owner') or '')[:5]}
