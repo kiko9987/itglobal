@@ -152,3 +152,61 @@ def test_link_combined_approvals_records_all_ids(db):
     r = bl.list_tx('2026-11-26', '2026-11-26', _acct('9012')['id'])[0]
     assert r['approval_id'] == 87 and r['approval_more'] == '88' and r['memo'] == 'R4294-JW 스틸파이프 외 1건'
     assert bl.linked_approval_ids() == {87, 88}
+
+
+# ── 11-29 조용한 실패 점검 ─────────────────────────────────────────────
+
+def test_manual_amount_blank_or_negative_is_refused(db):
+    woori = _acct('1013')['id']
+    with pytest.raises(bl.LedgerError):
+        bl.add_manual({'account_id': woori, 'at': '2026-11-26 08:00', 'direction': 'out', 'amount': '-5,000'}, 'SB', True)
+    m = bl.add_manual({'account_id': woori, 'at': '2026-11-26 08:00', 'direction': 'out', 'amount': '5,000'}, 'SB', True)
+    with pytest.raises(bl.LedgerError):
+        bl.update(m, {'amount': ''}, 'SB', True)                              # 예전엔 0원으로 저장
+    with pytest.raises(bl.LedgerError):
+        bl.update(m, {'amount': '-1'}, 'SB', True)                            # 예전엔 양수로 바뀜
+    assert bl.list_tx('2026-11-26', '2026-11-26')[0]['amount'] == 5_000
+
+
+def test_amount_unreadable_sms_is_logged(db, monkeypatch):
+    seen = []
+    monkeypatch.setattr(bl.logger, 'error', lambda msg, *a, **k: seen.append(msg))
+    assert bl.record_sms("[Web발신]\n2026/11/26 09:12\n입금\n452***38801011\n기업", bl.IN, 'u0', 'sms', NOW) is None
+    assert seen and '금액을 못 읽어' in seen[0]
+
+
+def test_manual_and_sms_same_tx_marked(db):
+    """문자가 늦게 와 SB 가 먼저 직접 넣은 거래 — 두 줄 다 '겹칠 수 있음'(지우지는 않음), 자금일보 줄은 확인 필요."""
+    bl.add_manual({'account_id': _acct('1011')['id'], 'at': '2026-11-26 09:00', 'direction': 'in', 'amount': '2,018,800',
+                   'counterparty': '국민카드'}, 'SB', True)
+    bl.record_from_text(IBK, 'sms:jw')
+    rows = bl.list_tx('2026-11-26', '2026-11-26')
+    assert len(rows) == 2 and all(r.get('maybe_dup') for r in rows)
+    from dashboard.services import fund_daily as fd
+    txs = fd.ledger_txs('2026-11-26', '2026-11-27')
+    ins, _ = fd.build_rows(txs)
+    assert all(r['check'] for r in ins)
+
+
+def test_stale_report_balance_flagged(db, monkeypatch):
+    from dashboard.services import company_holidays as ch
+    monkeypatch.setattr(ch, 'is_holiday', lambda d: False)
+    bl.sync_report_balances('2026-11-23', {'1012': 1000})                 # 월요일 잔액만 있음
+    s = {a['code']: a for a in bl.summary('2026-11-26')}                  # 목요일 — 전 영업일(수) 잔액이 와야 함
+    assert s['1012']['balance_stale'] and not s['1011']['balance_stale']
+    bl.sync_report_balances('2026-11-25', {'1012': 900})
+    assert not {a['code']: a for a in bl.summary('2026-11-26')}['1012']['balance_stale']
+
+
+def test_same_amount_approvals_to_different_payees_not_auto_linked(db):
+    bl.record_sms(HANA_OUT, bl.OUT, 'h1', 'sms', NOW)                       # 9012 출금 897,303원 · 일산전기조명
+    base = {'amount': 897_303, 'project_code': '', 'cost_category': '자재비', 'content': '', 'requester_name': '',
+            'grn': 'R', 'done_at': '2026-11-26 10:30:00'}
+    two = [dict(base, id=91, partner='가나상사', payee_name='가나상사'), dict(base, id=92, partner='다라상사', payee_name='다라상사')]
+    unsure = set()
+    assert bl.link_approvals('2026-11-26', '2026-11-27', two, ambiguous_out=unsure) == 0
+    assert len(unsure) == 1
+    # 받는 분 이름이 출금 상대방과 맞는 결재가 하나면 그것으로
+    named = two + [dict(base, id=93, partner='일산전기조명', payee_name='일산전기조명')]
+    assert bl.link_approvals('2026-11-26', '2026-11-27', named) == 1
+    assert bl.list_tx('2026-11-26', '2026-11-26')[0]['approval_id'] == 93

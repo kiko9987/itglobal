@@ -35,11 +35,12 @@ def main() -> int:
     ap.add_argument('--from-file', help='읽기 도구 결과 JSON(없으면 이카운트를 새로 읽음)')
     ap.add_argument('--apply', action='store_true', help='DB 에 반영(없으면 시험만)')
     ap.add_argument('--dm-preview', action='store_true', help='아침 DM 글 미리 보기(보내지 않음)')
+    ap.add_argument('--allow-old', action='store_true', help='12시간 넘은 읽기 파일도 반영(확인한 뒤에만)')
     a = ap.parse_args()
     if not a.from_file and not a.apply:
         print('이카운트를 새로 읽으려면 --apply 를 함께 주세요(읽기는 node 도구로 따로 해도 돼요).')
         return 2
-    res = er.run_nightly(read_path=a.from_file, apply=a.apply)
+    res = er.run_nightly(read_path=a.from_file, apply=a.apply, allow_old=a.allow_old)
     if not res['ok']:
         print('[실패]', res['error'])
         return 1

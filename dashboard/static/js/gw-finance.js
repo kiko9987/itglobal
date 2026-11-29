@@ -120,6 +120,8 @@
       renderStats(j.total || {});
       renderAccounts();
       renderRows();
+      // 결재를 못 읽으면 '결재 없음'이 다 사라짐 — 빈 게 아니라 못 읽은 것이라고 알림(11-29 점검)
+      if (j.approval_error && !quiet) msg('전자결재를 불러오지 못해 결재 짝 표시는 빠졌어요. 잠시 뒤 새로 고쳐 주세요.', 'err');
       if (fkey) { var nf = document.querySelector('.gw-fb-table tr' + fkey); if (nf) nf.focus({ preventScroll: true }); }   // 다시 그린 뒤에도 보던 줄에 그대로
     }).catch(function (e) {
       if (my !== seq || quiet) return;   // 자동 갱신 실패는 조용히 — 보던 목록 그대로 두고 다음 차례에 다시
@@ -132,15 +134,18 @@
     var rep = S.accounts.filter(function (a) { return a.in_report; });
     var known = rep.filter(function (a) { return a.balance != null; });
     var total = known.reduce(function (s, a) { return s + Number(a.balance); }, 0);
+    var stale = known.filter(function (a) { return a.balance_stale; });
     var label = RANGE_LABEL[$('fbRange').value] || '고른 기간';
     $('fbStats').innerHTML =
       '<div class="gw-stat gw-stat-main"><div class="k">자금일보 잔액 · ' + esc(dayLabel(S.end)) + '</div><div class="v">' + won(total) + '<small> 원</small></div>' +
-        (known.length < rep.length ? '<div class="gw-fb-stat-note">잔액 넣은 계좌 ' + known.length + '/' + rep.length + '개만 더했어요</div>' : '') + '</div>' +
+        (known.length < rep.length ? '<div class="gw-fb-stat-note">잔액 넣은 계좌 ' + known.length + '/' + rep.length + '개만 더했어요</div>' : '') +
+        (stale.length ? '<div class="gw-fb-stat-note">' + stale.length + '개 계좌는 며칠 지난 잔액이에요(' + esc(stale.map(function (a) { return a.code; }).join(', ')) + ')</div>' : '') + '</div>' +
       '<div class="gw-stat"><div class="k">' + esc(label) + ' 입금</div><div class="v">' + won(tot['in'] || 0) + '<small> 원</small></div></div>' +
       '<div class="gw-stat"><div class="k">' + esc(label) + ' 출금</div><div class="v">' + won(tot.out || 0) + '<small> 원</small></div></div>' +
       '<div class="gw-stat"><div class="k">적요 없는 거래</div><div class="v">' + (tot.unassigned || 0) + '<small> 건</small></div></div>' +
       '<div class="gw-stat' + (tot.no_out ? ' gw-fb-stat-warn' : '') + '"><div class="k">출금 문자 없는 이체 완료</div><div class="v">' + (tot.no_out || 0) + '<small> 건</small></div>' +
-        '<div class="gw-fb-stat-sub">결재 없는 출금 ' + (tot.no_approval || 0) + '건</div></div>';
+        '<div class="gw-fb-stat-sub">결재 없는 출금 ' + (tot.no_approval || 0) + '건' +
+          (tot.maybe_dup ? ' · 문자와 겹칠 수 있는 직접 입력 ' + tot.maybe_dup + '건' : '') + '</div></div>';
   }
 
   function renderAccounts() {
@@ -166,7 +171,8 @@
         '<td><i class="fas fa-chevron-right gw-fb-chev" aria-hidden="true"></i><strong>' + esc(a.code) + '</strong> <span class="text-muted">' + esc(a.bank) + '</span></td>' +
         '<td class="c">' + esc(a.entity) + '</td>' +
         '<td class="num"><strong>' + bal + '</strong></td>' +
-        '<td class="text-muted">' + esc(when(a.balance_at)) + '</td>' +
+        '<td class="text-muted">' + esc(when(a.balance_at)) +
+          (a.balance_stale ? ' <span class="gw-badge gw-badge-wait" title="자금일보에서 전 영업일 잔액을 못 옮겨 왔어요">지난 잔액</span>' : '') + '</td>' +
         '<td class="num gw-fb-in">' + (a.day_in ? won(a.day_in) : '<span class="text-muted">-</span>') + '</td>' +
         '<td class="num gw-fb-out">' + (a.day_out ? won(a.day_out) : '<span class="text-muted">-</span>') + '</td>' +
         '<td class="c">' + srcBadge(a) + '</td></tr>' + (on ? detailRow(a.id) : '');
@@ -269,7 +275,9 @@
       return '<a class="gw-fb-appr" href="/approval?id=' + id + '" target="_blank" rel="noopener" title="결재함에서 열기">' +
         (i ? '#' : '결재 #') + id + '</a>';
     }).join(' · ') + '</span>';
+    else if (r.appr_unsure) memoCell += ' <span class="gw-badge gw-fb-hand" title="받는 분이 다른 같은 금액 결재가 여럿이라 자동으로 붙이지 않았어요">결재 후보 여럿</span>';
     else if (r.no_approval) memoCell += ' <span class="gw-badge gw-fb-hand" title="같은 금액·날짜의 이체 완료 결재가 없어요">결재 없음</span>';
+    if (r.maybe_dup) memoCell += ' <span class="gw-badge gw-fb-hand" title="같은 계좌·금액의 ' + (r.source === 'manual' ? '은행 문자' : '직접 입력') + ' 줄이 하루 안에 있어요. 같은 거래면 직접 넣은 줄을 지워 주세요">겹칠 수 있음</span>';
     return memoCell;
   }
 

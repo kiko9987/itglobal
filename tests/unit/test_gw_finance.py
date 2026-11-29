@@ -17,7 +17,7 @@ import pytest
 def _no_real_db(monkeypatch):
     """운영 users.db 를 건드리지 않게 — 결재 짝짓기·장부 조회는 가짜로."""
     monkeypatch.setattr(fd, 'transfers_done', lambda s, e: [])
-    monkeypatch.setattr(g.bl, 'link_approvals', lambda s, e, a: 0)
+    monkeypatch.setattr(g.bl, 'link_approvals', lambda s, e, a, **k: 0)
     monkeypatch.setattr(g.bl, 'sms_start', lambda: '')
     monkeypatch.setattr(g.bl, 'linked_approval_ids', lambda: set())
 
@@ -31,7 +31,7 @@ def test_nonghyup_hidden_from_screen(monkeypatch):
     with Flask('t').test_request_context('/api/finance/bank'):
         j = view().get_json()
     assert [r['acct_code'] for r in j['rows']] == ['1011']
-    assert j['total'] == {'in': 5_000, 'out': 0, 'unassigned': 1, 'no_approval': 0, 'no_out': 0}   # 농협 출금은 합계에도 안 들어감
+    assert j['total'] == {'in': 5_000, 'out': 0, 'unassigned': 1, 'no_approval': 0, 'no_out': 0, 'maybe_dup': 0}   # 농협 출금은 합계에도 안 들어감
     assert [a['code'] for a in j['accounts']] == ['1011', '하도급']
 
 
@@ -72,3 +72,18 @@ def test_approval_pairs_and_transfers_without_sms(monkeypatch):
     assert j['total']['no_approval'] == 1 and j['total']['no_out'] == 1
     with Flask('t').test_request_context('/api/finance/bank?start=2026-11-20&end=2026-11-26&appr=none'):
         assert [r['id'] for r in view().get_json()['rows']] == [2]
+
+
+def test_approval_read_failure_is_not_shown_as_no_approval(monkeypatch):
+    """11-29 점검 — 전자결재를 못 읽으면 출금마다 '결재 없음'이 붙었음. 이제 approval_error 로 알리고 그 표시는 뺌."""
+    rows = [{'id': 1, 'acct_code': '1011', 'direction': 'out', 'amount': 5_000, 'memo': '', 'source': 'sms'}]
+    monkeypatch.setattr(g.bl, 'list_tx', lambda *a, **k: list(rows))
+    monkeypatch.setattr(g.bl, 'summary', lambda day: [])
+
+    def boom(s, e):
+        raise RuntimeError('db locked')
+    monkeypatch.setattr(fd, 'transfers_done', boom)
+    view = inspect.unwrap(g.api_list)
+    with Flask('t').test_request_context('/api/finance/bank'):
+        j = view().get_json()
+    assert j['approval_error'] and not j['rows'][0]['no_approval'] and j['total']['no_approval'] == 0

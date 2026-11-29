@@ -220,17 +220,20 @@ def _batch_md(batch: str) -> str:
     return f'{int(batch[5:7])}/{int(batch[8:10])}' if len(batch) >= 10 and batch[:4].isdigit() else batch
 
 
-def apply_nightly(side: str, found: Dict[str, Dict], md: str) -> Dict:
+def apply_nightly(side: str, found: Dict[str, Dict], md: str, moved_to: Optional[Dict[str, str]] = None) -> Dict:
     """밤 대조 결과 반영. found = {공사 코드: 대조 항목(category·금액·근거)} — 이번에 어긋난 공사 전부.
 
     - 처음 보는 공사: '처리 전'으로 넣음. 손 대조(11-26 등)에서 [그대로 둠]·[시트가 틀림]으로 둔 같은 금액이면 그 상태를 이어받음.
     - 이미 있는 줄: 금액·근거를 새로 고침. [이카운트 고침] 표시인데 아직 다르면 '처리 전'으로 되돌리고 기록.
       [그대로 둠]·[시트가 틀림]은 금액이 바뀌었을 때만 다시 '처리 전'. '맞음'이던 줄이 다시 다르면 '처리 전'.
     - found 에 없는(= 이번엔 같은) 줄: '맞음'(완료)으로 바꾸고 기록.
+      moved_to = {코드: 옮겨 간 쪽} — 다른 쪽(매입 ↔ 시트 원가 확인)으로 옮겨 간 줄은 같아진 게 아니라 '맞음' 개수에 안 넣고
+      기록만 '옮겨 감'으로(11-29 점검 — 예전엔 '같아져 맞음'으로 아침 DM 에 완료로 셌음).
     돌려줌: {'new': [...], 'reopened': [...], 'resolved': [...], 'baseline': 이 쪽 첫 대조인지}"""
     if side not in dict(SIDES):
         raise ValueError('side')
-    out = {'new': [], 'reopened': [], 'resolved': [], 'baseline': False}
+    out = {'new': [], 'reopened': [], 'resolved': [], 'moved': [], 'baseline': False}
+    moved_to = moved_to or {}
     with _conn() as conn:
         _ensure(conn)
         have = {r['code']: r for r in _rows(conn, 'batch = ? AND side = ?', (AUTO_BATCH, side))}
@@ -301,6 +304,12 @@ def apply_nightly(side: str, found: Dict[str, Dict], md: str) -> Dict:
             if code in found or row['status'] == 'resolved':
                 continue
             was = STATUSES.get(row['status'], row['status'])
+            if code in moved_to:
+                _append_history(conn, row['id'], f"{md} 자동 대조 — '{moved_to[code]}' 쪽으로 옮겨 감")
+                conn.execute("UPDATE ecount_audit_items SET status = 'resolved', resolved_by = ?, "
+                             'resolved_at = CURRENT_TIMESTAMP, last_seen = CURRENT_TIMESTAMP WHERE id = ?', (AUTO_BY, row['id']))
+                out['moved'].append(code)
+                continue
             _append_history(conn, row['id'], f'{md} 자동 대조 — 이카운트와 공사 현황이 같아져 맞음'
                                              + (f"('{was}' 확인)" if row['status'] != 'open' else ''))
             conn.execute("UPDATE ecount_audit_items SET status = 'resolved', resolved_by = ?, "

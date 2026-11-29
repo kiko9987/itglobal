@@ -133,10 +133,28 @@ def _new_files(pattern: str, before: set) -> List[Path]:
     return sorted((p for p in OUT_DIR.glob(pattern) if p.name not in before), key=lambda p: p.name)
 
 
+def _read_started(path: Path) -> Optional[datetime]:
+    """읽기 결과 파일이 시작한 시각(UTC) — 도구가 'started' 에 ISO 로 남김. 못 읽으면 None."""
+    try:
+        v = json.loads(Path(path).read_text(encoding='utf-8')).get('started') or ''
+        return datetime.strptime(str(v)[:19], '%Y-%m-%dT%H:%M:%S')
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _started_after(path: Path, t: datetime) -> bool:
+    st = _read_started(path)
+    return st is None or st >= t
+
+
 def _run_reader_task(task: str, timeout: int, poll: float = 5.0) -> Tuple[Optional[Path], str]:
     """예약 작업으로 읽기 → 새 ecount_read_*.json 이 생길 때까지 기다림(도구가 .tmp 로 쓰고 이름을 바꿔 반쯤 쓴 파일은 없음)."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    # 이미 도는 중이면(손 실행·지난 실행이 아직) 그 결과를 이번 것으로 집게 됨(11-29 점검) — 이번엔 쉼
+    if _task_running(task):
+        return None, f'읽기 예약 작업({task})이 이미 도는 중이라 이번 대조는 쉬어요.'
     before = {p.name for p in OUT_DIR.glob('ecount_read_*')}
+    asked = datetime.utcnow() - timedelta(seconds=120)
     try:
         proc = subprocess.run(['schtasks', '/run', '/tn', task], capture_output=True, timeout=60,
                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -148,7 +166,7 @@ def _run_reader_task(task: str, timeout: int, poll: float = 5.0) -> Tuple[Option
     start, idle = time.time(), 0
     while time.time() - start < timeout:
         time.sleep(poll)
-        done = _new_files('ecount_read_*.json', before)
+        done = [p for p in _new_files('ecount_read_*.json', before) if _started_after(p, asked)]
         if done:
             return done[-1], ''
         # 작업이 끝났는데 결과 파일이 없으면(설정 오류로 일찍 끝남) 오래 기다리지 않는다 — 2번 연속 확인
@@ -174,7 +192,21 @@ def load_read(path: Path) -> dict:
         empty = [f"{c.get('from')}~{c.get('to')}" for c in parts[:-1] if not c.get('rows')]
         if empty:
             raise ValueError(f"{label} 전표 구간 {', '.join(empty)} 이 비어 있어요(읽기 이상).")
+        # 회계거래조회 칸 순서가 바뀌면 다른 칸 값을 금액·코드로 읽음(11-29 점검) — 날짜 칸이 날짜가 아니면 멈춤
+        rows = data[side].get('rows') or []
+        if rows:
+            bad = sum(1 for r in rows if not _ymd(r.get('d') or ''))
+            if bad > max(3, len(rows) * 0.02):
+                raise ValueError(f'{label} 전표 {len(rows)}줄 중 {bad}줄의 날짜 칸이 날짜가 아니에요(화면 칸 순서가 바뀐 것 같아요).')
     return data
+
+
+READ_MAX_AGE_H = 12          # 손 실행으로 넘긴 읽기 파일이 이보다 오래되면 반영하지 않음
+
+
+def read_age_hours(path: Path) -> Optional[float]:
+    st = _read_started(path)
+    return None if st is None else (datetime.utcnow() - st).total_seconds() / 3600
 
 
 def _ymd(d: str) -> str:
@@ -323,12 +355,23 @@ def _backup_ledger() -> Path:
 
 def apply_ledger_fixes(fixes: List[dict], stamp: str) -> int:
     from dashboard.services import ecount_sales as es
-    n = 0
-    for f in fixes:
+    n, skipped = 0, []
+    for i, f in enumerate(fixes):
         es_, ev = f['eco']
-        if es.record_entry(f['code'], f['supply'], f['vat'], KIND_RECON, f"{f['code']}|auto-{stamp}|{es_},{ev}", BY_RECON,
-                           note=f"{stamp} 자동 대조: 이카운트 = 공사 현황 {es_:,}/{ev:,} → 장부 {f['cur'][0]:,}/{f['cur'][1]:,} 에서 맞춤"):
+        try:
+            ok = es.record_entry(f['code'], f['supply'], f['vat'], KIND_RECON, f"{f['code']}|auto-{stamp}|{es_},{ev}", BY_RECON,
+                                 note=f"{stamp} 자동 대조: 이카운트 = 공사 현황 {es_:,}/{ev:,} → 장부 {f['cur'][0]:,}/{f['cur'][1]:,} 에서 맞춤")
+        except Exception as exc:
+            # 중간에 끊기면 앞의 n건만 장부에 들어간 채로 끝남(11-29 점검) — 몇 건까지 됐는지 알림(백업은 run_nightly 가 남김)
+            logger.error(f'[ECOUNT_RECON] 장부 맞춤이 {len(fixes)}건 중 {n}건에서 끊김({f["code"]}): {exc}',
+                         extra={'force_alert': True})
+            raise
+        if ok:
             n += 1
+        else:
+            skipped.append(f['code'])
+    if skipped:      # 같은 키가 이미 있음(같은 날 두 번 돈 것) — 장부는 그대로라 다음 대조에서 다시 맞춤
+        logger.warning(f"[ECOUNT_RECON] 장부 맞춤 {len(skipped)}건은 이미 적혀 있어 건너뜀: {', '.join(skipped[:10])}")
     return n
 
 
@@ -520,8 +563,11 @@ def run_info() -> Optional[dict]:
         except ValueError:
             return ''
         return f'{d.month}/{d.day} {d:%H:%M}'
+    # 대조가 끊기거나 안 돌아도 화면은 평소처럼 보였음(11-29 점검) — 마지막 성공이 오늘 아침 DM 에 쓸 만큼 새것인지
+    today = (datetime.utcnow() + timedelta(hours=9)).date()
     return {'status': last['status'], 'at': kst(last.get('finished_at') or last['started_at']),
             'error': last.get('error') or '', 'ok_at': kst(ok['finished_at']) if ok else '',
+            'stale': not fresh_for(ok, today),
             'sales_rows': (ok or {}).get('sales_rows'), 'buy_rows': (ok or {}).get('buy_rows')}
 
 
@@ -603,7 +649,8 @@ def _watch_codes(ensure: bool) -> set:
     return {r[0] for r in rows}
 
 
-def run_nightly(read_path: Optional[str] = None, apply: bool = True, today: Optional[date] = None) -> dict:
+def run_nightly(read_path: Optional[str] = None, apply: bool = True, today: Optional[date] = None,
+                allow_old: bool = False) -> dict:
     """스케줄러 진입점(매일 00:10). read_path 가 있으면 읽기를 건너뛰고 그 결과로 대조(손 실행·시험).
     apply=False 면 DB 를 바꾸지 않고 결과만 돌려준다."""
     from dashboard.services import ecount_audit as ea
@@ -622,6 +669,12 @@ def run_nightly(read_path: Optional[str] = None, apply: bool = True, today: Opti
             if err or not path:
                 raise ValueError(err or '읽기 결과 없음')
             data = load_read(path)
+            if read_path and apply and not allow_old:
+                # 오래된 읽기 파일을 오늘 것처럼 반영하면 그 뒤 고친 것이 '다시 달라짐'으로 열림(11-29 점검)
+                age = read_age_hours(path)
+                if age is None or age > READ_MAX_AGE_H:
+                    raise ValueError(f"읽기 파일이 {'언제 것인지 몰라요' if age is None else f'{age:.0f}시간 전 것이에요'} — "
+                                     '새로 읽거나 --allow-old 로 확인 뒤 반영해 주세요.')
             sales_rows, buy_rows = data['sales']['rows'], data['buy']['rows']
             prev = last_run(ok_only=True)
             if len(sales_rows) < MIN_SALES_ROWS:
@@ -666,8 +719,8 @@ def run_nightly(read_path: Optional[str] = None, apply: bool = True, today: Opti
             b_found = {c: i for c, i in b_found.items() if i['category'] not in ea.COST_CATEGORIES}
             if apply:
                 s_res = ea.apply_nightly('sales', s_found, md)
-                b_res = ea.apply_nightly('buy', b_found, md)
-                c_res = ea.apply_nightly('cost', c_found, md)
+                b_res = ea.apply_nightly('buy', b_found, md, moved_to={c: '시트 원가 확인' for c in c_found})
+                c_res = ea.apply_nightly('cost', c_found, md, moved_to={c: '이카운트 매입' for c in b_found})
             else:
                 s_res = b_res = c_res = {}
             summary = {
@@ -719,6 +772,22 @@ def _dm_line(r: dict) -> str:
     return f"• `{r['code']}` {what}"
 
 
+def _fail_reason(run: Optional[dict]) -> str:
+    """아침 DM 의 '왜 쉬는지' — 예전엔 원인과 상관없이 늘 '이카운트를 읽지 못해'(11-29 점검)."""
+    if not run:
+        return '자정 대조가 돌지 않아'
+    err = str(run.get('error') or '')
+    if run.get('status') == 'running':
+        return '자정 대조가 끝나지 않아'
+    if '공사 현황' in err or '시트' in err:
+        return '공사 현황 시트를 읽지 못해'
+    if '이미 도는 중' in err:
+        return '이카운트 읽기가 겹쳐'
+    if '장부' in err:
+        return '장부 맞춤이 중간에 끊겨'
+    return '이카운트를 읽지 못해'
+
+
 def build_dm(run: Optional[dict], upload: Optional[Dict[str, int]], sales_open: List[dict], buy_open: List[dict]) -> Tuple[str, List[dict]]:
     """(알림 글, 블록). upload = {'projects': ①, 'sales': ②}.
 
@@ -727,7 +796,7 @@ def build_dm(run: Optional[dict], upload: Optional[Dict[str, int]], sales_open: 
     base = ((os.getenv('GW_PUBLIC_URL') or '').strip() or 'https://pm.itg-aircon.com').rstrip('/')
     link = f'{base}/finance/ecount'
     if not run or run.get('status') != 'ok':
-        text = ('오늘 아침 이카운트 대조는 이카운트를 읽지 못해 쉬어요. '
+        text = (f'오늘 아침 이카운트 대조는 {_fail_reason(run)} 쉬어요. '
                 '이카운트 업로드 화면의 ① 프로젝트 등록·② 매출전표 목록은 그대로 쓸 수 있어요.')
         return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': f':warning: {text}\n<{link}|이카운트 업로드 열기>'}}]
     summ = run.get('summary') or {}

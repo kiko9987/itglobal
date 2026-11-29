@@ -200,7 +200,9 @@ def test_list_items_prefers_auto_and_splits_sides(db):
 
 def _read_file(tmp_path, sales, buy, ok=True):
     p = tmp_path / 'read.json'
-    p.write_text(json.dumps({'ok': ok, 'error': '' if ok else '로그인 실패', 'sales': {'rows': sales}, 'buy': {'rows': buy}},
+    started = __import__('datetime').datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    p.write_text(json.dumps({'ok': ok, 'error': '' if ok else '로그인 실패', 'started': started,
+                             'sales': {'rows': sales}, 'buy': {'rows': buy}},
                             ensure_ascii=False), encoding='utf-8')
     return str(p)
 
@@ -377,7 +379,7 @@ def test_reader_via_scheduled_task_waits_for_new_result(tmp_path, monkeypatch):
     monkeypatch.setattr(er.time, 'sleep', lambda s: None)
     path, err = er.run_reader()
     assert err == '' and path.name == 'ecount_read_20261128_001000.json'
-    assert calls[0] == ['schtasks', '/run', '/tn', 'ITG_ecount_read']
+    assert ['schtasks', '/run', '/tn', 'ITG_ecount_read'] in calls
 
 
 def test_reader_task_ended_without_result_fails_fast(tmp_path, monkeypatch):
@@ -453,3 +455,61 @@ def test_load_read_rejects_empty_past_chunk(tmp_path):
     p.write_text(json.dumps({'ok': True, 'sales': {'rows': [], 'chunks': chunks[:1] + chunks[2:]},
                              'buy': {'rows': [], 'chunks': chunks[:1] + chunks[2:]}}), encoding='utf-8')
     assert er.load_read(p)['ok']
+
+
+def test_old_read_file_not_applied_without_allow_old(db, tmp_path):
+    p = tmp_path / 'old.json'
+    p.write_text(json.dumps({'ok': True, 'started': '2026-11-20T15:10:00.000Z', 'sales': {'rows': []}, 'buy': {'rows': []}}),
+                 encoding='utf-8')
+    res = er.run_nightly(read_path=str(p), today=date(2026, 11, 28))
+    assert not res['ok'] and '시간 전 것' in res['error']
+
+
+def test_shifted_columns_rejected(tmp_path):
+    rows = [_row('가나상사', 'G1', 100, 10) for _ in range(10)] + [_row('2026/10/02 -1', 'G2', 100, 10)]
+    p = tmp_path / 'r.json'
+    p.write_text(json.dumps({'ok': True, 'sales': {'rows': rows}, 'buy': {'rows': rows}}, ensure_ascii=False), encoding='utf-8')
+    with pytest.raises(ValueError, match='칸 순서'):
+        er.load_read(p)
+
+
+def test_reader_task_already_running_is_not_reused(tmp_path, monkeypatch):
+    monkeypatch.setattr(er, 'OUT_DIR', tmp_path / 'recon')
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd[:2])
+        return _Proc(out='"\ITG_ecount_read","N/A","Running"'.encode('cp949'))
+    monkeypatch.setattr(er.subprocess, 'run', fake_run)
+    path, err = er._run_reader_task('ITG_ecount_read', 60)
+    assert path is None and '이미 도는 중' in err and ['schtasks', '/run'] not in calls
+
+
+def test_moved_between_buy_and_cost_is_not_resolved(db):
+    ea.apply_nightly('buy', {'G9001-AA': _it('buy_code', 'G9001-AA', 80, 0, 0, 0)}, '11/28')
+    out = ea.apply_nightly('buy', {}, '11/29', moved_to={'G9001-AA': '시트 원가 확인'})
+    assert out['resolved'] == [] and out['moved'] == ['G9001-AA']
+    assert '옮겨 감' in (_row_of('G9001-AA', 'buy')['history'] or '')
+
+
+def test_dm_fail_reason_names_the_cause():
+    assert '돌지 않아' in er.build_dm(None, {}, [], [])[0]
+    assert '공사 현황 시트' in er.build_dm({'status': 'failed', 'error': '공사 현황이 1줄뿐이에요'}, {}, [], [])[0]
+    assert '이카운트를 읽지 못해' in er.build_dm({'status': 'failed', 'error': '로그인 실패'}, {}, [], [])[0]
+
+
+def test_ledger_fix_break_alerts_with_count(db, monkeypatch):
+    seen = []
+    monkeypatch.setattr(er.logger, 'error', lambda msg, *a, **k: seen.append((msg, k)))
+    calls = iter([True, RuntimeError('disk')])
+
+    def rec(*a, **k):
+        v = next(calls)
+        if isinstance(v, Exception):
+            raise v
+        return v
+    monkeypatch.setattr(es, 'record_entry', rec)
+    fixes = [{'code': c, 'supply': 1, 'vat': 0, 'eco': (1, 0), 'cur': (0, 0)} for c in ('G1', 'G2')]
+    with pytest.raises(RuntimeError):
+        er.apply_ledger_fixes(fixes, '20261129')
+    assert '2건 중 1건' in seen[0][0] and seen[0][1]['extra']['force_alert']

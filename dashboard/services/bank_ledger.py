@@ -180,8 +180,10 @@ def parse_sms(raw: str, direction: str, now: Optional[datetime] = None) -> dict:
     clean = strip_balance(raw)
     try:
         clean = normalize_deposit_layout(clean)
-    except Exception:
-        pass
+    except Exception as e:      # 정리 못 해도 원문으로 계속 — 다만 남겨 둠(11-29 조용한 실패 점검)
+        logger.warning(f'{_LOG} 문자 형식 정리 실패({direction}) — 원문으로 읽음: {e}')
+    if not _WHEN_RE.search(raw or ''):
+        logger.warning(f'{_LOG} 문자에서 거래 시각을 못 읽어 받은 시각으로 적음({direction})')
     pv = parse_preview(clean) or {}
     acct = account_for_text(raw)
     return {
@@ -199,8 +201,12 @@ def record_sms(raw: str, direction: str, uid: str, source: str, now: Optional[da
     """은행 문자 한 건 → 장부(같은 uid 는 한 번만). 실패해도 예외를 올리지 않는다(기존 흐름 보호)."""
     try:
         v = parse_sms(raw, direction, now)
-        if not v['amount']:
+        if not v['amount']:     # 금액을 못 읽은 은행 문자 — 장부·자금일보에서 빠지니 알림(본문은 잔액 때문에 안 남김)
+            logger.error(f'{_LOG} 은행 문자에서 금액을 못 읽어 장부에 못 넣음({DIR_LABEL.get(direction, direction)}, '
+                         f'uid={uid}, {source}) — 직접 입력해 주세요')
             return None
+        if not v['account_id']:
+            logger.error(f'{_LOG} 은행 문자 계좌를 못 맞춤 — 장부엔 넣지만 자금일보에서 빠짐(uid={uid}, {source})')
         with _conn() as conn:
             cur = conn.execute(
                 'INSERT OR IGNORE INTO bank_tx (uid, account_id, at, direction, amount, balance, counterparty, source, raw, '
@@ -219,7 +225,9 @@ def designate(uid: str, project_code: str, stage: str, amount: Optional[int] = N
         piece = f'{project_code} 매출수금 {stage}' + (f' {int(amount):,}' if amount else '')
         with _conn() as conn:
             r = conn.execute('SELECT id, memo, project_code FROM bank_tx WHERE uid=? AND deleted_at IS NULL', (uid,)).fetchone()
-            if not r:
+            if not r:      # 장부에 그 입금 줄이 없음(장부 시작 전 입금·문자 없는 계좌·직접 넣은 줄) — 적요가 안 붙으니 남김
+                logger.warning(f'{_LOG} 입금 지정 {project_code} {stage}: 장부에 그 입금 줄(uid={uid})이 없어 적요를 못 붙임 '
+                               '— 입출금 화면에서 직접 적어 주세요')
                 return
             memo = r['memo'] or ''
             if piece in memo:
@@ -260,7 +268,29 @@ def list_tx(start: str, end: str, account_id: Optional[int] = None, direction: s
         args += [f'%{q}%'] * 4
     sql += ' ORDER BY t.at DESC, t.id DESC'
     with _conn() as conn:
-        return [_row(r) for r in conn.execute(sql, args)]
+        rows = [_row(r) for r in conn.execute(sql, args)]
+    _mark_dups(rows)
+    return rows
+
+
+def _mark_dups(rows: List[dict]) -> None:
+    """직접 넣은 입금·출금 줄과 같은 계좌·구분·금액의 문자 줄이 하루 안에 있으면 둘 다 maybe_dup — 문자가 늦게 와 SB 가
+    먼저 넣은 경우 같은 거래가 두 줄로 잡혀 자금일보에도 두 번 들어갔음(11-29 점검). 지우지는 않고 표시만."""
+    def t(r):
+        try:
+            return datetime.strptime(str(r['at'])[:16], '%Y-%m-%d %H:%M')
+        except ValueError:
+            return None
+    sms = [r for r in rows if r.get('source') not in ('manual', REPORT) and r['direction'] in (IN, OUT)]
+    for m in rows:
+        if m.get('source') != 'manual' or m['direction'] not in (IN, OUT):
+            continue
+        tm = t(m)
+        for x in sms:
+            tx = t(x)
+            if (x['account_id'] == m['account_id'] and x['direction'] == m['direction'] and x['amount'] == m['amount']
+                    and tm and tx and abs((tx - tm).total_seconds()) <= 86400):
+                m['maybe_dup'] = x['maybe_dup'] = True
 
 
 def summary(day: Optional[str] = None) -> List[dict]:
@@ -276,8 +306,22 @@ def summary(day: Optional[str] = None) -> List[dict]:
                                 "AND at >= ? AND at < ? GROUP BY direction", (a['id'], day, upto)).fetchall()
             s = {d: int(v or 0) for d, v in sums}
             out.append(dict(a, balance=last['balance'] if last else None, balance_at=last['at'] if last else '',
-                            day_in=s.get(IN, 0), day_out=s.get(OUT, 0)))
+                            day_in=s.get(IN, 0), day_out=s.get(OUT, 0),
+                            balance_stale=_stale(a, last['at'] if last else '', day)))
     return out
+
+
+def _stale(acct, balance_at: str, day: str) -> bool:
+    """문자 안 오는 계좌의 잔액이 며칠 지난 것인지 — 자금일보에서 아침마다 옮겨 오므로 전 영업일보다 앞이면 낡음.
+    예전엔 화면 합계가 며칠 지난 잔액을 표시 없이 더했음(11-29 점검). 문자 오는 계좌는 거래마다 잔액이 와서 따로 안 봄."""
+    if acct['sms'] or not balance_at:
+        return False
+    try:
+        from dashboard.services.fund_daily import prev_business_day
+        return balance_at[:10] < prev_business_day(date.fromisoformat(day)).isoformat()
+    except Exception as e:
+        logger.warning(f'{_LOG} 잔액 날짜 판단 실패: {e}')
+        return False
 
 
 def _clean_input(data: dict, partial: bool = False) -> dict:
@@ -309,7 +353,10 @@ def _clean_input(data: dict, partial: bool = False) -> dict:
             raise LedgerError('금액은 숫자로 적어 주세요.')
         return int(raw)
     if 'amount' in data or not partial:
-        v['amount'] = abs(num('amount') or 0)
+        amt = num('amount')
+        if amt is not None and amt < 0:   # 예전엔 말없이 양수로 바꿨음 — 입금·출금은 '구분'으로 고름(11-29 점검)
+            raise LedgerError('금액은 0보다 큰 숫자로 적어 주세요. 입금·출금은 구분에서 골라 주세요.')
+        v['amount'] = amt or 0
     if 'balance' in data or not partial:
         v['balance'] = num('balance')
     for k, n in (('counterparty', 60), ('title', 30), ('memo', 200), ('project_code', 60)):
@@ -351,6 +398,13 @@ def update(tid: int, data: dict, by: str, admin: bool) -> None:
     v = _clean_input({k: data[k] for k in allowed if k in data}, partial=True)
     if not v:
         return
+    # 고칠 때 금액을 비우면 0원으로 저장됐음(11-29 점검) — 입금·출금은 금액이 있어야 함
+    if (v.get('direction') or r['direction']) in (IN, OUT) and not v.get('amount', r['amount']):
+        raise LedgerError('금액을 적어 주세요.')
+    if v.get('direction') == BAL:
+        v['amount'] = 0
+        if v.get('balance', r['balance']) is None:
+            raise LedgerError('맞출 잔액을 적어 주세요.')
     sets = ', '.join(f'{k}=?' for k in v)
     with _conn() as conn:
         conn.execute(f'UPDATE bank_tx SET {sets}, updated_at=?, updated_by=? WHERE id=?', (*v.values(), _now(), by, tid))
@@ -380,7 +434,8 @@ def record_from_text(text: str, source: str) -> None:
             direction = OUT
         else:
             return
-        if not account_for_text(text):
+        if not account_for_text(text):     # 장부 계좌가 아님(회사 밖 계좌) — 문자 형식이 바뀌어 다 빠지는지 볼 수 있게 남김
+            logger.warning(f'{_LOG} 장부 계좌와 못 맞춘 은행 문자({DIR_LABEL[direction]}) — 건너뜀({source.split(":", 1)[0]})')
             return
         record_sms(text, direction, dedup_hash(source, text), source.split(':', 1)[0] or 'sms')
     except Exception as e:
@@ -433,7 +488,7 @@ def sync_report_balances(day: str, balances: Dict[str, int]) -> int:
 
 
 # ── 출금 ↔ 전자결재 이체 완료 짝(11-26 부장님 '붙여 줘') ──────────────────────────
-def link_approvals(start: str, end: str, approvals: List[dict]) -> int:
+def link_approvals(start: str, end: str, approvals: List[dict], ambiguous_out: Optional[set] = None) -> int:
     """[start, end) 은행 문자 출금 줄 중 아직 짝 없는 것을 전자결재 이체 완료와 짝짓는다(자금일보 초안과 같은 규칙:
     같은 금액·±1일·이체 통장 사업자). 짝이 생기면 approval_id 를 남기고, 계정·적요·공사 코드가 비어 있을 때만
     결재 내용으로 채운다(사람이 쓴 건 안 덮음). 한 결재는 한 줄에만. 반환: 새로 짝지은 줄 수."""
@@ -451,7 +506,12 @@ def link_approvals(start: str, end: str, approvals: List[dict]) -> int:
             "AND t.at >= ? AND t.at < ? ORDER BY t.at", (REPORT, start, end))]
         cands = [a for a in approvals if a.get('id') not in used]
         txs = [{'code': r['acct_code'], 'amount': r['amount'], 'at': r['at'], 'counterparty': r['counterparty']} for r in rows]
-        pairs = fd.match_approvals(txs, cands)
+        unsure: set = set()
+        pairs = fd.match_approvals(txs, cands, ambiguous=unsure)
+        for i in unsure:                     # 받는 분이 다른 같은 금액 결재가 여럿 — 잘못 붙이면 고칠 길이 없어 두고 표시만
+            pairs.pop(i, None)
+            if ambiguous_out is not None:
+                ambiguous_out.add(rows[i]['id'])
         for i, a in pairs.items():
             r = rows[i]
             sug = fd.outflow_row(txs[i], a, {}, initial)

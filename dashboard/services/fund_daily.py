@@ -128,8 +128,11 @@ def _short(name: str) -> str:
 def deposit_row(tx: dict, project: Optional[dict], hints) -> dict:
     """입금 한 줄 {B,C,D,G,H, check}. project = 공사 캐시 행(유입 구분·미수금)."""
     codes = [c for c in (tx.get('project_code') or '').split(',') if c]
-    title, memo, check = '', '', False
+    title, memo, check = '', '', bool(tx.get('maybe_dup'))
     if codes:
+        # 공사 캐시를 못 찾으면 미수금을 몰라 늘 '매출수금 중'이 됐음 — 확인 필요로(11-29 점검)
+        if not project or project.get('미수금') in (None, ''):
+            check = True
         title = str((project or {}).get('유입 구분') or '').strip()
         parts = []
         for c in codes:
@@ -144,7 +147,7 @@ def deposit_row(tx: dict, project: Optional[dict], hints) -> dict:
             title = _hint(hints, tx.get('counterparty') or '')[0]
     else:
         title, memo = _hint(hints, tx.get('counterparty') or '')
-        check = not title
+        check = check or not title
     return {'B': tx['code'], 'C': title, 'D': memo, 'G': _short(tx.get('counterparty') or ''), 'H': tx['amount'],
             'check': check or not title}
 
@@ -162,10 +165,10 @@ def outflow_row(tx: dict, approval: Optional[dict], hints, initial_of) -> dict:
         if PROJECT_RE.match(pc) and content.startswith(pc):
             content = content[len(pc):].strip(' -·/:')
         return {'I': tx['code'], 'J': title, 'K': f"{head} {content}".strip(), 'N': partner,
-                'O': tx['amount'], 'check': not title}
+                'O': tx['amount'], 'check': not title or bool(tx.get('maybe_dup') or tx.get('appr_unsure'))}
     title, memo = _hint(hints, tx.get('counterparty') or '')
     return {'I': tx['code'], 'J': title, 'K': memo, 'N': tx.get('counterparty') or '', 'O': tx['amount'],
-            'check': not title}
+            'check': not title or bool(tx.get('maybe_dup'))}
 
 
 # 자금일보 '구분' → 사업자(전자결재 grn = 이체할 통장 G·R·N 과 맞추기)
@@ -173,9 +176,15 @@ CODE_ENTITY = {'1011': 'G', '1012': 'G', '1013': 'G', '1014': 'G', '9011': 'R', 
                '농협': 'N', '하도급': 'R'}
 
 
-def match_approvals(outs: List[dict], approvals: List[dict]) -> Dict[int, dict]:
+def _who(a: dict) -> str:
+    return re.sub(r'\s+', '', str(a.get('payee_name') or a.get('partner') or ''))
+
+
+def match_approvals(outs: List[dict], approvals: List[dict], ambiguous: Optional[set] = None) -> Dict[int, dict]:
     """출금 ↔ 전자결재 이체 완료 — 같은 금액, 이체 시각이 문자 시각 ±1일, 이체 통장(grn)이 있으면 같은 사업자.
-    한 결재는 한 번만. {출금 index: 결재}."""
+    한 결재는 한 번만. {출금 index: 결재}.
+    같은 금액 후보가 여럿이고 받는 분이 서로 다르면 — 출금 상대방 이름과 맞는 한 건이 있으면 그것, 아니면 가장 가까운
+    시각으로 짝짓되 ambiguous(넘겨 주면)에 그 출금 index 를 넣는다(11-29 점검 — 다른 결재가 붙어도 표시가 없었음)."""
     used, out = set(), {}
     for i, tx in enumerate(outs):
         ent = CODE_ENTITY.get(str(tx.get('code') or ''), '')
@@ -183,7 +192,7 @@ def match_approvals(outs: List[dict], approvals: List[dict]) -> Dict[int, dict]:
             t = datetime.strptime(tx['at'][:16], '%Y-%m-%d %H:%M')
         except (KeyError, ValueError):
             continue
-        best = None
+        best, cands = None, []
         for a in approvals:
             if a['id'] in used or int(a.get('amount') or 0) != int(tx['amount']):
                 continue
@@ -195,8 +204,17 @@ def match_approvals(outs: List[dict], approvals: List[dict]) -> Dict[int, dict]:
             except ValueError:
                 continue
             gap = abs((at - t).total_seconds())
-            if gap <= 86400 and (best is None or gap < best[0]):
-                best = (gap, a)
+            if gap <= 86400:
+                cands.append(a)
+                if best is None or gap < best[0]:
+                    best = (gap, a)
+        if best and len({_who(a) for a in cands}) > 1:
+            cp = re.sub(r'\s+', '', str(tx.get('counterparty') or ''))
+            named = [a for a in cands if cp and _who(a) and (_who(a) in cp or cp in _who(a))]
+            if len(named) == 1:
+                best = (0, named[0])
+            elif ambiguous is not None:
+                ambiguous.add(i)
         if best:
             used.add(best[1]['id'])
             out[i] = best[1]
@@ -260,7 +278,10 @@ def build_rows(txs: List[dict], hints=None, projects: Optional[Dict[str, dict]] 
     initial_of = initial_of or (lambda n: '')
     ins = [t for t in sorted(txs, key=lambda x: x.get('at') or '') if t['direction'] == 'in']
     outs = [t for t in sorted(txs, key=lambda x: x.get('at') or '') if t['direction'] == 'out']
-    pairs = match_approvals(outs, approvals or [])
+    unsure: set = set()
+    pairs = match_approvals(outs, approvals or [], ambiguous=unsure)
+    for i in unsure:
+        outs[i] = dict(outs[i], appr_unsure=True)
     # 농협(N통장) 입금은 공사 입금으로 지정된 것만 — N통장은 대표님 개인 용도도 섞여 있음(11-26 부장님)
     in_rows = [deposit_row(t, projects.get((t.get('project_code') or '').split(',')[0]), hints['in']) for t in ins
                if not (t.get('code') == '농협' and not t.get('project_code'))]
@@ -469,6 +490,9 @@ def ensure_month_file(today: date, m: str, svc, folder: str, files: Dict[str, di
         shutil.copy2(out, os.path.join(hint_dir, name))
         open(os.path.join(hint_dir, name) + '.mtime', 'w').write(meta.get('modifiedTime') or '')
     note = f" — 잔액 못 찾은 계좌 {', '.join(res['missing'])}(칸 메모)" if res['missing'] else ''
+    if res['missing']:      # 예전엔 INFO 한 줄 — 전일잔액 빈 칸이면 그 달 잔액이 다 틀어짐(11-29 점검)
+        logger.error(f'{_LOG} 새 달 파일 {name} 첫 시트에 전일잔액을 못 넣은 계좌: {", ".join(res["missing"])} — SB 확인 필요',
+                     extra={'force_alert': True})
     logger.info(f'{_LOG} {m} 새 달 파일 {name} 만듦(첫 시트 {first.day}일, 전일잔액 = 지난달 {res.get("from_sheet")}일){note}')
     return 'made'
 
@@ -494,7 +518,8 @@ def ledger_txs(start: str, end: str) -> List[dict]:
     from dashboard.services import bank_ledger as bl
     rows = bl.list_tx(start, (date.fromisoformat(end) - timedelta(days=1)).isoformat())
     return [{'code': r['acct_code'] or '', 'direction': r['direction'], 'amount': r['amount'],
-             'counterparty': r['counterparty'] or '', 'project_code': r['project_code'] or '', 'at': r['at']}
+             'counterparty': r['counterparty'] or '', 'project_code': r['project_code'] or '', 'at': r['at'],
+             'maybe_dup': bool(r.get('maybe_dup'))}
             for r in rows if r['direction'] in ('in', 'out') and r['acct_code']]
 
 

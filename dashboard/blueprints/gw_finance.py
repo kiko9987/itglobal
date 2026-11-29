@@ -83,13 +83,20 @@ def api_list():
         acct = int(request.args.get('account') or 0) or None
         # 출금 ↔ 전자결재 이체 완료 짝(11-26) — 서버가 알아서. 실패해도 목록은 보여 줌
         d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
-        approvals = []
+        approvals, appr_error, unsure = [], False, set()
         try:
             from dashboard.services import fund_daily as fd
             approvals = fd.transfers_done((d0 - timedelta(days=2)).isoformat(), (d1 + timedelta(days=3)).isoformat())
-            bl.link_approvals((d0 - timedelta(days=1)).isoformat(), (d1 + timedelta(days=2)).isoformat(), approvals)
         except Exception as e:
-            logger.error(f'[입출금] 전자결재 짝짓기 실패: {e}', exc_info=True)
+            # 예전엔 결재를 못 읽어도 출금마다 '결재 없음'이 붙었음(11-29 점검) — 못 읽었다고 알리고 그 표시는 뺌
+            appr_error = True
+            logger.error(f'[입출금] 전자결재 이체 완료 읽기 실패: {e}', exc_info=True)
+        if not appr_error:
+            try:
+                bl.link_approvals((d0 - timedelta(days=1)).isoformat(), (d1 + timedelta(days=2)).isoformat(), approvals,
+                                  ambiguous_out=unsure)
+            except Exception as e:
+                logger.error(f'[입출금] 전자결재 짝짓기 실패: {e}', exc_info=True)
         rows = bl.list_tx(start, end, acct, request.args.get('direction') or '',
                           request.args.get('unassigned') == '1', (request.args.get('q') or '').strip()[:40])
         # 농협(N통장)은 SB 가 관리하지 않는 계좌(11-26 부장님) — 화면·합계에서 뺀다.
@@ -106,7 +113,9 @@ def api_list():
             if r['approval'] and more:          # 여러 결재를 한 번에 보낸 출금(11-26) — 화면에 '결재 #87 외 1건'
                 r['approval']['more'] = more
                 r['approval']['amount'] = int(r['amount'])
-            r['no_approval'] = r['direction'] == bl.OUT and r.get('source') not in ('manual', bl.REPORT) and not r.get('approval_id')
+            r['appr_unsure'] = r['id'] in unsure      # 받는 분이 다른 같은 금액 결재가 여럿 — 자동으로 안 붙임
+            r['no_approval'] = (not appr_error and not r['appr_unsure'] and r['direction'] == bl.OUT
+                                and r.get('source') not in ('manual', bl.REPORT) and not r.get('approval_id'))
         tot = {'in': sum(r['amount'] for r in rows if r['direction'] == bl.IN),
                'out': sum(r['amount'] for r in rows if r['direction'] == bl.OUT),
                'unassigned': sum(1 for r in rows if r['direction'] in (bl.IN, bl.OUT) and not (r['memo'] or '')),
@@ -124,7 +133,9 @@ def api_list():
                   if since and start <= str(a.get('done_at') or '')[:10] <= end and str(a.get('done_at')) >= since
                   and str(a.get('grn') or '')[:1].upper() in ('G', 'R') and a['id'] not in linked]
         tot['no_out'] = len(no_out)
+        tot['maybe_dup'] = sum(1 for r in rows if r.get('maybe_dup') and r.get('source') == 'manual')
         return jsonify({'success': True, 'start': start, 'end': end, 'rows': rows, 'total': tot, 'no_out': no_out,
+                        'approval_error': appr_error,
                         'accounts': [a for a in bl.summary(end) if a['code'] not in HIDDEN_CODES]})
     except Exception as e:
         return _err(e)
@@ -189,8 +200,8 @@ def api_ecount_audit():
             from dashboard.services import ecount_recon
             run = ecount_recon.run_info()
         except Exception as exc:
-            logger.warning(f'[ECOUNT] 밤 대조 실행 기록 읽기 실패: {exc}')
-            run = None
+            logger.error(f'[ECOUNT] 밤 대조 실행 기록 읽기 실패: {exc}', exc_info=True)
+            run = {'status': 'unknown', 'at': '', 'ok_at': '', 'error': '', 'stale': True}   # 화면에 '0/0 대조'가 뜨던 것
         return jsonify({'success': True, **ea.list_items(), 'run': run})
     except Exception as e:
         return _err(e)

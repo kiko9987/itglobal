@@ -457,10 +457,15 @@
       return '<div class="gw-callout gw-fa-head"><b>' + esc(b) + ' 대조</b> — 이카운트 매출전표(2025년~)를 공사별로 합산해 공사 현황과 맞춰 본 결과예요.</div>' +
         auditHelp('이카운트를 고쳤으면 [이카운트 고침], 공사 현황(시트)이 틀렸으면 [시트가 틀림], 차이가 맞으면 [그대로 둠]을 눌러 주세요.');
     }
-    var warn = R.status === 'failed'
-      ? '<div class="gw-fa-runwarn"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>' + esc(R.at) +
-        ' 대조는 이카운트를 읽지 못했어요. 아래는 ' + esc(R.ok_at || '이전') + ' 대조 결과예요.</div>' : '';
-    return '<div class="gw-callout gw-fa-head">' + warn + '<b>' + esc(R.ok_at || R.at) + ' 자동 대조</b> · 평일 밤마다 이카운트를 읽어 공사 현황과 맞춰 봐요.</div>' +
+    var icon = '<i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>';
+    var warn = R.status === 'unknown'
+      ? '<div class="gw-fa-runwarn">' + icon + '대조 실행 기록을 불러오지 못했어요. 아래 결과가 언제 것인지 확인해 주세요.</div>'
+      : R.status === 'failed'
+      ? '<div class="gw-fa-runwarn">' + icon + esc(R.at) + ' 대조는 끝까지 하지 못했어요' +
+        (R.error ? '(' + esc(String(R.error).slice(0, 80)) + ')' : '') + '. 아래는 ' + esc(R.ok_at || '이전') + ' 대조 결과예요.</div>'
+      : R.stale
+      ? '<div class="gw-fa-runwarn">' + icon + '마지막 대조가 ' + esc(R.ok_at || R.at) + '이에요. 그 뒤 밤 대조가 돌지 않았어요.</div>' : '';
+    return '<div class="gw-callout gw-fa-head">' + warn + '<b>' + esc(R.ok_at || R.at || '') + ' 자동 대조</b> · 평일 밤마다 이카운트를 읽어 공사 현황과 맞춰 봐요.</div>' +
       auditHelp('같아지면 다음 대조 때 자동으로 <b>맞음</b>이 돼요.', '[이카운트 고침]을 눌러도 다음 대조에서 아직 다르면 <b>처리 전</b>으로 돌아와요.');
   }
   // ③ 처리 방법 — 접힌 도움말. 다시 그려도 열어 둔 상태 유지
