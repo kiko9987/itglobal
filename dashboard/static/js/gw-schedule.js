@@ -205,9 +205,9 @@
     if (it.lv) return it.lv.name + ' ' + it.lv.what;
     return satText(it.sat);
   }
-  // 토요일 스케줄 휴가 — 구글 캘린더('📅 [이름, 이름] 스케줄 휴가', leave_calendar.py)와 같게 이름을 늘어놓는다(11-29 부장님).
+  // 토요일 스케줄 휴무 — 구글 캘린더('📅 [이름, 이름] 스케줄 휴무', leave_calendar.py)와 같게 이름을 늘어놓는다(11-29 부장님).
   //   예전엔 '토요 휴무 3명'이라 눌러 봐야 누군지 알았음
-  var SAT_WORD = '스케줄 휴가';
+  var SAT_WORD = '스케줄 휴무';    // 연차 '휴가'와 헷갈리지 않게(11-29 부장님)
   function satText(s) { return s.names.join(', ') + ' ' + SAT_WORD; }
   function onDay(list, di) { return list.filter(function (it) { return it.start <= di && di <= it.end; }); }
 
