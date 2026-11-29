@@ -1112,6 +1112,7 @@
   function projField() {
     return '<div class="gw-sc-f gw-sc-pf"><label class="form-label" for="scfProj">공사 <span class="gw-sc-opt">선택</span></label>' +
       '<div class="gw-sc-picked" id="scfPicked" hidden></div>' +
+      '<div class="gw-sc-has" id="scfHas" role="status" hidden></div>' +
       '<div class="gw-sc-pbox" id="scfPBox"><input type="search" class="form-control" id="scfProj" role="combobox" aria-expanded="false" ' +
         'aria-controls="scfProjList" aria-autocomplete="list" aria-describedby="scfProjHelp" placeholder="코드·현장·고객으로 찾기" autocomplete="off" spellcheck="false">' +
       '<ul class="gw-sc-plist" id="scfProjList" role="listbox" aria-label="찾은 공사" hidden></ul></div>' +
@@ -1127,7 +1128,7 @@
     var p = form.proj;
     box.hidden = !p;
     pbox.hidden = !!p;
-    if (!p) { box.innerHTML = ''; if (help) help.textContent = '고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.'; return; }
+    if (!p) { box.innerHTML = ''; showHas([]); if (help) help.textContent = '고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.'; return; }
     box.innerHTML = '<div class="gw-sc-picked-main"><b>' + esc(p.code) + '</b>' + (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
       '<span class="gw-sc-picked-sub">' + esc(projLine(p)) + '</span></div>' +
       (form.auto ? '' : '<button type="button" class="btn btn-sm btn-outline-secondary" data-proj-clear aria-label="' + esc(p.code + ' 공사 연결 빼기') + '">빼기</button>');
@@ -1144,6 +1145,7 @@
         var p = (j.projects || []).filter(function (x) { return x.code === j.link.code; })[0] || { code: j.link.code };
         form.proj = p; form.projOrig = p.code; form.auto = j.link.origin === 'auto';
         renderPicked();
+        loadHas(p.code);
       });
   }
   var projT = null, projSeq = 0, projHits = [];
@@ -1183,9 +1185,35 @@
     inp.setAttribute('aria-activedescendant', opts[n].id);
     opts[n].scrollIntoView({ block: 'nearest' });
   }
+  // 고른 공사에 이미 이어진 일정 — 공사 등록 때 자동으로 만든 일정(메인)이 있으면 '서브 일정'으로 이어진다고 알림(11-30 부장님)
+  function loadHas(code) {
+    if (!(data && data.form >= 3)) return;        // 재시작 전 서버엔 이 주소가 없음(404 HTML → 로그인 감시가 튕김)
+    var f0 = form;
+    fetch('/api/schedule/projects/' + encodeURIComponent(code) + '/events', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+      .then(function (j) {
+        if (form !== f0 || !form.proj || form.proj.code !== code) return;
+        var mine = form.ev ? form.ev.id : '';
+        showHas(((j && j.events) || []).filter(function (e) { return e.id !== mine; }));
+      });
+  }
+  function showHas(list) {
+    var box = $('scfHas'), btn = $('scfSave');
+    if (!box) return;
+    var sub = !!list.length && form && form.mode !== 'edit';
+    if (btn && !btn.disabled) btn.textContent = form && form.mode === 'edit' ? '고친 내용 저장' : (sub ? '서브 일정 만들기' : '만들기');
+    if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
+    var auto = list.filter(function (e) { return e.origin === 'auto'; }).length;
+    var line = function (e) { return '<li><span class="gw-sc-has-d">' + esc(spanText(e.start, e.end)) + '</span>' + esc(e.title) + '</li>'; };
+    box.innerHTML = '<p class="gw-sc-has-h">' + (auto ? '공사 등록 때 자동으로 만든 일정이 이미 있어요.' : '이 공사에 이어진 일정이 ' + list.length + '개 있어요.') + '</p>' +
+      '<ul>' + list.slice(0, 3).map(line).join('') + (list.length > 3 ? '<li class="gw-sc-has-more">외 ' + (list.length - 3) + '개</li>' : '') + '</ul>' +
+      '<p class="gw-sc-has-f">' + (form && form.mode === 'edit' ? '이 일정도 같은 공사 일정으로 이어져요.' : '이 일정은 같은 공사의 서브 일정(선배관·마무리 등)으로 이어져요. 같은 일정이면 만들지 말고 위 일정을 고쳐 주세요.') + '</p>';
+    box.hidden = false;
+  }
   function pickProj(p) {
     if (!form || !p) return;
     form.proj = p;
+    loadHas(p.code);
     var t = $('scfTitle'), pl = $('scfPlace'), ow = $('scfOwner');
     if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
     if (pl && p.addr && (!pl.value.trim() || pl.value === form.fill.place)) { pl.value = p.addr.slice(0, 200); form.fill.place = pl.value; }

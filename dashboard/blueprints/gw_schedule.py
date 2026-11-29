@@ -67,7 +67,7 @@ def api_schedule():
         logger.error(f'[일정] 화면 자료 실패: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'}), 500
     # form: 만들기 창의 공사 칸·작업량을 이 서버가 받는다는 표시 — 재시작 전 서버엔 없어서 화면이 그 칸을 숨긴다(11-30)
-    return jsonify({'success': True, **data, 'form': 2})
+    return jsonify({'success': True, **data, 'form': 3})   # 3 = 고른 공사의 일정 알림(/projects/<code>/events)
 
 
 @gw_schedule_bp.route('/api/home/schedule', methods=['GET'])
@@ -181,6 +181,41 @@ def api_schedule_projects():
                     # 제목 채우기 — 자동 일정과 같은 규칙에서 이니셜만 뺀 것(이니셜은 '담당' 칸이 붙임)
                     'text': ac.build_title('', g('시공자'), '', g('현장 주소'), g('공사 내용'))})
     return jsonify({'success': True, 'projects': out})
+
+
+@gw_schedule_bp.route('/api/schedule/projects/<code>/events', methods=['GET'])
+@gw_page
+def api_project_events(code):
+    """공사 칸에서 고른 공사에 이미 이어진 일정(11-30 부장님 '메인 일정이 이미 있다고 알려 주기').
+    연결 표의 일정 중 캘린더에 아직 있는 것만(구글에서 지운 일정은 빼고). 캘린더를 못 읽으면 연결 표 그대로."""
+    if _is_field():
+        return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
+    from dashboard.services import auto_calendar as ac
+    code = (code or '').strip()[:20]
+    try:
+        lns = ac.links(code)
+    except Exception as e:
+        logger.warning(f'[일정] 공사 일정 읽기 실패 {code}: {type(e).__name__}: {e}')
+        return jsonify({'success': True, 'events': []})
+    out = []
+    for ln in lns:
+        ev = {'id': ln['event_id'], 'origin': ln['origin'], 'title': ln['written_title'],
+              'start': ln['written_start'], 'end': ln['written_end'] or ln['written_start']}
+        try:
+            d0, d1 = date.fromisoformat(ev['start'][:10]), date.fromisoformat(ev['end'][:10])
+            g = sc.google_events(d0, d1, stale_ok=True)
+            if not g.get('error'):
+                now = next((x for x in g['events'] if x.get('id') == ev['id']), None)
+                if now is None:
+                    continue                      # 구글에서 지워진 일정 — 알리지 않음
+                ev.update(title=now.get('title', ev['title']), start=now.get('start', ev['start']), end=now.get('end', ev['end']))
+        except (ValueError, TypeError):
+            pass
+        except Exception as e:
+            logger.warning(f'[일정] 공사 일정 확인 실패 {code}: {type(e).__name__}: {e}')
+        out.append(ev)
+    out.sort(key=lambda e: (e['origin'] != 'auto', e['start']))
+    return jsonify({'success': True, 'events': out})
 
 
 def find_projects(records: list, q: str) -> list:

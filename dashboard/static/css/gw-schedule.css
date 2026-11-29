@@ -600,6 +600,14 @@
 .gw-sc-picked-main b { font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .gw-sc-picked-sub { font-size: 0.8125rem; color: var(--sc-ink-2); overflow-wrap: anywhere; }
 .gw-sc-picked .btn { flex: none; min-height: 32px; }
+/* 고른 공사에 이미 있는 일정(메인) 알림 */
+.gw-sc-has { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; font-size: 0.8125rem; }
+.gw-sc-has-h { margin: 0 0 6px; font-weight: 700; }
+.gw-sc-has ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.gw-sc-has li { display: flex; gap: 8px; color: #1f2937; overflow-wrap: anywhere; }
+.gw-sc-has-d { flex: none; font-variant-numeric: tabular-nums; color: #7c2d12; font-weight: 600; }
+.gw-sc-has-more { color: #7c2d12; }
+.gw-sc-has-f { margin: 6px 0 0; }
 .gw-sc-form-err { min-height: 0; margin: 0 0 10px; font-size: 0.8125rem; font-weight: 600; color: #b91c1c; }
 .gw-sc-form-err:empty { display: none; }
 .gw-sc-form [aria-invalid="true"] { border-color: #b91c1c; }
