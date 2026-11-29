@@ -139,7 +139,8 @@
       cal.removeAttribute('aria-busy');
       data = null;
       showAlert('');
-      $('scFoot').innerHTML = '';
+      if ($('scFoot')) $('scFoot').innerHTML = '';
+      if ($('scSync')) $('scSync').hidden = true;
       cal.innerHTML = '<div class="gw-empty" role="alert">' + esc(e.message) +
         ' <button type="button" class="btn btn-link btn-sm gw-sc-retry" data-retry>다시 불러오기</button></div>';
     });
@@ -314,13 +315,31 @@
     showAlert(msgs.join(' '));
   }
 
+  // 받은 시각·[새로 받기]는 달 제목 오른쪽에(11-29 부장님 — 달력 아래 줄은 화면을 내려야 보여서).
+  //   자리(#scSync)는 여기서 만든다 — 템플릿을 고치면 재시작이 필요해서. 아래 줄(#scFoot)은 비워 둠
+  function syncBox() {
+    var box = $('scSync');
+    if (!box) {
+      box = document.createElement('span');
+      box.className = 'gw-sc-sync';
+      box.id = 'scSync';
+      $('scTitle').insertAdjacentElement('afterend', box);
+      box.addEventListener('click', function (e) { if (e.target.closest('[data-sync]')) load(true); });
+    }
+    return box;
+  }
   function renderFoot() {
     var f = $('scFoot');
-    if (!data || data.off) { f.innerHTML = ''; return; }
-    f.innerHTML = '구글 캘린더 ‘아이티글로벌 일정공유’에서 5분마다 새로 받아요.' +
-      (data.fetched_at ? ' 지금 보이는 일정은 ' + esc(data.fetched_at.slice(11)) + ' 기준이에요.' : '') +
-      ' <button type="button" class="btn btn-link btn-sm gw-sc-refresh" id="scRefresh">지금 새로 받기</button>';
-    $('scRefresh').addEventListener('click', function () { load(true); });
+    if (f) f.innerHTML = '';
+    var box = syncBox();
+    if (!data || data.off) { box.innerHTML = ''; box.hidden = true; return; }
+    var at = data.fetched_at ? data.fetched_at.slice(11, 16) : '';
+    var how = '구글 캘린더 ‘아이티글로벌 일정공유’에서 5분마다 새로 받아요.';
+    box.hidden = false;
+    box.title = how + (at ? ' 지금 보이는 일정은 ' + at + ' 기준이에요.' : '');
+    box.innerHTML = (at ? '<span class="gw-sc-sync-t">' + esc(at) + ' 기준</span>' : '') +
+      '<button type="button" class="btn btn-sm gw-sc-icon gw-sc-sync-btn" data-sync aria-label="구글 캘린더에서 지금 새로 받기" title="지금 새로 받기">' +
+      '<i class="fas fa-rotate-right" aria-hidden="true"></i></button>';
   }
 
   // ── 왼쪽: 달력에 표시·담당자 ───────────────────────────

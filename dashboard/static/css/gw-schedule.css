@@ -408,9 +408,11 @@
 .gw-sc-card.mine .gw-sc-card-s { color: #9a3412; }
 
 /* 아래 안내 줄 */
-.gw-sc-foot { margin: 10px 2px 0; font-size: 0.78125rem; color: var(--sc-ink-2) !important; }
-.gw-sc-refresh { font-size: inherit; padding: 3px 4px; min-height: 24px; vertical-align: baseline; color: var(--sc-accent-text); text-decoration: none; }
-.gw-sc-refresh:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gw-sc-foot:empty { display: none; }
+/* 받은 시각·[새로 받기] — 달 제목 오른쪽(11-29) */
+.gw-sc-sync { display: inline-flex; align-items: center; gap: 2px; font-size: 0.8125rem; color: var(--sc-ink-3); font-variant-numeric: tabular-nums; }
+.gw-sc-sync[hidden] { display: none; }
+.gw-sc-sync-btn { width: 28px; height: 28px; font-size: 0.8125rem; }
 
 /* ── 오른쪽 창 ── */
 .gw-sc-back { padding: 4px 0; min-height: 28px; margin: 0 0 8px; font-size: 0.8125rem; color: var(--sc-ink-2); text-decoration: none; }
@@ -464,7 +466,8 @@
   .gw-sc-icon { width: 44px; height: 44px; }
   .gw-sc-bar .gw-seg-btn { min-height: 44px; min-width: 44px; }
   .gw-sc-create { min-height: 44px; display: inline-flex; align-items: center; }
-  .gw-sc-refresh { padding: 12px 4px; }
+  .gw-sc-sync-t { display: none; }          /* 휴대폰은 [새로 받기]만 — 시각은 버튼을 길게 누르면(title) */
+  .gw-sc-sync-btn { width: 44px; height: 44px; }
   .gw-page.gw-sc.side-open .gw-sc-side { display: block; }
   #scOwners { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gw-sc-check { min-height: 44px; }
