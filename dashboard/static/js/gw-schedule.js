@@ -581,7 +581,7 @@
     var box = $('scCrews');
     renderWho();
     if (!box) return;
-    var crews = (data && data.crews || []).slice().sort(function (a, b) {     // 아이티 → 가나다 → 시공팀 모름(서버 재시작 전 순서도 맞춤)
+    var crews = (data && data.crews || []).slice().sort(function (a, b) {     // 아이티 → 가나다 → 기타(제목에 시공팀이 없거나 목록에 없는 팀, 11-30 부장님 '시공팀 모름'→'기타')
       var k = function (c) { return [c.name ? 0 : 1, c.name === '아이티' ? 0 : 1, c.name]; };
       var x = k(a), y = k(b);
       return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko');
@@ -590,7 +590,7 @@
     box.innerHTML = crews.map(function (c) {
       var on = state.hiddenCrew.indexOf(c.name) < 0;
       return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
-        '<span class="gw-sc-oname">' + esc(c.name || '시공팀 모름') + '</span>' +
+        '<span class="gw-sc-oname">' + esc(c.name || '기타') + '</span>' +
         '<span class="gw-sc-n">' + c.count + '</span></label>';
     }).join('');
     var all = $('scCrewsAll');
