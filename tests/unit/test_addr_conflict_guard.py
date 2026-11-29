@@ -66,3 +66,23 @@ def test_no_conflict_when_core_unparseable():
     """core 추출 실패 → 비교 불가 → 보수적으로 병합 허용."""
     assert _conflict('상호만 있고 주소 불명', '판교로 20') is False
     assert _conflict('판교로 20', '동 이름만') is False
+
+
+# ── 길 이름 가운데 숫자·'가·나·다·안길' (2026-11-29 봉남5길·동삭1로22번길) ──
+def test_addr_core_digits_inside_road_name():
+    assert _addr_core('평택시 진위면 봉남5길 35 1층 명가부동산') == '봉남5길35'          # 예전엔 빈 키
+    assert _addr_core('평택 동삭1로22번길 19-9 401호') == '동삭1로22번길19-9'           # 예전엔 '번길19-9'
+    assert _addr_core('김포한강1로 78번길 32-21') == '김포한강1로78번길32-21'
+    assert _addr_core('평택 현촌1로 7 상가동 103호') == '현촌1로7'                        # 예전엔 '상가동103'
+
+
+def test_addr_core_ga_na_an_gil():
+    assert _addr_core('강북구 월계로7나길 56 1층') == '월계로7나길56'                     # 예전엔 '월계로7'
+    assert _addr_core('동작구 여의대방로 22나길 4') == '여의대방로22나길4'
+    assert _addr_core('남양주 호평로46번안길 3-9') == '호평로46번안길3-9'
+    assert _addr_core('부천로86번길 34') == _addr_core('부천로 86번길 34') == '부천로86번길34'
+
+
+def test_different_numbered_roads_no_longer_collide():
+    # 예전엔 둘 다 '번길30' → 같은 곳으로 봤음
+    assert _addr_core('평택시 평택1로20번길 30') != _addr_core('김포 김포한강4로420번길 30')
