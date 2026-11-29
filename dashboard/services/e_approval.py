@@ -72,6 +72,7 @@ A_COST = 'eap_cost'                   # 자금집행 「원가 분류」 — '�
 A_MOVE_PICK = 'eap_move_pick'         # 법인 간 이체 — 옮길 입금(대기 중인 자금 이동 요청) 고르기
 A_MOVE_OPEN = 'eap_move_open'         # 매니저 DM [📝 결재 올리기] — 채워진 법인 간 이체 창 열기
 A_PURCHASE, CB_PURCHASE = 'eap_purchase', 'eap_purchase_submit'   # 비품 [🛒 구매 완료] → 실제 결제 금액 창(11-27)
+A_PURCHASE_RETRY = 'eap_purchase_retry'   # 구매 완료 뒤 단계(금액 기록·요청자 DM)가 실패했을 때 [다시 하기](11-29 점검)
 A_SITE, CB_SITE = 'eap_site', 'eap_site_submit'   # 이체 대기 자금집행 [📍 현장 바꾸기] — 경영지원, 현장·분류만(11-17)
 CB_NEW, CB_REJECT = 'eap_new_submit', 'eap_reject_submit'
 A_REVISE, CB_REVISE = 'eap_revise', 'eap_revise_submit'   # [✏️ 수정 요청] → 무엇을 고칠지 적는 창(11-05)

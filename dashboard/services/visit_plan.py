@@ -82,7 +82,7 @@ def _conn():
                     conn.execute(f'ALTER TABLE visit_plan_urgent ADD COLUMN {col} TEXT')
                 except Exception:
                     pass
-            for col in ('dm_mode', 'dm_at', 'dm_by'):    # 11-25 담당자 DM 을 차량 배정까지 기다리기
+            for col in ('dm_mode', 'dm_at', 'dm_by', 'dm_failed'):    # 11-25 담당자 DM 을 차량 배정까지 기다리기 · 못 보낸 것(11-29 점검)
                 try:
                     conn.execute(f'ALTER TABLE visit_plan_day ADD COLUMN {col} TEXT')
                 except Exception:
@@ -522,6 +522,7 @@ def load(day: str, leads: Iterable[dict], me: str = '') -> Dict:
         'confirmed_at': (row or {}).get('confirmed_at') or '',
         'confirmed_name': _name_of_email((row or {}).get('confirmed_by') or ''),
         'dm_mode': (row or {}).get('dm_mode') or '', 'dm_at': (row or {}).get('dm_at') or '',
+        'dm_failed': (row or {}).get('dm_failed') or '',
         'cars_confirmed': bool((va._day_info(day) or {}).get('confirmed_at')),     # 차량 배정을 확정한 날 — 확정하면 바로 차와 함께
         'changed_since_confirm': bool(confirmed_plan) and confirmed_plan != plan,
         'warnings': warnings(plan, vs, off, names),
@@ -807,6 +808,10 @@ def _confirm_steps(day: str, plan: Dict, by: str, fresh_leads: Callable[[], List
     except Exception as e:      # 못 쓰면 차량 배정 확정 때 한 통으로 못 감 — 16:30 자동 발송도 못 찾음
         summary['dm_mode_failed'] = True
         logger.error(f'[방문일정] {day} DM 대기 상태 저장 실패: {e}', exc_info=True, extra={'force_alert': True})
+    try:        # 일정만 바로 보낸 확정에서 못 받은 사람 — 차량 배정 화면 [못 받은 사람에게 다시 보내기]로(11-29 점검)
+        _set_dm_failed(day, _fail_text(summary) if mode == DM_PLAIN else '')
+    except Exception as e:
+        logger.error(f'[방문일정] {day} DM 못 보낸 기록 저장 실패 — 다시 보내기 버튼이 안 보일 수 있어요: {e}', exc_info=True)
     # /일정확정 뒤에 하던 것 — 온라인 당번 저장(차량 배정 명단), 차량 배정 요청 DM, 누락 점검
     try:
         va.record_online_duty(day, parsed['online_duty'], parsed['online_duty_shifts'])
@@ -1008,6 +1013,27 @@ def _set_dm_mode(day: str, mode: str, by: str) -> None:
                      (mode, '' if mode == DM_HELD else _now(), by, day))
 
 
+def _set_dm_failed(day: str, text: str) -> None:
+    with _conn() as conn:
+        conn.execute('UPDATE visit_plan_day SET dm_failed = ? WHERE day = ?', (text, day))
+
+
+def _fail_text(out: Dict) -> str:
+    """못 보낸 DM 한 줄 — '담당자 1명 · 당번 1명 · 재배정 안내 1명'(없으면 '')."""
+    if out.get('bot_missing'):
+        return '방문봇 연결이 없어 못 보냄'
+    return ' · '.join(f'{k} {out[f]}명' for k, f in (('담당자', 'dm_failed'), ('당번', 'duty_failed'),
+                                                    ('재배정 안내', 'deassign_failed')) if out.get(f))
+
+
+def can_send_now(day: str) -> bool:
+    """[일정만 먼저 보내기]를 눌러도 되나 — 기다리는 중이거나, 일정만 먼저 보냈는데 못 받은 사람이 있는 날(11-29 점검:
+    전엔 당번·재배정 안내를 못 보내도 '보냄'으로 바뀌어 다시 보낼 버튼이 사라졌다). 다시 보내면 앞서 받은 사람은 건너뛴다."""
+    row = _row(day) or {}
+    mode = (row.get('dm_mode') or '').strip()
+    return mode == DM_HELD or (mode == DM_PLAIN and bool((row.get('dm_failed') or '').strip()))
+
+
 def _next_dm_mode(day: str) -> str:
     """이번 확정에서 DM 을 어떻게 할지. 처음 확정이면 기다림(차량 배정을 이미 확정한 날이면 바로 차와 함께),
     이미 보낸 날은 보낸 방식 그대로 바뀐 사람에게만 다시."""
@@ -1089,15 +1115,23 @@ def send_plan_dms(day: str, by: str = '', with_cars: bool = True, only_held: boo
         parsed = build_parsed(day, plan, _dm_leads())
         dm = vas.send_plan_dms(parsed, date.fromisoformat(day), car_by_mgr=car_lines(day, plan) if with_cars else None)
         _set_dm_mode(day, DM_COMBINED if with_cars else DM_PLAIN, by)
-    out = {'ok': True, 'dm': dm.get('visit_mgr_sent', 0), 'dm_failed': dm.get('visit_mgr_failed', 0),
-           'duty': dm.get('online_duty_sent', 0), 'duty_failed': dm.get('online_duty_failed', 0),
-           'deassign': dm.get('deassign_sent', 0), 'bot_missing': bool(dm.get('visit_bot_missing')),
-           'covered': list(dm.get('mgr_done') or [])}
+        out = {'ok': True, 'dm': dm.get('visit_mgr_sent', 0), 'dm_failed': dm.get('visit_mgr_failed', 0),
+               'duty': dm.get('online_duty_sent', 0), 'duty_failed': dm.get('online_duty_failed', 0),
+               'deassign': dm.get('deassign_sent', 0), 'deassign_failed': dm.get('deassign_failed', 0),
+               'bot_missing': bool(dm.get('visit_bot_missing')),
+               'covered': list(dm.get('mgr_done') or [])}
+        # 당번·재배정 안내 실패도 결과에 — 일정만 보낸 날 못 받은 사람이 있으면 남겨 [일정만 먼저 보내기]를 다시
+        #   누를 수 있게(11-29 점검). 차와 함께 보낸 날은 차량 배정 저장 결과가 따로 알려 주므로 지운다
+        fail = _fail_text(out)
+        out['fail_text'] = fail
+        try:
+            _set_dm_failed(day, '' if with_cars else fail)
+        except Exception as e:
+            logger.error(f'[방문일정] {day} DM 못 보낸 기록 저장 실패 — 다시 보내기 버튼이 안 보일 수 있어요: {e}', exc_info=True)
     logger.info(f"[방문일정] {day} 담당자 DM {'차와 함께' if with_cars else '일정만'} — 보냄 {out['dm']} · 실패 {out['dm_failed']}"
-                f" · 당번 {out['duty']} ({by})")
-    if out['dm_failed'] or out['duty_failed'] or out['bot_missing']:
-        logger.error(f"[방문일정] {day} 담당자 DM 못 보낸 사람 있음 — 담당자 {out['dm_failed']} · 당번 {out['duty_failed']}"
-                     f"{' (방문봇 연결 없음)' if out['bot_missing'] else ''}. 직접 알려 주세요")
+                f" · 당번 {out['duty']} · 재배정 안내 {out['deassign']} ({by})")
+    if fail:
+        logger.error(f"[방문일정] {day} 담당자 DM 못 보낸 사람 있음 — {fail}. 직접 알려 주세요", extra={'force_alert': True})
     return out
 
 
@@ -1126,13 +1160,13 @@ def auto_send_held(today: Optional[date] = None) -> Optional[Dict]:
     if res.get('skipped'):
         return res
     label = va.day_label(day)
-    if res.get('ok') and not res.get('dm_failed') and not res.get('bot_missing'):
+    if res.get('ok') and not res.get('fail_text'):
         text = (f':alarm_clock: {label} 차량 배정이 아직 확정되지 않아 방문 일정 DM 만 먼저 보냈어요(담당자 {res["dm"]}명).\n'
                 f'차량 배정을 확정하면 차를 탄 사람에게 차량 DM 이 따로 가요. <{va._page_url(day)}|차량 배정 열기>')
     else:
         text = (f':warning: {label} 방문 일정 DM 을 자동으로 보내지 못했어요'
-                f"({res.get('message') or ('못 받은 담당자 ' + str(res.get('dm_failed', 0)) + '명')}). "
-                f'담당자에게 직접 알려 주세요. <{va._page_url(day)}|차량 배정 열기>')
+                f"({res.get('message') or ('못 받은 사람: ' + (res.get('fail_text') or '-'))}). "
+                f'직접 알리거나 차량 배정 화면에서 다시 보내 주세요. <{va._page_url(day)}|차량 배정 열기>')
     sent = 0
     for email in _admin_targets(day):
         sid = ((hr.find_by_email(email) or {}).get('slack_id')) or ''
@@ -1398,7 +1432,8 @@ def confirmed_info(day: str) -> Optional[Dict]:
         return None
     courses = [c for c in plan.get('courses') or _old_courses(plan) or [] if c.get('members') and c.get('leads')]
     return {'confirmed_at': row['confirmed_at'], 'confirmed_name': _name_of_email(row.get('confirmed_by') or ''),
-            'courses': len(courses), 'dm_mode': row.get('dm_mode') or '', 'dm_at': row.get('dm_at') or ''}
+            'courses': len(courses), 'dm_mode': row.get('dm_mode') or '', 'dm_at': row.get('dm_at') or '',
+            'dm_failed': row.get('dm_failed') or ''}
 
 
 def confirmed_work(day: str) -> List[Dict]:

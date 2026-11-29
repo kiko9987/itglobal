@@ -283,6 +283,9 @@ def api_memo():
     except Exception as e:
         return _err(e)
     logger.info(f'[토요휴무] {res["day"]} {target} 메모 {"적음" if on else "지움"} by {name}')
+    d = res.pop('direct', None)
+    if d:                                  # 확정된 달에 메모로 이름이 들어감 — 직접 수정과 같은 알림(11-29 점검)
+        so.notify('direct_edit', d['month'], name, change={'items': [d]})
     return jsonify({'success': True, **res})
 
 

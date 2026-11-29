@@ -315,12 +315,16 @@
       var failed = j.enabled && j.error;
       // .env 의 U+ 값을 잘못 적은 것은 '승인 전'과 구별(11-24 조용한 실패 점검)
       var confBad = !j.enabled && !!j.config_error;
+      // 상태는 받았는데 위치 API 만 실패(11-29 점검) — 차마다 마지막으로 받은 위치라고 알림
+      var locBad = j.enabled && !failed && !!j.loc_error;
       when.textContent = confBad ? 'U+ 설정 오류 — 관리자 확인 필요'
         : !j.enabled ? 'U+ 연동 승인 전'
         : failed ? 'U+ 연결 실패 — ' + (j.last_ok ? j.last_ok + ' 위치예요' : '받은 위치가 없어요')
+        : locBad ? 'U+ 위치 연결 실패 — 마지막으로 받은 위치예요'
         : j.checked_at + ' 기준 · 30초마다';
-      when.classList.toggle('warn', !!failed || confBad);
+      when.classList.toggle('warn', !!failed || confBad || locBad);
       loadMsg(failed ? j.error + ' 목록과 지도는 마지막으로 받은 위치예요. 잠시 뒤 저절로 다시 받아요.'
+        : locBad ? j.loc_error + ' 잠시 뒤 저절로 다시 받아요.'
         : (j.enabled && j.config_error ? 'U+ 설정 일부가 잘못 적혀 있어요 — 관리자 확인 필요' : ''));
       renderList();
       drawMarkers(first);

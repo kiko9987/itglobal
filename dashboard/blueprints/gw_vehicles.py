@@ -518,10 +518,11 @@ def api_plan_send_now():
     day = ((request.get_json(silent=True) or {}).get('day') or '').strip()
     if not va.valid_day(day):
         return jsonify({'success': False, 'message': '날짜가 올바르지 않아요.'}), 400
-    if vp.dm_mode(day) != vp.DM_HELD:
+    # 일정만 먼저 보냈는데 못 받은 사람이 있는 날도 다시 보낼 수 있게 — 앞서 받은 사람은 건너뜀(11-29 점검)
+    if not vp.can_send_now(day):
         return jsonify({'success': False, 'message': '이미 보냈거나 기다리는 DM 이 없는 날이에요. 새로 고쳐 주세요.'}), 409
     try:
-        res = vp.send_plan_dms(day, by=_me(), with_cars=False, only_held=True)
+        res = vp.send_plan_dms(day, by=_me(), with_cars=False, only_held=vp.dm_mode(day) == vp.DM_HELD)
     except ValueError as e:
         return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
