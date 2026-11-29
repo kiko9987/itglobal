@@ -305,17 +305,31 @@ def trips(plate: str, day: str) -> List[Dict]:
     return out
 
 
+# 마지막 route_day 읽기 결과(차·날짜별) — 받은 점·버린 점(사유)·첫/끝 시각. 좌표 없는 운행의 원인을 가리려고(11-29)
+route_stats: Dict[Tuple[str, str], Dict] = {}
+
+
 def route_day(plate: str, day: str) -> List[Tuple[datetime, float, float]]:
-    """하루 경로(5초마다 좌표) — [(시각, 위도, 경도)] 시각 순, 같은 점 겹침 뺌."""
+    """하루 경로(5초마다 좌표) — [(시각, 위도, 경도)] 시각 순, 같은 점 겹침 뺌.
+    시각·좌표를 못 읽은 점은 버리되 개수와 첫 예시를 남긴다(11-29 — 예전엔 조용히 버려, 운행 좌표가 빈 까닭이
+    'GPS 가 안 잡힘'인지 '형식을 못 읽음'인지 알 수 없었음)."""
     ext = call('route_day', {'vehicle_number': plate, 'select_day': day})
     data = ext.get('data') or {}
     if isinstance(data, list):
         data = data[0] if data else {}
+    raw = data.get('location') or []
     pts, last = [], None
-    for p in (data.get('location') or []):
+    bad_time = bad_coord = 0
+    sample = ''
+    for p in raw:
         t = parse_time(p.get('gpsDttm') or p.get('created_at'), 'route_day')
         lat, lon = _num(p.get('latitude')), _num(p.get('longitude') or p.get('logitude'))
-        if not t or not lat or not lon or abs(lat) < 1:
+        if not t:
+            bad_time += 1
+            sample = sample or f"시각 {str(p.get('gpsDttm') or p.get('created_at'))[:30]!r}"
+            continue
+        if not lat or not lon or abs(lat) < 1:
+            bad_coord += 1        # (0,0)·빈 좌표 — GPS 를 못 잡은 점이 대부분이라 개수만
             continue
         key = (t, lat, lon)
         if key == last:
@@ -323,6 +337,11 @@ def route_day(plate: str, day: str) -> List[Tuple[datetime, float, float]]:
         last = key
         pts.append(key)
     pts.sort(key=lambda x: x[0])
+    route_stats[(plate, day)] = {'raw': len(raw), 'kept': len(pts), 'bad_time': bad_time, 'bad_coord': bad_coord,
+                                 'first': pts[0][0].strftime('%H:%M') if pts else '',
+                                 'last': pts[-1][0].strftime('%H:%M') if pts else ''}
+    if bad_time:      # 시각 형식을 못 읽은 점 — U+ 형식이 바뀐 것일 수 있어 남김
+        logger.warning(f'[U+] {plate} {day} 경로 점 {len(raw)}개 중 {bad_time}개는 시각을 못 읽어 버림(예: {sample})')
     return pts
 
 

@@ -317,6 +317,7 @@ def sync_day(day: str, plates: Optional[Iterable[str]] = None) -> Dict:
         cars = [c for c in cars if c['plate'] in want]
     added = seen = fixed = no_addr = 0
     errors = []
+    gaps: List[str] = []      # 5분 넘는 운행인데 좌표가 빈 것 — 원인(경로 점 범위)과 함께 남김(11-29)
     for c in cars:
         plate = c['plate']
         try:
@@ -327,8 +328,18 @@ def sync_day(day: str, plates: Optional[Iterable[str]] = None) -> Dict:
         except Exception as e:
             errors.append(f'{plate}: {e}')
             continue
+        next_pts = None
         for t in trips:
             p1, p2 = _nearest(pts, t['start']), _nearest(pts, t['end'])
+            # 자정을 넘긴 운행(11-26 23:55~00:10) — 그날 경로엔 끝 점이 없음. 다음 날 경로로 끝 좌표를 찾는다(11-29)
+            if not p2 and t['end'] and t['end'].date().isoformat() > day:
+                if next_pts is None:
+                    try:
+                        next_pts = up.route_day(plate, t['end'].date().isoformat())
+                    except Exception as e:
+                        logger.warning(f'[U+운행] {plate} {day} 자정 넘긴 운행의 다음 날 경로를 못 받음: {e}')
+                        next_pts = []
+                p2 = _nearest(next_pts, t['end'])
             a = (p1[1], p1[2]) if p1 else None
             b = (p2[1], p2[2]) if p2 else None
             riders, drv = _riders_and_driver(day, plate, t['start'])
@@ -340,6 +351,11 @@ def sync_day(day: str, plates: Optional[Iterable[str]] = None) -> Dict:
             if (a and not from_addr) or (b and not to_addr):
                 no_addr += 1          # 좌표는 있는데 주소를 못 구함(카카오 오류) — 다음에 다시 받을 때 채움
             end_hm = t['end'].strftime('%H:%M') if t['end'] else ''
+            if (not a or not b) and t['end'] and (t['end'] - t['start']).total_seconds() >= 300:
+                rs = up.route_stats.get((plate, day)) or {}
+                gaps.append(f"{plate} {t['start']:%H:%M}~{end_hm} {'출발' if not a else ''}{'·' if not a and not b else ''}"
+                            f"{'도착' if not b else ''} 없음(경로 점 {rs.get('kept', len(pts))}개 "
+                            f"{rs.get('first', '')}~{rs.get('last', '')}, 못 읽음 {rs.get('bad_time', 0)}·빈 좌표 {rs.get('bad_coord', 0)})")
             commute_km, business_km = (t['km'], 0) if commute else (0, t['km'])
             with vl._conn() as conn:
                 # 운행일지 zip 으로 이미 올린 운행(출발 시각이 초까지 '07:29:29')은 같은 운행 — 분까지 같으면 넣지 않는다.
@@ -386,9 +402,13 @@ def sync_day(day: str, plates: Optional[Iterable[str]] = None) -> Dict:
                      (day, _now(), seen, '; '.join(errors)[:500]))
     if errors:
         logger.warning(f'[U+운행] {day} 일부 실패: {errors}')
+    if gaps:          # 출퇴근 판단·운행기록부 주소가 빠지는 운행 — 원인을 볼 수 있게(11-29)
+        logger.warning(f'[U+운행] {day} 좌표 없는 운행 {len(gaps)}건(5분 넘음): ' + ' / '.join(gaps[:10]))
     notes = [f'주소를 못 구한 운행 {no_addr}건(카카오) — 다시 받을 때 채워요'] if no_addr else []
+    if gaps:
+        notes.append(f'출발·도착 좌표가 없는 운행 {len(gaps)}건 — 경로 점이 없어 주소·출퇴근을 못 정했어요')
     return {'day': day, 'trips': seen, 'added': added, 'fixed': fixed, 'no_addr': no_addr,
-            'errors': errors, 'notes': notes}
+            'errors': errors, 'notes': notes, 'gaps': len(gaps)}
 
 
 def sync_recent(today: Optional[date] = None) -> Dict:

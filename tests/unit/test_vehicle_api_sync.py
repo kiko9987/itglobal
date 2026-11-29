@@ -277,3 +277,35 @@ def test_now_page_open_to_all_and_field(db, monkeypatch):
     # 현장 세션은 차량 화면·API 를 못 연다(11-25)
     assert not field_path_allowed('GET', '/vehicles/now') and not field_path_allowed('GET', '/api/vehicles/now/near')
     assert not field_path_allowed('GET', '/api/vehicles/insights')
+
+
+def test_route_day_counts_unreadable_points(monkeypatch, caplog):
+    """11-29 — 시각·좌표를 못 읽은 경로 점을 조용히 버리지 않고 세어 둠(좌표 없는 운행 원인 가리기)."""
+    monkeypatch.setattr(up, 'call', lambda name, body: {'data': {'location': [
+        {'gpsDttm': '2026-11-23 09:00:00', 'latitude': 37.6, 'longitude': 126.7},
+        {'gpsDttm': '이상한 시각', 'latitude': 37.6, 'longitude': 126.7},
+        {'gpsDttm': '2026-11-23 09:00:05', 'latitude': 0, 'longitude': 0},
+        {'gpsDttm': '2026-11-23 09:10:00', 'latitude': 37.5, 'logitude': 127.0}]}})
+    pts = up.route_day(RAY, DAY)
+    assert len(pts) == 2
+    st = up.route_stats[(RAY, DAY)]
+    assert (st['raw'], st['kept'], st['bad_time'], st['bad_coord'], st['first'], st['last']) == (4, 2, 1, 1, '09:00', '09:10')
+    assert any('시각을 못 읽어 버림' in r.getMessage() for r in caplog.records)
+
+
+def test_sync_day_cross_midnight_end_and_gap_note(db, monkeypatch):
+    """11-26 23:55~00:10 처럼 자정을 넘긴 운행은 다음 날 경로로 끝 좌표를 찾고, 그래도 빈 운행은 결과·로그에 남김."""
+    from datetime import timedelta
+    late = _trip('23:40', '23:59', 5.0)
+    late['end'] = T('23:59') + timedelta(minutes=15)                    # 다음 날 00:14 도착
+    lost = _trip('12:00', '12:30', 10.0)                                 # 경로 점이 없는 운행
+    monkeypatch.setattr(up, 'trips', lambda plate, day: [late, lost] if (plate, day) == (RAY, DAY) else [])
+    nxt = (T('23:59') + timedelta(minutes=15)).date().isoformat()
+    route = {DAY: [(T('23:40'), *CO)], nxt: [(T('23:59') + timedelta(minutes=14), *SITE)]}
+    asked = []
+    monkeypatch.setattr(up, 'route_day', lambda plate, day: asked.append(day) or route.get(day, []))
+    r = vas.sync_day(DAY)
+    assert asked == [DAY, nxt] and r['gaps'] == 1
+    m = vas.metrics(DAY, DAY, RAY)
+    assert m[(RAY, DAY, '23:40')]['to_lat'] == SITE[0]                  # 다음 날 경로에서 찾은 도착
+    assert any('좌표가 없는 운행 1건' in n for n in r['notes'])
