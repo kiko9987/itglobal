@@ -8,7 +8,7 @@ from dashboard.services import groupware as gw
 from dashboard.services import hr
 from dashboard.services import yearend as ye
 
-ADMIN = 'kiko@itg-aircon.com'
+ADMIN = 'gw-admin@itg-aircon.com'
 STAFF = 'mw@itg-aircon.com'
 NOSLACK = 'ns@itg-aircon.com'
 Y = 2026
@@ -18,6 +18,8 @@ Y = 2026
 def db(tmp_path, monkeypatch):
     from dashboard.utils.user_database import UserDatabase
     d = UserDatabase(db_path=str(tmp_path / 'users.db'))
+    # 시험용 관리자 주소를 기본 인사 관리자에 더함(11-29)
+    monkeypatch.setattr(hr, '_DEFAULT_HR_ADMINS', hr._DEFAULT_HR_ADMINS + (ADMIN,))
     for mod in (gw, hr, ye):
         monkeypatch.setattr(mod, '_db', lambda: d)
         monkeypatch.setattr(mod, '_table_ready', False)

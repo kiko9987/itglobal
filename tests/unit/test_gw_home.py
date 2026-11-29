@@ -20,6 +20,8 @@ KIKO, JW, SB, MW = 'U04UL2ZLJAX', 'U051ENK8AAY', 'U0BHC2JV7U5', 'UMW'
 def db(tmp_path, monkeypatch):
     from dashboard.utils.user_database import UserDatabase
     d = UserDatabase(db_path=str(tmp_path / 'users.db'))
+    # 시험용 관리자 주소를 기본 인사 관리자에 더함(11-29)
+    monkeypatch.setattr(hr, '_DEFAULT_HR_ADMINS', hr._DEFAULT_HR_ADMINS + ('gw-admin@itg-aircon.com',))
     # g2b_bids(나라장터, 11-18)도 — 빠져 있으면 홈 할 일이 운영 DB(instance/users.db)의 실제 공고를 읽어
     #   '마감 전 입찰 공고 N건' 줄이 끼어 테스트가 날마다 결과가 달라졌다(11-19 발견)
     from dashboard.services import g2b_bids
@@ -115,12 +117,12 @@ class _Fake:
 def test_mail_only_company_own_and_cached(db, monkeypatch):
     seen = []
     monkeypatch.setattr(gw_home, '_gmail', lambda email: seen.append(email) or _Fake())
-    r = gw_home.mail_summary('KiKO@itg-aircon.com')
+    r = gw_home.mail_summary('GW-Admin@itg-aircon.com')
     assert r['ok'] and r['unread'] == 3 and r['items'][0]['from'] == '김철수' and r['items'][0]['unread']
-    assert 'authuser=kiko@itg-aircon.com#inbox/T1' in r['items'][0]['link']
-    assert seen == ['kiko@itg-aircon.com']
-    gw_home.mail_summary('kiko@itg-aircon.com')
-    assert seen == ['kiko@itg-aircon.com']                                 # 60초 기억
+    assert 'authuser=gw-admin@itg-aircon.com#inbox/T1' in r['items'][0]['link']
+    assert seen == ['gw-admin@itg-aircon.com']
+    gw_home.mail_summary('gw-admin@itg-aircon.com')
+    assert seen == ['gw-admin@itg-aircon.com']                                 # 60초 기억
     assert gw_home.mail_summary('me@gmail.com') == {'ok': False, 'reason': 'no_company_mail'}
 
     def boom(email):
@@ -146,9 +148,9 @@ def client(db, monkeypatch):
     a = Blueprint('auth', __name__)
     a.add_url_rule('/login', 'login_page', lambda: 'login')
     app.register_blueprint(a)
-    gw.set_open_all(True, 'kiko@itg-aircon.com')
-    hr.upsert_from_flex({'flex_id': 'K', 'name': '고광일', 'status': '재직', 'login_email': 'kiko@itg-aircon.com',
-                         'work_email': 'kiko@itg-aircon.com', 'slack_id': KIKO}, [])
+    gw.set_open_all(True, 'gw-admin@itg-aircon.com')
+    hr.upsert_from_flex({'flex_id': 'K', 'name': '고광일', 'status': '재직', 'login_email': 'gw-admin@itg-aircon.com',
+                         'work_email': 'gw-admin@itg-aircon.com', 'slack_id': KIKO}, [])
     hr.upsert_from_flex({'flex_id': 'F', 'name': '김현장', 'status': '재직', 'access': 'field', 'slack_id': 'UF'}, [])
     return app.test_client()
 
@@ -156,7 +158,7 @@ def client(db, monkeypatch):
 def test_home_api_staff_and_field(client, db):
     _approval(db, ea.PENDING, MW)
     with client.session_transaction() as s:
-        s['user'] = {'email': 'kiko@itg-aircon.com', 'name': '고광일', 'permission_level': 'super_admin'}
+        s['user'] = {'email': 'gw-admin@itg-aircon.com', 'name': '고광일', 'permission_level': 'super_admin'}
     j = client.get('/api/home').get_json()
     assert j['approvals']['todo_count'] == 1 and 'off' in j and j['leave'] is not None
     assert client.get('/api/home/mail').get_json()['mail']['unread'] == 3
@@ -214,17 +216,17 @@ class _FakeBatchSvc(_Fake):
 
 def test_mail_batch_two_trips_and_stale_while_revalidate(db, monkeypatch):
     _FakeBatchSvc.trips = 0
-    r = gw_home.mail_summary('kiko@itg-aircon.com', service=_FakeBatchSvc())
+    r = gw_home.mail_summary('gw-admin@itg-aircon.com', service=_FakeBatchSvc())
     assert r['ok'] and r['unread'] == 3 and len(r['items']) == 1
     assert _FakeBatchSvc.trips == 2                                   # 목록 1번 + 묶음 1번
 
     calls = []
     monkeypatch.setattr(gw_home, '_refresh_in_background', lambda email, limit: calls.append(email))
-    gw_home._mail_cache['kiko@itg-aircon.com'] = (gw_home.time.time() - 120, r)      # 2분 지난 값
-    assert gw_home.mail_summary('kiko@itg-aircon.com') is r and calls == ['kiko@itg-aircon.com']
-    gw_home._mail_cache['kiko@itg-aircon.com'] = (gw_home.time.time() - 3600, r)     # 1시간 지난 값 → 새로 받음
+    gw_home._mail_cache['gw-admin@itg-aircon.com'] = (gw_home.time.time() - 120, r)      # 2분 지난 값
+    assert gw_home.mail_summary('gw-admin@itg-aircon.com') is r and calls == ['gw-admin@itg-aircon.com']
+    gw_home._mail_cache['gw-admin@itg-aircon.com'] = (gw_home.time.time() - 3600, r)     # 1시간 지난 값 → 새로 받음
     monkeypatch.setattr(gw_home, '_gmail', lambda email: _Fake())
-    assert gw_home.mail_summary('kiko@itg-aircon.com')['unread'] == 3 and calls == ['kiko@itg-aircon.com']
+    assert gw_home.mail_summary('gw-admin@itg-aircon.com')['unread'] == 3 and calls == ['gw-admin@itg-aircon.com']
 
 
 # ── 할 일 카드·영업 숫자(11-10) ────────────────────────────────────────
@@ -255,7 +257,7 @@ def test_todos_approval_leave_yearend(db, monkeypatch):
 
     # 연말정산 — 준비 중엔 없음 → 열리면 '내 주세요' → 제출하면 HR 관리자에게 '확인 기다림' → 보완 요청이면 '보완'
     assert not [x for x in gw_home.todos(me, MW, False, False) if x['id'].startswith('ye')]
-    ye.set_season(2026, 'kiko@itg-aircon.com', status='open', due_date='2027-01-31')
+    ye.set_season(2026, 'gw-admin@itg-aircon.com', status='open', due_date='2027-01-31')
     mine = [x for x in gw_home.todos(me, MW, False, False) if x['id'] == 'ye-mine'][0]
     assert mine['title'] == '2026년 귀속 연말정산 자료를 내 주세요' and '마감 1월 31일' in mine['desc'] and mine['href'] == '/yearend'
     assert [x for x in gw_home.todos(me, '', True, False) if x['id'] == 'ye-mine']                # 현장도 받음
@@ -265,7 +267,7 @@ def test_todos_approval_leave_yearend(db, monkeypatch):
     adm = [x for x in gw_home.todos(None, KIKO, False, True) if x['id'] == 'ye-admin']
     assert adm and adm[0]['title'] == '연말정산 제출 1명이 확인을 기다려요'
     assert not [x for x in gw_home.todos(None, KIKO, True, True) if x['id'] == 'ye-admin']         # 현장 세션은 아님
-    ye.set_status(me['id'], 2026, ye.RETURNED, 'kiko@itg-aircon.com', '등본 누락')
+    ye.set_status(me['id'], 2026, ye.RETURNED, 'gw-admin@itg-aircon.com', '등본 누락')
     back = [x for x in gw_home.todos(me, MW, False, False) if x['id'] == 'ye-mine'][0]
     assert back['tone'] == 'warn' and back['desc'].startswith('등본 누락')
 
