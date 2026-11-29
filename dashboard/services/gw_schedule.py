@@ -86,6 +86,30 @@ def owner_names() -> Dict[str, str]:
         return {}
 
 
+# 담당자 목록에 늘 나오는 부서 — 그 달 일정이 없어도(11-29 부장님 "기술영업은 퇴사자 빼고 다").
+#   인사카드(퇴사 아님) × 이니셜 표를 화면을 열 때마다 새로 맞춘다 → 새로 입사해 로그인하면(이니셜이 생기면) 저절로 들어옴.
+TEAM_DEPARTMENTS = ('기술영업',)
+
+
+def team_codes(names: Dict[str, str]) -> List[str]:
+    """늘 보일 담당자 이니셜 — 기술영업 재직·휴직자 중 이니셜이 있는 사람. 실패하면 [](일정 있는 사람만 보임)."""
+    try:
+        from dashboard.services import hr
+        people = hr.list_people()                       # 퇴사자 빠짐
+    except Exception as e:
+        logger.warning(f'[일정] 인사카드 읽기 실패 — 담당자 목록은 일정 있는 사람만: {e}')
+        return []
+    by_name = {}
+    for code, who in names.items():
+        by_name.setdefault(who, code)
+    out = []
+    for p in people:
+        code = by_name.get((p.get('name') or '').strip())
+        if code and (p.get('department') or '').strip() in TEAM_DEPARTMENTS and code not in out:
+            out.append(code)
+    return out
+
+
 def my_initial(name: str, names: Optional[Dict[str, str]] = None) -> str:
     """로그인한 사람의 이니셜(없으면 '')."""
     name = (name or '').strip()
@@ -348,7 +372,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     sat, e3 = _safe(sat_off, '토요 휴무', start, end)
     names = owner_names()
     me = my_initial(my_name, names)
-    counts: Dict[str, int] = {}
+    counts: Dict[str, int] = {c: 0 for c in team_codes(names)}   # 일정 없는 기술영업도 0건으로
     for ev in g['events']:
         counts[ev['owner']] = counts.get(ev['owner'], 0) + 1
     owners = [{'code': c, 'name': names.get(c, ''), 'count': n}

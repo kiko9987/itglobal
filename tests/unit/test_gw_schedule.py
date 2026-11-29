@@ -83,6 +83,7 @@ def _clean(monkeypatch):
     monkeypatch.setenv('GW_SHARED_CALENDAR_ID', 'yg@itg-aircon.com')
     monkeypatch.setenv('GW_SCHEDULE_GUESTS', 'office@itg-aircon.com, yg@itg-aircon.com')
     monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))
+    monkeypatch.setattr(sc, 'team_codes', lambda names: [])     # 인사카드는 아래 시험에서만
     yield
     sc.clear_cache()
 
@@ -392,3 +393,44 @@ def test_field_session_cannot_write():
     assert not field_path_allowed('POST', '/api/schedule/events')
     assert not field_path_allowed('POST', '/api/schedule/events/e1/edit')
     assert not field_path_allowed('POST', '/api/schedule/events/e1/delete')
+
+
+# ── 담당자 목록: 기술영업 재직자는 일정이 없어도(11-29) ─────────────────────
+_REAL_TEAM_CODES = sc.team_codes
+
+
+def _people(monkeypatch, rows):
+    from dashboard.services import hr
+    monkeypatch.setattr(hr, 'list_people', lambda include_resigned=False: rows)
+
+
+def test_team_codes_sales_only(monkeypatch):
+    _people(monkeypatch, [
+        {'name': '박정우', 'department': '기술영업'},
+        {'name': '빈승정', 'department': '기술영업'},
+        {'name': '박용구', 'department': '경영지원'},       # 다른 부서
+        {'name': '새직원', 'department': '기술영업'},       # 아직 이니셜 없음(로그인 전)
+    ])
+    assert _REAL_TEAM_CODES(dict(NAMES)) == ['JW', 'SJ']
+    names = dict(NAMES, KH='새직원')                        # 로그인해 이니셜이 생기면 저절로
+    assert _REAL_TEAM_CODES(names) == ['JW', 'SJ', 'KH']
+
+
+def test_team_codes_hr_failure(monkeypatch):
+    from dashboard.services import hr
+
+    def boom(include_resigned=False):
+        raise RuntimeError('db')
+    monkeypatch.setattr(hr, 'list_people', boom)
+    assert _REAL_TEAM_CODES(dict(NAMES)) == []
+
+
+def test_range_view_lists_team_without_events(monkeypatch):
+    monkeypatch.setattr(sc, 'team_codes', lambda names: ['JW', 'SJ', 'JSH'])
+    sc.google_events(date(2026, 11, 2), date(2026, 11, 8), svc=FakeSvc([shared()]))
+    for f in ('leave_items', 'holidays', 'sat_off'):
+        monkeypatch.setattr(sc, f, lambda *a: [])
+    r = sc.range_view(date(2026, 11, 2), date(2026, 11, 8), '박정우')
+    got = {o['code']: o['count'] for o in r['owners']}
+    assert got['SJ'] == 0 and got['JSH'] == 0 and got['JW'] >= 1
+    assert r['owners'][0]['code'] == 'JW'                          # 나 먼저

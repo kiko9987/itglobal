@@ -352,7 +352,7 @@
         return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-owner="' + esc(code) + '"' + (on ? ' checked' : '') + '>' +
           '<span class="gw-sc-code' + (mine ? ' mine' : '') + '">' + esc(o.code || '기타') + '</span>' +
           '<span class="gw-sc-oname">' + esc(o.name || (o.code ? '' : '담당 모름')) + (mine ? ' <span class="gw-sc-me">나</span>' : '') + '</span>' +
-          '<span class="gw-sc-n">' + o.count + '</span></label>';
+          '<span class="gw-sc-n">' + (o.count || '') + '</span></label>';     // 그 기간 일정이 없는 기술영업은 숫자 없이
       }).join('');
     }
     var onlyMe = state.onlyMe && !!data.me;
