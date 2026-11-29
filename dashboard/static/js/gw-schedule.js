@@ -429,7 +429,10 @@
     renderCrews();
     var onlyMe = state.onlyMe && !!data.me;
     $('scOwnersMe').hidden = !data.me || onlyMe;
-    $('scOwnersAll').hidden = !state.hidden.length && !onlyMe;
+    // [모두 선택]/[모두 해제] 하나로 — 다 켜져 있으면 '모두 해제', 하나라도 꺼져 있으면 '모두 선택'(11-30 부장님)
+    var ownerAllOn = !onlyMe && owners.every(function (o) { return state.hidden.indexOf(o.code || '-') < 0; });
+    $('scOwnersAll').hidden = !owners.length;
+    $('scOwnersAll').textContent = ownerAllOn ? '모두 해제' : '모두 선택';
     var off = (onlyMe ? 1 : state.hidden.length) + state.hiddenCrew.length + ['field', 'leave', 'sat', 'off'].filter(function (k) { return !state.layers[k]; }).length;
     var badge = $('scFilterN');
     badge.hidden = !off;
@@ -565,8 +568,12 @@
     var box = $('scCrews');
     renderWho();
     if (!box) return;
-    var crews = data && data.crews;
-    if (!crews || !crews.length) { box.innerHTML = ''; return; }
+    var crews = (data && data.crews || []).slice().sort(function (a, b) {     // 아이티 → 가나다 → 시공팀 모름(서버 재시작 전 순서도 맞춤)
+      var k = function (c) { return [c.name ? 0 : 1, c.name === '아이티' ? 0 : 1, c.name]; };
+      var x = k(a), y = k(b);
+      return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko');
+    });
+    if (!crews.length) { box.innerHTML = ''; return; }
     box.innerHTML = crews.map(function (c) {
       var on = state.hiddenCrew.indexOf(c.name) < 0;
       return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
@@ -574,7 +581,10 @@
         '<span class="gw-sc-n">' + c.count + '</span></label>';
     }).join('');
     var all = $('scCrewsAll');
-    if (all) all.hidden = !state.hiddenCrew.length;
+    if (all) {
+      all.hidden = false;
+      all.textContent = crews.every(function (c) { return state.hiddenCrew.indexOf(c.name) < 0; }) ? '모두 해제' : '모두 선택';
+    }
   }
 
   // 담당자 | 시공팀 탭 — 시공팀 자료가 없으면(재시작 전) 탭 없이 담당자만. 다른 탭에 거르기가 걸려 있으면 점으로 알림
@@ -1163,8 +1173,19 @@
     savePref();
     renderAll();
   });
-  $('scOwnersAll').addEventListener('click', function () { state.hidden = []; state.onlyMe = false; savePref(); renderAll(); });
-  if ($('scCrewsAll')) $('scCrewsAll').addEventListener('click', function () { state.hiddenCrew = []; savePref(); renderAll(); });
+  $('scOwnersAll').addEventListener('click', function () {
+    var codes = (data && data.owners || []).map(function (o) { return o.code || '-'; });
+    var allOn = !state.onlyMe && codes.every(function (c) { return state.hidden.indexOf(c) < 0; });
+    state.hidden = allOn ? codes : [];          // 모두 해제 → 하나씩 골라 켜기
+    state.onlyMe = false;
+    savePref(); renderAll();
+  });
+  if ($('scCrewsAll')) $('scCrewsAll').addEventListener('click', function () {
+    var names = (data && data.crews || []).map(function (c) { return c.name; });
+    var allOn = names.every(function (c) { return state.hiddenCrew.indexOf(c) < 0; });
+    state.hiddenCrew = allOn ? names : [];
+    savePref(); renderAll();
+  });
   $('scOwnersMe').addEventListener('click', function () {
     if (!data) return;
     state.onlyMe = true;

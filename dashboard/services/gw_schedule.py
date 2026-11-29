@@ -525,7 +525,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
 
 def with_crews(events: List[dict]) -> Tuple[List[dict], List[dict]]:
     """일정마다 시공팀(제목에서 — 우리 팀은 '아이티' 하나, 협력 팀장은 이름) + 시공팀별 건수(11-30 부장님).
-    순서: 아이티 → 건수 많은 팀장 → 시공팀 모름(name '') 맨 끝. 한 일정에 두 팀이면 두 팀 모두에 셈."""
+    순서: 아이티 → 팀장·협력업체 가나다순 → 시공팀 모름(name '') 맨 끝(11-30 부장님). 한 일정에 두 팀이면 두 팀 모두에 셈."""
     from dashboard.services.project_checks import crew_set
     n: Dict[str, int] = {}
     for e in events:
@@ -533,7 +533,7 @@ def with_crews(events: List[dict]) -> Tuple[List[dict], List[dict]]:
         e['crew'] = cs
         for c in cs or ['']:
             n[c] = n.get(c, 0) + 1
-    crews = [{'name': c, 'count': k} for c, k in sorted(n.items(), key=lambda kv: (kv[0] == '', kv[0] != '아이티', -kv[1], kv[0]))]
+    crews = [{'name': c, 'count': k} for c, k in sorted(n.items(), key=lambda kv: (kv[0] == '', kv[0] != '아이티', kv[0]))]
     return events, crews
 
 

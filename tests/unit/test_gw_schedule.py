@@ -443,12 +443,11 @@ def test_range_view_lists_team_without_events(monkeypatch):
 def test_with_crews_counts_our_team_and_leaders():
     evs = [{'title': 'JW 아이티(2) 강남 설치'}, {'title': 'MJ 노성현(0.5) : 안산 스탠드'},
            {'title': 'SH 아이티 태현+노성현 광명 마무리'}, {'title': 'MW 남진열(0.3) 광주'},
-           {'title': '정건우 개인휴무'}, {'title': 'TH 우성덕트 용인 급기'}]
+           {'title': '정건우 개인휴무'}, {'title': 'TH 우성덕트 용인 급기'}, {'title': '시험 일정'}]
     out, crews = sc.with_crews(evs)
-    assert out[2]['crew'] == ['아이티', '노성현'] and out[5]['crew'] == []
-    assert crews[0] == {'name': '아이티', 'count': 2}                   # 아이티 먼저
-    assert crews[1] == {'name': '노성현', 'count': 2}                   # 그다음 건수 많은 팀장
-    assert crews[-1] == {'name': '', 'count': 1}                         # 시공팀 모름은 맨 끝
+    assert out[2]['crew'] == ['아이티', '노성현'] and out[5]['crew'] == ['우성덕트'] and out[6]['crew'] == []
+    assert [c['name'] for c in crews] == ['아이티', '남진열', '노성현', '우성덕트', '정건우', '']   # 아이티 → 가나다 → 모름
+    assert crews[0]['count'] == 2
 
 
 # ── 빠르게(11-29): 받아 둔 것 먼저·동시에 받기·미리 받기 ─────────────────
