@@ -184,9 +184,13 @@ def test_view_links_marks_touched_and_default_check(g):
     eid = ac.ensure(rec(), 'x')['event']
     v = ac.view_links('G4178-MW')
     assert v[0]['origin'] == 'auto' and not v[0]['touched'] and v[0]['checked']
-    g.store[eid]['updated'] = 'someone-moved-it'                                           # 사람이 구글에서 고침
+    g.store[eid]['updated'] = 'google-bumped'                                              # 구글이 시각만 바꿈(손님 복사 등)
+    assert not ac.view_links('G4178-MW')[0]['touched']
+    g.store[eid]['start'] = {'date': '2026-12-04'}                                         # 사람이 구글에서 날짜를 옮김
     v = ac.view_links('G4178-MW')
     assert v[0]['touched'] and not v[0]['checked']
+    ac.set_workload('G4178-MW', eid, '0.5', 'x')                                            # 작업량을 바꿔도 '사람이 고침'은 남음
+    assert ac.view_links('G4178-MW')[0]['touched']
 
 
 def test_move_auto_to_sheet_span_and_manual_by_days(g):

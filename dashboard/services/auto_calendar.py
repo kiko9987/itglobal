@@ -543,6 +543,15 @@ def ensure(rec: dict, actor: str = '', workload: str = '', factory=None, force: 
         return {'did': 'created', 'event': ev.get('id')}
 
 
+def _touched(ln: dict, ev: dict) -> bool:
+    """자동 일정을 사람이 구글에서 고쳤나 — 제목·날짜가 우리가 쓴 것과 다른가로 본다(11-30).
+    구글 'updated' 시각은 손님 캘린더 복사 등으로 사람이 안 고쳐도 바뀌어서(G4311 — 만든 지 몇 시간 만에 바뀜)
+    그걸로 보면 모든 자동 일정이 곧 '사람이 고침'이 되어 확인 창 기본 체크가 풀렸음."""
+    if ln['origin'] != 'auto' or not ln['written_start']:
+        return False
+    return ((ev.get('title') or '').strip(), ev.get('start', ''), ev.get('end', '')) !=         ((ln['written_title'] or '').strip(), ln['written_start'], ln['written_end'])
+
+
 def view_links(code: str, factory=None) -> List[dict]:
     """확인 창에 보여 줄 연결 일정 — 지금 구글 모습 + 자동/직접 + 사람이 고쳤나 + 기본 체크."""
     out = []
@@ -555,7 +564,7 @@ def view_links(code: str, factory=None) -> List[dict]:
         if ev is None:
             _update_link(ln['event_id'], state='gone', reason='구글에서 지워짐')
             continue
-        touched = ln['origin'] == 'auto' and bool(ln['written_updated']) and ev.get('updated') != ln['written_updated']
+        touched = _touched(ln, ev)
         out.append({'event_id': ev['id'], 'title': ev.get('title', ''), 'start': ev.get('start'), 'end': ev.get('end'),
                     'origin': ln['origin'], 'touched': touched, 'workload': ln['workload'],
                     'checked': ln['origin'] == 'auto' and not touched, 'updated': ev.get('updated', '')})
@@ -659,9 +668,10 @@ def set_workload(code: str, event_id: str, workload: str, actor: str, factory=No
         raise LookupError('구글에서 이 일정을 찾지 못했어요.')
     title = with_workload(ev.get('title', ''), workload)
     after = _patch(ev, {'summary': title}, factory) if title != ev.get('title') else ev
-    kw = {'workload': workload, 'written_title': title}
-    if ln['origin'] == 'auto' and ev.get('updated') == ln['written_updated']:
-        kw['written_updated'] = after.get('updated', '')        # 우리만 고친 것 — '사람이 고침'으로 안 보이게
+    kw = {'workload': workload}
+    if not _touched(ln, ev):        # 우리만 고친 것 — '사람이 고침'으로 안 보이게(사람이 고친 일정은 그 표시를 남김)
+        kw['written_title'] = title
+        kw['written_updated'] = after.get('updated', '')
     _update_link(event_id, **kw)
     _audit(actor, 'GW_AUTO_CALENDAR_WORKLOAD', code, ev, after)
     return {'title': title}
