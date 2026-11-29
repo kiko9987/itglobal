@@ -736,8 +736,17 @@
     loadLink(e, canWrite && e.can_edit);
   }
 
-  // 공사와 이어진 일정(자동 일정 A안, 11-29) — 공사 코드 링크, 자동 일정이면 작업량(반나절·하루) 바꾸기
-  var WL = [['half', '반나절 (0.5)'], ['day', '하루 (1일)'], ['', '없음']];
+  // 공사와 이어진 일정(자동 일정 A안, 11-29) — 공사 코드 링크, 작업량 바꾸기
+  //   작업량(11-30 부장님): 많이 쓰는 0.3·0.5·0.7·하루는 버튼, 그 밖의 0.1~0.9 는 [다른 값]
+  var WL = [['0.3', '0.3'], ['0.5', '0.5'], ['0.7', '0.7'], ['day', '하루'], ['', '없음']];
+  var WL_OTHER = ['0.1', '0.2', '0.4', '0.6', '0.8', '0.9'];
+  function wlOther(cur) {
+    var on = WL_OTHER.indexOf(cur) >= 0;
+    return '<select class="form-select form-select-sm gw-sc-wl-other' + (on ? ' on' : '') + '" data-wl-other aria-label="다른 작업량">' +
+      '<option value="">다른 값</option>' + WL_OTHER.map(function (v) {
+        return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + v + '</option>';
+      }).join('') + '</select>';
+  }
   function loadLink(e, canWrite) {
     fetch('/api/schedule/links/by-event?id=' + encodeURIComponent(e.id), { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
@@ -752,26 +761,35 @@
           h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +
             '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scWlLabel">' + WL.map(function (w) {
               return '<button type="button" class="gw-seg-btn" data-wl="' + w[0] + '" aria-pressed="' + (ln.workload === w[0]) + '">' + w[1] + '</button>';
-            }).join('') + '</div></div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 (0.5)·(1일) 자리만 바뀌어요.</p>';
+            }).join('') + '</div>' + wlOther(ln.workload) + '</div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 작업량 숫자만 바뀌어요. 하루는 (1일)로 붙어요.</p>';
         }
         box.innerHTML = h + '</div>';
-        box.addEventListener('click', function (ev) {
-          var b = ev.target.closest('[data-wl]');
-          if (!b || b.getAttribute('aria-pressed') === 'true') return;
-          var wl = b.getAttribute('data-wl');
-          box.querySelectorAll('[data-wl]').forEach(function (x) { x.disabled = true; });
+        var other = box.querySelector('[data-wl-other]');
+        function sendWl(wl) {
+          if (wl === ln.workload) return;
+          var ctl = box.querySelectorAll('[data-wl], [data-wl-other]');
+          ctl.forEach(function (x) { x.disabled = true; });
           post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }).then(function (r) {
-            box.querySelectorAll('[data-wl]').forEach(function (x) { x.disabled = false; x.setAttribute('aria-pressed', String(x === b)); });
+            ctl.forEach(function (x) { x.disabled = false; });
+            box.querySelectorAll('[data-wl]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-wl') === wl)); });
+            if (other) { other.value = WL_OTHER.indexOf(wl) >= 0 ? wl : ''; other.classList.toggle('on', !!other.value); }
             ln.workload = wl;
             var t = drawer.querySelector('.gw-sc-d-title');
             if (t && r.title) t.textContent = r.title;
             $('scWlMsg').textContent = '작업량을 바꿨어요.';
             load(true, true);
           }).catch(function (er) {
-            box.querySelectorAll('[data-wl]').forEach(function (x) { x.disabled = false; });
+            box.querySelectorAll('[data-wl], [data-wl-other]').forEach(function (x) { x.disabled = false; });
+            if (other) { other.value = WL_OTHER.indexOf(ln.workload) >= 0 ? ln.workload : ''; other.classList.toggle('on', !!other.value); }
             $('scWlMsg').textContent = er.message;
           });
+        }
+        box.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-wl]');
+          if (!b || b.getAttribute('aria-pressed') === 'true') return;
+          sendWl(b.getAttribute('data-wl'));
         });
+        if (other) other.addEventListener('change', function () { if (other.value) sendWl(other.value); });
       });
   }
 

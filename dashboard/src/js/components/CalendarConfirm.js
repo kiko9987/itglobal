@@ -88,8 +88,10 @@ function ensureStyle() {
   .cc-tag-hand{background:#f2f4f6;color:#4e5968}
   .cc-warn{margin:.15rem 0 0 1.75rem;font-size:.8125rem;color:#b45309}
   .cc-wl{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.3rem}
-  .cc-wl .btn{min-height:40px;min-width:88px}
+  .cc-wl .btn{min-height:40px;min-width:56px}
   .cc-wl .btn[aria-pressed="true"]{background:#fff1e8;border-color:#c2410c;color:#9a3412;font-weight:600}
+  .cc-wl .cc-wl-other{width:auto;min-height:40px;min-width:96px}
+  .cc-wl .cc-wl-other.on{background-color:#fff1e8;border-color:#c2410c;color:#9a3412;font-weight:600}
   .cc-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2000;display:flex;gap:14px;align-items:center;
     max-width:calc(100vw - 32px);padding:12px 16px;border-radius:12px;background:#191f28;color:#fff;font-size:.875rem}
   .cc-toast button{border:0;background:none;color:#fed7aa;font-weight:700;min-height:36px}
@@ -122,7 +124,8 @@ function modal({ title, body, primary, close = '닫기' }) {
     el.addEventListener('hidden.bs.modal', () => { host.innerHTML = ''; resolve(result); }, { once: true });
     el.querySelector('#ccSubmit').addEventListener('click', () => {
       const wl = el.querySelector('.cc-wl [aria-pressed="true"]');
-      result = { read: readChecked(el), wl: wl ? wl.getAttribute('data-wl') : '' };
+      const other = el.querySelector('.cc-wl [data-wl-other]');
+      result = { read: readChecked(el), wl: wl ? wl.getAttribute('data-wl') : (other && other.value) || '' };
       m.hide();
     });
     m.show();
@@ -130,9 +133,14 @@ function modal({ title, body, primary, close = '닫기' }) {
   });
 }
 
+// 작업량(11-30 부장님) — 일정공유 제목에 0.3·0.5·0.7 이 많이 쓰임. 그 밖의 0.1~0.9 는 [다른 값]
+const WL_BTNS = [['0.3', '0.3'], ['0.5', '0.5'], ['0.7', '0.7'], ['day', '하루'], ['', '나중에 정하기']];
+const WL_OTHER = ['0.1', '0.2', '0.4', '0.6', '0.8', '0.9'];
 function wlButtons(cur) {
-  return `<div class="cc-wl" role="group" aria-labelledby="ccWlLabel">` + [['half', '반나절 (0.5)'], ['day', '하루 (1일)'], ['', '나중에 정하기']].map(([v, l]) =>
-    `<button type="button" class="btn btn-sm btn-outline-secondary" data-wl="${v}" aria-pressed="${cur === v}">${l}</button>`).join('') + `</div>`;
+  return `<div class="cc-wl" role="group" aria-labelledby="ccWlLabel">` + WL_BTNS.map(([v, l]) =>
+    `<button type="button" class="btn btn-sm btn-outline-secondary" data-wl="${v}" aria-pressed="${cur === v}">${l}</button>`).join('') +
+    `<select class="form-select form-select-sm cc-wl-other" data-wl-other aria-label="다른 작업량"><option value="">다른 값</option>` +
+    WL_OTHER.map(v => `<option value="${v}">${v}</option>`).join('') + `</select></div>`;
 }
 
 /**
@@ -161,7 +169,7 @@ export async function askOnSave(code, project, changes) {
       title: `${code} 캘린더 일정`,
       body: `<p style="margin:0 0 .6rem;">일정공유 캘린더에 <b>${escHtml(newSpan)}</b> 일정이 생겨요. 같은 공사로 보이는 일정이 이미 있으면 새로 만들지 않고 그 일정에 이어요.</p>
              <div style="font-weight:600;font-size:.875rem;" id="ccWlLabel">작업량</div>${wlButtons('')}
-             <p class="small text-muted" style="margin:.6rem 0 0;">작업량은 제목에 (0.5)·(1일)로 붙어요. 일정 화면에서 언제든 바꿀 수 있어요.</p>`,
+             <p class="small text-muted" style="margin:.6rem 0 0;">작업량은 제목에 (0.5)처럼 붙고, 하루는 (1일)로 붙어요. 일정 화면에서 언제든 바꿀 수 있어요.</p>`,
       primary: '날짜 저장하고 일정 넣기',
     });
     if (res === false) return false;
@@ -191,11 +199,19 @@ async function withList(code, items, mode, base, question) {
   return mode === 'move' ? { move: res.read, delete: [], workload: null } : { move: [], delete: res.read, workload: null };
 }
 
-// 작업량 버튼(나눔 버튼) — 하나만 눌림
+// 작업량 버튼(나눔 버튼) — 하나만 눌림. 버튼을 누르면 [다른 값]은 비우고, [다른 값]을 고르면 버튼은 모두 풀림
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('.cc-wl [data-wl]');
   if (!b) return;
   b.parentElement.querySelectorAll('[data-wl]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  const o = b.parentElement.querySelector('[data-wl-other]');
+  if (o) { o.value = ''; o.classList.remove('on'); }
+});
+document.addEventListener('change', (e) => {
+  const o = e.target.closest && e.target.closest('.cc-wl [data-wl-other]');
+  if (!o) return;
+  o.classList.toggle('on', !!o.value);
+  o.parentElement.querySelectorAll('[data-wl]').forEach(x => x.setAttribute('aria-pressed', String(!o.value && x.getAttribute('data-wl') === '')));
 });
 
 /** 지운 뒤 '되돌리기' — 지우기는 서버 뒤에서 하므로 아직이면 한 번 더 기다렸다가 */

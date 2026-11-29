@@ -22,8 +22,12 @@ from dashboard.utils.logging_config import get_logger
 logger = get_logger(__name__)
 
 COMPANY_ADDR = re.compile(r'걸포로\s*134-84')      # 회사 주소 = 우리 물건 중고 판매(설치 없음)
-WORKLOADS = {'half': '(0.5)', 'day': '(1일)'}
-_WORKLOAD_RE = re.compile(r'\s*\((?:0\.\d|\d(?:\.\d)?\s*일)\)')
+# 작업량(11-30 부장님) — 일정공유 1년치 제목에 0.5 말고도 0.3·0.7·0.2·0.6·0.4·0.8·0.1 을 씀. 값은 '0.1'~'0.9' 또는 'day'(하루).
+#   옛 값 'half' 는 '0.5' 로 읽는다. 괄호 안 정수 (2)·(6) 은 인원(아이티(n))이라 작업량이 아님.
+_WL_NUM = re.compile(r'^0\.[1-9]$')
+# 제목 속 작업량: (0.3) (0.5일) (오전0.5) (오후 0.2) (1일) / 괄호 없는 0.3 · 0.4일 ('0.5~6' 같은 범위는 건드리지 않음)
+_WL_PAREN = re.compile(r'\((\s*(?:오전|오후)\s*)?(?:0?\.\d{1,2}\s*일?|\d(?:\.\d)?\s*일)\s*\)')
+_WL_BARE = re.compile(r'(?<![\d.~(])0\.\d{1,2}(?:\s*일)?(?![\d.~])')
 RETRIES = (2, 5, 12)                                 # 구글 일시 실패 재시도 간격(초)
 SEARCH_PAD = 14                                      # 손 일정 이어받기 — 시작일 앞뒤 며칠을 볼까
 
@@ -141,17 +145,64 @@ def work_text(what: str) -> str:
     return t[:40]
 
 
+def wl_norm(v) -> Optional[str]:
+    """작업량 값 정리 — '0.1'~'0.9'·'day'·''(없음). 옛 'half'='0.5'. 못 쓰는 값은 None."""
+    v = _s(v)
+    if v == 'half':
+        return '0.5'
+    if v in ('', 'day') or _WL_NUM.match(v):
+        return v
+    return None
+
+
+def _wl_num(v: str) -> str:
+    return '1일' if v == 'day' else v
+
+
+def wl_label(v) -> str:
+    """제목에 붙는 모양 — '0.3' → '(0.3)', 'day' → '(1일)'."""
+    v = wl_norm(v) or ''
+    return f'({_wl_num(v)})' if v else ''
+
+
+def parse_workload(title: str) -> str:
+    """제목에서 작업량 읽기(일정 화면 버튼 표시용) — '0.3'·'day'·''. 0.05 처럼 버튼에 없는 값은 ''."""
+    t = title or ''
+    m = _WL_PAREN.search(t) or _WL_BARE.search(t)
+    if not m:
+        return ''
+    num = re.sub(r'[^\d.]', '', m.group(0).replace('오전', '').replace('오후', ''))
+    if not num:
+        return ''
+    if num.startswith('.'):
+        num = '0' + num
+    if '일' in m.group(0) and not num.startswith('0'):
+        return 'day' if num == '1' else ''
+    return num if _WL_NUM.match(num) else ''
+
+
 def build_title(initial: str, crew: str, workload: str, addr: str, what: str) -> str:
-    bits = [initial, crew_title(crew), WORKLOADS.get(workload, ''), region(addr), work_text(what)]
+    bits = [initial, crew_title(crew), wl_label(workload), region(addr), work_text(what)]
     return re.sub(r'\s+', ' ', ' '.join(b for b in bits if b)).strip()[:200]
 
 
 def with_workload(title: str, workload: str) -> str:
-    """제목의 작업량만 바꾼다 — 사람이 제목을 고쳤어도 (0.5)/(1일) 자리만. 없으면 이니셜·시공팀 뒤가 아니라 끝에 붙인다."""
-    new = WORKLOADS.get(workload, '')
-    if _WORKLOAD_RE.search(title or ''):
-        return re.sub(r'\s+', ' ', _WORKLOAD_RE.sub((' ' + new) if new else '', title, count=1)).strip()
-    return f'{title} {new}'.strip() if new else (title or '')
+    """제목의 작업량만 바꾼다 — 사람이 제목을 고쳤어도 숫자 자리만. (오전0.5) 의 '오전' 같은 말은 남긴다.
+    괄호 없이 쓴 0.3 은 그 숫자만 바꾼다. 작업량이 없던 제목이면 끝에 붙인다."""
+    v = wl_norm(workload) or ''
+    t = title or ''
+    m = _WL_PAREN.search(t)
+    il = lambda mm: '일' if v != 'day' and '일' in mm.group(0) and '.' in mm.group(0) else ''   # '0.5일' 로 쓰던 제목은 '일'을 남김((1일)→(0.5))
+    if m:
+        rep = f'({(m.group(1) or "").strip()}{_wl_num(v)}{il(m)})' if v else ''
+        out = t[:m.start()] + rep + t[m.end():]
+    else:
+        m = _WL_BARE.search(t)
+        if m:
+            out = t[:m.start()] + (_wl_num(v) + il(m) if v else '') + t[m.end():]
+        else:
+            out = f'{t} {wl_label(v)}' if v else t
+    return re.sub(r'\s+', ' ', out).strip()
 
 
 def span_of(rec: dict) -> Optional[Tuple[str, str]]:
@@ -458,6 +509,7 @@ def ensure(rec: dict, actor: str = '', workload: str = '', factory=None, force: 
             subject = sc.calendar_id()
             logger.warning(f'[자동 일정] {code} 담당({initial}) 구글 계정을 못 찾아 일정공유 계정으로 만듦')
         st, en = span_of(rec)
+        workload = wl_norm(workload) or ''
         title = build_title(initial, _s(rec.get('시공자')), workload, _s(rec.get('현장 주소')), _s(rec.get('공사 내용')))
         try:
             ev = _insert(subject, title, st, en, code, factory)
@@ -575,8 +627,9 @@ def deleted_on_cancel(code: str) -> List[dict]:
 
 
 def set_workload(code: str, event_id: str, workload: str, actor: str, factory=None) -> dict:
-    """작업량만 바꾼다(제목의 (0.5)/(1일) 자리) — 확인 없이 바로(지우거나 덮지 않음)."""
-    if workload not in ('', 'half', 'day'):
+    """작업량만 바꾼다(제목의 (0.3)·(1일) 자리) — 확인 없이 바로(지우거나 덮지 않음)."""
+    workload = wl_norm(workload)
+    if workload is None:
         raise ValueError('작업량을 다시 골라 주세요.')
     ln = link_by_event(event_id)
     if not ln or ln['code'] != code or ln['state'] != 'live':

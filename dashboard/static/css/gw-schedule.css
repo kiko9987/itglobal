@@ -181,6 +181,9 @@
 .gw-sc-check .form-check-input { margin: 0; flex: none; }
 /* 색 견본은 달력 막대 모양(가로 알약) — 네모면 체크박스가 두 개로 보임(11-29 부장님) */
 /* 막대 색은 옅어서 견본만으론 안 보임(11-30 부장님) → 막대와 같은 바탕 + 같은 색 계열 진한 테두리, 크기도 키움 */
+/* 작업량 [다른 값] — 고르면 눌린 버튼처럼(11-30) */
+.gw-sc-wl-other { width: auto; min-width: 88px; min-height: 32px; margin-left: 6px; }
+.gw-sc-wl-other.on { background-color: var(--sc-accent-soft); border-color: var(--sc-accent); color: #9a3412; font-weight: 600; }
 .gw-sc-sw { width: 22px; height: 12px; border-radius: 999px; flex: none; box-sizing: border-box; border: 2px solid transparent; }
 .gw-sc-sw.field { background: #e8eef7; border-color: #7b8fae; }
 .gw-sc-sw.leave { background: #e6f4ea; border-color: #4f9d69; }

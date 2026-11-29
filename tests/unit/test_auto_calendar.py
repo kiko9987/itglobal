@@ -115,6 +115,27 @@ def test_workload_swaps_only_its_part():
     assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택 용인 천장형 (1일)'
 
 
+def test_workload_values_and_title_forms():
+    # 실제 일정공유 제목 모양(11-30 1년치) — 0.3·0.7·(0.5일)·(오전0.5)·괄호 없는 0.3·0.4일
+    assert ac.wl_norm('0.3') == '0.3' and ac.wl_norm('half') == '0.5' and ac.wl_norm('day') == 'day'
+    assert ac.wl_norm('1.5') is None and ac.wl_norm('0.0') is None and ac.wl_norm('week') is None
+    assert ac.build_title('JSH', '노성현', '0.3', '용산구 한강대로 1', '벽걸이 1대 설치') == 'JSH 노성현 (0.3) 용산 벽걸이 1대 설치'
+    assert ac.with_workload('JSH 노성현(0.3) : 용산 벽1설치 공사', '0.7') == 'JSH 노성현(0.7) : 용산 벽1설치 공사'
+    assert ac.with_workload('HS 아이티(0.5일) 하남 천1', '0.3') == 'HS 아이티(0.3일) 하남 천1'
+    assert ac.with_workload('SH 남진열 (오전0.5)마곡 스탠드', '0.3') == 'SH 남진열 (오전0.3)마곡 스탠드'
+    assert ac.with_workload('YM 아이티2 0.3 (종연+승우) 효도로', '0.5') == 'YM 아이티2 0.5 (종연+승우) 효도로'
+    assert ac.with_workload('SH 아이티 2 (준연+정일) 0.4일 : 용산', '0.6') == 'SH 아이티 2 (준연+정일) 0.6일 : 용산'
+    assert ac.with_workload('HS 아이티(0.5일) 하남 천1', 'day') == 'HS 아이티(1일) 하남 천1'
+    assert ac.with_workload('YM 아이티2 0.3 (종연+승우) 효도로', '') == 'YM 아이티2 (종연+승우) 효도로'
+    # 인원 (2)·범위 0.5~6 은 작업량이 아님 → 끝에 붙임
+    assert ac.with_workload('JW 아이티(2) 영등포 앵글', '0.5') == 'JW 아이티(2) 영등포 앵글 (0.5)'
+    assert ac.with_workload('노성현 (0.5~6): 여의도 이동설치', '0.3') == '노성현 (0.5~6): 여의도 이동설치 (0.3)'
+    assert ac.parse_workload('SH 남진열 (오후 0.2) 마곡') == '0.2'
+    assert ac.parse_workload('아이티 2 0.7일(학현+준연) 용인') == '0.7'
+    assert ac.parse_workload('SJ 아이티(2)(태현+상흔)(1일) 가산') == 'day'
+    assert ac.parse_workload('JW 아이티(6) 인천') == '' and ac.parse_workload('드레인 수정(0.05일)') == ''
+
+
 def test_span_and_skip():
     assert ac.span_of(rec(end='')) == ('2026-12-03', '2026-12-03')
     assert ac.span_of(rec(end='2026-12-05')) == ('2026-12-03', '2026-12-05')
@@ -187,6 +208,8 @@ def test_set_workload_changes_title_only(g):
     eid = ac.ensure(rec(), 'x')['event']
     r = ac.set_workload('G4178-MW', eid, 'half', 'x')
     assert '(0.5)' in r['title'] and g.store[eid]['summary'] == r['title']
+    r = ac.set_workload('G4178-MW', eid, '0.3', 'x')
+    assert '(0.3)' in r['title'] and '(0.5)' not in r['title']
     assert not ac.view_links('G4178-MW')[0]['touched']
     with pytest.raises(ValueError):
         ac.set_workload('G4178-MW', eid, 'week', 'x')
@@ -224,7 +247,8 @@ def test_calendar_decision_parsing():
     assert _event_ids(['abcde123', 'bad id!', 7, 'x']) == ['abcde123']
     assert _calendar_decision({}) is None
     d = _calendar_decision({'_calendar': {'move': ['abcde123'], 'workload': 'half', 'workload_event': 'abcde123'}})
-    assert d == {'move': ['abcde123'], 'delete': [], 'workload': 'half', 'workload_event': 'abcde123'}
+    assert d == {'move': ['abcde123'], 'delete': [], 'workload': '0.5', 'workload_event': 'abcde123'}
+    assert _calendar_decision({'_calendar': {'workload': '0.7'}})['workload'] == '0.7'
     assert _calendar_decision({'_calendar': {'workload': 'week'}})['workload'] is None
 
 

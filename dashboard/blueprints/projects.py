@@ -669,13 +669,14 @@ def _event_ids(v) -> list:
 
 
 def _calendar_decision(data):
-    """PM 날짜 저장 확인 창 결과 → {'move': [...], 'delete': [...], 'workload': 'half|day|', 'workload_event': id} 또는 None."""
+    """PM 날짜 저장 확인 창 결과 → {'move': [...], 'delete': [...], 'workload': '0.1~0.9|day|', 'workload_event': id} 또는 None."""
+    from ..services.auto_calendar import wl_norm
     d = (data or {}).get('_calendar')
     if not isinstance(d, dict):
         return None
     wl = d.get('workload')
     return {'move': _event_ids(d.get('move')), 'delete': _event_ids(d.get('delete')),
-            'workload': wl if wl in ('', 'half', 'day') else None,
+            'workload': wl_norm(wl) if isinstance(wl, str) else None,
             'workload_event': (_event_ids([d.get('workload_event')]) or [''])[0] if d.get('workload_event') else ''}
 
 

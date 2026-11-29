@@ -132,7 +132,9 @@ def api_link_by_event():
     ln = ac.link_by_event(eid) if eid and ac.enabled() else None
     if not ln or ln['state'] != 'live':
         return jsonify({'success': True, 'link': None})
-    return jsonify({'success': True, 'link': {'code': ln['code'], 'origin': ln['origin'], 'workload': ln['workload']}})
+    # 작업량 — 연결 표에 고른 값이 없으면(손 일정 등) 제목에 적힌 숫자를 보여 준다
+    wl = ac.wl_norm(ln['workload']) or ac.parse_workload(ln['written_title'])
+    return jsonify({'success': True, 'link': {'code': ln['code'], 'origin': ln['origin'], 'workload': wl}})
 
 
 @gw_schedule_bp.route('/api/schedule/links/workload', methods=['POST'])
