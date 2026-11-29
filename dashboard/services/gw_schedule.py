@@ -33,6 +33,16 @@ MAX_DAYS = 62              # 한 번에 묻는 범위(달 보기 6주 + 여유)
 
 _lock = threading.Lock()
 _cache: Dict[str, dict] = {}       # 'YYYY-MM' → {'at': 시각, 'events': [...]}
+# 빠르게(11-29 부장님 '첫 페이지·달 넘길 때 오래 걸림' — 처음 여는 달 2.9~3.2초였음):
+#   ① 화면은 5분 지난 달도 받아 둔 것을 바로 보여 주고 새로 받기는 뒤에서(stale_ok)
+#   ② 여러 달은 동시에 받기(작업 스레드 3개) ③ 구글 연결은 스레드마다 하나 만들어 다시 씀(googleapiclient 는 스레드 공유 금지)
+#   ④ 화면 앞뒤 달 미리 받기 ⑤ 서버가 4분마다 이번 달 앞뒤를 미리 받아 둠(warm)
+_refreshing: set = set()           # 뒤에서 받는 중인 달
+_tls = threading.local()
+_pool = None
+_pool_lock = threading.Lock()
+READER_TTL = 2700                  # 연결을 45분마다 새로(인증 갱신은 google-auth 가 하지만 오래 묵히지 않게)
+POOL_WORKERS = 3
 _alerted_on: Optional[date] = None
 
 # 회사 전체 캘린더라 보이는 휴가 종류는 leave_calendar.CAL_WHAT 과 같게(11-25 부장님 규칙)
@@ -214,6 +224,103 @@ def _month_range(month: str) -> Tuple[datetime, datetime]:
     return a, b
 
 
+def _reader():
+    """일정공유 읽기용 연결 — 스레드마다 하나 만들어 다시 쓴다(매번 만들면 인증까지 1초 넘게 걸렸음)."""
+    s = getattr(_tls, 'svc', None)
+    if s is None or time.time() - getattr(_tls, 'at', 0.0) > READER_TTL:
+        s = _service()
+        _tls.svc, _tls.at = s, time.time()
+    return s
+
+
+def _executor():
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _pool = ThreadPoolExecutor(max_workers=POOL_WORKERS, thread_name_prefix='gw-schedule')
+    return _pool
+
+
+def _load(cal: str, need: List[str], now: float, svc=None, parallel: bool = True) -> str:
+    """need 달들을 구글에서 받아 _cache 에 넣는다. 반환 = 직원에게 보일 실패 문구(없으면 '')."""
+    names = owner_names()
+    names_ok = bool(names)          # 빈 표 = 못 읽음(직원이 있으니 실제로 빌 일은 없음)
+    codes = set(names) | {'YG'}
+
+    def one(m: str) -> None:
+        raw = _fetch_month(svc or _reader(), cal, m)
+        evs = [x for x in (normalize(e, codes, names) for e in raw) if x]
+        _cache[m] = {'at': now, 'events': evs, 'partial': not names_ok}
+
+    errors = []
+    if svc is not None or not parallel or len(need) == 1:
+        for m in need:
+            try:
+                one(m)
+            except Exception as e:
+                errors.append(e)
+                if svc is not None:      # 시험·주어진 연결은 예전처럼 첫 실패에서 멈춤
+                    break
+    else:
+        futs = [_executor().submit(one, m) for m in need]
+        for f in futs:
+            try:
+                f.result(timeout=60)
+            except Exception as e:
+                errors.append(e)
+    if errors:
+        e = errors[0]
+        _alert(f'구글 캘린더 읽기 실패({cal}): {type(e).__name__}: {str(e)[:200]}')
+        return '구글 캘린더를 지금 읽지 못했어요.'
+    return ''
+
+
+def _refresh_async(cal: str, months: List[str]) -> None:
+    """뒤에서 새로 받기 — 같은 달을 겹쳐 받지 않는다. 화면은 기다리지 않는다."""
+    with _lock:
+        months = [m for m in months if m not in _refreshing]
+        _refreshing.update(months)
+    if not months:
+        return
+
+    def go():
+        try:
+            _load(cal, months, time.time(), parallel=False)
+        except Exception as e:
+            logger.warning(f'[일정] 뒤에서 새로 받기 실패: {type(e).__name__}: {str(e)[:200]}')
+        finally:
+            with _lock:
+                _refreshing.difference_update(months)
+    try:
+        _executor().submit(go)
+    except Exception as e:      # 서버 끄는 중 등
+        with _lock:
+            _refreshing.difference_update(months)
+        logger.debug(f'[일정] 뒤에서 받기 못 맡김: {e}')
+
+
+def prefetch(start: date, end: date) -> None:
+    """화면 앞뒤 달을 뒤에서 미리 받아 둔다 — 달을 넘길 때 바로 보이게."""
+    cal = calendar_id()
+    if not cal:
+        return
+    now = time.time()
+    before = (start.replace(day=1) - timedelta(days=1)).strftime('%Y-%m')
+    after = (end.replace(day=1) + timedelta(days=32)).replace(day=1).strftime('%Y-%m')
+    stale = [m for m in (before, after) if not (_cache.get(m) and now - _cache[m]['at'] < CACHE_SEC)]
+    if stale:
+        _refresh_async(cal, stale)
+
+
+def warm(today: Optional[date] = None) -> dict:
+    """서버가 미리 받기(4분마다) — 지난달~다다음달을 늘 새로 둔다. 화면을 연 사람이 기다리지 않게."""
+    today = today or date.today()
+    first = today.replace(day=1)
+    last = (first + timedelta(days=95)).replace(day=1) - timedelta(days=1)
+    return google_events(first - timedelta(days=1), last)
+
+
 def _fetch_month(svc, cal: str, month: str) -> List[dict]:
     a, b = _month_range(month)
     out, token = [], None
@@ -247,9 +354,11 @@ def _months(start: date, end: date) -> List[str]:
     return out
 
 
-def google_events(start: date, end: date, force: bool = False, svc=None, now: Optional[float] = None) -> dict:
+def google_events(start: date, end: date, force: bool = False, svc=None, now: Optional[float] = None,
+                  stale_ok: bool = False) -> dict:
     """start~end 에 걸친 일정공유 일정. 반환 {events, fetched_at, stale, error}.
-    fetched_at = 가장 오래된 달을 받은 시각(화면에 'HH:MM 기준'). error 는 직원에게 보일 문구."""
+    fetched_at = 가장 오래된 달을 받은 시각(화면에 'HH:MM 기준'). error 는 직원에게 보일 문구.
+    stale_ok = 5분 지난 달도 받아 둔 것(하루 안·담당자 표 읽고 받은 것)을 바로 쓰고 새로 받기는 뒤에서(화면용)."""
     cal = calendar_id()
     if not cal:
         return {'events': [], 'fetched_at': None, 'stale': False, 'error': '', 'off': True}
@@ -265,22 +374,17 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
 
     need = [m for m in months if not fresh(m)]
     error = ''
+    if need and stale_ok and not force and svc is None:
+        usable = [m for m in need if _cache.get(m) and not _cache[m].get('partial')
+                  and now - _cache[m]['at'] <= STALE_KEEP_SEC]
+        if usable:
+            _refresh_async(cal, usable)
+            need = [m for m in need if m not in usable]
     if need:
         with _lock:     # 동시에 여러 명이 열어도 구글은 한 번만
             need = [m for m in need if not fresh(m)]
             if need:
-                names = owner_names()
-                names_ok = bool(names)          # 빈 표 = 못 읽음(직원이 있으니 실제로 빌 일은 없음)
-                codes = set(names) | {'YG'}
-                try:
-                    svc = svc or _service()
-                    for m in need:
-                        raw = _fetch_month(svc, cal, m)
-                        evs = [x for x in (normalize(e, codes, names) for e in raw) if x]
-                        _cache[m] = {'at': now, 'events': evs, 'partial': not names_ok}
-                except Exception as e:
-                    _alert(f'구글 캘린더 읽기 실패({cal}): {type(e).__name__}: {str(e)[:200]}')
-                    error = '구글 캘린더를 지금 읽지 못했어요.'
+                error = _load(cal, need, now, svc=svc)
     seen, events, oldest, missing = set(), [], None, []
     a, b = start.isoformat(), end.isoformat()
     for m in months:
@@ -389,7 +493,8 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         start, end = end, start
     if (end - start).days > MAX_DAYS:
         raise ValueError(f'한 번에 {MAX_DAYS}일까지만 볼 수 있어요.')
-    g = google_events(start, end, force=force)
+    g = google_events(start, end, force=force, stale_ok=True)
+    prefetch(start, end)
     leave, e1 = _safe(leave_items, '휴가', start, end)
     hol, e2 = _safe(holidays, '쉬는 날', start, end)
     e2 = e2 or holidays_note(start, end)
@@ -438,7 +543,7 @@ def today_view(my_name: str = '', today: Optional[date] = None) -> dict:
     """홈 '오늘 현장 일정' 칸 — 오늘 일정 전부 + 내일 건수."""
     today = today or date.today()
     tomorrow = today + timedelta(days=1)
-    g = google_events(today, tomorrow)
+    g = google_events(today, tomorrow, stale_ok=True)
     t, n = today.isoformat(), tomorrow.isoformat()
     names = owner_names()
     me = my_initial(my_name, names)

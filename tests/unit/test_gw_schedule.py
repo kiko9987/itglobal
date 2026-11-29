@@ -438,3 +438,49 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert got['SJ'] == 0 and got['JSH'] == 0 and got['JW'] >= 1
     assert r['owners'][0]['code'] == 'JW'                          # 나 먼저
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
+
+
+# ── 빠르게(11-29): 받아 둔 것 먼저·동시에 받기·미리 받기 ─────────────────
+def test_stale_ok_shows_saved_copy_and_refreshes_in_background(monkeypatch):
+    svc = FakeSvc([ev(id='a')])
+    sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=svc, now=1000.0)
+    queued = []
+    monkeypatch.setattr(sc, '_refresh_async', lambda cal, months: queued.append(months))
+    monkeypatch.setattr(sc, '_reader', lambda: (_ for _ in ()).throw(AssertionError('기다리며 받으면 안 됨')))
+    r = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), now=1000.0 + 400, stale_ok=True)
+    assert [e['id'] for e in r['events']] == ['a'] and not r['error']
+    assert queued == [['2026-11']]
+
+
+def test_stale_ok_does_not_reuse_partial_copy(monkeypatch):
+    monkeypatch.setattr(sc, 'owner_names', lambda: {})            # 담당자 표를 못 읽고 받은 달
+    sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=FakeSvc([ev(id='a')]), now=1000.0)
+    monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))
+    fresh = FakeSvc([ev(id='b')])
+    monkeypatch.setattr(sc, '_reader', lambda: fresh)
+    r = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), now=1000.0 + 400, stale_ok=True)
+    assert [e['id'] for e in r['events']] == ['b']                 # 반쪽 자료는 기다려서라도 새로
+
+
+def test_many_months_load_together_with_own_connection(monkeypatch):
+    made = []
+
+    def reader():
+        s = FakeSvc([ev(id='x%d' % len(made), start={'date': '2026-11-03'}, end={'date': '2026-11-04'})])
+        made.append(s)
+        return s
+    monkeypatch.setattr(sc, '_reader', reader)
+    r = sc.google_events(date(2026, 10, 26), date(2026, 12, 6))     # 10·11·12월
+    assert len(made) == 3 and not r['error']
+
+
+def test_prefetch_asks_only_stale_neighbours(monkeypatch):
+    queued = []
+    monkeypatch.setattr(sc, '_refresh_async', lambda cal, months: queued.append(months))
+    sc._cache['2026-10'] = {'at': __import__('time').time(), 'events': []}
+    sc.prefetch(date(2026, 10, 26), date(2026, 12, 6))
+    assert queued == [['2026-09', '2027-01']]
+    sc._cache['2026-09'] = sc._cache['2027-01'] = {'at': __import__('time').time(), 'events': []}
+    queued.clear()
+    sc.prefetch(date(2026, 10, 26), date(2026, 12, 6))
+    assert queued == []

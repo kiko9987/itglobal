@@ -713,6 +713,17 @@ def start_scheduler():
         _th_g2b.Timer(120, _safe_g2b_bootstrap).start()
         jobs.append('나라장터 공고 모으기 07:20·12:20·16:20 + 평일 08:30 새 공고 DM')
 
+    # 2026-11-29 일정 화면 미리 받기 — 4분마다 지난달~다다음달 일정공유를 새로 받아 둔다(화면을 연 사람이 구글을 기다리지 않게).
+    _scheduler.add_job(
+        _safe_schedule_warm,
+        'interval',
+        minutes=4,
+        id='schedule_warm',
+        next_run_time=_stagger(0.5),
+        replace_existing=True,
+    )
+    jobs.append('일정 미리 받기 4분')
+
     # 2026-11-29 확인할 공사 — 밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 본다(그룹웨어 /checks).
     #   결과가 아직 없으면(처음 배포) 시작 5분 뒤 한 번.
     _scheduler.add_job(
@@ -1592,6 +1603,15 @@ def _safe_g2b_digest():
         logger.info(f'[SCHED] 나라장터 아침 알림 — {r}')
     except Exception as e:
         logger.error(f'[SCHED] 나라장터 아침 알림 실패: {g2b_bids._safe_err(e)}')
+
+
+def _safe_schedule_warm():
+    from dashboard.services import gw_schedule
+    try:
+        if gw_schedule.calendar_id():
+            gw_schedule.warm()
+    except Exception as e:
+        logger.warning(f'[SCHED] 일정 미리 받기 실패: {type(e).__name__}: {str(e)[:200]}')
 
 
 def _safe_project_checks():

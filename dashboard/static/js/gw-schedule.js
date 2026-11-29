@@ -202,10 +202,11 @@
     visibleLeave().forEach(function (l) { out.push({ kind: 'leave', start: l.start, end: l.end, lv: l }); });
     visibleSat().forEach(function (s) { out.push({ kind: 'sat', start: s.day, end: s.day, sat: s }); });
     var order = { mine: 0, field: 0, leave: 1, sat: 2 };
-    // 토요일 스케줄 휴무는 그날 맨 위 줄(11-29 부장님) — 현장 일정이 많은 토요일엔 '+N개' 안에 숨던 것.
-    //   줄은 먼저 놓인 막대부터 차지하므로 가장 먼저 놓는다(토요일마다 한 개라 밀리는 건 한 줄뿐)
+    // 토요일 스케줄 휴무는 그날 맨 위 줄, 그다음 휴가(연차 등), 그 아래 현장 일정(11-29 부장님) — 휴가가 등록 순서대로
+    //   일정 사이에 끼어 있던 것. 줄은 먼저 놓인 막대부터 차지하므로 이 순서로 놓는다
+    var GROUP = { sat: 0, leave: 1 };
     out.sort(function (a, b) {
-      var sa = a.kind === 'sat' ? 0 : 1, sb = b.kind === 'sat' ? 0 : 1;
+      var sa = a.kind in GROUP ? GROUP[a.kind] : 2, sb = b.kind in GROUP ? GROUP[b.kind] : 2;
       if (sa !== sb) return sa - sb;
       return a.start < b.start ? -1 : a.start > b.start ? 1 :
         (diffDays(b.start, b.end) - diffDays(a.start, a.end)) ||
