@@ -140,6 +140,15 @@ def _write(action: str, event_id: str = ''):
         except Exception as e:
             logger.error(f'[일정] 공사 연결 실패 {proj}: {type(e).__name__}: {e}', exc_info=True)
             out['link_error'] = '일정은 저장했는데 공사와 잇지 못했어요. 일정을 고쳐 공사를 다시 골라 주세요.'
+    if action == 'edit' and ev and ev.get('id') and proj is None:
+        try:
+            from dashboard.services import auto_calendar as ac
+            ln = ac.link_by_event(ev['id'])
+            if ln and ln['state'] == 'live' and ln['origin'] != 'auto':      # 자동 일정은 '사람이 고침' 판단에 옛 값이 필요
+                ac._update_link(ev['id'], written_title=ev.get('title', ''), written_start=ev.get('start', ''),
+                                written_end=ev.get('end', ''), written_updated=ev.get('updated', ''))
+        except Exception as e:
+            logger.warning(f'[일정] 고친 일정 연결 표 맞추기 실패: {type(e).__name__}: {e}')
     if wl is not None and ev and ev.get('id'):
         # 공사와 이어진 일정이면 연결 표의 작업량도 같게(일정 창 작업량 버튼이 이 값을 보여 줌)
         try:
@@ -225,16 +234,23 @@ def api_project_events(code):
         logger.warning(f'[일정] 공사 일정 읽기 실패 {code}: {type(e).__name__}: {e}')
         return jsonify({'success': True, 'events': []})
     out = []
+    from datetime import datetime, timedelta
+    fresh = (datetime.now() - timedelta(minutes=15)).strftime('%Y-%m-%d %H:%M:%S')
     for ln in lns:
         ev = {'id': ln['event_id'], 'origin': ln['origin'], 'title': ln['written_title'],
               'start': ln['written_start'], 'end': ln['written_end'] or ln['written_start']}
         try:
             d0, d1 = date.fromisoformat(ev['start'][:10]), date.fromisoformat(ev['end'][:10])
             g = sc.google_events(d0, d1, stale_ok=True)
-            if not g.get('error'):
-                now = next((x for x in g['events'] if x.get('id') == ev['id']), None)
-                if now is None:
-                    continue                      # 구글에서 지워진 일정 — 알리지 않음
+            now = None if g.get('error') else next((x for x in g['events'] if x.get('id') == ev['id']), None)
+            if now is None and not g.get('error'):
+                # 받아 둔 자료에 없음 — ①방금(15분 안) 이은 일정은 구글이 일정공유로 옮기는 중일 수 있어 그대로
+                #   ②그 밖은 날짜를 옮겼을 수 있어 구글에 직접 물어봄 → 정말 없으면(지워짐) 뺌 (11-30 실사용 시험에서 찾음)
+                if (ln.get('updated_at') or ln.get('created_at') or '') < fresh:
+                    now = ac._get(ev['id'])
+                    if now is None:
+                        continue
+            if now:
                 ev.update(title=now.get('title', ev['title']), start=now.get('start', ev['start']), end=now.get('end', ev['end']))
         except (ValueError, TypeError):
             pass
