@@ -157,7 +157,18 @@
     if (h) { data = h.j; loadedAt = h.at; quietFails = 0; refreshNote = ''; }
     if (!data || (!h && !d)) return;
     applySaved();
+    if (h) saveSnap(range(), data);
     renderAll();
+    openPending();
+  }
+  // 홈 '오늘 현장 일정'에서 누른 일정 — 자료가 그려진 뒤 바로 엶(남겨 둔 자료로 먼저 그릴 때도, 11-30 점검)
+  function openPending() {
+    if (!pendingEv || !data || !data.events) return;
+    var id = pendingEv;
+    var ev = data.events.filter(function (e) { return e.id === id; })[0];
+    if (!ev) return;
+    pendingEv = '';
+    openEvent(ev, null, !findItem('e:' + id));
   }
 
   function load(force, quiet) {
@@ -183,16 +194,14 @@
       loadedAt = Date.now();
       refreshNote = '';
       data = j;
-      saveSnap(r, j);
       applySaved();
+      saveSnap(r, data);
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
       renderAll();
       if (pendingEv) {           // 홈 '오늘 현장 일정'에서 누른 일정은 바로 엶 — 필터에 걸려 있어도 원본에서 찾아 엶
-        var id = pendingEv;
-        pendingEv = '';
-        var ev = data.events.filter(function (e) { return e.id === id; })[0];
-        if (ev) openEvent(ev, null, !findItem('e:' + id));
+        openPending();
+        pendingEv = '';          // 새 자료에도 없으면 더 기다리지 않음
       }
     }).catch(function (e) {
       if (my !== seq) return;
@@ -208,6 +217,7 @@
       }
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
+      if ($('scPage')) $('scPage').classList.remove('sc-booting');   // 못 불러왔으면 '불러오는 중' 회색 줄도 걷음
       data = null;
       showAlert('');
       if ($('scFoot')) $('scFoot').innerHTML = '';
@@ -220,10 +230,14 @@
   }
 
   var SNAP_KEY = 'gw.sc.snap', SNAP_MAX_MS = 30 * 60 * 1000;
-  function snapKey(r) { return iso(r.start) + '|' + iso(r.end); }
+  // 계정마다 따로(같은 탭에서 로그아웃 뒤 다른 사람이 들어오면 앞사람의 '내 일정'·고칠 수 있음이 그려지던 것, 11-30 점검)
+  var SNAP_USER = String(window.currentUserEmail || '').toLowerCase();
+  function snapKey(r) { return SNAP_USER + '|' + iso(r.start) + '|' + iso(r.end); }
   function saveSnap(r, j) {
+    if (!SNAP_USER) return;
     try {
       var all = JSON.parse(sessionStorage.getItem(SNAP_KEY) || '{}');
+      Object.keys(all).forEach(function (k) { if (k.indexOf(SNAP_USER + '|') !== 0) delete all[k]; });   // 다른 계정 자료는 지움
       all[snapKey(r)] = { at: Date.now(), j: j };
       var keys = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
       keys.slice(3).forEach(function (k) { delete all[k]; });              // 최근 세 기간만
@@ -231,6 +245,7 @@
     } catch (e) { /* 저장소를 못 쓰면 늘 하던 대로 받아서 그림 */ }
   }
   function paintSnap() {
+    if (!SNAP_USER) return false;
     try {
       var s = JSON.parse(sessionStorage.getItem(SNAP_KEY) || '{}')[snapKey(range())];
       if (!s || !s.j || Date.now() - s.at > SNAP_MAX_MS) return false;
@@ -239,6 +254,7 @@
       applySaved();
       renderAll();
       syncUrl();
+      openPending();
       return true;
     } catch (e) { return false; }
   }
