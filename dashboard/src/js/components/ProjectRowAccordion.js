@@ -744,6 +744,9 @@ export default class ProjectRowAccordion {
                 </div>
               </div>
 
+              <!-- 공사 일정(11-30 부장님) — 그룹웨어 공사 일정에서 이 공사에 이어진 메인·서브 일정, 작업량 합계, [일정 만들기] -->
+              ${window.projectSchedule ? window.projectSchedule.sectionHtml(projectData['프로젝트 코드']) : ''}
+
             </div>
           </div>
         </div>
@@ -767,6 +770,13 @@ export default class ProjectRowAccordion {
         window.casePhotos.onAccordionRendered(projectCode);
       }
     } catch (_) { /* noop */ }
+
+    // 공사 일정 칸(11-30) — 이 공사에 이어진 일정 lazy 조회
+    try {
+      if (window.projectSchedule && typeof window.projectSchedule.onAccordionRendered === 'function') {
+        window.projectSchedule.onAccordionRendered(projectCode);
+      }
+    } catch (e) { logger.warn('[ProjectSchedule] 칸 불러오기 실패', e); }
   }
 
   /**

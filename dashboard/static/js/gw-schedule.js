@@ -51,6 +51,7 @@
   var seq = 0;
   var mini = null;        // 작은 달력이 보여 주는 달(첫날)
   var pendingEv = url.searchParams.get('ev') || '';
+  var pendingNew = url.searchParams.get('new') || '';     // 프로젝트 화면 '공사 일정' 칸의 [일정 만들기](11-30) — 그 공사를 고른 만들기 창
 
   function loadPref() {
     try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -208,6 +209,7 @@
         openPending();
         pendingEv = '';          // 새 자료에도 없으면 더 기다리지 않음
       }
+      openNewPending();
     }).catch(function (e) {
       if (pendingNormal === my) pendingNormal = 0;
       if (my !== seq) return;
@@ -266,6 +268,7 @@
       renderAll();
       syncUrl();
       openPending();
+      openNewPending();
       return true;
     } catch (e) { return false; }
   }
@@ -276,6 +279,7 @@
     u.searchParams.set('view', state.view);
     u.searchParams.set('date', iso(state.cur));
     u.searchParams.delete('ev');
+    u.searchParams.delete('new');
     history.replaceState({}, '', u);
   }
 
@@ -1565,6 +1569,23 @@
     var who = offWatch().filter(function (n) { return form.who.indexOf(n) >= 0; });      // 가나다순
     return who.join('·') + ' ' + form.offKind + (note ? '(' + note + ')' : '');
   }
+  // 프로젝트 화면에서 [일정 만들기]로 들어옴 — 공사를 받아 고른 만들기 창(날짜는 공사 시작일이 오늘 뒤면 그날, 아니면 기본)
+  //   못 받았으면 빈 창을 조용히 열지 않고 알림(openNext 와 같게)
+  function openNewPending() {
+    if (!pendingNew || !data || data.off || !canLink()) return;
+    var code = pendingNew;
+    pendingNew = '';
+    getJson('/api/schedule/projects?q=' + encodeURIComponent(code)).then(function (j) {
+      if (form || !drawer.hidden) return;          // 그사이 다른 창을 열었으면 그만
+      var p = (j.projects || []).filter(function (x) { return x.code === code; })[0];
+      openForm('create', null, p && p.start && p.start >= todayIso ? p.start : defaultDay(), null);
+      if (p) pickProj(p);
+      else if ($('scfProjHelp')) $('scfProjHelp').textContent = code + ' 공사를 찾지 못했어요. 공사 칸에서 다시 찾아 주세요.';
+    }).catch(function () {
+      flash('공사 정보를 불러오지 못해 일정 만들기 창을 열지 못했어요. [일정 만들기]로 다시 해 주세요.', true);
+    });
+  }
+
   function openOffForm(day, names, fromDay) {
     form = { mode: 'create', kind: 'off', ev: null, day: day, from: fromDay || null, who: (names || []).slice(), offKind: '휴무',
              parts: false, proj: null, fill: { title: '', place: '', desc: '', crew: '' }, cid: newClientId() };

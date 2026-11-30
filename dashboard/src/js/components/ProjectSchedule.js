@@ -1,0 +1,141 @@
+/**
+ * ProjectSchedule — 프로젝트 아코디언 '공사 일정' 칸 (2026-11-30 부장님).
+ *
+ * 그룹웨어 공사 일정에서 이 공사에 이어진 일정(메인 = 공사 등록 때 자동으로 만든 일정, 서브 = 직원이 공사를 골라 만든 일정)을
+ * 날짜순으로 보여 주고, 작업량 합계와 [일정 만들기]·[달력에서 보기]를 둔다. 일정 하나를 누르면 그 날짜 달력에서 그 일정이 열린다.
+ * 백엔드: GET /api/schedule/projects/<code>/events (blueprints/gw_schedule.py — 일정 창 '이 공사 일정'과 같은 자료).
+ * 작업량·공정 낱말 규칙은 static/js/gw-schedule.js(titleWl·stageOf)와 같게 둔다.
+ */
+import logger from '../utils/logger.js';
+
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const WLP = /\((\s*(?:오전|오후)\s*)?(?:0?\.\d{1,2}\s*일?|\d(?:\.\d)?\s*일)\s*\)/;
+const WLB = /(^|[^\d.~(])(0\.\d{1,2}(?:\s*일)?)(?![\d.~])/;
+const STAGES = ['선배관', '제품 설치', '마무리', '철거·이전', '타공', '덕트', 'A/S·점검', '세척'];
+const STAGE_RE = [['선배관', /선배관|배관/], ['마무리', /마무리/], ['철거·이전', /철거|이전|이설/], ['타공', /타공/],
+  ['덕트', /덕트|급기|환기/], ['A/S·점검', /A\/?S|점검|수리|누수|누설/], ['세척', /세척/], ['제품 설치', /제품|설치/]];
+
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function titleWl(t) {
+  const m = WLP.exec(t || '');
+  const s = m ? m[0] : ((WLB.exec(t || '') || [])[2] || '');
+  if (!s) return '';
+  if (/(^|[^.\d])1\s*일/.test(s)) return 'day';
+  const n = (/\.(\d)(?!\d)/.exec(s) || [])[1];
+  return n && n !== '0' && !/[1-9]\./.test(s) ? '0.' + n : '';
+}
+function wlDays(t) { const w = titleWl(t); return w === 'day' ? 1 : (w ? parseFloat(w) : 0); }
+function stageOf(t) {
+  t = t || '';
+  for (const s of STAGES) if (t.indexOf(s) >= 0) return s;
+  for (const [name, re] of STAGE_RE) if (re.test(t)) return name;
+  return '';
+}
+function todayIso() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function md(s) {
+  const d = new Date(String(s).slice(0, 10) + 'T00:00:00');
+  return isNaN(d) ? String(s || '') : `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`;
+}
+function schedUrl(day, id) {
+  const u = new URLSearchParams({ view: 'month', date: day });
+  if (id) u.set('ev', id);
+  return '/schedule?' + u.toString();
+}
+
+export default class ProjectSchedule {
+  constructor() {
+    window.projectSchedule = this;
+    this.seq = {};
+    this.cache = {};       // 공사 코드 → {at, list} 또는 {at, error}
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ps-retry]');
+      if (b) { const k = b.getAttribute('data-ps-retry'); delete this.cache[k]; this.onAccordionRendered(k); }
+    });
+  }
+
+  /** 아코디언 하단에 끼울 자리 — 자료는 펼친 뒤 따로 받는다. 1분 안에 받은 자료가 있으면 바로 그 모양으로
+   *  (아코디언은 펼친 뒤에도 다시 그려질 수 있어서, 받은 자료를 그린 칸이 화면에서 바뀌어 '확인 중…'에 멈추던 것 — 11-30 실측) */
+  sectionHtml(code) {
+    code = String(code || '').trim();
+    if (!code) return '';
+    const v = this.view(code);
+    return `
+      <div class="legacy-card mt-3 project-schedule-card" data-ps-card="${esc(code)}">
+        <div class="ps-head">
+          <span class="legacy-card-label"><i class="fas fa-calendar-days me-2" style="color:#1c7ed6;" aria-hidden="true"></i>공사 일정</span>
+          <span class="ps-sum" data-ps-sum="${esc(code)}">${esc(v.sum)}</span>
+          <span class="ps-acts">
+            <a class="btn btn-sm btn-outline-secondary" href="/schedule?new=${encodeURIComponent(code)}" data-ps-new="${esc(code)}">
+              <i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</a>
+          </span>
+        </div>
+        <div class="ps-body" data-ps-body="${esc(code)}" aria-live="polite">${v.html}</div>
+      </div>`;
+  }
+
+  async onAccordionRendered(code) {
+    code = String(code || '').trim();
+    if (!code) return;
+    const my = (this.seq[code] = (this.seq[code] || 0) + 1);
+    const c = this.cache[code];
+    if (c && c.list && Date.now() - c.at < 60 * 1000) { this.paint(code); return; }
+    try {
+      const res = await fetch(`/api/schedule/projects/${encodeURIComponent(code)}/events`, { credentials: 'same-origin' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true) throw new Error(data.message || `불러오지 못했어요 (${res.status})`);
+      if (this.seq[code] !== my) return;
+      this.cache[code] = { at: Date.now(), list: (data.events || []).slice() };
+    } catch (e) {
+      if (this.seq[code] !== my) return;
+      logger.warn('[ProjectSchedule] 공사 일정 읽기 실패', code, e);
+      // 못 읽었는데 '일정 없음'으로 보이면 메인 일정을 또 만들 수 있음 — 실패를 그대로 알림
+      this.cache[code] = { at: Date.now(), error: true };
+    }
+    this.paint(code);
+  }
+
+  /** 지금 화면에 있는 이 공사 칸 모두에(받는 사이 다시 그려졌어도) */
+  paint(code) {
+    const v = this.view(code);
+    document.querySelectorAll(`[data-ps-body="${CSS.escape(code)}"]`).forEach((b) => { b.innerHTML = v.html; });
+    document.querySelectorAll(`[data-ps-sum="${CSS.escape(code)}"]`).forEach((s) => { s.textContent = v.sum; });
+  }
+
+  view(code) {
+    const c = this.cache[code];
+    if (!c || (!c.list && !c.error)) return { sum: '', html: '<span class="ps-muted">확인 중…</span>' };
+    if (c.error) {
+      return { sum: '', html: `<span class="ps-err" role="alert">일정을 불러오지 못했어요.</span>
+        <button type="button" class="btn btn-link btn-sm p-0 ms-1" data-ps-retry="${esc(code)}">다시 불러오기</button>` };
+    }
+    const list = c.list.slice().sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+    if (!list.length) return { sum: '', html: '<span class="ps-muted">이어진 일정이 없어요. [일정 만들기]로 이 공사 일정을 만들 수 있어요.</span>' };
+    const today = todayIso();
+    let sum = 0, noWl = 0;
+    list.forEach((x) => { const d = wlDays(x.title); if (d) sum += d; else noWl++; });
+    const items = list.map((x) => {
+      const end = x.end || x.start;
+      const span = md(x.start) + (end && end !== x.start ? ' ~ ' + md(end) : '');
+      const st = stageOf(x.title);
+      const past = end < today;
+      return `<li class="${past ? 'past' : ''}">
+        <a href="${esc(schedUrl(String(x.start).slice(0, 10), x.id))}" title="달력에서 이 일정 열기">
+          <span class="ps-d">${esc(span)}</span>${st ? `<span class="ps-s">${esc(st)}</span>` : ''}
+          <span class="ps-t">${esc(x.title)}</span>${x.origin === 'auto' ? '<span class="ps-main">메인</span>' : ''}
+        </a></li>`;
+    }).join('');
+    return {
+      sum: `${list.length}개` + (sum ? ` · 작업량 합계 ${Math.round(sum * 10) / 10}일` : ''),
+      html: `<ol class="ps-list">${items}</ol>` +
+        (noWl && sum ? `<p class="ps-muted mb-0">작업량이 안 적힌 일정 ${noWl}개는 합계에서 빠졌어요.</p>` : ''),
+    };
+  }
+}
+
+export { ProjectSchedule };

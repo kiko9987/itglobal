@@ -27,6 +27,7 @@ const MobileChrome = () => import('../components/MobileChrome.js');
 const AsView = () => import('../components/AsView.js');
 const InvoiceLicense = () => import('../components/InvoiceLicense.js');
 const CasePhotos = () => import('../components/CasePhotos.js');
+const ProjectSchedule = () => import('../components/ProjectSchedule.js');
 
 // 그룹웨어 빠른 찾기에서 '?search=코드&fresh=1' 로 오면 그 공사가 바로 보이게 —
 //   이전에 걸어 둔 필터·수금 관리 모드·A/S 모드(세션에 남은 것)를 비우고 fresh 는 주소에서 지운다.
@@ -186,6 +187,11 @@ class ProjectListApp {
         this.components.casePhotos = new module.default();  // window.casePhotos (아코디언 시공 완료 사진 칸)
       }).catch(err => {
         logger.error('[ERROR] CasePhotos 로드 실패:', err);
+      }),
+      ProjectSchedule().then(module => {
+        this.components.projectSchedule = new module.default();  // window.projectSchedule (아코디언 공사 일정 칸, 11-30)
+      }).catch(err => {
+        logger.error('[ERROR] ProjectSchedule 로드 실패:', err);
       })
     ];
 

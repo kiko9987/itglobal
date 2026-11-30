@@ -2112,3 +2112,19 @@ tr.accordion-row:hover .row-details,
     width: 100%;
   }
 }
+
+/* 프로젝트 아코디언 공사 일정 칸(11-30) — 그룹웨어 공사 일정에 이어진 메인·서브 일정 */
+.project-schedule-card .ps-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.project-schedule-card .ps-sum { font-size: 0.8125rem; color: #6b7684; }
+.project-schedule-card .ps-acts { margin-left: auto; }
+.project-schedule-card .ps-body { margin-top: 6px; }
+.project-schedule-card .ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.project-schedule-card .ps-list a { display: flex; align-items: baseline; gap: 8px; padding: 4px 6px; border-radius: 6px; color: inherit; text-decoration: none; }
+.project-schedule-card .ps-list a:hover, .project-schedule-card .ps-list a:focus-visible { background: #f2f4f6; }
+.project-schedule-card .ps-list li.past a { color: #8b95a1; }
+.project-schedule-card .ps-d { flex: none; min-width: 7.5em; font-size: 0.8125rem; color: #4e5968; font-variant-numeric: tabular-nums; }
+.project-schedule-card .ps-s { flex: none; padding: 0 7px; border-radius: 999px; background: #eef2f6; font-size: 0.75rem; color: #4e5968; }
+.project-schedule-card .ps-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.project-schedule-card .ps-main { flex: none; padding: 0 7px; border-radius: 999px; background: #fff1e6; color: #9a3412; font-size: 0.6875rem; font-weight: 700; }
+.project-schedule-card .ps-muted { font-size: 0.8125rem; color: #8b95a1; }
+.project-schedule-card .ps-err { font-size: 0.8125rem; color: #b42318; }
