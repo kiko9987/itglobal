@@ -287,7 +287,7 @@
         var cs = e.crew && e.crew.length ? e.crew : [''];
         if (cs.every(function (c) { return state.hiddenCrew.indexOf(c) >= 0; })) return false;
       }
-      if (q && norm(e.title + ' ' + e.owner + ' ' + (e.owner_name || '')).indexOf(q) < 0) return false;
+      if (q && norm(e.title + ' ' + e.owner + ' ' + (e.owner_name || '') + ' ' + (e.place || '')).indexOf(q) < 0) return false;   // 현장 주소도(11-30)
       return true;
     });
   }
@@ -344,6 +344,14 @@
       // 세 명까지 이름, 나머지는 '외 n명'(11-30 부장님 — 숫자만이면 누가 비는지 안 보이고, 다 늘어놓으면 늘 잘림).
       //   칸이 좁으면(공휴일·생일과 같은 날) 이름만 줄임표로 줄고 '외 n명'은 남음. 전체 명단은 마우스·그날 창에서
   }
+
+  // 찾기 칸 안내 — 템플릿은 재시작 뒤에 바뀌어서 화면이 바로 맞춤(11-30 부장님 '현장 이름으로만 찾는 거 맞아?')
+  (function () {
+    var s = $('scSearch');
+    if (!s) return;
+    s.placeholder = '현장·이름·공정 찾기';
+    s.title = '일정 제목(현장·지역·공정·시공팀), 담당, 휴가자, 현장 주소에서 찾아요. 보고 있는 달(주) 안에서만 찾아요.';
+  })();
 
   function holidayMap() {
     var m = {};
