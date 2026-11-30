@@ -526,6 +526,9 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
         error = '구글 캘린더를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.'
     elif error and missing:
         error += ' ' + ', '.join(f'{int(m[5:])}월' for m in missing) + ' 일정은 받지 못해 비어 있어요.'
+    elif not error and missing:
+        # 오류 없이 달이 빈 경우(받는 사이 저장이 캐시를 비움 등) — '일정 0건인 달'로 보이면 팀장님이 모두 '대기'로 보임(11-30 점검)
+        error = ', '.join(f'{int(m[5:])}월' for m in missing) + ' 일정은 받지 못해 비어 있어요. 잠시 뒤 새로 고쳐 주세요.'
     elif not error and behind is not None:
         error = f'구글 캘린더를 지금 읽지 못했어요. 보이는 일정은 {_stamp(behind)}에 받은 것이에요.'
         if missing:
@@ -647,6 +650,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     prefetch(start, end)
     leave, e1 = _safe(leave_items, '휴가', start, end)
     hol, e2 = _safe(holidays, '쉬는 날', start, end)
+    holidays_ok = not e2          # 쉬는 날을 못 읽으면 '대기' 팀장님을 셈하지 않음(공휴일이 평일로 잡힘, 11-30 점검)
     e2 = e2 or holidays_note(start, end)
     sat, e3 = _safe(sat_off, '토요 휴무', start, end)
     bday, _ = _safe(birthdays, '생일', start, end)      # 못 읽으면 생일만 빠짐(알림 줄은 안 띄움)
@@ -668,7 +672,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'staff': active_staff(names),
         'crew_names': crew_names(),                       # 작업량을 시공팀 뒤에 붙일 때 쓰는 이름(화면 미리 보기)
         'our_crew': our_crew(),                           # 우리 시공팀(아이티) 사람 — 만들기 창 이름 버튼(11-30 부장님)
-        'watch_crews': watch_crews(),                     # 일정이 빈 날을 보여 줄 외주 팀장님(11-30 영업 건의)
+        'watch_crews': watch_crews() if holidays_ok else [],   # 일정이 빈 날을 보여 줄 외주 팀장님(11-30 영업 건의)
         'crew_pick': [c for c in crew_names() if c not in ENDED_CREW],   # 만들기 창 시공팀 고르기(거래 끝낸 팀장님 빼고)
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
         'missing': g.get('missing', []),

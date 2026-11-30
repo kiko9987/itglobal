@@ -126,6 +126,9 @@ def _write(action: str, event_id: str = ''):
     except Exception as e:
         logger.error(f'[일정] {action} 실패: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
+    if action in ('create', 'edit') and ev:
+        # 시공팀(crew)도 붙여 보냄 — 없으면 방금 넣은 팀장님이 다음 새로 고침까지 '대기'로 남고 겹침 경고·시공팀 거르기도 놓침(11-30 점검)
+        ev = sc.with_crews([ev])[0][0]
     out = {'success': True, 'event': ev}
     if action == 'delete':
         # 지운 일정의 공사 연결도 '지워짐'으로 — 남아 있으면 이력에 잠깐 남아 보이고 자동 일정이 다시 안 만들어짐(11-30 실사용 시험)

@@ -119,6 +119,13 @@ def test_cache_five_minutes_and_month_boundary():
     assert svc.calls == 4
 
 
+def test_month_lost_without_error_is_reported(monkeypatch):
+    # 받는 사이 저장이 캐시를 비워 오류 없이 달이 빈 경우 — '일정 0건인 달'로 보이면 팀장님이 모두 '대기'로 보임(11-30 점검)
+    monkeypatch.setattr(sc, '_load', lambda cal, need, now, svc=None, got=None: '')
+    r = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=FakeSvc())
+    assert r['events'] == [] and '11월' in r['error'] and r['missing'] == ['2026-11']
+
+
 def test_failure_shows_saved_copy_with_time():
     ok = FakeSvc([ev(id='a')])
     sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=ok)

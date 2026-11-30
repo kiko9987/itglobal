@@ -736,9 +736,11 @@
     // 이 기간에 일정이 하나도 없는 외주 팀장님도 0건으로(가장 먼저 채워야 할 팀, 11-30 건의) + 오늘부터 빈 평일 수
     var idleN = {}, idle = idleMap();
     Object.keys(idle).forEach(function (d) { idle[d].forEach(function (n) { idleN[n] = (idleN[n] || 0) + 1; }); });
-    ((data && data.watch_crews) || []).forEach(function (n) {
-      if (!crews.some(function (c) { return c.name === n; })) crews.push({ name: n, count: 0 });
-    });
+    if (!(data.missing || []).length) {      // 못 받은 달이 있으면 0건 팀장님을 더하지 않음(그 달에 일정이 있을 수 있음)
+      ((data && data.watch_crews) || []).forEach(function (n) {
+        if (!crews.some(function (c) { return c.name === n; })) crews.push({ name: n, count: 0 });
+      });
+    }
     crews.sort(function (a, b) {
       var k = function (c) { return [c.name ? 0 : 1, c.name === '아이티' ? 0 : 1, c.name]; };
       var x = k(a), y = k(b);
