@@ -137,7 +137,10 @@
   }
   function cmpHtml(rows) {
     return '<div class="gw-ck-cmp">' + (rows || []).map(function (r) {
-      return '<div class="gw-ck-cmp-row' + (r[2] ? ' hl' : '') + '"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></div>';
+      // 일정 여러 개를 ' · '로 이은 것은 날짜로 시작하는 일정마다 줄을 나눔(12-01 부장님). '9/21 · 갤러리작업'처럼 뒤가 날짜가 아니면 그대로
+      var lines = String(r[1] == null ? '' : r[1]).split(/ · (?=\d{1,2}\/\d{1,2})/);
+      return '<div class="gw-ck-cmp-row' + (r[2] ? ' hl' : '') + '"><b>' + esc(r[0]) + '</b><span>' +
+        lines.map(function (l) { return esc(l); }).join('<br>') + '</span></div>';
     }).join('') + '</div>';
   }
   function projectLink(code) { return '/projects?search=' + encodeURIComponent(code) + '&fresh=1'; }
