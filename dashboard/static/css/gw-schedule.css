@@ -684,6 +684,10 @@
 .gw-sc-members-k { font-size: 0.8125rem; color: var(--sc-ink-2); margin-right: 2px; }
 /* 공사 기간 밖 알림 */
 .gw-sc-span-warn { margin: -6px 0 12px; padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #7c2d12; font-size: 0.8125rem; }
+/* 지난 날짜(11-30) — 7일보다 지났으면 빨갛게(전년도 클릭 실수) */
+.gw-sc-past.far { background: #fef2f2; color: #991b1b; }
+.gw-sc-past b { font-weight: 800; }
+.gw-sc-form .form-control.gw-sc-past-in { border-color: #dc2626; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15); }
 /* 이 공사 일정 이력(일정 창 아래) */
 .gw-sc-hist { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--sc-line); }
 .gw-sc-hist-h { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 700; color: var(--sc-ink); }

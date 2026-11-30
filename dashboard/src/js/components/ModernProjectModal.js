@@ -236,6 +236,18 @@ export default class ModernProjectModal {
     // 공정 분리(11-30 부장님) — 일정 정보 카드 아래에 공정 줄
     if (startDateInput) {
       this.stages = new ProjectStagesField(startDateInput.closest('.card-body'), startDateInput, endDateInput, sameDateCheck);
+      // 지난 날짜 안내(11-30 부장님 '전년도 날짜를 누르는 경우') — 막지 않고 알림, 7일보다 지났으면 빨갛게·연도 굵게
+      const host = startDateInput.closest('.card-body');
+      const st = host && host.querySelector('.mp-stages');
+      if (host && !host.querySelector('#mp-past-note')) {
+        const note = '<p class="mp-past-note" id="mp-past-note" role="status" hidden></p>';
+        if (st) st.insertAdjacentHTML('beforebegin', note); else host.insertAdjacentHTML('beforeend', note);
+      }
+      if (host) {
+        host.addEventListener('change', () => this.checkPastDates());
+        host.addEventListener('input', () => this.checkPastDates());
+        host.addEventListener('click', () => setTimeout(() => this.checkPastDates(), 0));   // 날짜 미정 체크·공정 줄 빼기
+      }
     }
 
     // 이메일 검증
@@ -2143,6 +2155,11 @@ export default class ModernProjectModal {
         this._submitInProgress = false;
         return;
       }
+      // 7일보다 지난 날짜면 한 번 더 확인 (11-30 부장님 — 전년도 클릭 실수)
+      if (!this.confirmPastDates()) {
+        this._submitInProgress = false;
+        return;
+      }
     }
 
     // 1. 버튼을 "추가 중..." 상태로 변경
@@ -2513,11 +2530,54 @@ export default class ModernProjectModal {
   /**
    * 폼 초기화
    */
+  /** 지난 날짜 — 공사 시작·종료와 공정 날짜 중 가장 이른 날 */
+  pastDateInputs() {
+    const els = [document.getElementById('modern-start-date'), document.getElementById('modern-end-date')];
+    document.querySelectorAll('#mp-stage-list .mp-stage-date').forEach((el) => { if (!el.disabled) els.push(el); });
+    return els.filter(Boolean);
+  }
+
+  pastLimits() {
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const t = new Date();
+    const far = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 7);
+    return { today: iso(t), far: iso(far) };
+  }
+
+  checkPastDates() {
+    const note = document.getElementById('mp-past-note');
+    if (!note) return;
+    const { today, far } = this.pastLimits();
+    let oldest = '';
+    this.pastDateInputs().forEach((el) => {
+      const v = el.value;
+      el.classList.toggle('mp-past-in', !!v && v < far);
+      if (v && v < today && (!oldest || v < oldest)) oldest = v;
+    });
+    note.hidden = !oldest;
+    note.classList.toggle('far', !!oldest && oldest < far);
+    if (!oldest) { note.innerHTML = ''; return; }
+    const [y, m, d] = oldest.split('-').map(Number);
+    note.innerHTML = oldest < far
+      ? `<b>${y}년</b> ${m}월 ${d}일이에요. 날짜가 맞는지 확인해 주세요.`
+      : `지난 날짜예요(${m}/${d}).`;
+  }
+
+  confirmPastDates() {
+    const { far } = this.pastLimits();
+    const v = this.pastDateInputs().map((el) => el.value).filter((x) => x && x < far).sort()[0];
+    if (!v) return true;
+    const [y, m, d] = v.split('-').map(Number);
+    return window.confirm(`${y}년 ${m}월 ${d}일, 지난 날짜예요.
+이 날짜로 등록할까요?`);
+  }
+
   resetForm() {
     if (this.form) {
       this.form.reset();
     }
     if (this.stages) this.stages.reset();
+    this.checkPastDates();
 
     // 변환 주소 미리보기 + 캐시 초기화
     this._normAddr = null;

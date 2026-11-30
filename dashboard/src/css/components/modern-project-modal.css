@@ -184,6 +184,11 @@
   border-color: #9a3412 !important;
 }
 
+/* 지난 날짜 안내(11-30) — 7일보다 지났으면 빨갛게(전년도 클릭 실수) */
+#modernProjectModal .mp-past-note { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #7c2d12; font-size: .8125rem; }
+#modernProjectModal .mp-past-note.far { background: #fef2f2; color: #991b1b; }
+#modernProjectModal .mp-past-note b { font-weight: 800; }
+#modernProjectModal input.mp-past-in { border-color: #dc2626 !important; box-shadow: 0 0 0 2px rgba(220, 38, 38, .15); }
 /* 공정 분리 — 공정 줄 (ProjectStagesField.js, 2026-11-30) */
 #modernProjectModal .mp-stages { margin-top: 1rem; padding-top: .85rem; border-top: 1px dashed var(--gray-200, #e5e7eb); }
 #modernProjectModal .mp-stages .form-check-label { font-weight: 600; font-size: var(--font-size-sm, .875rem); }

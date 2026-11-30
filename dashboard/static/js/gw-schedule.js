@@ -1689,6 +1689,7 @@
       '</div>' +
       // 팀장님마다 따로 만들 때 — 날짜 칸이 팀장님별 줄로(11-30 부장님 '한 분은 2일, 한 분은 3일·중간 합류')
       '<div class="gw-sc-udates" id="scfUdates" hidden></div>' +
+      '<p class="gw-sc-span-warn gw-sc-past" id="scfPastNote" role="status" hidden></p>' +
       '<p class="gw-sc-span-warn" id="scfSpanNote" role="status" hidden></p>' +
       '<p class="gw-sc-span-warn" id="scfCrewNote" role="status" hidden></p>' +
       '<div class="form-check form-switch gw-sc-f"><input class="form-check-input" type="checkbox" role="switch" id="scfAllDay" name="all_day"' + (allDay ? ' checked' : '') + '>' +
@@ -1774,6 +1775,7 @@
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">종료</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(s) + '"></div>' +
       '</div>' +
+      '<p class="gw-sc-span-warn gw-sc-past" id="scfPastNote" role="status" hidden></p>' +
       '<p class="gw-sc-span-warn" id="scfCrewNote" role="status" hidden></p>' +
       '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p>' +
       '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
@@ -1792,6 +1794,7 @@
   // 미리 보기 + 이미 잡힌 일정 알림(막지는 않음 — 현장 일정을 옮기는 중일 수 있어서)
   function syncOff() {
     if (!form || form.kind !== 'off') return;
+    checkPast();
     var t = offTitle(), p = $('scfPreview'), n = $('scfCrewNote');
     if (p) p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' +
         (WORK_RE.test(t) ? ' 사유에 공사 낱말(설치·교체·세척 등)이 있으면 휴무가 아니라 현장 일정으로 보여요.' : '') : '팀장님을 고르면 제목이 돼요.';
@@ -1813,7 +1816,7 @@
     var body = { title: offTitle(), owner: '', start: f.start.value, end: f.end.value || f.start.value, all_day: true, place: '', desc: '' };
     var bad = !form.who.length ? ['휴무·개인일정을 등록할 팀장님을 골라 주세요.', drawer.querySelector('[data-off-who]')]
       : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
-      : body.end < body.start ? ['끝 날짜가 시작 날짜보다 빨라요.', f.end]
+      : body.end < body.start ? ['종료 날짜가 시작 날짜보다 빨라요.', f.end]
       : null;
     Array.prototype.forEach.call(f.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); });
     if (bad) {
@@ -1821,6 +1824,7 @@
       if (bad[1]) { bad[1].setAttribute('aria-invalid', 'true'); bad[1].focus(); }
       return;
     }
+    if (!pastOk([body.start])) return;
     err.textContent = '';
     if (form.cid) body.client_id = form.cid;
     var f0 = form;
@@ -1944,6 +1948,7 @@
     if (dr) dr.hidden = perDate;
     if (ud) ud.hidden = !perDate;
     if (perDate) renderUdates(us);
+    checkPast();
     if (!on) return;
     var keys = us.map(function (u) { return u.key; }).join('|');
     if (rows.getAttribute('data-keys') !== keys) {      // 팀이 바뀌었을 때만 다시 그림(적던 칸이 지워지지 않게)
@@ -2137,6 +2142,39 @@
     if (t) t.focus({ preventScroll: true });
   }
   // 고른 공사의 공사 기간 밖이면 알림(11-30 부장님) — 공사 날짜가 바뀐 거면 PM 에서도 고치게
+  // 지난 날짜(11-30 부장님 '올해 날짜를 눌러야 하는데 전년도를 누르는 경우') — 막지는 않음(뒤늦게 올리는 지난 일정이 있어서).
+  //   7일 안이면 안내만, 그보다 지났으면 칸을 빨갛게 하고 연도를 굵게, [만들기] 때 한 번 더 물음. 새로 만들 때만(지난 일정 고치기는 그대로)
+  var PAST_WARN_DAYS = 7;
+  function longDate(s) { var d = parse(s); return '<b>' + d.getFullYear() + '년</b> ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일'; }
+  function pastDates() {                     // 지금 창에서 쓰는 날짜 칸들(팀장님별 줄이 보이면 그 줄들)
+    var ud = $('scfUdates');
+    if (ud && !ud.hidden) return Array.prototype.slice.call(ud.querySelectorAll('input[type=date]'));
+    return [$('scfStart'), $('scfEnd')].filter(Boolean);
+  }
+  function checkPast() {
+    var n = $('scfPastNote');
+    if (!n || !form || form.mode !== 'create') { if (n) n.hidden = true; return; }
+    var limit = iso(addDays(parse(todayIso), -PAST_WARN_DAYS));
+    var els = pastDates(), oldest = '';
+    els.forEach(function (el) {
+      var v = el.value, far = !!v && v < limit;
+      el.classList.toggle('gw-sc-past-in', far);
+      if (v && v < todayIso && (!oldest || v < oldest)) oldest = v;
+    });
+    n.hidden = !oldest;
+    n.classList.toggle('far', !!oldest && oldest < limit);
+    n.innerHTML = !oldest ? '' : oldest < limit
+      ? longDate(oldest) + '이에요. 날짜가 맞는지 확인해 주세요.'
+      : '지난 날짜예요(' + esc(shortMd(oldest)) + ').';
+  }
+  function pastOk(days) {                    // [만들기] 직전 — 7일보다 지난 날짜면 한 번 더 묻기
+    if (!form || form.mode !== 'create') return true;
+    var limit = iso(addDays(parse(todayIso), -PAST_WARN_DAYS));
+    var far = days.filter(function (v) { return v && v < limit; }).sort()[0];
+    if (!far) return true;
+    var d = parse(far);
+    return window.confirm(d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일, 지난 날짜예요.\n이 날짜로 만들까요?');
+  }
   function checkSpan() {
     var n = $('scfSpanNote');
     if (!n) return;
@@ -2175,6 +2213,7 @@
   function syncPreview() {
     var p = $('scfPreview');
     if (!p) return;
+    checkPast();
     if (splitOn()) {
       var hp = $('scfUmodeHelp');
       if (hp) {
@@ -2270,6 +2309,7 @@
     }
     if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 종료도 따라감
     if ((t.id === 'scfStart' || t.id === 'scfEnd') && form && form.udate) { syncStageMode(); syncPreview(); }
+    if (t.type === 'date') checkPast();
     if (t.id === 'scfStart' || t.id === 'scfEnd') { checkSpan(); checkCrew(); syncOff(); }
   });
   drawer.addEventListener('submit', function (e) {
@@ -2315,6 +2355,7 @@
       bad[1].focus();
       return;
     }
+    if (!pastOk(splitList && splitList.length > 1 ? splitList.map(function (x) { return x.s; }) : [body.start])) return;
     err.textContent = '';
     var edit = form.mode === 'edit';
     if (edit) { body.expect = form.ev.updated || ''; body.expect_sig = contentSig(form.ev); }
