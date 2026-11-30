@@ -1091,12 +1091,14 @@ def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
         return []
     sp = span_text(na, nb)
     out_titles = [f"{span_text(e['start'], e['end'])}  {e['title']}" for e in evs if e['g'] != 0]
+    # 기간 안 일정도 같이 보여 줌 — 기간 밖 줄만 있으면 '하루로 옮긴 것'처럼 보여 '넓힐까요?'가 이상해 보였음(12-01 부장님 R4075)
+    in_titles = [f"{span_text(e['start'], e['end'])}  {e['title']}" for e in inside]
     return [_item(p, 'date', q='공사 기간 밖에도 일정이 있어요', qs=f'시트 {sheet_sp} · 캘린더 {span_text(a, b)}',
                   ask=f'공사 기간을 {sp}{_ro(sp)} 넓힐까요?',
                   # 기준(11-30 부장님): 마무리·추가 작업이 늦어지면 공사 종료일을 늘린다. A/S·점검처럼 따로 다녀온 것은 그대로
                   why='시트 공사 기간 밖에 잡힌 일정이 있어요. 마무리·추가 작업이면 넓혀 주세요. '
                       'A/S·점검처럼 공사가 끝난 뒤 따로 다녀온 거면 그대로 두면 돼요.',
-                  cmp=[['시트', sheet_sp, 0], ['기간 밖', ' · '.join(out_titles)[:240], 1]],
+                  cmp=[['시트', sheet_sp, 0], ['기간 안', ' · '.join(in_titles)[:240], 0], ['기간 밖', ' · '.join(out_titles)[:240], 1]],
                   action=_set(fields), pri=f'{sp}{_ro(sp)} 넓히기', keep='그대로 둘게요',
                   done=f'공사 기간을 {sp}{_ro(sp)} 바꿨어요')]
 

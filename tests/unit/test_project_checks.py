@@ -463,6 +463,16 @@ def test_projects_for_event_skips_guess():
     assert pc.projects_for_event(ev, recs) == []                      # 일정 창에서는 확실한 공사로 안 보임
 
 
+def test_widen_shows_events_inside_period_too():
+    """12-01 R4075-SD — 기간 밖 줄만 보여 '하루로 옮긴 것'처럼 보였음. 기간 안 일정(9/30 설치)도 같이 보여 준다."""
+    recs = [_rec('R4075-SD', '2026-09-30', '2026-09-30', '싱글 30평 중고 제품 설치', '김경국', '송파구 백제고분로11길 6 삼풍빌딩')]
+    evs = [_ev('SD 김경국 송파 LG 중고 천2대 제품설치', '2026-09-30', owner='SD', id_='in1'),
+           _ev('SD 김경국 송파 중고 제품마무리', '2026-10-01', owner='SD', id_='out1')]
+    it = next(i for i in _build(recs, evs)['items'] if i['kind'] == 'date')
+    labels = [r[0] for r in it['cmp']]
+    assert labels == ['시트', '기간 안', '기간 밖'] and '제품설치' in it['cmp'][1][1] and '마무리' in it['cmp'][2][1]
+
+
 # ── 화면 API ──
 @pytest.fixture
 def client(db, monkeypatch):
