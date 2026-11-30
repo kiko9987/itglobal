@@ -334,7 +334,7 @@
     if (!names || !names.length || isPhone()) return '';
     return '<button type="button" tabindex="-1" class="gw-sc-idle" data-day="' + di + '" title="' + esc('대기 중인 팀장님: ' + names.join(', ')) + '"' +
       ' aria-label="' + esc(mdw(di) + ' 대기 중인 팀장님 ' + names.length + '명 보기') + '">' +
-      '<b>대기 ' + names.length + '</b><span>' + esc(names.join('·')) + '</span></button>';
+      '대기 ' + names.length + '</button>';      // 숫자만(11-30 부장님 — 이름을 늘어놓으면 공휴일·생일과 겹쳐 늘 잘림). 이름은 마우스·그날 창에서
   }
 
   function holidayMap() {
