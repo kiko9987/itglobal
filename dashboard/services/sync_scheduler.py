@@ -751,7 +751,7 @@ def start_scheduler():
     )
     import threading as _th_pc
     _th_pc.Timer(300, _safe_project_checks_bootstrap).start()
-    jobs.append('확인할 공사 다시 맞추기 01:40')
+    jobs.append('공사 대조 다시 맞추기 01:40')
 
     # 2026-10-22 거래처 탭 캐시 10분마다 — 새 줄이 다음 날 아침까지 반영 안 되던 문제.
     #   (원래 07:00 국세청 증분에 묶여 있었음. 캐시는 시트 읽기뿐이라 국세청 키와 무관하게 등록.)

@@ -28,7 +28,7 @@ def test_build_nav_active_and_admin_only():
     assert '재무' in [a['label'] for a in gw.build_nav('/leads', 'admin')['areas']]
     assert nav['areas'][4]['active'] and not nav['areas'][5]['active']
     labels = [i['label'] for i in nav['items']]
-    assert labels == ['프로젝트', '고객 리드', '입찰 공고', '매출 통계', '확인할 공사', '매입 확인']            # 시공사례는 관리자만
+    assert labels == ['프로젝트', '고객 리드', '입찰 공고', '매출 통계', '공사 대조', '매입 확인']            # 시공사례는 관리자만
     assert [i['label'] for i in nav['items'] if i['active']] == ['고객 리드']
 
     nav = gw.build_nav('/settlement/collected', 'super_admin')
@@ -58,7 +58,7 @@ def test_build_nav_active_and_admin_only():
     admin_area = next(a for a in gw.build_nav('/leave', 'admin')['areas'] if a['key'] == 'leave')
     assert '쉬는 날' in [c['label'] for c in admin_area['children']]
     sales = next(a for a in gw.build_nav('/home', 'editor')['areas'] if a['key'] == 'sales')
-    assert [c['label'] for c in sales['children']] == ['프로젝트', '고객 리드', '입찰 공고', '매출 통계', '확인할 공사', '매입 확인'] and not sales['active']
+    assert [c['label'] for c in sales['children']] == ['프로젝트', '고객 리드', '입찰 공고', '매출 통계', '공사 대조', '매입 확인'] and not sales['active']
     assert not any(c['active'] for c in sales['children'])
 
     nav = gw.build_nav('/admin/cache-monitor', 'admin')        # 메뉴에 없는 화면
@@ -79,7 +79,7 @@ def test_context_processor_picks_layout():
     tpl = "{{ gw_layout }}|{{ gw_can_switch|default(False) }}|{{ (gw_nav['items']|map(attribute='label')|join(',')) if gw_layout else '' }}"
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'admin'}
-        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계,확인할 공사,매입 확인'
+        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계,공사 대조,매입 확인'
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'kiko@itg-aircon.com', 'permission_level': 'super_admin'}
         session['gw_off'] = True                         # 옛 세션에 남은 값은 무시

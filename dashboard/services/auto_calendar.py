@@ -1244,10 +1244,10 @@ def notify_owner(code: str, email: str, did: str) -> bool:
         base = ((os.getenv('GW_PUBLIC_URL') or '').strip() or 'https://gw.itg-aircon.com').rstrip('/')
         if did == 'ambiguous':
             text = (f'{code} 공사를 등록했어요. 캘린더에 이 공사로 보이는 일정이 이미 있어 새 일정은 넣지 않았어요.\n'
-                    f'<{base}/checks|확인할 공사>에서 맞는 일정을 골라 주세요.')
+                    f'<{base}/checks|공사 대조>에서 맞는 일정을 골라 주세요.')
         else:
             text = (f'{code} 공사를 등록했는데 캘린더에 일정을 넣지 못했어요.\n'
-                    f'<{base}/checks|확인할 공사>에서 [다시 넣기]를 눌러 주세요.')
+                    f'<{base}/checks|공사 대조>에서 [다시 넣기]를 눌러 주세요.')
         from slack_sdk import WebClient
         WebClient(token=tok, timeout=10).chat_postMessage(channel=uid, text=text, unfurl_links=False)
         return True

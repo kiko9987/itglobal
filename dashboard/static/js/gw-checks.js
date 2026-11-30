@@ -95,7 +95,7 @@
     if (state.tab === 'items') $('ckCount').textContent = list.length + '건';
     if (!list.length) {
       var t = state.kind ? KIND[state.kind] + '에서 확인할 게 없어요.'
-        : state.who === 'me' ? '내 공사 중 확인할 게 없어요. 모두 맞아요.' : '확인할 공사가 없어요. 모두 맞아요.';
+        : state.who === 'me' ? '내 공사 중 확인할 게 없어요. 모두 맞아요.' : '시트와 다른 공사가 없어요. 모두 맞아요.';
       if (state.who === 'me' && !state.me) t = '내 이니셜을 찾지 못했어요. ‘전체’에서 봐 주세요.';
       $('ckRows').innerHTML = empty(5, esc(t));
       return;

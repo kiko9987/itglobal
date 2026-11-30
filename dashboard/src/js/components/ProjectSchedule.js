@@ -140,7 +140,7 @@ export default class ProjectSchedule {
       return `<li class="${past ? 'past' : ''}">
         <a class="ps-go" href="${esc(schedUrl(day, x.id))}" title="달력에서 이 일정 열기">
           <span class="ps-d">${esc(span)}</span>${st ? `<span class="ps-s">${esc(st)}</span>` : ''}
-          <span class="ps-t">${esc(x.title)}</span>${x.origin === 'auto' ? '<span class="ps-main">메인</span>' : ''}${x.origin === 'checked' ? '<span class="ps-chk" title="확인할 공사 밤 점검이 이 공사 일정으로 이었어요">점검으로 이음</span>' : ''}
+          <span class="ps-t">${esc(x.title)}</span>${x.origin === 'auto' ? '<span class="ps-main">메인</span>' : ''}${x.origin === 'checked' ? '<span class="ps-chk" title="공사 대조 밤 점검이 이 공사 일정으로 이었어요">점검으로 이음</span>' : ''}
         </a><a class="ps-edit" href="${esc(schedUrl(day, x.id) + '&edit=1')}" aria-label="${esc(md(x.start) + ' 일정 고치기')}">고치기</a></li>`;
     }).join('');
     return {

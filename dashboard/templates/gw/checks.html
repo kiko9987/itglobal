@@ -1,17 +1,17 @@
 {% extends "modern_base.html" %}
 
-{% block title %}확인할 공사 - 아이티글로벌그룹{% endblock %}
+{% block title %}공사 대조 - 아이티글로벌그룹{% endblock %}
 
 {% block additional_css %}
 <link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
 {% endblock %}
 
 {% block content %}
-{# 확인할 공사(11-29) — 시트가 견적·캘린더와 다른 공사. 줄을 누르면 오른쪽 창에서 맞는 쪽을 고른다. 규칙은 services/project_checks.py #}
+{# 공사 대조(11-29, 12-01 '확인할 공사'에서 이름 바꿈) — 시트가 견적·캘린더와 다른 공사. 줄을 누르면 오른쪽 창에서 맞는 쪽을 고른다. 규칙은 services/project_checks.py #}
 <div class="gw-page gw-ck" id="ckPage">
   <div class="gw-page-head">
     <div>
-      <h1 class="gw-page-title">확인할 공사</h1>
+      <h1 class="gw-page-title">공사 대조</h1>
       <p class="gw-ck-sub">시트 내용이 견적이나 캘린더와 다르거나, 방문 리드가 빠진 공사예요. 맞는 쪽을 골라 주세요.</p>
     </div>
     <div class="gw-page-actions">
