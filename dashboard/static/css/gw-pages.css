@@ -5247,6 +5247,16 @@ html body .gw-ck .gw-stats .gw-ck-stat { text-align: left; font: inherit; color:
 .gw-ck-field label { font-size: 0.8125rem; font-weight: 600; color: var(--s-ink-2, #4e5968); }
 .gw-ck-choices { display: grid; gap: 8px; }
 .gw-ck-big { width: 100%; min-height: 48px; font-size: 0.9375rem; font-weight: 600; border-radius: 8px; display: flex; align-items: center; justify-content: center; text-align: center; }   /* 링크(a)로 된 버튼도 글자 가운데(12-01) */
+/* 두 답 말고 다른 값(12-01) — 큰 버튼 둘 아래 글자 버튼, 누르면 입력칸 */
+.gw-ck-alt { justify-self: center; min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--s-ink-2, #4e5968); font-size: 0.875rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.gw-ck-alt:hover { color: var(--s-ink, #191f28); }
+.gw-ck-alt:focus-visible { outline: 2px solid var(--s-accent, #c2410c); outline-offset: 2px; border-radius: 4px; }
+.gw-ck-alt[aria-expanded="true"] { color: var(--s-ink, #191f28); }
+.gw-ck-custom { padding: 14px; border: 1px solid var(--s-line, #e5e8eb); border-radius: 12px; }
+.gw-ck-custom[hidden] { display: none; }
+.gw-ck-custom-h { margin: 0 0 10px; color: var(--s-ink-2, #4e5968); font-size: 0.8125rem; }
+.gw-ck-custom-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gw-ck-custom .gw-ck-field { margin-bottom: 10px; }
 .gw-ck-note { margin: 10px 0 0; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
 .gw-ck-meta { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--s-line, #e5e8eb); color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
 .gw-ck-meta a { display: inline-block; padding: 8px 0; color: var(--s-ink-2, #4e5968); font-size: 0.875rem; text-decoration: underline; }

@@ -161,6 +161,59 @@
       '<input type="text" id="' + id + '" class="form-control" value="' + esc(value) + '" aria-describedby="ckErr" ' + (extra || '') + '>' +
       '<p class="gw-ck-err" id="ckErr" role="alert" hidden></p></div>';
   }
+  // 두 답 말고 다른 값(12-01 부장님 — 9/30 공사를 10/1로 옮긴 경우처럼 '넓히기'·'그대로' 둘 다 아님)
+  //   날짜 질문 = 공사 시작·종료, 시공자 질문 = 시공자. 저장은 [바꾸기]와 같은 길(시트·프로젝트 화면·슬랙 카드, 되돌리기)
+  function customKind(it) {
+    var t = (it.action || {}).type;
+    if (!state.canEdit || !it.code) return '';
+    if (it.kind === 'crew' && t === 'set') return 'crew';
+    if (it.kind === 'date' && (t === 'set' || t === 'calfollow' || t === 'calclear')) return 'date';
+    return '';
+  }
+  function customHtml(it, kind) {
+    var f = (it.action || {}).fields || {}, sh = it.sheet || {};
+    var inner;
+    if (kind === 'date') {
+      var s = f['공사 시작'] || sh['공사 시작'] || '', e = f['공사 종료'] || sh['공사 종료'] || s;
+      inner = '<div class="gw-ck-custom-dates">' +
+        '<div class="gw-ck-field"><label for="ckCS">공사 시작</label><input type="date" id="ckCS" class="form-control" value="' + esc(s) + '" aria-describedby="ckErr"></div>' +
+        '<div class="gw-ck-field"><label for="ckCE">공사 종료</label><input type="date" id="ckCE" class="form-control" value="' + esc(e) + '" aria-describedby="ckErr"></div></div>';
+    } else {
+      inner = '<div class="gw-ck-field"><label for="ckCC">시공자</label><input type="text" id="ckCC" class="form-control" value="' +
+        esc(f['시공자'] || sh['시공자'] || '') + '" maxlength="100" autocomplete="off" aria-describedby="ckErr" placeholder="예: 이경택, 아이티"></div>';
+    }
+    return '<button type="button" class="gw-ck-alt" data-do="custom" aria-expanded="false" aria-controls="ckCustom">' +
+      (kind === 'date' ? '다른 날짜로 고치기' : '다른 시공자로 고치기') + '</button>' +
+      '<div class="gw-ck-custom" id="ckCustom" hidden><p class="gw-ck-custom-h">' +
+      (kind !== 'date' ? '위 두 답이 아니면 맞는 시공자를 넣어 주세요.'
+        : CAL_ACT[(it.action || {}).type] ? '캘린더가 아니라 시트 날짜가 틀렸으면 맞는 날짜를 넣어 주세요. 시트 날짜가 바뀌어요.'
+        : '옮긴 날짜처럼 위 두 답이 아니면 맞는 날짜를 넣어 주세요.') + '</p>' + inner +
+      '<button type="button" class="btn btn-primary gw-ck-big" data-do="custom-save">이 ' + (kind === 'date' ? '날짜' : '시공자') + '로 고치기</button></div>';
+  }
+  function toggleCustom(btn) {
+    var box = $('ckCustom'); if (!box) return;
+    var open = box.hidden;
+    box.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) { var i = box.querySelector('input'); if (i) i.focus(); }
+  }
+  var ISO = /^\d{4}-\d{2}-\d{2}$/;
+  function customFields(it) {
+    var kind = customKind(it), sh = it.sheet || {};
+    if (kind === 'date') {
+      var s = ($('ckCS').value || '').trim(), e = ($('ckCE').value || '').trim() || s;
+      if (!ISO.test(s)) return { err: '공사 시작 날짜를 골라 주세요.', at: 'ckCS' };
+      if (!ISO.test(e)) return { err: '공사 종료 날짜를 골라 주세요.', at: 'ckCE' };
+      if (e < s) return { err: '종료 날짜가 시작 날짜보다 빨라요.', at: 'ckCE' };
+      if (s === (sh['공사 시작'] || '') && e === (sh['공사 종료'] || '')) return { err: '시트와 같은 날짜예요. 그대로면 위 버튼을 눌러 주세요.', at: 'ckCS' };
+      return { fields: { '공사 시작': s, '공사 종료': e }, done: '공사 날짜를 ' + span(s, e) + '로 고쳤어요' };
+    }
+    var c = ($('ckCC').value || '').trim();
+    if (!c) return { err: '시공자를 넣어 주세요.', at: 'ckCC' };
+    if (c === (sh['시공자'] || '')) return { err: '시트와 같은 시공자예요. 그대로면 위 버튼을 눌러 주세요.', at: 'ckCC' };
+    return { fields: { '시공자': c }, done: '시공자를 고쳤어요' };
+  }
+  function span(s, e) { return s === e ? md(s) : md(s) + '~' + md(e); }
   function openItem(key, opener) {
     var f = find(key);
     if (!f) return;
@@ -191,10 +244,12 @@
       } else {
         pri = '';
       }
+      var cust = customKind(it);
       h = '<p class="gw-ck-ask">' + esc(it.ask) + '</p><p class="gw-ck-why">' + esc(it.why) + '</p>' + cmpHtml(it.cmp) +
         (act.type === 'edit' ? field('ckEdit', '고칠 공사 내용', act.value, 'maxlength="200"') : '') +
         '<div class="gw-ck-choices">' + pri +
-        '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="keep">' + esc(it.keep) + '</button></div>' +
+        '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="keep">' + esc(it.keep) + '</button>' +
+        (cust ? customHtml(it, cust) : '') + '</div>' +
         '<p class="gw-ck-note">' + esc(change
           ? (!state.canEdit ? '편집 권한이 있는 직원만 고칠 수 있어요.'
             : cal ? '일정공유 캘린더에 바로 반영돼요. 시트는 바뀌지 않아요.' : '바꾸면 프로젝트 화면과 슬랙 공사 카드도 같이 바뀌어요.')
@@ -283,10 +338,14 @@
       toast(it.code + ' · ' + done, undo);
     }).catch(function (e) { busy(false); showErr(e.message); });
   }
-  function doFix(it) {
+  function doFix(it, custom) {
     var act = it.action || {}, fields = {};
-    if (CAL_ACT[act.type]) { doCal(it, CAL_ACT[act.type]); return; }
-    if (act.type === 'set') fields = act.fields || {};
+    if (custom) {
+      var c = customFields(it);
+      if (c.err) { showErr(c.err, c.at); return; }
+      fields = c.fields;
+    } else if (CAL_ACT[act.type]) { doCal(it, CAL_ACT[act.type]); return; }
+    else if (act.type === 'set') fields = act.fields || {};
     else if (act.type === 'edit') {
       var v = ($('ckEdit').value || '').trim();
       if (!v) { showErr('고칠 공사 내용을 넣어 주세요.', 'ckEdit'); return; }
@@ -299,14 +358,14 @@
       var v = j && j.project && j.project._version;
       bumpVersion(it.code, v);
       closeDrawer(false); drop(it);
-      toast(it.code + ' · ' + (act.type === 'edit' ? '공사 내용을 고쳤어요' : it.done), function () {
+      toast(it.code + ' · ' + (custom ? c.done : act.type === 'edit' ? '공사 내용을 고쳤어요' : it.done), function () {
         return putProject(it.code, before, v != null ? v : it.version).then(function (j2) {
           bumpVersion(it.code, j2 && j2.project && j2.project._version);
           putBack(state.items, it);
           toast(it.code + ' · 되돌렸어요');
         });
       });
-    }).catch(function (e) { busy(false); showErr(e.message, act.type === 'edit' ? 'ckEdit' : ''); });
+    }).catch(function (e) { busy(false); showErr(e.message, custom ? '' : act.type === 'edit' ? 'ckEdit' : ''); });
   }
   function doMark(it, isLoose) {
     busy(true);
@@ -374,15 +433,18 @@
     var b = e.target.closest('[data-do]'); if (!b || !state.open || b.disabled) return;
     var f = state.open, what = b.getAttribute('data-do');
     if (what === 'fix') doFix(f.it);
+    else if (what === 'custom') toggleCustom(b);
+    else if (what === 'custom-save') doFix(f.it, true);
     else if (what === 'link') doLink(f.it);
     else if (what === 'link-ev') doCal(f.it, 'link', b.getAttribute('data-ev'));
     else if (what === 'keep' && (f.it.action || {}).type === 'callink') doCal(f.it, 'ensure', '', true);   // 따로 새로 만들기
     else if (what === 'keep') doMark(f.it, f.loose);
   });
   $('ckDrawer').addEventListener('keydown', function (e) {   // 입력칸에서 Enter = 주 버튼
-    if (e.key !== 'Enter' || !e.target.matches('#ckEdit, #ckLink')) return;
+    if (e.key !== 'Enter' || !e.target.matches('#ckEdit, #ckLink, #ckCS, #ckCE, #ckCC')) return;
     e.preventDefault();
-    var b = $('ckDrawerBody').querySelector(e.target.id === 'ckLink' ? '[data-do="link"]' : '[data-do="fix"]');
+    var b = $('ckDrawerBody').querySelector(e.target.id === 'ckLink' ? '[data-do="link"]'
+      : /^ckC/.test(e.target.id) ? '[data-do="custom-save"]' : '[data-do="fix"]');
     if (b && !b.disabled) b.click();
   });
   document.addEventListener('keydown', function (e) {
