@@ -1131,7 +1131,7 @@
     if (!p) { box.innerHTML = ''; showHas([]); if (help) help.textContent = '고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.'; return; }
     box.innerHTML = '<div class="gw-sc-picked-main"><b>' + esc(p.code) + '</b>' + (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
       '<span class="gw-sc-picked-sub">' + esc(projLine(p)) + '</span></div>' +
-      (form.auto ? '' : '<button type="button" class="btn btn-sm btn-outline-secondary" data-proj-clear aria-label="' + esc(p.code + ' 공사 연결 빼기') + '">빼기</button>');
+      (form.auto ? '' : '<button type="button" class="btn btn-sm btn-outline-secondary" data-proj-clear aria-label="' + esc(p.code + ' 공사 선택 해제') + '">선택 해제</button>');
     if (help) help.textContent = form.auto ? '공사 등록으로 자동으로 만든 일정이라 공사를 바꿀 수 없어요.' : '이 공사 일정으로 이어져요.';
   }
   function loadFormProject(ev) {
@@ -1336,7 +1336,7 @@
     post(edit ? '/api/schedule/events/' + encodeURIComponent(form.ev.id) + '/edit' : '/api/schedule/events', body).then(function (j) {
       var t = (j.event && j.event.title) || previewTitle(body.owner, body.title);
       if (j.link_error) { afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요. ' : '만들었어요. ') + j.link_error, body.start); flash($('scFlash').textContent, true); return; }
-      var pm = j.project ? ' ' + j.project + ' 공사에 이었어요.' : (j.project === '' && 'project' in body ? ' 공사 연결을 뺐어요.' : '');
+      var pm = j.project ? ' ' + j.project + ' 공사에 이었어요.' : (j.project === '' && 'project' in body ? ' 공사 연결을 풀었어요.' : '');
       afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요.' : '만들었어요.') + pm, body.start);
     }).catch(function (er) {
       if (er.status === 409 && edit || er.status === 404) { staleClose(er); return; }
