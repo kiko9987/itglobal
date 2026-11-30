@@ -75,8 +75,11 @@
 
   // ── 불러오기 ─────────────────────────────────────────
   // 로그인이 끝나 로그인 화면(200 HTML)으로 돌려보내졌거나 401 이면 멈춘다(홈 gw-home.js 와 같은 판정)
+  // 연결이 끊겨 fetch 가 실패하면 브라우저 영어 문구('Failed to fetch')가 그대로 보였음 → 우리말로(11-30 점검)
   function api(u) {
-    return fetch(u, { credentials: 'same-origin' }).then(function (r) {
+    return fetch(u, { credentials: 'same-origin' }).catch(function () {
+      throw new Error('연결이 끊겼어요. 잠시 뒤 다시 열어 주세요.');
+    }).then(function (r) {
       var ct = r.headers.get('content-type') || '';
       if (r.status === 401 || r.redirected || (r.ok && ct.indexOf('application/json') === -1)) {
         throw new Error('로그인이 끝났어요. 새로 고친 뒤 다시 열어 주세요.');
@@ -90,10 +93,15 @@
   }
 
   // 만들기·고치기·지우기 — 실패하면 서버 문구 그대로(status 는 409 그사이 바뀜 판단용)
+  //   연결이 끊기면 서버에 닿았는지 모름 — 저장됐을 수도 있다고 알림(만들기는 client_id 라 다시 눌러도 하나만, 11-30 점검)
   function post(u, body) {
     return fetch(u, {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+    }).catch(function () {
+      var ne = new Error('연결이 끊겨 저장됐는지 확인하지 못했어요. 달력을 새로 받아 확인한 뒤 다시 해 주세요.');
+      ne.network = true;
+      throw ne;
     }).then(function (r) {
       var ct = r.headers.get('content-type') || '';
       if (r.status === 401 || r.redirected || (r.ok && ct.indexOf('application/json') === -1)) {
@@ -109,11 +117,54 @@
       });
     });
   }
+  // 곁다리 조회(공사 정보·이력·공사 찾기) — 실패를 '없음'으로 보이지 않게 실패면 reject(11-30 점검: 예전엔
+  //   r.ok ? r.json() : {} 로 실패가 '이어진 공사 없음'·'찾은 공사가 없어요'처럼 보였음). 503 등 success:false 도 실패
+  function getJson(u) {
+    return fetch(u, { credentials: 'same-origin' }).then(function (r) {
+      var ct = r.headers.get('content-type') || '';
+      if (!r.ok || r.redirected || ct.indexOf('application/json') === -1) throw new Error('lookup ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      if (!j || j.success === false) throw new Error('lookup failed');
+      return j;
+    });
+  }
+  // 만들기 창 하나에 한 번 정하는 일정 id(구글 id 규칙: 0-9a-v 26자) — 답을 못 받고 [만들기]를 다시 눌러도 같은 id 라
+  //   서버가 두 번 만들지 않음. 새 창이면 새 id(11-30 점검)
+  function newClientId() {
+    var abc = '0123456789abcdefghijklmnopqrstuv', out = '', buf = null;
+    try { buf = new Uint8Array(26); (window.crypto || window.msCrypto).getRandomValues(buf); } catch (e) { buf = null; }
+    for (var i = 0; i < 26; i++) out += abc.charAt((buf ? buf[i] : Math.floor(Math.random() * 256)) % 32);
+    return out;
+  }
+  // 받은 시각('YYYY-MM-DD HH:MM') — 오늘이 아니면 날짜도('11/29 16:52', 11-30 점검)
+  function fetchedText(fa) {
+    fa = String(fa || '');
+    var t = fa.slice(11, 16);
+    if (!t) return '';
+    return fa.slice(0, 10) === todayIso || !/^\d{4}-\d{2}-\d{2}$/.test(fa.slice(0, 10)) ? t : shortMd(fa.slice(0, 10)) + ' ' + t;
+  }
+
+  // 창을 열어 둔 사이 저절로 받은 자료 — 그리면 보던 창 뒤 달력이 바뀌어 미뤘다가 창을 닫을 때 그림(11-30 점검: 예전엔
+  //   버리고 받은 시각만 새로 적어, 닫은 뒤에도 옛 작업량이 5분 넘게 보였음)
+  var held = null;
+  var dirty = false;       // 창에서 바꾼 것(작업량)이 있어 닫을 때 달력을 다시 그려야 함
+  function flushHeld() {
+    var h = held;
+    held = null;
+    var d = dirty;
+    dirty = false;
+    if (h) { data = h.j; loadedAt = h.at; quietFails = 0; refreshNote = ''; }
+    if (!data || (!h && !d)) return;
+    applySaved();
+    renderAll();
+  }
 
   function load(force, quiet) {
     var r = range();
     var my = ++seq;
     var cal = $('scCal');
+    if (!quiet) held = null;
     if (!quiet) {
       cal.classList.add('is-loading');
       cal.setAttribute('aria-busy', 'true');
@@ -122,10 +173,15 @@
     }
     api('/api/schedule?start=' + iso(r.start) + '&end=' + iso(r.end) + (force ? '&force=1' : '')).then(function (j) {
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
-      loadedAt = Date.now();
       quietFails = 0;
+      if (quiet && !refreshOk()) {     // 받는 사이 창을 열었으면 그리지 않고 들고 있다가 창을 닫을 때 그림(11-30 점검)
+        held = { j: j, at: Date.now() };
+        if (refreshNote) { refreshNote = ''; renderAlert(); }   // 새로 받기는 됐으니 '못 불러왔어요' 줄은 걷음
+        return;
+      }
+      held = null;
+      loadedAt = Date.now();
       refreshNote = '';
-      if (quiet && !refreshOk()) return;   // 받는 사이 창을 열었으면 그리지 않음(다음 차례에)
       data = j;
       applySaved();
       cal.classList.remove('is-loading');
@@ -155,6 +211,8 @@
       showAlert('');
       if ($('scFoot')) $('scFoot').innerHTML = '';
       if ($('scSync')) $('scSync').hidden = true;
+      // 왼쪽 건수는 앞 달 것이라 지움(11-30 점검 — 못 불러온 달에 앞 달 건수가 남아 있었음)
+      Array.prototype.forEach.call(document.querySelectorAll('[data-n], #scOwners .gw-sc-n'), function (s) { s.textContent = ''; });
       cal.innerHTML = '<div class="gw-empty" role="alert">' + esc(e.message) +
         ' <button type="button" class="btn btn-link btn-sm gw-sc-retry" data-retry>다시 불러오기</button></div>';
     });
@@ -363,11 +421,13 @@
     if (!data) return;
     var msgs = [];
     if (refreshNote) msgs.push(refreshNote);
-    if (data.error) {
+    if (data.error || data.stale) {
       // 못 받은 달은 '받아 둔 일정'이 아니라 비어 있다고 따로(11-29 점검)
+      //   stale 만 오고 error 가 없어도 받아 둔 일정이라고 알림, 받은 날이 오늘이 아니면 날짜도(11-30 점검)
       var miss = (data.missing || []).map(function (m) { return Number(m.slice(5, 7)) + '월'; }).join(', ');
-      msgs.push(data.stale && data.fetched_at
-        ? '구글 캘린더를 지금 읽지 못해 ' + data.fetched_at.slice(11) + '에 받아 둔 일정을 보여 드려요.' +
+      var fat = fetchedText(data.fetched_at);
+      msgs.push(data.stale
+        ? '구글 캘린더를 지금 읽지 못해 ' + (fat ? fat + '에 ' : '') + '받아 둔 일정을 보여 드려요.' +
           (miss ? ' ' + miss + ' 일정은 받지 못해 비어 있어요.' : '')
         : data.error);
     }
@@ -404,7 +464,7 @@
     if (f) f.innerHTML = '';
     var box = syncBox();
     if (!data || data.off) { box.innerHTML = ''; box.hidden = true; return; }
-    var at = data.fetched_at ? data.fetched_at.slice(11, 16) : '';
+    var at = fetchedText(data.fetched_at);      // 오늘 받은 게 아니면 '11/29 16:52'(11-30 점검)
     var how = '구글 캘린더 ‘아이티글로벌 일정공유’에서 5분마다 새로 받아요.';
     box.hidden = false;
     box.title = how + (at ? ' 지금 보이는 일정은 ' + at + ' 기준이에요.' : '');
@@ -764,7 +824,22 @@
     document.body.classList.add('gw-drawer-open');
     $('scDrawerTitle').focus({ preventScroll: true });
   }
+  // 저장·지우기를 기다리는 동안엔 창을 닫지 않음 — 닫힌 창에 실패 문구가 적혀 아무도 못 보거나, 늦게 온 성공이
+  //   그사이 연 다른 창을 닫던 것(11-30 점검)
+  var busy = null;         // 서버 답을 기다리는 창(form 객체)
+  var busyAt = 0;
+  function closeBlocked() {
+    if (!busy || Date.now() - busyAt > 30000) return false;   // 30초 넘게 답이 없으면 닫게 둠(늦은 답은 위쪽 알림으로)
+    var er = $('scfErr');
+    if (er && drawer.contains(er)) er.textContent = busy.mode === 'delete' ? '지우는 중이에요… 끝나면 닫혀요.' : '저장하는 중이에요… 끝나면 닫혀요.';
+    return true;
+  }
+  // 답이 왔을 때 창이 아직 그 입력 창을 보여 주는지 — 아니면 닫지 말고 위쪽 알림으로만
+  function formShown(f0) {
+    return !!f0 && form === f0 && !drawer.hidden && !!f0.el && drawer.contains(f0.el);
+  }
   function closeDrawer() {
+    if (closeBlocked()) return;
     form = null;
     drawer.hidden = true;
     document.body.classList.remove('gw-drawer-open');
@@ -774,6 +849,7 @@
     try { to.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
     opener = null;
     openedKey = '';
+    flushHeld();           // 창을 연 사이 받아 둔 자료·바꾼 작업량을 이제 달력에(11-30 점검)
   }
   drawer.addEventListener('click', function (e) {
     var mb = e.target.closest('[data-member]');
@@ -924,8 +1000,12 @@
   function loadLink(e, canWrite) {
     var q = '?id=' + encodeURIComponent(e.id) + '&title=' + encodeURIComponent(e.title || '') +
       '&start=' + encodeURIComponent(e.start || '') + '&end=' + encodeURIComponent(e.end || '') + '&owner=' + encodeURIComponent(e.owner || '');
-    fetch('/api/schedule/links/by-event' + q, { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+    getJson('/api/schedule/links/by-event' + q)
+      .catch(function () {          // 못 읽었으면 '이어진 공사 없음'처럼 보이지 않게 한 줄(11-30 점검)
+        var fb = $('scLinkBox');
+        if (fb && curEv === e) fb.innerHTML = '<p class="gw-sc-d-note gw-sc-link-fail" role="status">공사 정보를 불러오지 못했어요.</p>';
+        return null;
+      })
       .then(function (j) {
         var box = $('scLinkBox');
         if (!box || curEv !== e || !j) return;
@@ -960,12 +1040,19 @@
             ln.workload = wl;
             var t = drawer.querySelector('.gw-sc-d-title');
             if (t && r.title) t.textContent = r.title;
-            $('scWlMsg').textContent = '작업량을 바꿨어요.';
+            if (r.title) {
+              // 바뀐 제목을 달력에도 — 받은 자료가 따라올 때까지 이 모습으로, 창을 닫으면 다시 그림(11-30 점검:
+              //   닫은 뒤에도 막대에 옛 작업량이 보였음). 이 창에서 [고치기]도 새 제목 기준으로
+              e.title = r.title;
+              keepSaved(Object.assign({}, e), null);
+              dirty = true;
+            }
+            if ($('scWlMsg')) $('scWlMsg').textContent = '작업량을 바꿨어요.';
             load(true, true);
           }).catch(function (er) {
             box.querySelectorAll('[data-wl], [data-wl-other]').forEach(function (x) { x.disabled = false; });
             if (other) { other.value = WL_OTHER.indexOf(ln.workload) >= 0 ? ln.workload : ''; other.classList.toggle('on', !!other.value); }
-            $('scWlMsg').textContent = er.message;
+            if ($('scWlMsg')) $('scWlMsg').textContent = er.message;
           });
         }
         box.addEventListener('click', function (ev) {
@@ -990,11 +1077,15 @@
   function wlDays(t) { var w = titleWl(t); return w === 'day' ? 1 : (w ? parseFloat(w) : 0); }
   function loadHist(e, code) {
     if (!(data && data.form >= 3) || !code) return;
-    fetch('/api/schedule/projects/' + encodeURIComponent(code) + '/events', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+    getJson('/api/schedule/projects/' + encodeURIComponent(code) + '/events')
+      .catch(function () {          // 못 읽었으면 이력이 없는 것처럼 비우지 않고 알림(11-30 점검)
+        var fb = $('scHistBox');
+        if (fb && curEv === e) fb.innerHTML = '<p class="gw-sc-d-note" role="status">이력을 불러오지 못했어요.</p>';
+        return null;
+      })
       .then(function (j) {
         var box = $('scHistBox');
-        if (!box || curEv !== e) return;
+        if (!box || curEv !== e || !j) return;
         var list = ((j && j.events) || []).slice().sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
         if (!list.length) { box.innerHTML = ''; return; }
         var sum = 0, noWl = 0, last = '';
@@ -1023,18 +1114,24 @@
       });
   }
   // [다음 일정 만들기] — 같은 공사·시공팀·주소를 채운 만들기 창, 날짜는 마지막 일정 다음 날
+  //   공사를 먼저 받아 온 뒤 창을 엶 — 못 받았으면 빈 창을 조용히 열지 않고 알림(11-30 점검)
   function openNext(code, day) {
     var back = curEv, backFrom = curFrom;
-    openForm('create', null, day, null);
-    form.back = back; form.backFrom = backFrom;      // [취소]면 보던 일정 창으로
-    var f0 = form;
-    fetch('/api/schedule/projects?q=' + encodeURIComponent(code), { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
-      .then(function (j) {
-        if (form !== f0) return;
-        var p = ((j && j.projects) || []).filter(function (x) { return x.code === code; })[0];
-        if (p) pickProj(p);
-      });
+    var nb = drawer.querySelector('[data-next]');
+    if (nb) { if (nb.disabled) return; nb.disabled = true; }
+    var stillHere = function () { return !drawer.hidden && curEv === back && (!nb || drawer.contains(nb)); };
+    getJson('/api/schedule/projects?q=' + encodeURIComponent(code)).then(function (j) {
+      if (!stillHere()) return;      // 그사이 다른 창으로 갔으면 그만
+      var p = (j.projects || []).filter(function (x) { return x.code === code; })[0];
+      openForm('create', null, day, null);
+      form.back = back; form.backFrom = backFrom;      // [취소]면 보던 일정 창으로
+      if (p) pickProj(p);
+      else if ($('scfProjHelp')) $('scfProjHelp').textContent = code + ' 공사를 찾지 못했어요. 공사 칸에서 다시 찾아 주세요.';
+    }).catch(function () {
+      if (!stillHere()) return;
+      if (nb) nb.disabled = false;
+      flash('공사 정보를 불러오지 못해 다음 일정 창을 열지 못했어요. 잠시 뒤 다시 눌러 주세요.', true);
+    });
   }
 
   // 구글 설명의 공사 정보 네 줄(프로젝트 코드·공사 내용·고객명·연락처)·자동 일정 끝 줄은 그룹웨어 화면에선 숨김 —
@@ -1046,10 +1143,15 @@
     }).join('\n').trim();
   }
 
-  // 일정 내용 표(제목·시작·끝·직원 메모) — 서버 gw_schedule.content_sig 와 같게. 고친 시각만 다르면 막지 않게
-  function contentSig(e) { return [e.title || '', e.start || '', e.end || '', stripMemo(e.desc)].join('|'); }
+  // 일정 내용 표(제목·시작·끝·종일·시간·장소·직원 메모) — 서버 gw_schedule.content_sig 와 같게. 고친 시각만 다르면 막지 않게
+  //   시간·장소만 바꾼 저장도 '따라왔는지' 알 수 있게 칸을 늘림(11-30 점검)
+  function contentSig(e) {
+    return [e.title || '', e.start || '', e.end || '', e.all_day ? '1' : '0', e.time || '', e.time_end || '', e.place || '', stripMemo(e.desc)].join('|');
+  }
   // 방금 만들거나 고치거나 지운 일정 — 구글이 일정공유 캘린더로 옮기는 데 30초~1분 걸려(11-30 저장 시험), 그동안 받은
-  //   자료에 없거나 옛 모습이면 화면에서만 맞춰 보여 줌. 2분 지나거나 받은 자료가 따라오면 그만
+  //   자료에 없거나 옛 모습이면 화면에서만 맞춰 보여 줌. 받은 자료가 따라오거나 6분 지나면 그만
+  //   (2분이면 서버가 들고 있는 옛 사본이 더 오래 남아 만든 일정이 사라졌다 다시 나타났음, 11-30 점검)
+  var SAVED_MS = 6 * 60 * 1000;
   var saved = {};
   function keepSaved(ev, goneId) {
     if (ev) saved[ev.id] = { ev: ev, at: Date.now() };
@@ -1059,7 +1161,7 @@
     if (!data || !data.events) return;
     Object.keys(saved).forEach(function (id) {
       var s = saved[id];
-      if (Date.now() - s.at > 120000) { delete saved[id]; return; }
+      if (Date.now() - s.at > SAVED_MS) { delete saved[id]; return; }
       var i = -1;
       data.events.forEach(function (x, k) { if (x.id === id) i = k; });
       if (s.gone) { if (i >= 0) data.events.splice(i, 1); else delete saved[id]; return; }
@@ -1220,6 +1322,7 @@
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' }; form.stage = '';
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
+    form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
     // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
     //   고치기는 옛 제목을 조각으로 나누기 어려워 제목 한 칸 그대로
     form.parts = mode === 'create' && canLink();
@@ -1273,6 +1376,7 @@
         : '내 구글 캘린더에 만들고 일정공유에도 함께 올려요. 반복 일정은 <a href="' + esc(createUrl(s)) + '" target="_blank" rel="noopener">구글 캘린더<span class="visually-hidden"> (새 창)</span></a>에서 만들어 주세요.') + '</p>' +
       '</form>';
     openDrawer(mode === 'edit' ? '일정 고치기' : '일정 만들기', h);
+    form.el = $('scfErr');      // 답이 왔을 때 창이 아직 이 입력 창인지 보는 표시(11-30 점검)
     syncPreview();
     if (ev && canLink()) loadFormProject(ev);
     var t = mode === 'edit' ? $('scfTitle') : ($('scfProj') || $('scfTitle'));
@@ -1383,8 +1487,16 @@
     var f0 = form;
     var q = '?id=' + encodeURIComponent(ev.id) + '&title=' + encodeURIComponent(ev.title || '') +
       '&start=' + encodeURIComponent(ev.start || '') + '&end=' + encodeURIComponent(ev.end || '') + '&owner=' + encodeURIComponent(ev.owner || '');
-    fetch('/api/schedule/links/by-event' + q, { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+    getJson('/api/schedule/links/by-event' + q)
+      .catch(function () {
+        // 이어진 공사를 못 읽었으면 '이어진 공사 없음'으로 보고 바꾸게 두지 않음 — 공사 칸은 잠그고 그대로 저장(11-30 점검)
+        if (form !== f0) return null;
+        form.projLocked = true;
+        var pb = $('scfPBox'), help = $('scfProjHelp');
+        if (pb) pb.hidden = true;
+        if (help) help.textContent = '이어진 공사를 불러오지 못해 공사는 바꿀 수 없어요. 저장해도 공사 연결은 그대로예요. 바꾸려면 창을 닫았다 다시 열어 주세요.';
+        return null;
+      })
       .then(function (j) {
         if (form !== f0 || !j || !j.link) return;          // 이어진 공사만(제목으로 짐작한 공사는 고르지 않음)
         var p = (j.projects || []).filter(function (x) { return x.code === j.link.code; })[0] || { code: j.link.code };
@@ -1400,12 +1512,12 @@
     if (!q) { showProjList([], ''); return; }
     projT = setTimeout(function () {
       var seq = ++projSeq;
-      fetch('/api/schedule/projects?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
-        .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
-        .then(function (j) { if (seq === projSeq && $('scfProj')) showProjList((j && j.projects) || [], q); });
+      getJson('/api/schedule/projects?q=' + encodeURIComponent(q))
+        .then(function (j) { if (seq === projSeq && $('scfProj')) showProjList(j.projects || [], q); },
+          function () { if (seq === projSeq && $('scfProj')) showProjList([], q, true); });   // 실패를 '없음'으로 보이지 않게(11-30 점검)
     }, 200);
   }
-  function showProjList(list, q) {
+  function showProjList(list, q, failed) {
     var ul = $('scfProjList'), inp = $('scfProj');
     if (!ul || !inp) return;
     projHits = list;
@@ -1415,7 +1527,7 @@
       return '<li role="option" id="scfPO' + i + '" class="gw-sc-popt" data-pi="' + i + '" aria-selected="false">' +
         '<b>' + esc(p.code) + '</b>' + (p.cancel ? ' <span class="gw-sc-link-tag warn">취소</span>' : '') +
         '<span>' + esc(projLine(p)) + '</span></li>';
-    }).join('') : '<li class="gw-sc-pnone" role="presentation">찾은 공사가 없어요.</li>';
+    }).join('') : '<li class="gw-sc-pnone" role="presentation">' + (failed ? '공사를 찾지 못했어요. 잠시 뒤 다시 찾아 주세요.' : '찾은 공사가 없어요.') + '</li>';
     ul.hidden = false;
     inp.setAttribute('aria-expanded', 'true');
   }
@@ -1434,18 +1546,26 @@
   function loadHas(code) {
     if (!(data && data.form >= 3)) return;        // 재시작 전 서버엔 이 주소가 없음(404 HTML → 로그인 감시가 튕김)
     var f0 = form;
-    fetch('/api/schedule/projects/' + encodeURIComponent(code) + '/events', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+    getJson('/api/schedule/projects/' + encodeURIComponent(code) + '/events')
       .then(function (j) {
         if (form !== f0 || !form.proj || form.proj.code !== code) return;
         var mine = form.ev ? form.ev.id : '';
-        showHas(((j && j.events) || []).filter(function (e) { return e.id !== mine; }));
+        showHas((j.events || []).filter(function (e) { return e.id !== mine; }));
+      }, function () {
+        // 못 읽었으면(서버 503 포함) '이어진 일정 없음'처럼 보이지 않게 알림(11-30 점검)
+        if (form !== f0 || !form.proj || form.proj.code !== code) return;
+        showHas([]);
+        var box = $('scfHas');
+        if (!box) return;
+        box.innerHTML = '<p class="gw-sc-has-h">이 공사에 이미 이어진 일정이 있는지 확인하지 못했어요. 자동 일정과 겹치지 않는지 달력에서 확인해 주세요.</p>';
+        box.hidden = false;
       });
   }
   function showHas(list) {
     var box = $('scfHas'), btn = $('scfSave');
     if (!box) return;
     var sub = !!list.length && form && form.mode !== 'edit';
+    if (form) form.sub = sub;
     if (btn && !btn.disabled) btn.textContent = form && form.mode === 'edit' ? '고친 내용 저장' : (sub ? '서브 일정 만들기' : '만들기');
     if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
     var auto = list.filter(function (e) { return e.origin === 'auto'; }).length;
@@ -1520,20 +1640,32 @@
       : (form && form.parts ? '할 일을 적으면 담당·시공팀·지역과 함께 제목이 돼요.' : '고른 사람 이니셜이 제목 앞에 붙어요.');
   }
   function cancelForm() {
+    if (closeBlocked()) return;           // 저장·지우기를 기다리는 중(11-30 점검)
     if (form && form.ev) { var ev = form.ev, fr = form.from; form = null; openEvent(ev, fr, false); return; }
     if (form && form.back) { var bk = form.back, bf = form.backFrom; form = null; openEvent(bk, bf, false); return; }
     var back = form && form.from;
     form = null;
     if (back) openDay(back); else closeDrawer();
   }
+  // 알림 — 잘 됐다는 알림은 8초 뒤 걷고, 주의(warn)는 [닫기]를 누르거나 다음 알림이 올 때까지 둠
+  //   (공사 연결 실패 같은 주의가 8초 만에 사라져 못 보던 것, 11-30 점검)
   function flash(msg, warn) {
     var f = $('scFlash');
-    f.textContent = msg;
+    if (!f) return;
+    clearTimeout(flash.t);
     f.classList.toggle('gw-callout-warn', !!warn);
     f.hidden = !msg;
-    clearTimeout(flash.t);
-    if (msg) flash.t = setTimeout(function () { f.hidden = true; }, 8000);
+    if (!msg) { f.textContent = ''; return; }
+    if (warn) {
+      f.innerHTML = '<span>' + esc(msg) + '</span> <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" data-flash-close>닫기</button>';
+    } else {
+      f.textContent = msg;
+      flash.t = setTimeout(function () { f.hidden = true; }, 8000);
+    }
   }
+  if ($('scFlash')) $('scFlash').addEventListener('click', function (e) {
+    if (e.target.closest('[data-flash-close]')) flash('');
+  });
   // 그사이 구글에서 바뀌었거나 이미 지워진 일정 — 창을 닫고 새로 받아 보여 줌
   function staleClose(err) {
     form = null;
@@ -1541,14 +1673,14 @@
     flash(err.message, true);
     load(true);
   }
-  function afterSave(msg, day) {
+  function afterSave(msg, day, warn) {
     form = null;
     closeDrawer();
     if (day) {
       var r = range();
       if (day < iso(r.start) || day > iso(r.end)) state.cur = parse(day);   // 다른 달에 만들었으면 그 달로
     }
-    flash(msg);
+    flash(msg, warn);
     load();
   }
 
@@ -1573,6 +1705,7 @@
   drawer.addEventListener('submit', function (e) {
     if (e.target.id !== 'scForm' || !form) return;
     e.preventDefault();
+    if (busy === form) return;              // 답을 기다리는 중 Enter 로 또 보내지 않게(11-30 점검)
     var f = e.target, err = $('scfErr'), btn = $('scfSave');
     var body = {
       title: f.title.value, owner: f.owner.value, start: f.start.value, end: f.end.value || f.start.value,
@@ -1598,20 +1731,28 @@
     if (edit) { body.expect = form.ev.updated || ''; body.expect_sig = contentSig(form.ev); }
     if (form.wlTouched) body.workload = form.wl;
     var pc = form.proj ? form.proj.code : '';
-    if (!edit ? !!pc : (!form.auto && pc !== form.projOrig)) body.project = pc;
+    if (!form.projLocked && (!edit ? !!pc : (!form.auto && pc !== form.projOrig))) body.project = pc;   // 연결을 못 읽었으면 공사는 그대로
+    if (!edit && form.cid) body.client_id = form.cid;     // 같은 창에서 다시 눌러도 같은 id — 두 번 만들어지지 않게(11-30 점검)
+    var f0 = form;
+    busy = f0; busyAt = Date.now();
     btn.disabled = true;
     btn.textContent = '저장 중…';
     post(edit ? '/api/schedule/events/' + encodeURIComponent(form.ev.id) + '/edit' : '/api/schedule/events', body).then(function (j) {
+      if (busy === f0) busy = null;
       if (j.event && j.event.id) keepSaved(j.event, null);
       var t = (j.event && j.event.title) || previewTitle(body.owner, body.title);
-      if (j.link_error) { afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요. ' : '만들었어요. ') + j.link_error, body.start); flash($('scFlash').textContent, true); return; }
       var pm = j.project ? ' ' + j.project + ' 공사에 이었어요.' : (j.project === '' && 'project' in body ? ' 공사 연결을 풀었어요.' : '');
-      afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요.' : '만들었어요.') + pm, body.start);
+      var msg = '‘' + t + '’ 일정을 ' + (edit ? '고쳤어요.' : '만들었어요.') + (j.link_error ? ' ' + j.link_error : pm);
+      if (!formShown(f0)) { flash(msg, !!j.link_error); load(); return; }   // 창이 바뀌었으면 닫지 않고 알림만(11-30 점검)
+      afterSave(msg, body.start, !!j.link_error);
     }).catch(function (er) {
-      if (er.status === 409 && edit || er.status === 404) { staleClose(er); return; }
+      if (busy === f0) busy = null;
+      var stale = er.status === 409 && edit || er.status === 404 && edit;   // 만들기의 404 는 입력을 지우지 않고 문구만(11-30 점검)
+      if (!formShown(f0)) { flash(er.message, true); if (stale || er.network) load(true); return; }
+      if (stale) { staleClose(er); return; }
       err.textContent = er.message;
       btn.disabled = false;
-      btn.textContent = edit ? '고친 내용 저장' : '만들기';
+      btn.textContent = edit ? '고친 내용 저장' : (f0.sub ? '서브 일정 만들기' : '만들기');
     });
   });
 
@@ -1625,24 +1766,34 @@
       '<div class="gw-sc-acts"><button type="button" class="btn btn-danger" data-del-ok>지우기</button>' +
       '<button type="button" class="btn btn-outline-secondary" data-form-cancel>취소</button></div>';
     openDrawer('일정 지우기', h);
+    form.el = $('scfErr');
   }
   function doDelete(btn) {
     if (!form || form.mode !== 'delete' || btn.disabled) return;
-    var ev = form.ev;
+    var ev = form.ev, f0 = form;
+    busy = f0; busyAt = Date.now();
     btn.disabled = true;
     btn.textContent = '지우는 중…';
     post('/api/schedule/events/' + encodeURIComponent(ev.id) + '/delete', { expect: ev.updated || '', expect_sig: contentSig(ev) }).then(function () {
+      if (busy === f0) busy = null;
       keepSaved(null, ev.id);
-      afterSave('‘' + ev.title + '’ 일정을 지웠어요.', null);
+      var msg = '‘' + ev.title + '’ 일정을 지웠어요.';
+      if (!formShown(f0)) { flash(msg); load(); return; }     // 창이 바뀌었으면 닫지 않고 알림만(11-30 점검)
+      afterSave(msg, null);
     }).catch(function (er) {
-      if (er.status === 409 || er.status === 404) { staleClose(er); return; }
+      if (busy === f0) busy = null;
+      var stale = er.status === 409 || er.status === 404;
+      if (!formShown(f0)) { flash(er.message, true); if (stale || er.network) load(true); return; }
+      if (stale) { staleClose(er); return; }
       $('scfErr').textContent = er.message;
       btn.disabled = false;
       btn.textContent = '지우기';
     });
   }
   $('scCreate').addEventListener('click', function () {
-    if (!data || data.off) return;
+    // 달을 넘기다 못 불러왔으면 버튼이 남아 있어도 만들 수 없음 — 조용히 아무 일 없던 것(11-30 점검)
+    if (!data) { flash('일정을 불러온 뒤에 만들 수 있어요. 달력의 [다시 불러오기]를 눌러 주세요.', true); return; }
+    if (data.off) return;
     openForm('create', null, defaultDay(), null);
   });
 
@@ -1741,7 +1892,9 @@
     state.hidden = [];
     state.hiddenCrew = [];
     state.onlyMe = false;
-    state.layers = { field: true, leave: true, sat: true, off: true };
+    // 생일(bday)은 필터가 아니라 표시 설정 — 풀 때도 켜 둠(빠뜨려 [필터 풀기]가 생일을 끄고 저장하던 것, 11-30 점검).
+    //   filtered()·필터 수 표시도 생일은 세지 않음
+    state.layers = { field: true, leave: true, sat: true, off: true, bday: true };
     state.q = '';
     $('scSearch').value = '';
     savePref();
