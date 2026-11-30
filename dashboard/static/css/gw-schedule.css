@@ -662,6 +662,8 @@
 .gw-sc-smode { margin-bottom: 8px; }
 .gw-sc-pmode { margin-bottom: 8px; }
 .gw-sc-memo-add { padding: 0; margin: 0 0 12px; font-size: 0.8125rem; color: var(--sc-ink-2); text-decoration: none; }   /* 메모 접기(11-30) */
+.gw-sc-memo-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.gw-sc-memo-row .gw-sc-memo-add { margin: 0; }
 .gw-sc-memo-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .gw-sc-memo-h .gw-sc-memo-add { margin: 0; flex: none; }
 .gw-sc-memo-add:hover { color: var(--sc-ink); text-decoration: underline; text-underline-offset: 3px; }     /* 공사 선택하기 | 등록 전 공사 | 공사와 관계없음(11-30) */
