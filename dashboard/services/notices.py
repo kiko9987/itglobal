@@ -509,6 +509,36 @@ def channel_for(row: dict) -> str:
     return ((_cat_map().get(row['category_id']) or {}).get('slack_channel') or '').strip()
 
 
+SLACK_BODY_MAX = 3500          # 슬랙은 4,000자 넘는 글을 권하지 않음 — 넘으면 자르고 그룹웨어로
+
+
+def _mrk(s: str) -> str:
+    """슬랙 글에서 특수하게 읽히는 & < > 를 글자 그대로 보이게."""
+    return (s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def slack_text(row: dict) -> str:
+    """슬랙에 올릴 글 — 예전 업데이트 안내처럼 본문을 그대로 올리고 맨 아래에 그룹웨어 링크(11-30 부장님).
+    ⚠️ 안에서 _conn() 을 연다 — 다른 연결 안에서 부르지 않는다."""
+    from dashboard.services import gw_login
+    path = 'devnotes' if row['kind'] == DEVNOTE else 'notices'
+    url = f"{gw_login.public_url()}/{path}/{row['id']}"
+    if row['kind'] == DEVNOTE:
+        head = f"🔔 *{_mrk(row['title'])}*"
+    else:
+        cat = (_cat_map().get(row['category_id']) or {}).get('name') or KIND_LABEL[row['kind']]
+        head = f"📢 *[{_mrk(cat)}] {_mrk(row['title'])}*"
+    body = (row.get('body') or '').replace('\r\n', '\n').strip()
+    if len(body) > SLACK_BODY_MAX:
+        body = body[:SLACK_BODY_MAX].rstrip() + '\n…(이어지는 내용은 그룹웨어에서)'
+    with _conn() as conn:
+        n_files = len(_files(conn, [row['id']]).get(row['id'], []))
+    foot = f'<{url}|그룹웨어에서 확인하기>'
+    if n_files:
+        foot = f'📎 첨부 {n_files}개 · {foot}'
+    return '\n\n'.join(x for x in (head, _mrk(body), foot) if x)
+
+
 def notify(nid: int, admin: bool, client=None) -> dict:
     """슬랙 채널에 제목·링크를 올린다. 채널이 없거나 실패하면 NoticeError(글은 이미 저장됨)."""
     if not admin:
@@ -523,11 +553,7 @@ def notify(nid: int, admin: bool, client=None) -> dict:
     client = client or _slack_client()
     if not client:
         raise NoticeError('슬랙 봇 설정이 없어 알리지 못했어요.')
-    from dashboard.services import gw_login
-    cat = (_cat_map().get(row['category_id']) or {}).get('name') or KIND_LABEL[row['kind']]
-    path = 'devnotes' if row['kind'] == DEVNOTE else 'notices'
-    url = f'{gw_login.public_url()}/{path}/{nid}'
-    text = f"📢 [{cat}] {row['title']}\n<{url}|그룹웨어에서 보기>"
+    text = slack_text(row)
     # 올리기 전에 먼저 선점 — 올린 뒤 '올렸음' 기록이 실패하면 다시 누를 때 두 번 올라가던 것(11-29 점검).
     #   선점 값(SLACK_SENDING)이 남아 있으면 '이미 알림'으로 보고 다시 올리지 않는다.
     with _conn() as conn:
@@ -536,7 +562,7 @@ def notify(nid: int, admin: bool, client=None) -> dict:
     if not claimed:
         raise NoticeError('이미 슬랙으로 알린 글이에요.')
     try:
-        r = client.chat_postMessage(channel=ch, text=text, unfurl_links=False)
+        r = client.chat_postMessage(channel=ch, text=text, unfurl_links=False, unfurl_media=False)
     except Exception as e:
         logger.error(f'{_LOG} #{nid} 슬랙 알림 실패({ch}): {e}')
         try:

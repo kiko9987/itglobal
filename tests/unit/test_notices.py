@@ -170,6 +170,18 @@ def test_slack_notify_needs_channel(env):
         ns.save_category({'name': '잘못', 'audience': ns.AUD_ALL, 'slack_channel': '#전체'}, True)
 
 
+def test_slack_text_has_body_and_link(env):
+    # 11-30 부장님: 예전 업데이트 안내처럼 본문이 그대로 올라가고 맨 아래에 그룹웨어 링크
+    nid = ns.save(ns.DEVNOTE, {'title': '업데이트 안내 (2026-11-30)', 'body': '🔹 일정\r\n1. A < B & C'}, AUTHOR, True)['id']
+    t = ns.slack_text(ns._get_row(nid))
+    assert t.startswith('🔔 *업데이트 안내 (2026-11-30)*')
+    assert '1. A &lt; B &amp; C' in t                                 # 슬랙 특수 글자는 글자 그대로
+    assert t.rstrip().endswith(f'/devnotes/{nid}|그룹웨어에서 확인하기>')
+    long_nid = ns.save(ns.DEVNOTE, {'title': '긴 글', 'body': '가' * (ns.SLACK_BODY_MAX + 500)}, AUTHOR, True)['id']
+    lt = ns.slack_text(ns._get_row(long_nid))
+    assert '이어지는 내용은 그룹웨어에서' in lt and len(lt) < ns.SLACK_BODY_MAX + 300
+
+
 def test_body_kept_as_written(env):
     nid = ns.save(ns.NOTICE, {'title': '  제목  ', 'body': '첫 줄\r\n둘째 줄', 'category_id': _cat('전사 공지')['id']},
                   AUTHOR, True)['id']
