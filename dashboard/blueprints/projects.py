@@ -3096,6 +3096,13 @@ def add_project_auto():
         validated_data, error = _validate_project_auto_data(data)
         if error:
             return error
+        # 1-1. 나눠서 하는 공사의 공정(11-30 부장님) — 등록 전에 확인. 등록 뒤 처리에서 틀리면 한 막대 일정이 생김
+        if data.get('_stages'):
+            try:
+                from ..services import auto_calendar as _ac
+                _ac.clean_stages(data.get('_stages'))
+            except ValueError as _se:
+                return jsonify({'success': False, 'error': str(_se), 'message': str(_se)}), 400
 
         # 2. 프로젝트 코드 생성 (DB 시퀀스 — 시트와 무관하게 원자적)
         code, df = _generate_project_code(data)
@@ -3244,9 +3251,21 @@ def _finalize_project_creation_bg(code, data, project_data, user_email='unknown'
     except Exception as calendar_error:
         logger.debug(f"[CALENDAR] 이벤트 생성 실패 ({code}): {calendar_error}")
     # 3-1. 공사 → 일정공유 자동 일정(A안, .env GW_AUTO_CALENDAR=1 일 때만) — 날짜가 있으면 만들거나 손 일정을 이어받음
+    #   나눠서 하는 공사(11-30)는 공정을 먼저 적어 두면 ensure 가 공정마다 하루짜리로 만든다
+    _stages_ok = True
+    if (data or {}).get('_stages'):
+        try:
+            from ..services import auto_calendar
+            auto_calendar.save_stages(code, data.get('_stages'), user_email)
+        except Exception as exc:
+            _stages_ok = False
+            logger.error(f"[자동 일정] 공정 저장 실패 ({code}): {type(exc).__name__}: {exc}", extra={'force_alert': True})
     try:
         from ..services import auto_calendar
-        if auto_calendar.enabled():
+        if not _stages_ok:
+            # 공정을 못 적었는데 그대로 만들면 공사 기간 한 막대가 생김 — 만들지 않고 '확인할 공사'에 남김
+            auto_calendar._fail(code, 'create', '공정 저장 실패')
+        elif auto_calendar.enabled():
             _rec = dict(project_data or {})
             _rec['프로젝트 코드'] = code
             auto_calendar.ensure(_rec, user_email, str((data or {}).get('_calendar_workload') or ''))

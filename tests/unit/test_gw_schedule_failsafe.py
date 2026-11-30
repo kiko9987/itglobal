@@ -401,3 +401,47 @@ def test_crew_list_failure_is_logged(monkeypatch):
     with patch.object(sc.logger, 'warning') as warn:
         assert sc.our_crew() == [] and sc.crew_names() == ['아이티']
     assert warn.call_count == 2
+
+
+
+# ── 나눠서 하는 공사 공정 API(11-30) ──────────────────────────────────
+def test_stage_api_write_permission_errors_and_failure(bp, monkeypatch):
+    from dashboard.services import auto_calendar as ac
+    monkeypatch.setattr(bp, '_can_write', lambda: False)
+    r, st = _post(bp, bp.api_stage_set, '/api/schedule/projects/G1-YG/stages/ab12', {'date': '2026-12-20'}, 'G1-YG', 'ab12')
+    assert st == 403
+    monkeypatch.setattr(bp, '_can_write', lambda: True)
+    monkeypatch.setattr(bp, '_project_rec', lambda code: None)
+    r, st = _post(bp, bp.api_stage_set, '/api/schedule/projects/G1-YG/stages/ab12', {'date': '2026-12-20'}, 'G1-YG', 'ab12')
+    assert st == 404
+    monkeypatch.setattr(bp, '_project_rec', lambda code: {'프로젝트 코드': code})
+
+    def bad(*a, **k):
+        raise ValueError('이미 일정이 있는 공정이에요. 달력에서 날짜를 고쳐 주세요.')
+    monkeypatch.setattr(ac, 'set_stage_date', bad)
+    r, st = _post(bp, bp.api_stage_set, '/api/schedule/projects/G1-YG/stages/ab12', {'date': '2026-12-20'}, 'G1-YG', 'ab12')
+    assert st == 400 and '달력에서' in r.get_json()['message']
+
+    def boom(*a, **k):
+        raise RuntimeError('503')
+    monkeypatch.setattr(ac, 'set_stage_date', boom)
+    with patch.object(bp.logger, 'error') as err:
+        r, st = _post(bp, bp.api_stage_set, '/api/schedule/projects/G1-YG/stages/ab12', {'date': '2026-12-20'}, 'G1-YG', 'ab12')
+    assert st == 502 and r.get_json()['success'] is False and err.called
+    seen = []
+    monkeypatch.setattr(ac, 'drop_stage', lambda code, k, who: seen.append((code, k)))
+    r, st = _post(bp, bp.api_stage_set, '/api/schedule/projects/G1-YG/stages/ab12', {'drop': True}, 'G1-YG', 'ab12')
+    assert st == 200 and seen == [('G1-YG', 'ab12')]
+
+
+def test_project_events_stage_read_failure_is_flagged(bp, monkeypatch):
+    from dashboard.services import auto_calendar as ac
+    monkeypatch.setattr(ac, 'links', lambda code: [])
+    monkeypatch.setattr(ac, 'stages_of', lambda code: (_ for _ in ()).throw(RuntimeError('db locked')))
+    from dashboard.services import project_checks as pc
+    monkeypatch.setattr(pc, 'matches_for_code', lambda code: [])
+    app = Flask(__name__)
+    with patch.object(bp.logger, 'error') as err, app.test_request_context('/api/schedule/projects/R1-JW/events'):
+        r = inspect.unwrap(bp.api_project_events)('R1-JW')
+    j = r.get_json()
+    assert j['success'] is True and j['stages_error'] is True and err.called

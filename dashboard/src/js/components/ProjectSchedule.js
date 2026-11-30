@@ -55,7 +55,9 @@ export default class ProjectSchedule {
     this.cache = {};       // 공사 코드 → {at, list} 또는 {at, error}
     document.addEventListener('click', (e) => {
       const b = e.target.closest('[data-ps-retry]');
-      if (b) { const k = b.getAttribute('data-ps-retry'); delete this.cache[k]; this.onAccordionRendered(k); }
+      if (b) { const k = b.getAttribute('data-ps-retry'); delete this.cache[k]; this.onAccordionRendered(k); return; }
+      const st = e.target.closest('[data-ps-stage]');
+      if (st) this.stageAct(st);
     });
   }
 
@@ -87,7 +89,8 @@ export default class ProjectSchedule {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success !== true) throw new Error(data.message || `불러오지 못했어요 (${res.status})`);
       if (this.seq[code] !== my) return;
-      this.cache[code] = { at: Date.now(), list: (data.events || []).slice() };
+      this.cache[code] = { at: Date.now(), list: (data.events || []).slice(), stages: (data.stages || []).slice(),
+        stagesError: !!data.stages_error };
     } catch (e) {
       if (this.seq[code] !== my) return;
       logger.warn('[ProjectSchedule] 공사 일정 읽기 실패', code, e);
@@ -120,7 +123,11 @@ export default class ProjectSchedule {
         <button type="button" class="btn btn-link btn-sm p-0 ms-1" data-ps-retry="${esc(code)}">다시 불러오기</button>` };
     }
     const list = c.list.slice().sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-    if (!list.length) return { sum: '', acts: this.acts(code, false), html: '<span class="ps-muted">이어진 일정이 없어요. [일정 만들기]로 이 공사 일정을 만들 수 있어요.</span>' };
+    const todo = this.stageHtml(code, c);
+    if (!list.length) {
+      return { sum: '', acts: this.acts(code, false),
+        html: (todo || '<span class="ps-muted">이어진 일정이 없어요. [일정 만들기]로 이 공사 일정을 만들 수 있어요.</span>') };
+    }
     const today = todayIso();
     let sum = 0, noWl = 0;
     list.forEach((x) => { const d = wlDays(x.title); if (d) sum += d; else noWl++; });
@@ -139,9 +146,56 @@ export default class ProjectSchedule {
     return {
       acts: this.acts(code, true),
       sum: `${list.length}개` + (sum ? ` · 작업량 합계 ${Math.round(sum * 10) / 10}일` : ''),
-      html: `<ol class="ps-list">${items}</ol>` +
+      html: `<ol class="ps-list">${items}</ol>` + todo +
         (noWl && sum ? `<p class="ps-muted mb-0">작업량이 안 적힌 일정 ${noWl}개는 합계에서 빠졌어요.</p>` : ''),
     };
+  }
+
+  /** 나눠서 하는 공사 — 아직 일정이 없는 공정(날짜 미정·구글에서 지움). 날짜를 넣으면 그날 하루 일정을 만든다(11-30 부장님) */
+  stageHtml(code, c) {
+    if (c.stagesError) return '<p class="ps-err mb-0" role="alert">공정을 불러오지 못했어요. 날짜 미정 공정이 있을 수 있어요.</p>';
+    const left = (c.stages || []).filter((s) => !s.event_id);
+    if (!left.length) return '';
+    const rows = left.map((s) => {
+      const id = `ps-sd-${esc(code)}-${esc(s.k)}`;
+      return `<li class="ps-stage-row">
+        <span class="ps-s">${esc(s.stage)}</span>
+        <span class="ps-muted">${s.date ? esc(md(s.date)) + ' · 일정 없음' : '날짜 미정'}</span>
+        <label class="visually-hidden" for="${id}">${esc(s.stage)} 날짜</label>
+        <input type="date" class="form-control form-control-sm ps-stage-date" id="${id}" value="${esc(s.date || '')}">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-ps-stage="set" data-code="${esc(code)}" data-k="${esc(s.k)}">일정 만들기</button>
+        <button type="button" class="btn btn-sm btn-link" data-ps-stage="drop" data-code="${esc(code)}" data-k="${esc(s.k)}"
+          aria-label="${esc(s.stage)} 공정 빼기">빼기</button>
+        <span class="ps-err ps-stage-msg" role="alert"></span>
+      </li>`;
+    }).join('');
+    return `<div class="ps-stages"><div class="ps-stages-head">일정이 아직 없는 공정</div><ul class="ps-stage-list">${rows}</ul></div>`;
+  }
+
+  async stageAct(btn) {
+    const li = btn.closest('li');
+    const msg = li && li.querySelector('.ps-stage-msg');
+    const code = btn.getAttribute('data-code'), k = btn.getAttribute('data-k');
+    const drop = btn.getAttribute('data-ps-stage') === 'drop';
+    const day = li ? (li.querySelector('.ps-stage-date') || {}).value : '';
+    if (msg) msg.textContent = '';
+    if (!drop && !day) { if (msg) msg.textContent = '날짜를 골라 주세요.'; return; }
+    if (drop && !window.confirm('이 공정을 빼요. 하지 않기로 한 공정이 맞나요?')) return;
+    li.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const res = await fetch(`/api/schedule/projects/${encodeURIComponent(code)}/stages/${encodeURIComponent(k)}`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(drop ? { drop: true } : { date: day }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true) throw new Error(data.message || `저장하지 못했어요 (${res.status})`);
+      delete this.cache[code];
+      await this.onAccordionRendered(code);
+    } catch (e) {
+      logger.warn('[ProjectSchedule] 공정 저장 실패', code, k, e);
+      li.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      if (msg) msg.textContent = e.message || '저장하지 못했어요.';
+    }
   }
 }
 

@@ -293,7 +293,43 @@ def api_project_events(code):
             logger.warning(f'[일정] 공사 일정 확인 실패 {code}: {type(e).__name__}: {e}')
         out.append(ev)
     out.sort(key=lambda e: (e['origin'] != 'auto', e['start']))
-    return jsonify({'success': True, 'events': out})
+    # 나눠서 하는 공사의 공정(11-30) — 일정이 없는 공정(날짜 미정·지워짐)을 칸이 보여 주게
+    try:
+        stages = ac.stages_of(code)
+    except Exception as e:
+        logger.error(f'[일정] 공정 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': True, 'events': out, 'stages': [], 'stages_error': True})
+    live = {e['id'] for e in out}
+    st = [{'k': s.get('k'), 'stage': s.get('stage', ''), 'date': s.get('date', ''),
+           'event_id': s.get('event_id', '') if s.get('event_id') in live else ''} for s in stages]
+    return jsonify({'success': True, 'events': out, 'stages': st})
+
+
+@gw_schedule_bp.route('/api/schedule/projects/<code>/stages/<key>', methods=['POST'])
+@gw_page
+def api_stage_set(code, key):
+    """공사 일정 칸 — 날짜 미정 공정에 날짜를 넣으면 그날 하루 일정을 만든다 / {drop: true} 면 그 공정을 뺀다."""
+    from dashboard.services import auto_calendar as ac
+    if _is_field() or not _can_write():
+        return jsonify({'success': False, 'message': '편집 권한이 있는 직원만 할 수 있어요.'}), 403
+    code, key = (code or '').strip()[:20], (key or '').strip()[:16]
+    b = request.get_json(silent=True) or {}
+    try:
+        if b.get('drop'):
+            ac.drop_stage(code, key, _me())
+            return jsonify({'success': True})
+        rec = _project_rec(code)
+        if not rec:
+            return jsonify({'success': False, 'message': '공사를 찾지 못했어요.'}), 404
+        r = ac.set_stage_date(code, key, str(b.get('date') or ''), rec, _me())
+        if r.get('did') == 'off':
+            return jsonify({'success': True, **r, 'message': '날짜를 적었어요. 캘린더 자동 반영이 꺼져 있어 일정은 만들지 않았어요.'})
+        return jsonify({'success': True, **r, 'message': '일정을 만들었어요'})
+    except (ValueError, LookupError) as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[일정] 공정 날짜 넣기 실패 {code} {key}: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '구글 캘린더에 일정을 넣지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
 
 
 def find_projects(records: list, q: str) -> list:
@@ -333,7 +369,8 @@ def api_links():
         return jsonify({'success': True, 'enabled': False, 'links': [], 'deleted': []})
     try:
         # 구글 일시 실패면 view_links 가 올린다(지워짐으로 바꾸지 않음) → 502 로 확인 창에 '불러오지 못했어요'(11-30 점검)
-        return jsonify({'success': True, 'enabled': True, 'links': ac.view_links(code), 'deleted': ac.deleted_on_cancel(code)})
+        return jsonify({'success': True, 'enabled': True, 'links': ac.view_links(code), 'deleted': ac.deleted_on_cancel(code),
+                        'split': bool(ac.stages_of(code))})
     except Exception as e:
         logger.error(f'[자동 일정] 연결 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '캘린더 일정을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502

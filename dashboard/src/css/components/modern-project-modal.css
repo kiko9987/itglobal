@@ -183,3 +183,20 @@
   background-color: #9a3412 !important;
   border-color: #9a3412 !important;
 }
+
+/* 나눠서 하는 공사 — 공정 줄 (ProjectStagesField.js, 2026-11-30) */
+#modernProjectModal .mp-stages { margin-top: 1rem; padding-top: .85rem; border-top: 1px dashed var(--gray-200, #e5e7eb); }
+#modernProjectModal .mp-stages .form-check-label { font-weight: 600; font-size: var(--font-size-sm, .875rem); }
+#modernProjectModal .mp-stage-hint { margin-left: .5rem; font-size: .8125rem; color: #6b7684; }
+#modernProjectModal .mp-stage-box { margin-top: .6rem; }
+#modernProjectModal .mp-stage-list { list-style: none; margin: 0 0 .5rem; padding: 0; display: grid; gap: .4rem; }
+#modernProjectModal .mp-stage-row { display: grid; grid-template-columns: minmax(8rem, 1fr) 10.5rem auto auto; gap: .5rem; align-items: center; }
+#modernProjectModal .mp-stage-tbd-wrap { margin: 0; padding-left: 1.5rem; font-size: .8125rem; color: #4e5968; white-space: nowrap; }
+#modernProjectModal .mp-stage-del { color: #6b7684; padding: .25rem .5rem; }
+#modernProjectModal .mp-stage-del:hover { color: #333d4b; }
+#modernProjectModal .mp-stage-note { margin: .5rem 0 0; font-size: .8125rem; color: #6b7684; line-height: 1.5; }
+@media (max-width: 575.98px) {
+  #modernProjectModal .mp-stage-hint { display: block; margin: .15rem 0 0; }
+  #modernProjectModal .mp-stage-row { grid-template-columns: 1fr 1fr auto; }
+  #modernProjectModal .mp-stage-row .mp-stage-name { grid-column: 1 / -1; }
+}
