@@ -358,6 +358,10 @@
 .gw-sc-idle-list { list-style: none; margin: 0 0 8px; padding: 0; }
 .gw-sc-idle-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--sc-line); font-size: 0.875rem; }
 .gw-sc-idle-list li:last-child { border-bottom: 0; }
+.gw-sc-idle-acts { display: inline-flex; gap: 6px; flex: none; }
+/* 만들기 창 맨 위 [현장 일정 | 휴무·개인일정](11-30) */
+.gw-sc-kind { display: flex; margin-bottom: 14px; }
+.gw-sc-kind .gw-seg-btn { flex: 1; }
 
 /* 직원 생일(11-30) — 날짜 줄에 이름만(막대 줄 안 씀). 사람 이름은 빨간 계열로 쓰지 않음(한국 관습, 11-30 부장님) — 아이콘만 분홍 */
 .gw-sc-bday { min-width: 0; font-size: 0.8125rem; line-height: 22px; color: var(--sc-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -691,4 +695,10 @@
   .gw-sc-picked .btn, .gw-sc-fwl .gw-seg-btn, .gw-sc-fwl .gw-sc-wl-other { min-height: 44px; }
   .gw-sc-has li { flex-direction: column; gap: 0; }       /* 좁은 화면 — 날짜 아래 제목(제목이 한 글자씩 접히던 것) */
   .gw-sc-popt { padding: 10px; }
+}
+
+/* 휴대폰 — 만들기 창 [현장 일정 | 휴무·개인일정] 누를 자리 44px(11-30) */
+@media (max-width: 767.98px) {
+  .gw-sc-kind .gw-seg-btn { min-height: 44px; }
+  .gw-sc-idle-acts .btn { min-height: 44px; }
 }

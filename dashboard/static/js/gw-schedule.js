@@ -982,6 +982,33 @@
     if (nw) { openForm('create', null, nw.getAttribute('data-new'), nw.getAttribute('data-new')); return; }
     var inw = e.target.closest('[data-idle-new]');
     if (inw) { newForCrew(drawer.getAttribute('data-day'), inw.getAttribute('data-idle-new')); return; }
+    var iof = e.target.closest('[data-idle-off]');
+    if (iof) { var dd = drawer.getAttribute('data-day'); openOffForm(dd, [iof.getAttribute('data-idle-off')], dd); return; }
+    var fk = e.target.closest('[data-form-kind]');
+    if (fk && form && form.mode === 'create') {
+      var want = fk.getAttribute('data-form-kind'), cur = form.kind === 'off' ? 'off' : 'work';
+      if (want !== cur) {
+        var day0 = $('scfStart') ? $('scfStart').value : form.day, from0 = form.from;
+        if (want === 'off') openOffForm(day0, [], from0); else openForm('create', null, day0, from0);
+      }
+      return;
+    }
+    var ow = e.target.closest('[data-off-who]');
+    if (ow && form && form.kind === 'off') {
+      var nm = ow.getAttribute('data-off-who'), i = form.who.indexOf(nm);
+      if (i >= 0) form.who.splice(i, 1); else form.who.push(nm);
+      ow.setAttribute('aria-pressed', String(i < 0));
+      ow.removeAttribute('aria-invalid');
+      syncOff();
+      return;
+    }
+    var okd = e.target.closest('[data-off-kind]');
+    if (okd && form && form.kind === 'off') {
+      form.offKind = okd.getAttribute('data-off-kind');
+      Array.prototype.forEach.call(drawer.querySelectorAll('[data-off-kind]'), function (b) { b.setAttribute('aria-pressed', String(b === okd)); });
+      syncOff();
+      return;
+    }
     var b = e.target.closest('[data-back]');
     if (b) { openDay(b.getAttribute('data-back')); return; }
     var k = e.target.closest('[data-key]');
@@ -1391,8 +1418,9 @@
     if (idleNames && idleNames.length) {
       h += '<h3 class="gw-sc-d-sec">대기 중인 팀장님 <span>' + idleNames.length + '</span></h3><ul class="gw-sc-idle-list">' + idleNames.map(function (n) {
         return '<li><span>' + esc(n) + '</span>' + (data && !data.off
-          ? '<button type="button" class="btn btn-outline-secondary btn-sm" data-idle-new="' + esc(n) + '" aria-label="' + esc(n + ' 팀장님 일정 만들기') + '">' +
-            '<i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</button>' : '') + '</li>';
+          ? '<span class="gw-sc-idle-acts"><button type="button" class="btn btn-outline-secondary btn-sm" data-idle-new="' + esc(n) + '" aria-label="' + esc(n + ' 팀장님 일정 만들기') + '">' +
+            '<i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</button>' +
+            '<button type="button" class="btn btn-outline-secondary btn-sm" data-idle-off="' + esc(n) + '" aria-label="' + esc(n + ' 팀장님 휴무·개인일정 등록') + '">휴무</button></span>' : '') + '</li>';
       }).join('') + '</ul>';
     }
     if (data && !data.off) {
@@ -1447,6 +1475,7 @@
         '<select class="form-select" id="scfOwner" name="owner" aria-describedby="scfPreview">' + staffOptions(owner) + '</select>' +
         (form.parts ? '' : '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p>') + '</div>';
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
+      (mode === 'create' ? kindSwitch(false) : '') +
       (canLink() ? projField() : '') +
       (form.parts
         ? ownerF +
@@ -1494,6 +1523,112 @@
     if (ev && canLink()) loadFormProject(ev);
     var t = mode === 'edit' ? $('scfTitle') : ($('scfProj') || $('scfTitle'));
     if (t) t.focus({ preventScroll: true });
+  }
+
+  // ── 외주 팀장님 휴무·개인일정 등록(11-30 부장님) ─────────────────────────
+  //   제목은 지금 쓰는 모양 그대로 '이경택 휴무' · '김경국·남진열 개인일정(오전)'(담당 이니셜 없이 이름부터).
+  //   휴무 = 하루 못 나옴(진한 회색), 개인일정 = 사정이 있는 날(옅은 점선) — 둘 다 그날 '대기'에서 빠짐.
+  //   아이티는 휴가로 자동 반영, 일당은 해당 없어서 외주 팀장님만(watch_crews). 서버 재시작 전(명단 없음)엔 전환 버튼을 안 보임
+  var OFF_KINDS = ['휴무', '개인일정'];
+  function offWatch() {
+    return ((data && data.watch_crews) || []).slice().sort(function (a, b) { return a.localeCompare(b, 'ko'); });
+  }
+  function kindSwitch(off) {
+    if (!offWatch().length) return '';
+    return '<div class="gw-seg gw-sc-kind" role="group" aria-label="일정 종류">' +
+      '<button type="button" class="gw-seg-btn" data-form-kind="work" aria-pressed="' + !off + '">현장 일정</button>' +
+      '<button type="button" class="gw-seg-btn" data-form-kind="off" aria-pressed="' + off + '">휴무·개인일정</button></div>';
+  }
+  function offTitle() {
+    if (!form || form.kind !== 'off' || !form.who.length) return '';
+    var note = ($('scfOffNote') ? $('scfOffNote').value : '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+    var who = offWatch().filter(function (n) { return form.who.indexOf(n) >= 0; });      // 가나다순
+    return who.join('·') + ' ' + form.offKind + (note ? '(' + note + ')' : '');
+  }
+  function openOffForm(day, names, fromDay) {
+    form = { mode: 'create', kind: 'off', ev: null, day: day, from: fromDay || null, who: (names || []).slice(), offKind: '휴무',
+             parts: false, proj: null, fill: { title: '', place: '', desc: '', crew: '' }, cid: newClientId() };
+    var s = day || defaultDay();
+    var h = '<form class="gw-sc-form" id="scForm" novalidate>' + kindSwitch(true) +
+      '<div class="gw-sc-f"><span class="form-label d-block" id="scoWhoLabel">팀장님</span>' +
+        '<div class="gw-sc-stage" role="group" aria-labelledby="scoWhoLabel">' + offWatch().map(function (n) {
+          return '<button type="button" class="gw-sc-chip" data-off-who="' + esc(n) + '" aria-pressed="' + (form.who.indexOf(n) >= 0) + '">' + esc(n) + '</button>';
+        }).join('') + '</div><p class="gw-sc-f-help">여러 분이 같은 날 쉬면 함께 골라요.</p></div>' +
+      '<div class="gw-sc-f"><span class="form-label d-block" id="scoKindLabel">종류</span>' +
+        '<div class="gw-sc-stage" role="group" aria-labelledby="scoKindLabel">' + OFF_KINDS.map(function (k) {
+          return '<button type="button" class="gw-sc-chip" data-off-kind="' + k + '" aria-pressed="' + (k === form.offKind) + '">' + k + '</button>';
+        }).join('') + '</div><p class="gw-sc-f-help">휴무는 하루 못 나오는 날, 개인일정은 사정이 있는 날이에요.</p></div>' +
+      '<div class="gw-sc-f"><label class="form-label" for="scfOffNote">사유·시간 <span class="gw-sc-opt">선택</span></label>' +
+        '<input class="form-control" id="scfOffNote" name="off_note" maxlength="30" autocomplete="off" placeholder="예: 오전, 일요일 대체" aria-describedby="scfPreview"></div>' +
+      '<div class="gw-sc-f-row">' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(s) + '"></div>' +
+      '</div>' +
+      '<p class="gw-sc-span-warn" id="scfCrewNote" role="status" hidden></p>' +
+      '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p>' +
+      '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
+      '<div class="gw-sc-acts">' +
+        '<button type="submit" class="btn btn-primary" id="scfSave">등록</button>' +
+        '<button type="button" class="btn btn-outline-secondary" data-form-cancel>취소</button></div>' +
+      '<p class="gw-sc-d-note">내 구글 캘린더에 만들고 일정공유에도 함께 올려요.</p>' +
+      '</form>';
+    openDrawer('일정 만들기', h);
+    form.el = $('scfErr');
+    syncOff();
+    var first = drawer.querySelector('[data-off-who][aria-pressed="false"]') || drawer.querySelector('[data-off-who]');
+    if (first && !form.who.length) first.focus({ preventScroll: true });
+    else if ($('scfOffNote')) $('scfOffNote').focus({ preventScroll: true });
+  }
+  // 미리 보기 + 이미 잡힌 일정 알림(막지는 않음 — 현장 일정을 옮기는 중일 수 있어서)
+  function syncOff() {
+    if (!form || form.kind !== 'off') return;
+    var t = offTitle(), p = $('scfPreview'), n = $('scfCrewNote');
+    if (p) p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' : '팀장님을 고르면 제목이 돼요.';
+    if (!n) return;
+    var s = $('scfStart').value, en = $('scfEnd').value || s, msgs = [];
+    if (s && data && data.events) {
+      form.who.forEach(function (c) {
+        var hits = data.events.filter(function (x) { return (x.crew || []).indexOf(c) >= 0 && x.start <= en && x.end >= s; });
+        var off = hits.filter(function (x) { return offKind(x.title); }), work = hits.filter(function (x) { return !offKind(x.title); });
+        if (off.length) msgs.push(c + ' 팀장님 ' + shortMd(off[0].start) + '에 이미 휴무·개인일정이 있어요(' + off[0].title + ').');
+        if (work.length) msgs.push(c + ' 팀장님 ' + shortMd(work[0].start) + '에 현장 일정이 있어요(' + work[0].title + ').' + (work.length > 1 ? ' 외 ' + (work.length - 1) + '개' : ''));
+      });
+    }
+    n.hidden = !msgs.length;
+    n.textContent = msgs.join(' ');
+  }
+  function submitOff(f) {
+    var err = $('scfErr'), btn = $('scfSave');
+    var body = { title: offTitle(), owner: '', start: f.start.value, end: f.end.value || f.start.value, all_day: true, place: '', desc: '' };
+    var bad = !form.who.length ? ['휴무·개인일정을 등록할 팀장님을 골라 주세요.', drawer.querySelector('[data-off-who]')]
+      : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
+      : body.end < body.start ? ['끝 날짜가 시작 날짜보다 빨라요.', f.end]
+      : null;
+    Array.prototype.forEach.call(f.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); });
+    if (bad) {
+      err.textContent = bad[0];
+      if (bad[1]) { bad[1].setAttribute('aria-invalid', 'true'); bad[1].focus(); }
+      return;
+    }
+    err.textContent = '';
+    if (form.cid) body.client_id = form.cid;
+    var f0 = form;
+    busy = f0; busyAt = Date.now();
+    btn.disabled = true;
+    btn.textContent = '저장 중…';
+    post('/api/schedule/events', body).then(function (j) {
+      if (busy === f0) busy = null;
+      if (j.event && j.event.id) keepSaved(j.event, null);
+      var msg = '‘' + ((j.event && j.event.title) || body.title) + '’ 일정을 만들었어요.';
+      if (!formShown(f0)) { flash(msg); load(); return; }
+      afterSave(msg, body.start);
+    }).catch(function (er) {
+      if (busy === f0) busy = null;
+      if (!formShown(f0)) { flash(er.message, true); if (er.network) load(true); return; }
+      err.textContent = er.message;
+      btn.disabled = false;
+      btn.textContent = '등록';
+    });
   }
 
   // ── 작업량(11-30 부장님 '수동 일정 만들기에도 공수') — 일정 창 버튼과 같은 값, 고른 때만 서버로 ──────────
@@ -1801,6 +1936,7 @@
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
     if (e.target.id === 'scfCrew') { syncMembers(); checkCrew(); }
     if (e.target.id === 'scfProj') searchProj(e.target.value);
+    if (e.target.id === 'scfOffNote') syncOff();
     if (e.target.getAttribute('aria-invalid')) {       // 고치기 시작하면 빨간 안내는 걷음
       e.target.removeAttribute('aria-invalid');
       var er = $('scfErr');
@@ -1813,12 +1949,13 @@
     if (t.hasAttribute('data-fwl-other') && t.value) setFormWl(t.value);
     if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
     if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 끝도 따라감
-    if (t.id === 'scfStart' || t.id === 'scfEnd') { checkSpan(); checkCrew(); }
+    if (t.id === 'scfStart' || t.id === 'scfEnd') { checkSpan(); checkCrew(); syncOff(); }
   });
   drawer.addEventListener('submit', function (e) {
     if (e.target.id !== 'scForm' || !form) return;
     e.preventDefault();
     if (busy === form) return;              // 답을 기다리는 중 Enter 로 또 보내지 않게(11-30 점검)
+    if (form.kind === 'off') { submitOff(e.target); return; }
     var f = e.target, err = $('scfErr'), btn = $('scfSave');
     var body = {
       title: f.title.value, owner: f.owner.value, start: f.start.value, end: f.end.value || f.start.value,
