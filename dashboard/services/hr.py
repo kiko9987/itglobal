@@ -204,6 +204,35 @@ def decrypt_ssn(token: str) -> str:
     return _fernet().decrypt(token.encode()).decode()
 
 
+_bday_cache: dict = {'at': 0.0, 'v': None}
+
+
+def birthdays_month_day() -> List[tuple]:
+    """재직·휴직자 생일 [(이름, 월, 일)] — 주민번호 앞 6자리(YYMMDD)에서 월·일만 꺼낸다(11-30 부장님 '주민번호로 아는데
+    굳이 생일을 또 넣어야 돼?'). 생년·뒷자리는 밖으로 내보내지 않고 기록에도 남기지 않는다. 1시간 들고 있음."""
+    import time
+    now = time.monotonic()
+    if _bday_cache['v'] is not None and now - _bday_cache['at'] < 3600:
+        return _bday_cache['v']
+    out, bad = [], 0
+    with _conn() as conn:
+        rows = conn.execute("SELECT name, ssn_enc FROM hr_people WHERE status != '퇴사' AND IFNULL(ssn_enc, '') != ''").fetchall()
+    for r in rows:
+        try:
+            digits = re.sub(r'\D', '', decrypt_ssn(r['ssn_enc']))
+            m, d = int(digits[2:4]), int(digits[4:6])
+        except Exception:
+            bad += 1
+            continue
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            out.append(((r['name'] or '').strip(), m, d))
+    if bad:
+        import logging
+        logging.getLogger(__name__).warning(f'[인사] 생일 — 주민번호를 읽지 못한 인사카드 {bad}장(키 확인)')
+    _bday_cache.update(at=now, v=out)
+    return out
+
+
 def mask_ssn(full: str) -> str:
     """'900101-1234567' → '900101-1******'."""
     if not full or len(full) < 8:

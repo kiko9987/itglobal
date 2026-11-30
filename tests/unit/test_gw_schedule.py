@@ -440,6 +440,15 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
 
 
+def test_birthdays_month_day_only_and_leap_day(monkeypatch):
+    from dashboard.services import hr
+    monkeypatch.setattr(hr, 'birthdays_month_day', lambda: [('박용구', 12, 7), ('권태훈', 2, 29), ('황샛별', 1, 3)])
+    got = sc.birthdays(date(2026, 11, 30), date(2027, 3, 7))
+    assert got == [{'day': '2026-12-07', 'name': '박용구'}, {'day': '2027-01-03', 'name': '황샛별'},
+                   {'day': '2027-02-28', 'name': '권태훈'}]                 # 평년 2월 29일생은 28일
+    assert sc.birthdays(date(2028, 2, 1), date(2028, 2, 29)) == [{'day': '2028-02-29', 'name': '권태훈'}]
+
+
 def test_active_staff_is_sales_and_ceo_only(monkeypatch):
     from dashboard.services import hr
     monkeypatch.setattr(sc, 'team_codes', _REAL_TEAM_CODES)              # 위 공통 설정이 [] 로 바꿔 둠

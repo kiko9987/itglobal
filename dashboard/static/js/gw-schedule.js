@@ -38,7 +38,7 @@
   var state = {
     view: url.searchParams.get('view') || pref.view || (isPhone() ? 'week' : 'month'),
     cur: url.searchParams.get('date') ? parse(url.searchParams.get('date')) : new Date(),
-    layers: Object.assign({ field: true, leave: true, sat: true, off: true }, pref.layers || {}),   // off = 외주 휴무·개인일정(11-30)
+    layers: Object.assign({ field: true, leave: true, sat: true, off: true, bday: true }, pref.layers || {}),   // bday = 직원 생일(11-30)   // off = 외주 휴무·개인일정(11-30)
     hidden: pref.hidden || [],          // 숨긴 담당자 — 새 담당자는 기본으로 보이게 '숨긴 것'을 기억
     hiddenCrew: pref.hiddenCrew || [],  // 숨긴 시공팀(11-30) — '아이티'·팀장 이름·''(모름)
     who: pref.who === 'crew' ? 'crew' : 'owner',   // 왼쪽 탭 — 담당자 | 시공팀
@@ -195,6 +195,18 @@
     if (!data || !state.layers.sat) return [];
     var q = norm(state.q);
     return data.sat_off.filter(function (s) { return !q || norm(s.names.join(' ')).indexOf(q) >= 0; });
+  }
+  // 직원 생일(11-30 부장님) — 날짜 줄에 이름만(인사카드 주민번호 앞자리의 월·일). 막대 줄은 차지하지 않음
+  function bdayMap() {
+    var m = {};
+    if (!data || !data.birthdays || !state.layers.bday) return m;
+    data.birthdays.forEach(function (b) { (m[b.day] = m[b.day] || []).push(b.name); });
+    return m;
+  }
+  function bdayTag(names) {
+    if (!names || !names.length) return '';
+    return '<span class="gw-sc-bday" title="' + esc('생일: ' + names.join(', ')) + '"><i class="fas fa-cake-candles" aria-hidden="true"></i>' +
+      esc(names[0] + (names.length > 1 ? ' 외 ' + (names.length - 1) : '')) + '</span>';
   }
   function holidayMap() {
     var m = {};
@@ -409,8 +421,10 @@
       field: data.events.filter(function (e) { return inRange(e) && !offKind(e.title); }).length,
       off: data.events.filter(function (e) { return inRange(e) && offKind(e.title); }).length,
       leave: data.leave.filter(inRange).length,
-      sat: data.sat_off.length
+      sat: data.sat_off.length,
+      bday: (data.birthdays || []).filter(function (b) { return b.day >= iso(range().start) && b.day <= iso(range().end); }).length
     };
+    if ($('scBdayRow')) $('scBdayRow').hidden = !data.birthdays;
     Array.prototype.forEach.call(document.querySelectorAll('[data-n]'), function (s) {
       var k = s.getAttribute('data-n');
       s.textContent = n[k] ? n[k] : '';
@@ -511,7 +525,7 @@
     var cal = $('scCal');
     var r = range();
     var list = items();
-    var hol = holidayMap();
+    var hol = holidayMap(), bdays = bdayMap();
     var weeks = [];
     for (var w = r.start; w <= r.end; w = addDays(w, 7)) weeks.push(w);
     var L = lanesFor(weeks.length);
@@ -549,13 +563,13 @@
       h += '<div class="gw-sc-week">';     // 줄 높이는 CSS(--sc-lanes·--sc-lh) — 휴대폰은 낮게
       for (var i = 0; i < 7; i++) {
         var d = addDays(ws, i), di = iso(d);
-        var hn = hol[di];
+        var hn = hol[di], bd = bdays[di];
         var cnt = onDay(list, di).length;
         h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + (i >= 5 ? ' we' : '') + (d.getMonth() !== month ? ' out' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') +
           '" style="grid-column:' + (i + 1) + '">' +
-          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음')) + '"' +
+          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
-          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + '</div>';
+          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + '</div>';
       }
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
@@ -678,11 +692,11 @@
     var cal = $('scCal');
     var r = range();
     var list = items();
-    var hol = holidayMap();
+    var hol = holidayMap(), bdays = bdayMap();
     var h = '<div class="gw-sc-weekview">';
     for (var i = 0; i < 7; i++) {
       var d = addDays(r.start, i), di = iso(d);
-      var hn = hol[di];
+      var hn = hol[di], bd = bdays[di];
       var todays = onDay(list, di);
       var lv = todays.filter(function (x) { return x.kind === 'leave'; });
       var sat = todays.filter(function (x) { return x.kind === 'sat'; });
@@ -690,7 +704,7 @@
       h += '<div role="group" class="gw-sc-wcol' + (i >= 5 ? ' we' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') + (todays.length ? '' : ' empty') + '" aria-label="' + esc(mdw(di)) + '">' +
         '<button type="button" class="gw-sc-whead" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + ' 일정 ' + todays.length + '개 보기') + '"' + (di === todayIso ? ' aria-current="date"' : '') + '>' +
         '<span class="gw-sc-wwd">' + WD[i] + '</span><span class="gw-sc-wnum">' + d.getDate() + '</span>' +
-        (hn ? '<span class="gw-sc-hol">' + esc(hn) + '</span>' : '') +
+        (hn ? '<span class="gw-sc-hol">' + esc(hn) + '</span>' : '') + bdayTag(bd) +
         (evs.length ? '<span class="gw-sc-wcount">' + evs.length + '건</span>' : '') + '</button>' +
         '<div class="gw-sc-wbody">';
       if (lv.length) {
@@ -966,6 +980,8 @@
     var lv = todays.filter(function (x) { return x.kind === 'leave'; });
     var sat = todays.filter(function (x) { return x.kind === 'sat'; });
     var h = hn ? '<p class="gw-sc-d-hol">' + esc(hn) + '</p>' : '';
+    var bdn = bdayMap()[di];
+    if (bdn) h += '<p class="gw-sc-d-bday"><i class="fas fa-cake-candles" aria-hidden="true"></i>생일 · ' + esc(bdn.join(', ')) + '</p>';
     if (evs.length) {
       h += '<h3 class="gw-sc-d-sec">현장 일정 <span>' + evs.length + '</span></h3><ul class="gw-sc-dlist">' + evs.map(function (x) {
         var multi = x.ev.start !== x.ev.end;

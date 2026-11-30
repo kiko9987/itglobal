@@ -483,6 +483,22 @@ def holidays_note(start: date, end: date) -> str:
         return '쉬는 날을 불러오지 못했어요.'
 
 
+def birthdays(start: date, end: date) -> List[dict]:
+    """직원 생일(재직·휴직, 월·일만) — 날짜 줄에 이름만. 2월 29일생은 평년엔 28일(11-30 부장님)."""
+    from dashboard.services import hr
+    out = []
+    for name, m, d in hr.birthdays_month_day():
+        for y in range(start.year, end.year + 1):
+            try:
+                day = date(y, m, d)
+            except ValueError:
+                day = date(y, 2, 28) if (m, d) == (2, 29) else None
+            if day and start <= day <= end:
+                out.append({'day': day.isoformat(), 'name': name})
+    out.sort(key=lambda x: (x['day'], x['name']))
+    return out
+
+
 def sat_off(start: date, end: date) -> List[dict]:
     """확정된 달의 토요 휴무만(구글 캘린더에 올라가는 것과 같게)."""
     from dashboard.services import sat_off as so
@@ -517,6 +533,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     hol, e2 = _safe(holidays, '쉬는 날', start, end)
     e2 = e2 or holidays_note(start, end)
     sat, e3 = _safe(sat_off, '토요 휴무', start, end)
+    bday, _ = _safe(birthdays, '생일', start, end)      # 못 읽으면 생일만 빠짐(알림 줄은 안 띄움)
     names = owner_names()
     me = my_initial(my_name, names)
     counts: Dict[str, int] = {c: 0 for c in team_codes(names)}   # 일정 없는 기술영업도 0건으로
@@ -530,7 +547,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     return {
         'start': start.isoformat(), 'end': end.isoformat(),
         'events': events, 'crews': crews,
-        'leave': leave, 'holidays': hol, 'sat_off': sat,
+        'leave': leave, 'holidays': hol, 'sat_off': sat, 'birthdays': bday,
         'owners': owners, 'me': me, 'admin': bool(admin),
         'staff': active_staff(names),
         'crew_names': crew_names(),                       # 작업량을 시공팀 뒤에 붙일 때 쓰는 이름(화면 미리 보기)
