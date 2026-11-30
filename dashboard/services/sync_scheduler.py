@@ -574,6 +574,11 @@ def start_scheduler():
             replace_existing=True,
         )
         jobs.append('전자결재 멈춘 제출 복구 5분')
+    # 2026-11-30 재시작 중 누른 슬랙 버튼 이어서 처리 — 대기 수신기(tools/slack_standby.py)가 받아 둔 것을 15초마다
+    from datetime import datetime as _dt2, timedelta as _td2
+    _scheduler.add_job(_safe_standby_replay, 'interval', seconds=15, next_run_time=_dt2.now() + _td2(seconds=10),
+                       id='slack_standby_replay', replace_existing=True)
+    jobs.append('재시작 중 누른 버튼 이어서 처리 15초')
     # 2026-11-05 휴가 — 입사일 기준 연차 자동 발생(입사 한 달마다·기념일). 휴가 봇이 있을 때만,
     #   실제로 넣는 건 LEAVE_ENABLED 뒤(run_accrual) — 플렉스를 쓰는 동안 장부·DM 이 따로 놀지 않게
     if os.getenv('SLACK_LEAVE_BOT_TOKEN', '').strip():
@@ -1232,6 +1237,15 @@ def _safe_eap_recover():
         recover_jobs()
     except Exception as exc:
         logger.error(f'[SCHED] 전자결재 제출 복구 실패: {exc}', exc_info=True)
+
+
+def _safe_standby_replay():
+    """재시작 중 대기 수신기가 받아 둔 슬랙 버튼 누름 — 전자결재 승인은 이어서 처리, 나머지는 '다시 눌러 주세요'(11-30)."""
+    try:
+        from dashboard.services.slack_standby_replay import replay_inbox
+        replay_inbox()
+    except Exception as exc:
+        logger.error(f'[SCHED] 재시작 중 누른 버튼 이어서 처리 실패: {exc}', exc_info=True)
 
 
 def _eap_test_mode_weekday_alert(today=None) -> bool:

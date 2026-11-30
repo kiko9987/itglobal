@@ -2462,3 +2462,71 @@ def test_final_turn_dm_points_to_card_link():
     from dashboard.blueprints import slack_eapproval as se_mod
     src = inspect.getsource(se_mod.apply_action)
     assert '위 메시지에서 [최종 승인]' not in src and '[👉 결재 카드 열기]에서 [최종 승인]' in src
+
+
+def _standby_rec(action_id, value, uid, path='/slack/eapproval-events', age=30, url='https://hooks.slack/x'):
+    from urllib.parse import urlencode
+    p = {'type': 'block_actions', 'user': {'id': uid}, 'response_url': url, 'container': {'type': 'message'},
+         'actions': [{'action_id': action_id, 'value': value}]}
+    return {'path': path, 'received_at': 1000.0 - age, 'body': urlencode({'payload': json.dumps(p)})}
+
+
+def test_standby_replay_approve_after_restart(se, monkeypatch, tmp_path):
+    """11-30 부장님 — 재시작 중 누른 [승인]은 서버가 켜지면 이어서 처리, 누른 사람에게만 알림."""
+    from dashboard.services import slack_standby_replay as rp
+    sent = []
+    monkeypatch.setattr(rp, '_respond', lambda url, text: sent.append((url, text)) or True)
+    row = se.process_new_submit(MGR, dict(FIELDS))
+    rv = f"{row['id']}:{ea.revision(row['id'])}"
+    inbox = tmp_path / 'inbox'
+    inbox.mkdir()
+    (inbox / '1-a.json').write_text(json.dumps(_standby_rec(ea.A_APPROVE, rv, KIKO)), encoding='utf-8')
+    (inbox / '2-b.json').write_text(json.dumps(_standby_rec(ea.A_APPROVE, rv, KIKO)), encoding='utf-8')   # 두 번 누름
+    assert rp.replay_inbox(tmp_path, now=1000.0) == 2
+    assert ea.get(row['id'])['status'] == ea.APPROVED
+    assert sent[0][1] == f"✅ 서버가 다시 켜지는 동안 누르신 #{row['id']} 승인을 이어서 처리했어요."
+    assert sent[1][1].startswith(f"🔒 서버가 다시 켜지는 동안 누르신 #{row['id']} 승인은 처리하지 못했어요 — 이미 처리된 결재")
+    assert not list(inbox.glob('*.json')) and len(list((tmp_path / 'done').glob('*.json'))) == 2
+
+
+def test_standby_replay_limits(se, monkeypatch):
+    from dashboard.services import slack_standby_replay as rp
+    sent = []
+    monkeypatch.setattr(rp, '_respond', lambda url, text: sent.append(text) or True)
+    row = se.process_new_submit(MGR, dict(FIELDS))
+    rv = f"{row['id']}:{ea.revision(row['id'])}"
+    assert rp.handle_record(_standby_rec(ea.A_APPROVE, rv, KIKO, age=11 * 60), now=1000.0).startswith('notice')
+    assert ea.get(row['id'])['status'] == ea.PENDING and sent[-1] == rp.MSG_RETRY   # 10분 넘으면 다시 누르게
+    assert rp.handle_record(_standby_rec(ea.A_REJECT, str(row['id']), KIKO), now=1000.0).startswith('notice')
+    assert rp.handle_record(_standby_rec('lead_done', '1', KIKO, path='/slack/events'), now=1000.0).startswith('notice')
+    assert ea.get(row['id'])['status'] == ea.PENDING                                  # 창 여는 버튼·다른 봇은 처리 안 함
+    assert rp.handle_record(_standby_rec(ea.A_APPROVE, rv, KIKO, age=40 * 60), now=1000.0).startswith('too old')
+    old_rv = f"{row['id']}:{ea.revision(row['id']) + 1}"                              # 그 사이 고친 결재
+    rp.handle_record(_standby_rec(ea.A_APPROVE, old_rv, KIKO), now=1000.0)
+    assert ea.get(row['id'])['status'] == ea.PENDING and '처리하지 못했어요' in sent[-1]
+
+
+def test_standby_receiver_signature_and_filter(tmp_path):
+    import hashlib
+    import hmac
+    import importlib.util
+    import os as _os
+    from urllib.parse import urlencode
+    spec = importlib.util.spec_from_file_location(
+        'slack_standby', _os.path.join(_os.path.dirname(__file__), '..', '..', 'tools', 'slack_standby.py'))
+    sb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sb)
+    body = urlencode({'payload': json.dumps({'type': 'block_actions', 'container': {'type': 'message'},
+                                             'response_url': 'https://h', 'actions': []})}).encode()
+    ts = '1000'
+    sig = 'v0=' + hmac.new(b'sec', b'v0:1000:' + body, hashlib.sha256).hexdigest()
+    assert sb.signature_ok(['x', 'sec'], body, ts, sig, now=1100)
+    assert not sb.signature_ok(['sec'], body, ts, sig, now=1400)          # 5분 지남
+    assert not sb.signature_ok(['sec'], body + b'x', ts, sig, now=1100)
+    assert sb.block_actions_payload(body)
+    modal = urlencode({'payload': json.dumps({'type': 'block_actions', 'container': {'type': 'view'}})}).encode()
+    sub = urlencode({'payload': json.dumps({'type': 'view_submission'})}).encode()
+    assert sb.block_actions_payload(modal) is None and sb.block_actions_payload(sub) is None
+    assert sb.block_actions_payload(b'{"type":"event_callback"}') is None
+    f = sb.save('/slack/eapproval-events', body, inbox=tmp_path)
+    assert json.loads(f.read_text(encoding='utf-8'))['path'] == '/slack/eapproval-events'
