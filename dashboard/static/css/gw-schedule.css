@@ -607,6 +607,25 @@
 .gw-sc-picked-main b { font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .gw-sc-picked-sub { font-size: 0.8125rem; color: var(--sc-ink-2); overflow-wrap: anywhere; }
 .gw-sc-picked .btn { flex: none; min-height: 32px; }
+/* 공정 버튼(11-30) — 하나만, 다시 누르면 풂 */
+.gw-sc-stage { display: flex; flex-wrap: wrap; gap: 6px; }
+.gw-sc-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 999px; background: #ffffff; font-size: 0.8125rem; color: var(--sc-ink); }
+.gw-sc-chip:hover { background: var(--sc-hover, #f1f5f9); }
+.gw-sc-chip[aria-pressed="true"] { background: var(--sc-accent-soft, #fff1e6); border-color: var(--sc-accent, #c2410c); color: #7c2d12; font-weight: 700; }
+/* 공사 기간 밖 알림 */
+.gw-sc-span-warn { margin: -6px 0 12px; padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #7c2d12; font-size: 0.8125rem; }
+/* 이 공사 일정 이력(일정 창 아래) */
+.gw-sc-hist { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--sc-line); }
+.gw-sc-hist-h { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 700; color: var(--sc-ink); }
+.gw-sc-hist-h span { margin-left: 4px; font-size: 0.8125rem; font-weight: 400; color: var(--sc-ink-2); }
+.gw-sc-hist-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.gw-sc-hist-i > button, .gw-sc-hist-i > div { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--sc-line); border-radius: 8px; background: #ffffff; text-align: left; font-size: 0.8125rem; color: var(--sc-ink); }
+.gw-sc-hist-i > button:hover { background: var(--sc-hover, #f1f5f9); }
+.gw-sc-hist-i.cur > div { border-color: var(--sc-accent, #c2410c); background: #fffaf5; }
+.gw-sc-hist-i.past > button { color: var(--sc-ink-2); }
+.gw-sc-hist-d { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gw-sc-hist-s { flex: none; padding: 0 6px; border-radius: 999px; background: #eef2f7; font-size: 0.75rem; color: var(--sc-ink-2); }
+.gw-sc-hist-t { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
 /* 고른 공사에 이미 있는 일정(메인) 알림 */
 .gw-sc-has { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; font-size: 0.8125rem; }
 .gw-sc-has-h { margin: 0 0 6px; font-weight: 700; }
