@@ -263,12 +263,29 @@
     return '';
   }
 
+  // 기간 글자 — 하루면 날짜 하나만('11/1~11/1' → '11/1')
+  function oneDay(label) {
+    var p = String(label || '').split('~');
+    return p.length === 2 && p[0] === p[1] ? p[0] : String(label || '');
+  }
+  function mdNoDay(iso) { var p = String(iso || '').split('-'); return Number(p[1]) + '/' + Number(p[2]); }
+  // 이번 달 기간을 제목 옆에(12-01 부장님 — 지난달 비교 기간만 보여서 카드가 11월 숫자로 읽혔음).
+  // 템플릿은 그대로 두고 여기서 붙임(재시작 없이 반영)
+  function renderSalesPeriod() {
+    var h = el('homeSalesTitle'), S = salesData;
+    if (!h || !S || !S.today || !S.month) return;
+    var span = h.querySelector('.gw-panel-sub');
+    if (!span) { span = document.createElement('span'); span.className = 'gw-panel-sub'; h.appendChild(span); }
+    span.textContent = oneDay(mdNoDay(S.month + '-01') + '~' + mdNoDay(S.today));
+  }
+
   function renderSalesTiles() {
     var S = salesData, box = el('homeSalesTiles');
+    renderSalesPeriod();
     box.innerHTML = METRICS.map(function (m) {
       var v = S.this[m.key], p = S.prev[m.key];
       var rate = rateText(m.key, S.this);
-      var sub = '지난달 같은 기간(' + esc(S.prev_label) + ') ' + p.toLocaleString('ko-KR') + '건 ' + diff(v, p);
+      var sub = '지난달 같은 기간(' + esc(oneDay(S.prev_label)) + ') ' + p.toLocaleString('ko-KR') + '건 ' + diff(v, p);
       var extra = m.goal
         ? '평일 하루 ' + (S.workday_avg[m.key] == null ? '-' : S.workday_avg[m.key]) + '건 · 목표 ' + S.goals[m.key] + (m.key === 'inquiry' ? '~25건' : '건 이상')
         : '계약 금액 ' + won(S.this.amount);
