@@ -70,10 +70,7 @@ export default class ProjectSchedule {
         <div class="ps-head">
           <span class="legacy-card-label"><i class="fas fa-calendar-days me-2" style="color:#1c7ed6;" aria-hidden="true"></i>공사 일정</span>
           <span class="ps-sum" data-ps-sum="${esc(code)}">${esc(v.sum)}</span>
-          <span class="ps-acts">
-            <a class="btn btn-sm btn-outline-secondary" href="/schedule?new=${encodeURIComponent(code)}" data-ps-new="${esc(code)}">
-              <i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</a>
-          </span>
+          <span class="ps-acts" data-ps-acts="${esc(code)}">${v.acts}</span>
         </div>
         <div class="ps-body" data-ps-body="${esc(code)}" aria-live="polite">${v.html}</div>
       </div>`;
@@ -103,19 +100,27 @@ export default class ProjectSchedule {
   /** 지금 화면에 있는 이 공사 칸 모두에(받는 사이 다시 그려졌어도) */
   paint(code) {
     const v = this.view(code);
+    document.querySelectorAll(`[data-ps-acts="${CSS.escape(code)}"]`).forEach((a) => { a.innerHTML = v.acts; });
     document.querySelectorAll(`[data-ps-body="${CSS.escape(code)}"]`).forEach((b) => { b.innerHTML = v.html; });
     document.querySelectorAll(`[data-ps-sum="${CSS.escape(code)}"]`).forEach((s) => { s.textContent = v.sum; });
   }
 
+  /** 버튼 — 일정이 없으면 [일정 만들기], 있으면 메인 일정은 공사 등록 때 이미 있으니 [서브 일정 추가](11-30 부장님).
+   *  못 읽었을 때도 [일정 만들기]를 두되 만들기 창이 '이미 이어진 일정'을 다시 확인해 알려 줌 */
+  acts(code, has) {
+    return `<a class="btn btn-sm btn-outline-secondary" href="/schedule?new=${encodeURIComponent(code)}" data-ps-new="${esc(code)}">
+      <i class="fas fa-plus me-1" aria-hidden="true"></i>${has ? '서브 일정 추가' : '일정 만들기'}</a>`;
+  }
+
   view(code) {
     const c = this.cache[code];
-    if (!c || (!c.list && !c.error)) return { sum: '', html: '<span class="ps-muted">확인 중…</span>' };
+    if (!c || (!c.list && !c.error)) return { sum: '', acts: this.acts(code, false), html: '<span class="ps-muted">확인 중…</span>' };
     if (c.error) {
-      return { sum: '', html: `<span class="ps-err" role="alert">일정을 불러오지 못했어요.</span>
+      return { sum: '', acts: this.acts(code, false), html: `<span class="ps-err" role="alert">일정을 불러오지 못했어요.</span>
         <button type="button" class="btn btn-link btn-sm p-0 ms-1" data-ps-retry="${esc(code)}">다시 불러오기</button>` };
     }
     const list = c.list.slice().sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-    if (!list.length) return { sum: '', html: '<span class="ps-muted">이어진 일정이 없어요. [일정 만들기]로 이 공사 일정을 만들 수 있어요.</span>' };
+    if (!list.length) return { sum: '', acts: this.acts(code, false), html: '<span class="ps-muted">이어진 일정이 없어요. [일정 만들기]로 이 공사 일정을 만들 수 있어요.</span>' };
     const today = todayIso();
     let sum = 0, noWl = 0;
     list.forEach((x) => { const d = wlDays(x.title); if (d) sum += d; else noWl++; });
@@ -124,13 +129,15 @@ export default class ProjectSchedule {
       const span = md(x.start) + (end && end !== x.start ? ' ~ ' + md(end) : '');
       const st = stageOf(x.title);
       const past = end < today;
+      const day = String(x.start).slice(0, 10);
       return `<li class="${past ? 'past' : ''}">
-        <a href="${esc(schedUrl(String(x.start).slice(0, 10), x.id))}" title="달력에서 이 일정 열기">
+        <a class="ps-go" href="${esc(schedUrl(day, x.id))}" title="달력에서 이 일정 열기">
           <span class="ps-d">${esc(span)}</span>${st ? `<span class="ps-s">${esc(st)}</span>` : ''}
           <span class="ps-t">${esc(x.title)}</span>${x.origin === 'auto' ? '<span class="ps-main">메인</span>' : ''}${x.origin === 'checked' ? '<span class="ps-chk" title="확인할 공사 밤 점검이 이 공사 일정으로 이었어요">점검으로 이음</span>' : ''}
-        </a></li>`;
+        </a><a class="ps-edit" href="${esc(schedUrl(day, x.id) + '&edit=1')}" aria-label="${esc(md(x.start) + ' 일정 고치기')}">고치기</a></li>`;
     }).join('');
     return {
+      acts: this.acts(code, true),
       sum: `${list.length}개` + (sum ? ` · 작업량 합계 ${Math.round(sum * 10) / 10}일` : ''),
       html: `<ol class="ps-list">${items}</ol>` +
         (noWl && sum ? `<p class="ps-muted mb-0">작업량이 안 적힌 일정 ${noWl}개는 합계에서 빠졌어요.</p>` : ''),

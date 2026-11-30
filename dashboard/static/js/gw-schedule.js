@@ -51,7 +51,8 @@
   var seq = 0;
   var mini = null;        // 작은 달력이 보여 주는 달(첫날)
   var pendingEv = url.searchParams.get('ev') || '';
-  var pendingNew = url.searchParams.get('new') || '';     // 프로젝트 화면 '공사 일정' 칸의 [일정 만들기](11-30) — 그 공사를 고른 만들기 창
+  var pendingNew = url.searchParams.get('new') || '';
+  var pendingEdit = !!pendingEv && url.searchParams.get('edit') === '1';   // 프로젝트 공사 일정 칸 [고치기](11-30) — 일정을 열고 고치기 창까지     // 프로젝트 화면 '공사 일정' 칸의 [일정 만들기](11-30) — 그 공사를 고른 만들기 창
 
   function loadPref() {
     try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -170,6 +171,11 @@
     if (!ev) return;
     pendingEv = '';
     openEvent(ev, null, !findItem('e:' + id));
+    if (pendingEdit) {
+      pendingEdit = false;
+      if (data && !data.off && ev.can_edit && !ev.recurring) openForm('edit', ev, null, null);
+      else flash(ev.recurring ? '반복 일정은 구글 캘린더에서 고쳐요.' : '내가 만들었거나 맡은 일정만 고칠 수 있어요. 일정 내용은 열어 두었어요.', true);
+    }
   }
 
   var loadingTimer = 0, pendingNormal = 0;
@@ -280,6 +286,7 @@
     u.searchParams.set('date', iso(state.cur));
     u.searchParams.delete('ev');
     u.searchParams.delete('new');
+    u.searchParams.delete('edit');
     history.replaceState({}, '', u);
   }
 

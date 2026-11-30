@@ -2129,3 +2129,7 @@ tr.accordion-row:hover .row-details,
 .project-schedule-card .ps-muted { font-size: 0.8125rem; color: #8b95a1; }
 .project-schedule-card .ps-err { font-size: 0.8125rem; color: #b42318; }
 .project-schedule-card .ps-chk { flex: none; padding: 0 7px; border-radius: 999px; background: #e7f5ff; color: #1864ab; font-size: 0.6875rem; font-weight: 600; }
+.project-schedule-card .ps-list li { display: flex; align-items: center; gap: 4px; }
+.project-schedule-card .ps-list .ps-go { flex: 1; min-width: 0; }
+.project-schedule-card .ps-list .ps-edit { flex: none; padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; color: #4e5968; text-decoration: none; }
+.project-schedule-card .ps-list .ps-edit:hover, .project-schedule-card .ps-list .ps-edit:focus-visible { background: #f2f4f6; color: #191f28; }
