@@ -1426,15 +1426,23 @@ def update_project(project_code):
                                              removed_leads(_lead_old.get('old_value'), _lead_old.get('new_value')))
             except Exception as _rl:
                 logger.warning(f"[PUT] 빠진 리드 상태 되돌리기 실패 ({final_project_code}): {_rl}")
+        _cal_rekey_failed = False
         if code_change:
             # 코드가 바뀌면 계산서 스레드·입금 카드·등록증 상태 등 Redis 연결도 새 코드로 (2026-10-28 4차)
             try:
                 from ..services.project_rekey import rekey_project_redis
                 rekey_project_redis(project_code, final_project_code)
-                from ..services import auto_calendar
-                auto_calendar.rekey(project_code, final_project_code)    # 공사 ↔ 캘린더 일정 연결도 새 코드로
             except Exception as _rk_exc:
                 logger.warning(f"[PUT] 코드 변경 Redis 연결 옮기기 실패 ({project_code}→{final_project_code}): {_rk_exc}")
+            # 공사 ↔ 캘린더 일정 연결도 새 코드로 — Redis 와 따로(예전엔 Redis 실패면 건너뛰어 새 코드에 연결이 없다고 보고
+            #   자동 일정을 하나 더 만들었음). 실패하면 이번 저장의 캘린더 처리는 하지 않는다(11-30 점검)
+            try:
+                from ..services import auto_calendar
+                auto_calendar.rekey(project_code, final_project_code)
+            except Exception as _rk_exc:
+                _cal_rekey_failed = True
+                logger.error(f"[자동 일정] 코드 변경 연결 옮기기 실패 ({project_code}→{final_project_code}) — "
+                             f"캘린더 처리 건너뜀: {type(_rk_exc).__name__}: {_rk_exc}", extra={'force_alert': True})
         logger.info(
             f"[PUT] 시트 write 큐 위임 완료: {final_project_code}, {len(field_changes)}개 필드"
         )
@@ -1466,6 +1474,20 @@ def update_project(project_code):
         # 공사 → 캘린더 확인 창 결과(PM 화면만 보냄) — 체크한 일정만 옮기거나 지운다. 없으면(다른 화면) 옮기지 않음
         _cal_decision = _calendar_decision(data)
         _editor_name = _editor_email.split('@')[0] if '@' in _editor_email else _editor_email
+        # 공사 → 캘린더 자동 일정 — 저장 전 모습(바뀐 날짜·특이사항만 옛 값으로). 뒤 스레드는 서버 재시작으로 끊길 수 있어
+        #   할 일이 있으면 응답 전에 '처리 중'을 적어 둔다 → 끊기면 '확인할 공사'가 묻는다(11-30 점검)
+        _cal_before = None
+        try:
+            from ..services import auto_calendar
+            if auto_calendar.enabled() and updated_project and not _cal_rekey_failed:
+                _cal_before = dict(updated_project)
+                for _ch in field_changes or []:
+                    if _ch.get('field_name') in ('공사 시작', '공사 종료', '수금 관련 특이사항'):
+                        _cal_before[_ch['field_name']] = _ch.get('old_value', '')
+                auto_calendar.mark_pending(_cal_before, updated_project, _cal_decision)
+        except Exception as exc:
+            logger.error(f"[자동 일정] {final_project_code} 저장 뒤 처리 준비 실패: {type(exc).__name__}: {exc}",
+                         extra={'force_alert': True})
 
         def _bg_notifications():
             logger.info(f"[BG/START] {final_project_code} 알림 백그라운드 시작")
@@ -1517,13 +1539,9 @@ def update_project(project_code):
             except Exception as exc:
                 logger.warning(f"[BG/INFO-DM] {final_project_code} 경영지원 알림 오류: {exc}")
             try:
-                from ..services import auto_calendar
-                if auto_calendar.enabled() and updated_project:
-                    _before = dict(updated_project)
-                    for _ch in field_changes or []:
-                        if _ch.get('field_name') in ('공사 시작', '공사 종료', '수금 관련 특이사항'):
-                            _before[_ch['field_name']] = _ch.get('old_value', '')
-                    auto_calendar.after_save(_before, updated_project, _editor_email, _cal_decision)
+                if _cal_before is not None:
+                    from ..services import auto_calendar
+                    auto_calendar.after_save(_cal_before, updated_project, _editor_email, _cal_decision)
             except Exception as exc:
                 logger.error(f"[자동 일정] {final_project_code} 저장 뒤 처리 오류: {exc}", extra={'force_alert': True})
             logger.info(f"[BG/DONE] {final_project_code} 알림 처리 완료")
@@ -3234,6 +3252,12 @@ def _finalize_project_creation_bg(code, data, project_data, user_email='unknown'
             auto_calendar.ensure(_rec, user_email, str((data or {}).get('_calendar_workload') or ''))
     except Exception as exc:
         logger.error(f"[자동 일정] 등록 뒤 처리 실패 ({code}): {type(exc).__name__}: {exc}", extra={'force_alert': True})
+        # '확인할 공사'에 [다시 넣기]가 나오게 실패로 남긴다(11-30 점검 — 알림만 가고 아무 데도 안 남았음)
+        try:
+            from ..services import auto_calendar
+            auto_calendar._fail(code, 'create', f'{type(exc).__name__}: {exc}')
+        except Exception as _fe:
+            logger.error(f"[자동 일정] 등록 뒤 실패 기록도 못 함 ({code}): {_fe}", extra={'force_alert': True})
 
     # 4. 리드 연동
     lead_no = data.get('Lead No') or data.get('lead_no')

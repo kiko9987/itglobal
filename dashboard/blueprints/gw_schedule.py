@@ -309,6 +309,7 @@ def api_links():
     if not ac.enabled():
         return jsonify({'success': True, 'enabled': False, 'links': [], 'deleted': []})
     try:
+        # 구글 일시 실패면 view_links 가 올린다(지워짐으로 바꾸지 않음) → 502 로 확인 창에 '불러오지 못했어요'(11-30 점검)
         return jsonify({'success': True, 'enabled': True, 'links': ac.view_links(code), 'deleted': ac.deleted_on_cancel(code)})
     except Exception as e:
         logger.error(f'[자동 일정] 연결 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
@@ -430,11 +431,20 @@ def api_link_act():
         if what == 'remove':
             return jsonify({'success': True, 'done': ac.remove(code, ids, _me(), reason='공사 취소' if '취소' in str(rec.get('수금 관련 특이사항') or '') else '날짜 지움')})
         if what == 'ensure':
-            ac._clear_fail(code)
+            # 실패 기록은 잘 됐을 때만 지운다 — 먼저 지우면 이번에도 실패할 때 '확인할 공사' 줄이 아주 사라졌음(11-30 점검).
+            #   만듦·이음은 ensure 가 지우고, 애매함은 ensure 가 'ambiguous' 로 바꿔 적는다
             r = ac.ensure(rec, _me(), force=bool(b.get('force')))
-            if r.get('did') == 'failed':
+            did = r.get('did')
+            if did == 'failed':
                 return jsonify({'success': False, 'message': '이번에도 넣지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
-            return jsonify({'success': True, **r})
+            if did in ('exists', 'skip'):
+                ac._clear_fail(code)
+            msg = {'created': '캘린더에 일정을 넣었어요',
+                   'linked': '캘린더에 있던 일정을 이 공사와 이었어요',
+                   'exists': '캘린더에 이미 이 공사 일정이 있어요. 달력에서 날짜를 확인해 주세요',
+                   'ambiguous': '이 공사로 보이는 일정이 있어 새로 넣지 않았어요. 목록에서 맞는 일정을 골라 주세요',
+                   'skip': f"캘린더에 넣지 않는 공사예요({r.get('why', '')})"}.get(did, '')
+            return jsonify({'success': True, **r, **({'message': msg} if msg else {})})
         if what == 'link':
             ac.link_manual(code, str(b.get('event_id') or ''), _me())
             return jsonify({'success': True})

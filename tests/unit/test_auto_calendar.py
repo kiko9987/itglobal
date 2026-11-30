@@ -35,7 +35,14 @@ class FakeGoogle:
     def insert(self, calendarId, body, sendUpdates):
         assert sendUpdates == 'none'
         self.calls.append(('insert', body['summary']))
-        self._pending = lambda: self._ev(body)
+
+        def go():
+            if body.get('id') in self.store:                     # 구글 — 같은 id 는 409
+                err = RuntimeError('409 duplicate')
+                err.resp = type('R', (), {'status': 409})()
+                raise err
+            return self._ev(body, body.get('id'))
+        self._pending = go
         return self
 
     def get(self, calendarId, eventId):
@@ -375,3 +382,179 @@ def test_human_link_from_checks_is_sure(g, monkeypatch):
     monkeypatch.setattr(ac, '_get', lambda eid, factory=None: far if eid == 'evfar0001' else None)
     sure, maybe = ac.find_manual(r, events=[near], records=[r], with_maybe=True)
     assert {e['id'] for e in sure} == {'evnear001', 'evfar0001'} and not maybe
+
+
+# ── 조용한 실패 점검(11-30) ──
+def _http(status):
+    err = RuntimeError(f'{status}')
+    err.resp = type('R', (), {'status': status})()
+    return err
+
+
+def _raise(e):
+    raise e
+
+
+def test_view_links_transient_error_keeps_link(g, monkeypatch):
+    """B1 — 502·403 은 '지워짐'으로 바꾸지 않고 올린다(다음 저장에 일정이 하나 더 생기던 것)."""
+    ac.ensure(rec(), 'x')
+    monkeypatch.setattr(ac, '_get', lambda eid, factory=None: _raise(_http(502)))
+    with pytest.raises(RuntimeError):
+        ac.view_links('G4178-MW')
+    assert len(ac.links('G4178-MW')) == 1 and not ac.links('G4178-MW', states=('gone',))
+
+
+def test_after_save_skips_finished_project_on_unrelated_save(g, monkeypatch):
+    """B2 — 끝난 공사의 다른 칸 저장은 만들지 않음. 날짜를 바꾸거나 처음 넣으면 만듦. 앞으로 할 공사는 만듦."""
+    monkeypatch.setattr(ac, '_today', lambda: '2026-11-30')
+    old = rec(code='R4225-MW', start='2026-10-10')
+    assert ac.after_save(old, dict(old), 'x', None) == {}
+    assert not [c for c in g.calls if c[0] == 'insert']
+    assert ac.after_save(old, rec(code='R4225-MW', start='2026-10-11'), 'x', None)['ensure']['did'] == 'created'
+    soon = rec(code='G4400-MW', start='2026-12-05')
+    assert ac.after_save(soon, dict(soon), 'x', None)['ensure']['did'] == 'created'
+    assert ac.after_save(None, rec(code='G4401-MW', start='2026-10-01'), 'x', None)['ensure']['did'] == 'created'   # 등록
+
+
+def test_after_save_does_not_recreate_deleted_unless_date_changes(g, monkeypatch):
+    """B3 — 사람이 지운 자동 일정은 다른 칸 저장으로 다시 만들지 않고, 날짜를 바꾸면 다시 만든다."""
+    monkeypatch.setattr(ac, '_today', lambda: '2026-11-30')
+    eid = ac.ensure(rec(), 'x')['event']
+    g.store.pop(eid)
+    ac.view_links('G4178-MW')                                                   # 지워짐으로
+    assert ac.after_save(rec(), rec(), 'x', None) == {}
+    assert ac.after_save(rec(), rec(start='2026-12-04'), 'x', None)['ensure']['did'] == 'created'
+
+
+def test_find_manual_refuses_short_sheet(g, monkeypatch):
+    """B4 — 시트를 못 읽어 몇 줄만 오면 짝짓기를 미루고, ensure 는 실패로 남긴다."""
+    monkeypatch.setattr(ac, 'find_manual', _REAL_FIND)
+    from dashboard.services import project_service
+    monkeypatch.setattr(project_service, 'get_project_records', lambda *a, **k: [rec(), rec(code='X1-MW')])
+    with pytest.raises(RuntimeError, match='공사 목록을 읽지 못해'):
+        ac.find_manual(rec())
+    with pytest.raises(RuntimeError):
+        ac.ensure(rec(), 'x')
+    assert ac.failures()[0]['what'] == 'create' and not [c for c in g.calls if c[0] == 'insert']
+
+
+def test_find_manual_raises_when_staff_linked_event_unreadable(g, monkeypatch):
+    """B4 — 직원이 이은 일정을 못 읽으면(404 말고) 올린다. 404 면 건너뜀."""
+    monkeypatch.setattr(ac, 'find_manual', _REAL_FIND)
+    r = rec(code='G4300-MW', start='2026-12-10')
+    monkeypatch.setattr(ac, 'human_links', lambda: {'evfar0001': 'G4300-MW'})
+    monkeypatch.setattr(ac, '_get', lambda eid, factory=None: _raise(_http(503)))
+    with pytest.raises(RuntimeError):
+        ac.find_manual(r, events=[], records=[r], with_maybe=True)
+    monkeypatch.setattr(ac, '_get', lambda eid, factory=None: None)
+    assert ac.find_manual(r, events=[], records=[r], with_maybe=True) == ([], [])
+
+
+def test_insert_retry_after_lost_response_makes_one_event(g, monkeypatch):
+    """B5 — 첫 만들기는 들어갔는데 답을 못 받음 → 다시 보내면 409 → 그 일정을 씀(두 개 안 생김)."""
+    monkeypatch.setattr(ac, 'RETRIES', (0,))
+    real_insert = g.insert
+    state = {'lost': False}
+
+    def flaky(calendarId, body, sendUpdates):
+        real_insert(calendarId, body, sendUpdates)
+        inner = g._pending
+        if not state['lost']:
+            def lost():
+                inner()
+                state['lost'] = True
+                raise _http(503)
+            g._pending = lost
+        return g
+    monkeypatch.setattr(g, 'insert', flaky)
+    r = ac.ensure(rec(), 'x')
+    assert r['did'] == 'created' and len(g.store) == 1 and r['event'] in g.store
+    assert len(r['event']) == 26 and all(ch in '0123456789abcdefghijklmnopqrstuv' for ch in r['event'])
+
+
+def test_rekey_moves_failures_and_pending(g):
+    """B6 — 코드가 바뀌면 실패 기록·처리 중 표시도 새 코드로."""
+    ac._fail('G4178-MW', 'create', 'x')
+    ac._set_pending('G4178-MW')
+    ac.rekey('G4178-MW', 'G4178-YG')
+    assert [f['code'] for f in ac.failures()] == ['G4178-YG']
+    with ac._conn() as conn:
+        assert [r[0] for r in conn.execute('SELECT code FROM schedule_link_pending')] == ['G4178-YG']
+
+
+def test_check_items_save_failure_is_not_reinsert(g):
+    """B8 — 옮기기 실패는 '못 넣었어요 [다시 넣기]'가 아니라 달력에서 날짜를 보라고."""
+    ac.ensure(rec(), 'x')
+    ac._fail('G4178-MW', 'save', 'HttpError 500')
+    items, _ = ac.check_items([rec()])
+    it = [i for i in items if i['key'].endswith('calsave')][0]
+    assert it['q'] == '캘린더 일정을 옮기지 못했어요' and it['action'] == {'type': 'schedule', 'date': '2026-12-03'}
+    assert it['keep'] == '확인했어요' and not [i for i in items if i['key'].endswith('calfail')]
+
+
+def test_after_save_failure_kinds(g, monkeypatch):
+    """B8 — 만들기 단계 실패는 'create'(다시 넣기), 옮기기 실패는 'save'."""
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: _raise(RuntimeError('시트')))
+    ac.after_save(rec(start=''), rec(), 'x', None)
+    assert ac.failures()[0]['what'] == 'create'
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([], []))
+    eid = ac.ensure(rec(), 'x')['event']
+    monkeypatch.setattr(ac, '_patch', lambda *a, **k: _raise(_http(500)))
+    out = ac.after_save(rec(), rec(start='2026-12-10'), 'x', {'move': [eid], 'delete': [], 'workload': None})
+    assert out['error'] and ac.failures()[0]['what'] == 'save'
+
+
+def test_remove_continues_and_restore_records_failure(g, monkeypatch):
+    """B10 — 하나가 실패해도 나머지는 지우고/되살리고, 못 한 것은 올린다. 되살리기 실패는 '확인할 공사'에 남김."""
+    a = ac.ensure(rec(), 'x')['event']
+    g.subject = 'mw@itg-aircon.com'
+    hand = g._ev({'summary': 'MW 용인 마무리', 'start': {'date': '2026-12-04'}, 'end': {'date': '2026-12-05'}})
+    ac._save_link('G4178-MW', {'id': hand['id'], 'start': '2026-12-04', 'end': '2026-12-04', 'updated': ''}, 'manual', '', '')
+    real_delete = ac._delete
+    monkeypatch.setattr(ac, '_delete', lambda ev, factory=None: _raise(PermissionError('밖 계정'))
+                        if ev['id'] == a else real_delete(ev, factory))
+    with pytest.raises(ac.PartialFailure) as e:
+        ac.remove('G4178-MW', [a, hand['id']], 'x', reason='공사 취소')
+    assert e.value.done == [hand['id']] and hand['id'] not in g.store and a in g.store
+    monkeypatch.setattr(ac, '_insert', lambda *a_, **k: _raise(_http(500)))
+    with pytest.raises(ac.PartialFailure):
+        ac.restore('G4178-MW', [hand['id']], 'x')
+    assert ac.failures()[0]['what'] == 'restore'
+    items, _ = ac.check_items([rec()])
+    assert any(i['q'] == '지웠던 캘린더 일정을 되살리지 못했어요' and i['action'] == {'type': 'calensure'} for i in items)
+
+
+def test_pending_marker_shows_when_cut(g, monkeypatch):
+    """B12 — 저장 뒤 처리가 끊기면(처리 중 표시가 10분 넘게 남음) '확인할 공사'가 묻고, 끝나면 지운다."""
+    monkeypatch.setattr(ac, '_today', lambda: '2026-11-30')
+    assert ac.mark_pending(rec(), rec(), None) is True                     # 앞으로 할 공사·일정 없음 → 만들 일 있음
+    assert ac.check_items([rec()])[0] == []                                 # 방금 적은 것은 아직 안 물음
+    with ac._conn() as conn:
+        conn.execute("UPDATE schedule_link_pending SET at='2026-01-01 00:00:00'")
+    items, _ = ac.check_items([rec()])
+    assert items[0]['q'] == '저장 뒤 캘린더 처리가 끊겼어요' and items[0]['action'] == {'type': 'calensure'}
+    ac.after_save(rec(), rec(), 'x', None)
+    assert ac.check_items([rec()])[0] == []
+    old = rec(code='R4225-MW', start='2026-10-10')
+    assert ac.mark_pending(old, dict(old), None) is False                   # 할 일 없으면 적지 않음
+
+
+def test_sweep_gone_alerts_when_all_fail(monkeypatch, caplog):
+    """B11 — 거의 다 못 읽으면(권한 등) 한 번 묶어 ERROR."""
+    import logging
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.execute("CREATE TABLE schedule_links (event_id TEXT, code TEXT, state TEXT)")
+    db.executemany("INSERT INTO schedule_links VALUES (?,?,?)", [(f'e{i}', 'G1-TH', 'live') for i in range(8)])
+
+    class C:
+        def __enter__(self): return db
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(ac, '_conn', lambda: C())
+    calls = []
+    monkeypatch.setattr(ac, '_get', lambda eid, f=None: calls.append(eid) or _raise(_http(403)))
+    with caplog.at_level(logging.WARNING):
+        assert ac.sweep_gone() == 0
+    assert len(calls) == 5                                                  # 처음부터 다 실패면 다섯 번에서 멈춤
+    errs = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert errs and getattr(errs[0], 'force_alert', False)
