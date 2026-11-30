@@ -31,6 +31,8 @@ logger = get_logger(__name__)
 WINDOW_BACK = 75          # 공사 시작이 오늘부터 75일 전 ~ 60일 뒤인 공사
 WINDOW_AHEAD = 60
 EVENT_PAD = 14            # 캘린더는 그 앞뒤 14일 더
+MATCH_BACK_EXTRA = 60     # 점검으로 이을 때 후보 공사는 60일 더 앞까지 — 9/1 시작 공사의 9/19 마무리처럼 기간 앞에서 시작한 공사의
+                          #   뒷일정이 '짝 없음'·엉뚱한 공사로 가던 것(11-30 실측: 짝 277→333, 한국가구·토리기조쿠 바로잡힘)
 MAX_XLSX = 8              # 공사 하나에 읽는 엑셀 수
 NO_CAL_AFTER_DAYS = 3     # 공사 시작 뒤 사흘이 지나도 일정이 없으면 묻는다
 MIN_SHEET_ROWS = 1000     # 공사 현황 행 수 하한 — 시트를 못 읽으면 2줄짜리 대체 엑셀이 와서 '모두 맞아요'로 보였음(11-29)
@@ -318,9 +320,10 @@ def _code_num(code: str) -> int:
     return int(m.group(1)) if m else 0
 
 
-def window_projects(records: List[dict], today: date) -> List[dict]:
-    """맞춰 볼 공사 — 공사 시작이 창 안인 공사 + 그 무렵 등록됐는데 날짜가 빈 공사. 취소는 뺀다."""
-    a = (today - timedelta(days=WINDOW_BACK)).isoformat()
+def window_projects(records: List[dict], today: date, back: Optional[int] = None) -> List[dict]:
+    """맞춰 볼 공사 — 공사 시작이 창 안인 공사 + 그 무렵 등록됐는데 날짜가 빈 공사. 취소는 뺀다.
+    back = 창 앞쪽 날 수(기본 WINDOW_BACK, 점검으로 이을 때는 더 넓게)."""
+    a = (today - timedelta(days=WINDOW_BACK if back is None else back)).isoformat()
     b = (today + timedelta(days=WINDOW_AHEAD)).isoformat()
     dated, nodate = [], []
     for r in records:
@@ -1125,6 +1128,16 @@ def save_matches(rows: List[dict], a: str, b: str) -> int:
     return len(rows)
 
 
+def wide_matches(records: List[dict], events: List[dict], est: Dict[str, dict], today: date,
+                 links: Dict[str, str]) -> List[dict]:
+    """점검으로 이을 짝 — 후보 공사를 MATCH_BACK_EXTRA 만큼 더 앞까지(견적 파일 이름도 장소 낱말로)."""
+    projects = window_projects(records, today, back=WINDOW_BACK + MATCH_BACK_EXTRA)
+    for p in projects:
+        p['est_file'] = (est.get(p['code']) or {}).get('file', '')
+    by_code, _ = match_events(projects, events, links)
+    return match_rows(by_code)
+
+
 def refresh_matches(today: Optional[date] = None) -> int:
     """짝만 다시 맞춰 저장 — 처음 채우기용(견적 폴더는 안 보고, 확인할 공사 결과는 건드리지 않음). 밤 점검과 겹치면 -1."""
     if not _run_lock.acquire(blocking=False):
@@ -1133,7 +1146,8 @@ def refresh_matches(today: Optional[date] = None) -> int:
         today = today or date.today()
         from dashboard.services.project_service import get_project_records
         from dashboard.services import gw_schedule, auto_calendar
-        projects = window_projects(_records_ok(get_project_records()), today)
+        records = _records_ok(get_project_records())
+        projects = window_projects(records, today)
         if not projects:
             raise ChecksUnavailable('확인할 기간 안 공사가 0건이에요(시트 칸 이상).')
         a = today - timedelta(days=WINDOW_BACK + EVENT_PAD)
@@ -1143,8 +1157,7 @@ def refresh_matches(today: Optional[date] = None) -> int:
             raise RuntimeError(f"캘린더를 읽지 못함: {g.get('error') or '꺼짐'}")
         links = dict(auto_calendar.live_link_map())
         links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
-        by_code, _ = match_events(projects, g['events'], links)
-        return save_matches(match_rows(by_code), a.isoformat(), b.isoformat())
+        return save_matches(wide_matches(records, g['events'], _prev_estimates(), today, links), a.isoformat(), b.isoformat())
     finally:
         _run_lock.release()
 
@@ -1239,9 +1252,15 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
             raise ChecksUnavailable(f'일정 연결 표를 읽지 못했어요: {type(e).__name__}') from e
         links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
         out = build(projects, g['events'], est, today, links)
-        matches = out.pop('matches', [])
+        out.pop('matches', None)
+        try:      # 점검으로 이을 짝은 후보 공사를 더 넓게(MATCH_BACK_EXTRA) — 묻는 항목은 그대로
+            matches = wide_matches(records, g['events'], est, today, links)
+        except Exception as e:
+            logger.error(f'[확인할 공사] 점검으로 이을 짝 맞추기 실패: {type(e).__name__}: {e}', exc_info=True)
+            matches = None
         try:
-            save_matches(matches, a.isoformat(), b.isoformat())
+            if matches is not None:
+                save_matches(matches, a.isoformat(), b.isoformat())
         except Exception as e:      # 짝 저장만 실패 — 확인할 공사 결과는 저장(어제 짝은 그대로 남음)
             logger.error(f'[확인할 공사] 점검으로 이은 일정 저장 실패: {type(e).__name__}: {e}', exc_info=True)
         out['at'] = _now()
