@@ -177,12 +177,79 @@ def test_estimate_diff_suggests_quote_title():
     assert it['action'] == {'type': 'edit', 'field': '공사 내용', 'value': 'LG 천장형 컨버터블 냉난방기 설치 공사 (23평형 1대)'}
 
 
-def test_pick_quote_amount_then_final_file():
+def test_pick_quote_final_file_then_amount():
+    """12-01 — '공사확정·최종' 견적이 먼저, 없을 때만 합계가 총액과 같은 견적."""
     a = ({'name': '견적 1차.xlsx'}, {'total': 5_000_000})
     b = ({'name': '견적 최종.xlsx'}, {'total': 4_800_000})
-    assert pc.pick_quote([a, b], 5_000_500) == (a, 'amount')
-    assert pc.pick_quote([a, b], 4_000_000) == (b, 'flag')
+    head = ({'name': '견적 최종.xlsx'}, {'title': '종류', 'total': None})
+    assert pc.pick_quote([a, b], 5_000_500) == (b, 'flag')                # 총액이 1차와 같아도 최종이 먼저
+    assert pc.pick_quote([a, head, b], 4_000_000) == (b, 'flag')          # 합계 없는 머리 줄은 건너뜀
+    assert pc.pick_quote([a], 5_000_500) == (a, 'amount')
     assert pc.pick_quote([a], 4_000_000) == (None, '')
+
+
+def test_pick_quote_final_file_with_many_quotes_is_loose():
+    """12-01 G4319·G4303 — '최종' 파일에 견적이 여러 장·빈 양식이 섞임. 어느 것인지 모르면 금액을 묻지 않는다."""
+    tpl = ({'name': '최종.xlsx'}, {'title': 'LG 000 냉난방기 설치 공사 건 (00평형 0대)', 'total': 2_781_000})
+    q4 = ({'name': '최종.xlsx'}, {'title': 'LG 멀티-V 시스템 천장형 냉난방기 설치 공사 건 (4대)', 'total': 16_503_000})
+    q9 = ({'name': '최종.xlsx'}, {'title': 'LG 멀티-V 시스템 천장형 냉난방기 설치 공사 건 (9대)', 'total': 43_839_000})
+    other = ({'name': '1차.xlsx'}, {'title': 'LG 설치 공사 건', 'total': 17_000_000})
+    assert pc.pick_quote([tpl, q4, q9], 17_000_000) == (tpl, 'flag_loose')
+    assert pc.pick_quote([tpl, q4, q9, other], 17_000_000) == (other, 'amount')     # 확정이 애매하면 총액이 맞는 것
+    assert pc.pick_quote([tpl, q4], 17_000_000) == (q4, 'flag')                     # 빈 양식은 빼고 한 장
+    p = pc.window_projects([_rec('G4319-YG', '2026-11-24', '2026-11-24', 'lg 10마력 2대 + 실내기 4대', amount=17_000_000)], TODAY)[0]
+    assert not pc.est_items(p, {'status': 'ok', 'how': 'flag_loose', 'total': 2_781_000, 'title': tpl[1]['title'],
+                                'qf': {'brand': ['LG'], 'py': [], 'units': None}})
+
+
+def test_flag_on_pdf_marks_same_name_xlsx():
+    """12-01 G4083-YG — '공사확정'을 PDF 에만 붙인 폴더. 같은 이름의 엑셀을 확정 견적으로 본다."""
+    xs = [{'id': 'x1', 'name': 'YG 부천 903호 (삼성 4대) 26.07.31.xlsx'}, {'id': 'x2', 'name': 'YG 부천 903호 (lg 4대) 26.08.07.xlsx'}]
+    pc.mark_flagged(xs, [{'id': 'p1', 'name': 'YG 부천 903호 (삼성 4대) 26.07.31 (공사확정).pdf'}])
+    assert [x['flag'] for x in xs] == [True, False]
+    a = ({'name': xs[0]['name'], 'flag': True}, {'title': '삼성 주거용 천장형 냉방기 설치 공사 건 (4대)', 'total': 5_500_000})
+    b = ({'name': xs[1]['name'], 'flag': False}, {'title': 'LG 주거용 천장형 냉방기 설치 공사 건 (4대)', 'total': 5_900_000})
+    assert pc.pick_quote([b, a], 5_900_000) == (a, 'flag')
+
+
+def test_flag_quote_amount_differs_asks_amount_not_content():
+    """확정 견적 합계가 시트 총액과 다르면 '공사 내용을 고칠까요?' 대신 금액 확인(바로 고치는 버튼 없음)."""
+    p = pc.window_projects([_rec('G4083-YG', '2026-10-13', '2026-11-02', '삼성 주거용 단배관 5마력 실외기 + 실내기 4대 설치 공사',
+                                 amount=5_900_000, folder='a' * 25)], TODAY)[0]
+    est = {'status': 'ok', 'how': 'flag', 'file': 'x (공사확정).xlsx', 'title': '삼성 주거용 천장형 냉방기 설치 공사 건 (4대)',
+           'total': 5_500_000, 'qf': {'brand': ['삼성'], 'py': [], 'units': 4}}
+    it = pc.est_items(p, est)[0]
+    assert it['q'] == '확정 견적은 5,500,000원이에요' and it['qs'] == '시트 총액 5,900,000원'
+    assert it['action'] == {'type': 'project'} and it['keep'] == '시트 총액이 맞아요'
+    assert not pc.est_items(p, dict(est, total=5_900_000))                # 금액·내용 같으면 묻지 않음
+    assert not pc.est_items(p, dict(est, how='amount', total=5_500_000))  # 총액으로 고른 견적은 금액을 묻지 않음
+
+
+def test_check_estimate_reads_flag_pdf_and_skips_outside_search(db, monkeypatch):
+    """폴더 목록에서 '공사확정' PDF 를 모으고, 확정 견적이 있으면 폴더 밖 주소 찾기는 하지 않는다."""
+    X = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+    class Files:
+        def list(self, **k):
+            return type('R', (), {'execute': lambda self, num_retries=0: {'files': [
+                {'id': 'x1', 'name': '부천 903호 (삼성 4대) 26.07.31.xlsx', 'mimeType': X, 'modifiedTime': 't1'},
+                {'id': 'x2', 'name': '부천 903호 (lg 4대) 26.08.07.xlsx', 'mimeType': X, 'modifiedTime': 't2'},
+                {'id': 'p1', 'name': '부천 903호 (삼성 4대) 26.07.31 (공사확정).pdf', 'mimeType': 'application/pdf', 'modifiedTime': 't3'}]}})()
+
+        def get_media(self, fileId, **k):
+            return type('R', (), {'execute': lambda self, num_retries=0: fileId.encode()})()
+    svc = type('S', (), {'files': lambda self: Files()})()
+    Q = {'x1': [{'title': '삼성 주거용 천장형 냉방기 설치 공사 건 (4대)', 'total': 5_500_000}],
+         'x2': [{'title': 'LG 주거용 천장형 냉방기 설치 공사 건 (4대)', 'total': 5_900_000}]}
+    import openpyxl
+    monkeypatch.setattr(openpyxl, 'load_workbook', lambda f, **k: f.getvalue().decode())
+    monkeypatch.setattr(pc, 'quotes_in', lambda wb: Q[wb])
+    searched = []
+    monkeypatch.setattr(pc, '_shared_drive', lambda svc, f: 'd')
+    monkeypatch.setattr(pc, '_search_xlsx', lambda *a, **k: searched.append(1) or [])
+    p = {'code': 'G4083-YG', 'folder': 'f1', 'amount': 5_900_000, 'addr': '부천 원미구 평천로 679'}
+    r = pc.check_estimate(p, svc)
+    assert r['status'] == 'ok' and r['how'] == 'flag' and r['total'] == 5_500_000 and '삼성' in r['file']
 
 
 def test_noamt_and_nofile_items():

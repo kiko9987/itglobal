@@ -392,7 +392,8 @@ _FLAG_FILE = re.compile(r'공사확정|최종')
 _PHOTO_DIR = re.compile(r'사진|photo|현장|완료|before|after', re.I)
 
 
-def _list_xlsx(svc, fid: str) -> List[dict]:
+def _list_xlsx(svc, fid: str, flags: Optional[List[dict]] = None) -> List[dict]:
+    """폴더(한 단계 아래까지)의 엑셀. flags 를 주면 '공사확정·최종'이 붙은 다른 파일(PDF 등)도 거기에 모은다(12-01)."""
     out = []
 
     def walk(f, depth):
@@ -407,11 +408,31 @@ def _list_xlsx(svc, fid: str) -> List[dict]:
                         walk(x['id'], depth + 1)
                 elif x['name'].lower().endswith(('.xlsx', '.xlsm')) and not x['name'].startswith('~$'):
                     out.append(x)
+                elif flags is not None and _FLAG_FILE.search(x['name']):
+                    flags.append(x)
             page = r.get('nextPageToken')
             if not page:
                 break
     walk(fid, 0)
     return out
+
+
+_FLAG_STRIP = re.compile(r'[\s_\-]*[\(\[]?\s*(?:공사\s*확정|최종본?)\s*[\)\]]?')
+
+
+def flag_base(name: str) -> str:
+    """'… 26.07.31 (공사확정).pdf' → '… 26.07.31' — 확정 표시를 PDF 에만 붙인 경우 같은 이름의 엑셀을 찾으려고(12-01 G4083-YG)."""
+    n = re.sub(r'\.[A-Za-z0-9]{2,5}$', '', name or '')
+    n = _FLAG_STRIP.sub('', n)
+    return re.sub(r'\s+', ' ', n).strip().lower()
+
+
+def mark_flagged(xs: List[dict], flags: List[dict]) -> None:
+    """엑셀마다 x['flag'] — 이름에 '공사확정·최종'이 있거나, 그 표시가 붙은 다른 파일(PDF)과 이름이 같으면 확정 견적."""
+    bases = {flag_base(f['name']) for f in flags} | {flag_base(x['name']) for x in xs if _FLAG_FILE.search(x['name'])}
+    bases.discard('')
+    for x in xs:
+        x['flag'] = bool(_FLAG_FILE.search(x['name']) or flag_base(x['name']) in bases)
 
 
 COST_MIN_COL = 44          # AS — 견적 표 오른쪽(원가 칸은 비고 칸 뒤에 있다)
@@ -561,14 +582,34 @@ def compare_est(pf: dict, qf: dict) -> List[str]:
 
 
 def pick_quote(cands: List[Tuple[dict, dict]], amount: Optional[int]) -> Tuple[Optional[Tuple[dict, dict]], str]:
-    """확정 견적 고르기 — 합계가 총액과 같은 것(±1,000원), 없으면 이름에 '최종'·'공사확정' 붙은 파일."""
-    exact = [c for c in cands if amount and c[1].get('total') and abs(c[1]['total'] - amount) <= 1000]
+    """확정 견적 고르기 — ① '공사확정·최종'이 붙은 견적(PDF 에만 붙었으면 같은 이름의 엑셀) ② 없으면 합계가 총액과 같은 것(±1,000원).
+    12-01 G4083-YG: 확정은 삼성 견적인데 시트 총액이 LG 견적 합계와 같아 LG 견적으로 '공사 내용을 고칠까요?'를 물었음."""
+    def same(c):
+        return bool(amount and c[1].get('total') and abs(c[1]['total'] - amount) <= 1000)
+    flagged = [c for c in cands if c[0].get('flag') or _FLAG_FILE.search(c[0].get('name') or '')]
+    if flagged:
+        hit = [c for c in flagged if same(c)]
+        if hit:
+            return hit[0], 'flag'
+        real = [c for c in flagged if _real_quote(c[1])]
+        if len(real) == 1:                       # 확정 파일에 실제 견적이 한 장뿐 — 그 견적
+            return real[0], 'flag'
+    exact = [c for c in cands if same(c)]
     if exact:
         return exact[0], 'amount'
-    flagged = [c for c in cands if _FLAG_FILE.search(c[0].get('name') or '')]
     if flagged:
-        return flagged[0], 'flag'
+        # 확정 파일에 견적이 여러 장(층별·안별)이거나 빈 양식뿐 — 어느 것인지 몰라 금액은 묻지 않음(예전 동작)
+        return flagged[0], 'flag_loose'
     return None, ''
+
+
+_TEMPLATE_TITLE = re.compile(r'0{3}|0{2}\s*평형|\b0\s*대')
+
+
+def _real_quote(q: dict) -> bool:
+    """실제 견적 한 장 — 합계가 있고(10만 원 이상), 제목이 빈 양식('000 냉난방기 … 00평형 0대')이 아님."""
+    t = q.get('total')
+    return bool(t and t >= 100_000 and not _TEMPLATE_TITLE.search(q.get('title') or ''))
 
 
 COMPANY_ADDR = re.compile(r'걸포로\s*134-84')     # 회사 주소로 등록한 공사 = 중고 판매(11-29 부장님) — 견적·설치 일정이 없다
@@ -629,7 +670,7 @@ def _quotes(svc, code: str, xs: List[dict]) -> Tuple[List[Tuple[dict, dict]], Li
             logger.warning(f"[확인할 공사] 견적 엑셀 읽기 실패 {code} {x['name']}: {type(e).__name__}: {str(e)[:120]}")
             continue
         for q in qs:
-            cands.append(({'id': x['id'], 'name': x['name']}, q))
+            cands.append(({'id': x['id'], 'name': x['name'], 'flag': bool(x.get('flag'))}, q))
     return cands, failed
 
 
@@ -641,14 +682,15 @@ def check_estimate(p: dict, svc) -> dict:
     파일 목록(id·수정 시각)이 그대로면 지난 결과를 쓴다. 읽기·찾기·내려받기에 실패하면 skip(지난 결과로 대신, 다음 밤 다시)."""
     if COMPANY_ADDR.search(p.get('addr') or ''):
         return {'status': 'skip', 'why': 'company'}
-    xs = []
+    xs, flags = [], []
     if p['folder']:
         try:
-            xs = _list_xlsx(svc, p['folder'])
+            xs = _list_xlsx(svc, p['folder'], flags)
         except Exception as e:      # 지난 결과로 대신(run) — 예전엔 INFO 로만 남고 견적 항목이 사라졌음(11-29)
             logger.warning(f"[확인할 공사] 폴더 읽기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
             return {'status': 'skip', 'why': 'list'}
-    xs = sorted(xs, key=lambda x: (1 if _FLAG_FILE.search(x['name']) else 0, x['modifiedTime']), reverse=True)[:MAX_XLSX]
+    mark_flagged(xs, flags)
+    xs = sorted(xs, key=lambda x: (1 if x['flag'] else 0, x['modifiedTime']), reverse=True)[:MAX_XLSX]
     key = addr_key(p.get('addr') or '')
     found = []
     if key:
@@ -658,7 +700,9 @@ def check_estimate(p: dict, svc) -> dict:
             logger.warning(f"[확인할 공사] 주소로 견적 찾기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
             return {'status': 'skip', 'why': 'search'}
     # 'cost1' — 견적 오른쪽 원가 칸을 읽게 된 판(11-30). 판이 바뀌면 지난 결과를 쓰지 않고 한 번 다시 읽는다
-    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], [(x['id'], x['modifiedTime']) for x in found], p['amount'], 'cost1')
+    #   'flag2' — 확정 견적을 먼저 보게 된 판(12-01), 확정 표시가 붙은 PDF 가 생기거나 바뀌어도 다시 읽음
+    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], [(x['id'], x['modifiedTime']) for x in found], p['amount'], 'cost1',
+             'flag2', sorted((f['id'], f.get('modifiedTime', '')) for f in flags))
     with _conn() as conn:
         row = conn.execute('SELECT fp, result FROM project_check_est WHERE code=?', (p['code'],)).fetchone()
     if row and row[0] == fp:
@@ -668,7 +712,7 @@ def check_estimate(p: dict, svc) -> dict:
             pass
     cands, failed = _quotes(svc, p['code'], xs)
     picked, how = pick_quote(cands, p['amount'])
-    if how != 'amount' and found:
+    if how not in ('amount', 'flag') and found:          # 폴더에 확정 견적이 있으면 밖에서 찾지 않음
         more, failed2 = _quotes(svc, p['code'], found)
         failed += failed2
         hit, how2 = pick_quote(more, p['amount'])
@@ -1110,6 +1154,9 @@ def cal_items(p: dict, evs: List[dict], today: date) -> List[dict]:
 def est_items(p: dict, est: dict) -> List[dict]:
     st = est.get('status')
     if st in (None, 'ok', 'skip'):
+        if st == 'ok' and est.get('how') == 'flag' and est.get('total') and p['amount'] \
+                and abs(est['total'] - p['amount']) > 1000:
+            return _flag_amount_item(p, est)
         if st == 'ok' and est.get('qf'):
             return _est_diff(p, est)
         return []
@@ -1131,6 +1178,18 @@ def est_items(p: dict, est: dict) -> List[dict]:
                       cmp=[['폴더', '엑셀 견적 없음', 1]],
                       action={'type': 'folder'}, pri='폴더 열기', keep='엑셀 견적 없이 진행했어요', done='')]
     return []
+
+
+def _flag_amount_item(p: dict, est: dict) -> List[dict]:
+    """확정 견적('공사확정·최종')의 합계가 시트 총액과 다름 — 금액은 바로 고치지 않고 확인만(금액은 요청 → 경영지원 반영)."""
+    qa, sa = f"{est['total']:,}원", f"{p['amount']:,}원"
+    title = est.get('title') or ''
+    return [_item(p, 'est', q=f'확정 견적은 {qa}이에요', qs=f'시트 총액 {sa}',
+                  ask='시트 총액이 맞는지 확인해 주세요',
+                  why='‘공사확정’·‘최종’이 붙은 견적의 합계가 시트 총액과 달라요. 추가 공사 등으로 바뀐 금액이면 그대로 두세요.',
+                  cmp=[['시트 총액', sa, 0], ['확정 견적', f'{title} · {qa}' if title else qa, 1]],
+                  action={'type': 'project'}, pri='프로젝트 화면에서 열기', keep='시트 총액이 맞아요', done='',
+                  file=est.get('file') or '')]
 
 
 def _est_diff(p: dict, est: dict) -> List[dict]:
@@ -1158,7 +1217,7 @@ def _est_diff(p: dict, est: dict) -> List[dict]:
                   ask='공사 내용을 견적대로 고칠까요?',
                   why={'amount': '합계가 시트 총액과 같은 견적의 내용이 달라요.',
                        'search': '공사 폴더 밖에서 같은 주소·같은 합계로 찾은 견적의 내용이 달라요.'}.get(
-                      est.get('how'), '이름에 ‘최종’이 붙은 견적의 내용이 달라요.'),
+                      est.get('how'), '‘공사확정’·‘최종’이 붙은 견적의 내용이 달라요.'),
                   cmp=[['시트', p['what'] or '비어 있음', 0], ['견적', f'{title}{total}', 1]],
                   action={'type': 'edit', 'field': '공사 내용', 'value': suggestion or p['what']},
                   pri='이렇게 고치기', keep='시트가 맞아요', done='공사 내용을 고쳤어요', file=est.get('file') or '')]
