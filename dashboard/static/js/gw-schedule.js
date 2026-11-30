@@ -1011,6 +1011,13 @@
   drawer.addEventListener('click', function (e) {
     var mob = e.target.closest('[data-memo-open]');
     if (mob) { var mbx = $('scfDescBox'); if (mbx) mbx.hidden = false; mob.hidden = true; if ($('scfDesc')) $('scfDesc').focus(); return; }
+    var mcb = e.target.closest('[data-memo-close]');
+    if (mcb) {                                  // 접어도 적은 내용은 그대로 저장됨 — 버튼에 남아 있다고 표시
+      var mbx2 = $('scfDescBox'), mo = drawer.querySelector('[data-memo-open]'), has = $('scfDesc') && $('scfDesc').value.trim();
+      if (mbx2) mbx2.hidden = true;
+      if (mo) { mo.hidden = false; mo.innerHTML = '<i class="fas fa-' + (has ? 'note-sticky' : 'plus') + ' me-1" aria-hidden="true"></i>' + (has ? '메모 보기 (적은 내용 있음)' : '메모 추가'); mo.focus(); }
+      return;
+    }
     var pmb = e.target.closest('[data-pmode]');
     if (pmb && form) {
       form.pmode = pmb.getAttribute('data-pmode');
@@ -1718,7 +1725,9 @@
         var memo = ev ? stripMemo(ev.desc) : '';
         return '<button type="button" class="btn btn-link btn-sm gw-sc-memo-add" data-memo-open aria-controls="scfDescBox"' + (memo ? ' hidden' : '') + '>' +
             '<i class="fas fa-plus me-1" aria-hidden="true"></i>메모 추가</button>' +
-          '<div class="gw-sc-f" id="scfDescBox"' + (memo ? '' : ' hidden') + '><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
+          '<div class="gw-sc-f" id="scfDescBox"' + (memo ? '' : ' hidden') + '><div class="gw-sc-memo-h"><label class="form-label" for="scfDesc">메모 ' +
+            '<span class="gw-sc-opt">특이사항·참고사항이 있을 때만 적어 주세요</span></label>' +
+            '<button type="button" class="btn btn-link btn-sm gw-sc-memo-add" data-memo-close aria-controls="scfDescBox">접기</button></div>' +
           '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(memo) + '</textarea></div>';
       })() +
       '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
