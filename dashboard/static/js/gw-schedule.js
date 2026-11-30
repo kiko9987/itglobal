@@ -1012,7 +1012,7 @@
     var smb = e.target.closest('[data-smode]');
     if (smb && form) { form.smode = smb.getAttribute('data-smode'); syncStageMode(); syncPreview(); return; }
     var umb = e.target.closest('[data-umode]');
-    if (umb && form) { form.umode = umb.getAttribute('data-umode'); form.udone = {}; syncStageMode(); syncPreview(); return; }
+    if (umb && form) { form.umode = umb.getAttribute('data-umode'); syncStageMode(); syncPreview(); return; }   // 만든 기록(udone)은 그대로 — 다시 눌러도 겹쳐 만들지 않게
     var usb = e.target.closest('[data-ustage]');
     if (usb && form) {
       var uk = usb.getAttribute('data-ustage'), uv = usb.getAttribute('data-v');
