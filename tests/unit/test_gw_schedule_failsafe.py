@@ -18,7 +18,8 @@ CAL = 'yg@itg-aircon.com'
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     sc.clear_cache()
-    sc._cache.clear()                # clear_cache 는 이제 '새로 받아야 함' 표시만 함(11-30) — 시험마다 빈 캐시로
+    sc._cache.clear()    # clear_cache 는 이제 '새로 받아야 함' 표시만 함(11-30) — 시험마다 빈 캐시로
+    monkeypatch.setattr(sc, '_refresh_async', lambda cal, months: None)   # 시험이 뒤에서 진짜 구글을 읽지 않게(11-30 점검)
     monkeypatch.setenv('GW_SHARED_CALENDAR_ID', CAL)
     monkeypatch.setenv('GW_SCHEDULE_GUESTS', 'office@itg-aircon.com')
     monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))
@@ -92,6 +93,14 @@ def test_read_overlapping_a_write_is_not_cached_but_still_shown():
     r = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=svc, now=1000.0)
     assert '2026-11' not in sc._cache                                # 옛 모습이 새 캐시를 덮지 않음
     assert [e['id'] for e in r['events']] == ['old'] and not r['error'] and r['missing'] == []
+
+
+def test_fresh_read_wins_over_dirty_old_month():
+    # 11-30 점검 — 저장 뒤 '새로 받아야 함' 표시만 남은 옛 달이 방금 받은 달을 가리던 것
+    sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=ListSvc([gev(eid='old')]), now=1000.0)
+    svc = ListSvc([gev(eid='new')], on_execute=sc.clear_cache)        # 읽는 도중 누가 저장함
+    r = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=svc, now=1000.0 + 86400 * 2)
+    assert [e['id'] for e in r['events']] == ['new'] and not r['error']
 
 
 def test_clear_cache_does_not_wait_for_google_read():

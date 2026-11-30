@@ -1023,7 +1023,15 @@ def cached_records(refresh: bool = False) -> List[dict]:
         if not refresh and _rec_cache['v'] is not None and time.monotonic() - _rec_cache['at'] < _REC_TTL:
             return _rec_cache['v']
         from dashboard.services.project_service import get_project_records
-        v = get_project_records(stale_ok=True) or []
+        try:
+            v = _records_ok(get_project_records(stale_ok=True))
+        except Exception as e:
+            # 시트를 못 읽으면 빈 목록·대체 엑셀이 와서 '공사를 찾지 못했어요'·옛 고객 정보로 보이던 것 — 지난 목록 유지(11-30 점검)
+            if _rec_cache['v'] is not None:
+                logger.warning(f'[일정] 공사 목록 새로 읽기 이상 — 지난 목록 유지: {type(e).__name__}: {e}')
+                return _rec_cache['v']
+            logger.error(f'[일정] 공사 목록을 읽지 못했어요: {type(e).__name__}: {e}')
+            raise ChecksUnavailable('공사 목록을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.') from e
         _rec_cache.update(at=time.monotonic(), v=v)
         return v
 
@@ -1141,12 +1149,15 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
         # 이어 둔 일정(자동 일정·이어받은 일정·일정 화면에서 공사를 고른 서브 일정)은 그 공사 일정으로 바로 셈(11-30 점검 B),
         #   '확인할 공사'에서 직원이 이은 것이 그 위에. 지워진 일정 연결은 먼저 정리
         links = {}
+        from dashboard.services import auto_calendar
         try:
-            from dashboard.services import auto_calendar
             auto_calendar.sweep_gone()
+        except Exception as e:      # 정리만 못 함 — 짝짓기는 계속(지워진 일정 연결은 다음 밤에)
+            logger.error(f'[확인할 공사] 지워진 일정 연결 정리 실패: {type(e).__name__}: {e}', exc_info=True)
+        try:
             links.update(auto_calendar.live_link_map())
-        except Exception as e:
-            logger.warning(f'[확인할 공사] 일정 연결 읽기 실패 — 제목으로만 짝짓기: {type(e).__name__}: {e}')
+        except Exception as e:      # 제목 짐작만으로 저장하면 이은 서브 일정이 '짝 없음'으로 하루 보임 — 지난 결과를 둠(11-30 점검)
+            raise ChecksUnavailable(f'일정 연결 표를 읽지 못했어요: {type(e).__name__}') from e
         links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
         out = build(projects, g['events'], est, today, links)
         out['at'] = _now()

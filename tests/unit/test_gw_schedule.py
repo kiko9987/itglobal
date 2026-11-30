@@ -88,7 +88,8 @@ class FakeSvc:
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     sc.clear_cache()
-    sc._cache.clear()                # clear_cache 는 이제 표시만 함(11-30) — 시험마다 빈 캐시로
+    sc._cache.clear()    # clear_cache 는 이제 표시만 함(11-30) — 시험마다 빈 캐시로
+    monkeypatch.setattr(sc, '_refresh_async', lambda cal, months: None)   # 시험이 뒤에서 진짜 구글을 읽지 않게(11-30 점검)
     monkeypatch.setattr(sc, '_last_write', 0.0)                 # 시험 준비의 clear_cache 는 '저장'이 아님(11-30)
     monkeypatch.setattr(sc, '_failed', {})
     monkeypatch.setattr(sc, '_fail_streak', 0)

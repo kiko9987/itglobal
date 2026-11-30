@@ -102,7 +102,12 @@ def _write(action: str, event_id: str = ''):
     proj = None
     if action in ('create', 'edit') and 'project' in body:
         proj = str(body.get('project') or '').strip()[:20]
-        if proj and not _project_rec(proj):
+        try:
+            rec_ok = not proj or _project_rec(proj)
+        except Exception as e:      # 공사 목록 자체를 못 읽음 — '공사를 찾지 못했어요'로 보이지 않게(11-30 점검)
+            logger.error(f'[일정] 공사 확인 실패 {proj}: {type(e).__name__}: {e}')
+            return jsonify({'success': False, 'message': '공사 목록을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.'}), 503
+        if not rec_ok:
             return jsonify({'success': False, 'message': f'{proj} 공사를 찾지 못했어요. 공사를 다시 골라 주세요.'}), 400
     # 공사 정보 네 줄은 메모 칸이 아니라 저장할 때 구글 설명에만 붙인다(11-30 부장님 — 만들기 창이 어수선).
     #   화면 메모 칸엔 직원 메모만 오므로, 이어진 공사가 있으면 그 네 줄을 다시 붙이고 공사를 뺐으면 뗀다
@@ -212,10 +217,13 @@ def api_schedule_projects():
     from dashboard.services import project_checks as pc
     from dashboard.services import auto_calendar as ac
     hits = []
-    for refresh in (False, True):            # 받아 둔 목록에 없으면(방금 등록) 한 번 새로 읽기
-        hits = find_projects(pc.cached_records(refresh=refresh) or [], q)
-        if hits:
-            break
+    try:
+        for refresh in (False, True):            # 받아 둔 목록에 없으면(방금 등록) 한 번 새로 읽기
+            hits = find_projects(pc.cached_records(refresh=refresh) or [], q)
+            if hits:
+                break
+    except pc.ChecksUnavailable as e:            # 목록을 못 읽음 — '찾은 공사 없음'으로 보이지 않게(11-30 점검)
+        return jsonify({'success': False, 'message': str(e)}), 503
     out = []
     for r in hits[:8]:
         g = lambda k: '' if str(r.get(k) or '').strip() in ('', '-') else str(r.get(k)).strip()

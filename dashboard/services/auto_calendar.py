@@ -954,11 +954,11 @@ def sweep_gone(factory=None) -> int:
     n, ok, bad, first = 0, 0, 0, ''
     with _conn() as conn:
         ids = [r[0] for r in conn.execute("SELECT event_id FROM schedule_links WHERE state='live'").fetchall()]
+    gone = []
     for eid in ids:
         try:
             if _get(eid, factory) is None:
-                _update_link(eid, state='gone', reason='구글에서 지워짐')
-                n += 1
+                gone.append(eid)
             ok += 1
         except Exception as e:
             bad += 1
@@ -966,6 +966,17 @@ def sweep_gone(factory=None) -> int:
             logger.warning(f'[자동 일정] 지워진 일정 확인 실패 {eid}: {type(e).__name__}: {e}')
             if bad >= 5 and not ok:
                 break                                # 처음부터 다 실패 — 권한·인증 문제, 나머지도 같으니 그만 봄
+    # 한꺼번에 많이 '없음'이면 일정이 아니라 캘린더 접근이 문제(캘린더 단위 404 도 '없음'으로 읽힘) — 반영하지 않고 알림(11-30 점검)
+    if len(gone) > max(5, len(ids) * 0.3):
+        logger.error(f'[자동 일정] 밤 점검 — 연결 {len(ids)}개 중 {len(gone)}개가 구글에 없다고 나와 반영하지 않았어요'
+                     '(캘린더 접근·위임 확인 필요)', extra={'force_alert': True})
+        gone = []
+    for eid in gone:
+        try:
+            _update_link(eid, state='gone', reason='구글에서 지워짐')
+            n += 1
+        except Exception as e:
+            logger.error(f'[자동 일정] 지워짐 표시 실패 {eid}: {type(e).__name__}: {e}')
     # 거의 다 실패하면(권한·인증 등) 줄마다 WARNING 만으로는 안 보임 — 한 번 묶어 알림(11-30 점검)
     if bad and bad * 2 > bad + ok:
         logger.error(f'[자동 일정] 밤 점검 — 일정 {bad + ok}개 중 {bad}개를 구글에서 읽지 못했어요(첫 오류 {first})',

@@ -510,7 +510,8 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
     behind = None        # 뒤에서 새로 받기에 실패한 채 보여 주는 달 중 가장 오래 받은 시각
     a, b = start.isoformat(), end.isoformat()
     for m in months:
-        c = _cache.get(m) or got.get(m) or snap.get(m)
+        c = got.get(m) or _cache.get(m) or snap.get(m)      # 이번에 받은 것 먼저 — 저장 뒤 '새로 받아야 함' 표시만 남은 옛 달이
+        #   방금 구글에서 받은 달을 가리던 것(11-30 점검: 자동 일정 이어받기가 옛 목록으로 짝짓기·하루 묵으면 '받지 못함')
         if not c or now - c['at'] > STALE_KEEP_SEC:      # 받아 둔 것이 없거나 하루 넘게 묵음 → 그 달은 비움
             missing.append(m)                            # '받아 둔 일정'으로 보이지 않게 따로 알림(11-29 점검)
             continue
@@ -539,6 +540,18 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
     fetched = datetime.fromtimestamp(oldest).strftime('%Y-%m-%d %H:%M') if oldest else None
     return {'events': events, 'fetched_at': fetched, 'stale': bool(error) and oldest is not None, 'error': error,
             'off': False, 'missing': missing if error else []}
+
+
+def _forget_gone(event_id: str) -> None:
+    """구글에 이미 없는 일정 — 받아 둔 달력에서 빼고 공사 연결도 '지워짐'으로(안 하면 이력에 남고 자동 일정이 다시 안 생김)."""
+    clear_cache()
+    try:
+        from dashboard.services import auto_calendar as ac
+        ln = ac.link_by_event(event_id)
+        if ln and ln['state'] == 'live':
+            ac._update_link(event_id, state='gone', reason='지우려 했는데 이미 없음')
+    except Exception as e:
+        logger.error(f'[일정] 이미 없는 일정 연결 정리 실패 {event_id}: {type(e).__name__}: {e}', exc_info=True)
 
 
 def clear_cache() -> None:
@@ -1001,6 +1014,12 @@ def create_event(body: dict, actor: str, my_emails, me: str, admin: bool, ip: st
         made = svc.events().get(calendarId='primary', eventId=cid).execute(num_retries=2)
         if (made or {}).get('status') == 'cancelled':
             raise ScheduleError('이 창으로는 다시 만들 수 없어요. 창을 닫고 다시 열어 주세요.', 409)
+        _k = lambda x: str((x or {}).get('date') or (x or {}).get('dateTime') or '')[:16]     # 구글이 시간대 표기를 바꿔 돌려줘도 같게
+        if ((made or {}).get('summary') != ev_body.get('summary') or _k((made or {}).get('start')) != _k(ev_body.get('start'))
+                or _k((made or {}).get('end')) != _k(ev_body.get('end'))):
+            # 앞선 시도는 저장됐는데 직원이 내용을 바꿔 다시 누름 — 옛 내용을 '만들었어요'로 돌려주면 바꾼 내용이 사라짐(11-30 점검)
+            raise ScheduleError(f"앞서 누른 내용으로 이미 만들어졌어요(‘{(made or {}).get('summary', '')}’). "
+                                '바꿀 내용은 달력에서 그 일정을 열어 고쳐 주세요.', 409)
         logger.info(f'[일정] 만들기: 앞선 시도가 이미 저장됨(같은 id {cid}) — 그 일정으로')
         return made
     raw = _google(insert, '일정 만들기')
@@ -1018,6 +1037,8 @@ def update_event(event_id: str, body: dict, expect: str, actor: str, my_emails, 
     _need_on()
     factory = factory or _service
     names = owner_names()
+    if not names:      # 담당자 표를 못 읽음 — '담당자를 다시 골라 주세요'로 직원 탓처럼 보이던 것(11-30 점검)
+        raise ScheduleError('담당자 표를 읽지 못했어요. 잠시 뒤 다시 해 주세요.', 503)
     codes = set(names) | {'YG'}
     new = parse_body(body, codes)
     before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
@@ -1049,11 +1070,16 @@ def delete_event(event_id: str, expect: str, actor: str, my_emails, me: str, adm
     factory = factory or _service
     names = owner_names()
     codes = set(names) | {'YG'}
-    before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
-    _conflict(before, expect, expect_sig)
-    svc = factory(subject)
-    _google(lambda: svc.events().delete(calendarId=cal, eventId=event_id,
-                                        sendUpdates=SEND_UPDATES).execute(num_retries=2), '일정 지우기')
+    try:
+        before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
+        _conflict(before, expect, expect_sig)
+        svc = factory(subject)
+        _google(lambda: svc.events().delete(calendarId=cal, eventId=event_id,
+                                            sendUpdates=SEND_UPDATES).execute(num_retries=2), '일정 지우기')
+    except ScheduleError as e:
+        if e.status == 404:     # 이미 없음(다른 사람이 지움·재시도 중 지워짐) — 달력·연결에 남지 않게(11-30 점검)
+            _forget_gone(event_id)
+        raise
     clear_cache()
     _audit(actor, 'GW_SCHEDULE_DELETE', before, None, ip)
     logger.info(f"[일정] 지움 {actor}: {before.get('title', '')} {before.get('start', '')}")

@@ -138,6 +138,22 @@ def test_sweep_gone_marks_deleted_events(monkeypatch):
     assert ac.live_link_map() == {'a': 'G1-TH', 'b': 'G2-TH'}
 
 
+def test_sweep_gone_holds_when_too_many_vanish(monkeypatch):
+    # 11-30 점검 — 캘린더 접근 404 도 '없음'으로 읽혀 연결이 전부 '지워짐'이 될 수 있음 → 한꺼번에 많으면 반영 안 함
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.execute("CREATE TABLE schedule_links (event_id TEXT, code TEXT, state TEXT)")
+    db.executemany("INSERT INTO schedule_links VALUES (?,?,?)", [(f'e{i}', 'G1-TH', 'live') for i in range(10)])
+    class C:
+        def __enter__(self): return db
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(ac, '_conn', lambda: C())
+    monkeypatch.setattr(ac, '_get', lambda eid, f=None: None)
+    gone = []
+    monkeypatch.setattr(ac, '_update_link', lambda eid, **kw: gone.append(eid))
+    assert ac.sweep_gone() == 0 and gone == []
+
+
 def test_memo_block_goes_to_google_only():
     rec = {'프로젝트 코드': 'R1-TH', '공사 내용': '천장형', '발주처 담당자': '대표님', '발주처 연락처': '010-0000-0000'}
     d = ac.with_memo('주차는 지하 2층', rec)

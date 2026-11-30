@@ -171,12 +171,12 @@
     openEvent(ev, null, !findItem('e:' + id));
   }
 
-  var loadingTimer = 0;
+  var loadingTimer = 0, pendingNormal = 0;
   function load(force, quiet) {
     var r = range();
     var my = ++seq;
     var cal = $('scCal');
-    if (!quiet) held = null;
+    if (!quiet) { held = null; pendingNormal = my; }
     if (!quiet) {
       // 흐리게 하기는 0.25초 뒤에 — 받아 둔 달은 0.1초쯤이면 와서 깜빡이기만 했음(11-30 부장님 '날짜 이동할 때 로딩')
       clearTimeout(loadingTimer);
@@ -186,6 +186,7 @@
       syncUrl();
     }
     api('/api/schedule?start=' + iso(r.start) + '&end=' + iso(r.end) + (force ? '&force=1' : '')).then(function (j) {
+      if (pendingNormal === my) pendingNormal = 0;
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
       quietFails = 0;
       if (quiet && !refreshOk()) {     // 받는 사이 창을 열었으면 그리지 않고 들고 있다가 창을 닫을 때 그림(11-30 점검)
@@ -208,7 +209,9 @@
         pendingEv = '';          // 새 자료에도 없으면 더 기다리지 않음
       }
     }).catch(function (e) {
+      if (pendingNormal === my) pendingNormal = 0;
       if (my !== seq) return;
+      if (quiet && data && data.start !== iso(r.start)) quiet = false;   // 보이는 자료가 이 기간 것이 아니면 실패를 그대로 알림(11-30 점검)
       if (quiet) {                     // 저절로 새로 고침이 실패하면 보던 달력을 그대로 둔다(다음 차례에 다시)
         // 두 번 넘게 잇달아 실패하면 화면에 한 줄 — 띄워 두고 보는 화면이 옛 일정인 줄 모르지 않게(11-29 점검)
         if (++quietFails >= 2 && data) {
@@ -236,9 +239,12 @@
 
   var SNAP_KEY = 'gw.sc.snap', SNAP_MAX_MS = 30 * 60 * 1000;
   // 계정마다 따로(같은 탭에서 로그아웃 뒤 다른 사람이 들어오면 앞사람의 '내 일정'·고칠 수 있음이 그려지던 것, 11-30 점검)
-  var SNAP_USER = String(window.currentUserEmail || '').toLowerCase();
-  function snapKey(r) { return SNAP_USER + '|' + iso(r.start) + '|' + iso(r.end); }
+  // 메일은 쓸 때 읽음 — 이 파일은 defer 라 공용 화면이 메일을 정하기(DOMContentLoaded) 전에 돌아, 예전엔 늘 빈 값이라
+  //   남겨 두기가 한 번도 안 됐음(11-30 점검 — 부장님 '뒤로 갔다 앞으로 가니 로딩')
+  function snapUser() { return String(window.currentUserEmail || '').toLowerCase(); }
+  function snapKey(r) { return snapUser() + '|' + iso(r.start) + '|' + iso(r.end); }
   function saveSnap(r, j) {
+    var SNAP_USER = snapUser();
     if (!SNAP_USER) return;
     try {
       var all = JSON.parse(sessionStorage.getItem(SNAP_KEY) || '{}');
@@ -250,7 +256,7 @@
     } catch (e) { /* 저장소를 못 쓰면 늘 하던 대로 받아서 그림 */ }
   }
   function paintSnap() {
-    if (!SNAP_USER) return false;
+    if (!snapUser()) return false;
     try {
       var s = JSON.parse(sessionStorage.getItem(SNAP_KEY) || '{}')[snapKey(range())];
       if (!s || !s.j || Date.now() - s.at > SNAP_MAX_MS) return false;
@@ -994,6 +1000,7 @@
     if (iof) { var dd = drawer.getAttribute('data-day'); openOffForm(dd, [iof.getAttribute('data-idle-off')], dd); return; }
     var fk = e.target.closest('[data-form-kind]');
     if (fk && form && form.mode === 'create') {
+      if (busy) return;                      // 저장 중 — 창이 바뀌면 저장 뒤 닫히지 않았음(11-30 점검)
       var want = fk.getAttribute('data-form-kind'), cur = form.kind === 'off' ? 'off' : 'work';
       if (want !== cur) {
         var day0 = $('scfStart') ? $('scfStart').value : form.day, from0 = form.from;
@@ -1284,9 +1291,9 @@
   //   (2분이면 서버가 들고 있는 옛 사본이 더 오래 남아 만든 일정이 사라졌다 다시 나타났음, 11-30 점검)
   var SAVED_MS = 6 * 60 * 1000;
   var saved = {};
-  function keepSaved(ev, goneId) {
+  function keepSaved(ev, goneId, goneEv) {
     if (ev) saved[ev.id] = { ev: ev, at: Date.now() };
-    if (goneId) saved[goneId] = { gone: true, at: Date.now() };
+    if (goneId) saved[goneId] = { gone: true, at: Date.now(), s: goneEv && goneEv.start, e: goneEv && goneEv.end };
   }
   function applySaved() {
     if (!data || !data.events) return;
@@ -1295,7 +1302,12 @@
       if (Date.now() - s.at > SAVED_MS) { delete saved[id]; return; }
       var i = -1;
       data.events.forEach(function (x, k) { if (x.id === id) i = k; });
-      if (s.gone) { if (i >= 0) data.events.splice(i, 1); else delete saved[id]; return; }
+      if (s.gone) {
+        if (i >= 0) data.events.splice(i, 1);
+        // 다른 달을 받은 자료에 없다고 걷으면, 돌아왔을 때 서버의 옛 사본에 지운 일정이 다시 보였음(11-30 점검)
+        else if (!s.s || (s.s <= data.end && s.e >= data.start)) delete saved[id];
+        return;
+      }
       if (i < 0) { if (s.ev.start <= iso(range().end) && s.ev.end >= iso(range().start)) data.events.push(s.ev); }
       else if (contentSig(data.events[i]) !== contentSig(s.ev)) data.events[i] = s.ev;
       else delete saved[id];
@@ -1591,7 +1603,8 @@
   function syncOff() {
     if (!form || form.kind !== 'off') return;
     var t = offTitle(), p = $('scfPreview'), n = $('scfCrewNote');
-    if (p) p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' : '팀장님을 고르면 제목이 돼요.';
+    if (p) p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' +
+        (WORK_RE.test(t) ? ' 사유에 공사 낱말(설치·교체·세척 등)이 있으면 휴무가 아니라 현장 일정으로 보여요.' : '') : '팀장님을 고르면 제목이 돼요.';
     if (!n) return;
     var s = $('scfStart').value, en = $('scfEnd').value || s, msgs = [];
     if (s && data && data.events) {
@@ -2034,7 +2047,7 @@
     btn.textContent = '지우는 중…';
     post('/api/schedule/events/' + encodeURIComponent(ev.id) + '/delete', { expect: ev.updated || '', expect_sig: contentSig(ev) }).then(function () {
       if (busy === f0) busy = null;
-      keepSaved(null, ev.id);
+      keepSaved(null, ev.id, ev);
       var msg = '‘' + ev.title + '’ 일정을 지웠어요.';
       if (!formShown(f0)) { flash(msg); load(); return; }     // 창이 바뀌었으면 닫지 않고 알림만(11-30 점검)
       afterSave(msg, null);
@@ -2096,9 +2109,10 @@
   // 이 탭에서 30분 안에 본 기간이면 그 자료로 바로 그리고 새 자료는 조용히 받음(앞뒤로 오갈 때 기다리지 않게, 11-30)
   function goLoad() {
     ++seq;                                   // 받는 중이던 앞 화면 자료가 덮지 않게
+    held = null;                             // 앞 기간 자료가 이 기간으로 그려지지 않게(11-30 점검)
     clearTimeout(loadingTimer);
     $('scCal').classList.remove('is-loading');
-    if (paintSnap()) load(false, true); else load();
+    if (paintSnap()) { quietFails = Math.max(quietFails, 1); load(false, true); } else load();
   }
   $('scPrev').addEventListener('click', function () { move(-1); });
   $('scNext').addEventListener('click', function () { move(1); });
@@ -2221,12 +2235,17 @@
   var loadedAt = 0;
   var quietFails = 0;      // 저절로 새로 고침이 잇달아 실패한 수(11-29 점검)
   var refreshNote = '';
+  // 키보드로 달력을 움직이는 중(30초 안)에만 미룸 — 예전엔 일정을 눌렀다 닫으면 포커스가 달력에 남아 그 뒤로 새로 고침이
+  //   계속 멈췄음(모니터에 띄워 둔 화면이 몇 시간 옛 일정, 11-30 점검)
+  var calKeyAt = 0;
+  $('scCal').addEventListener('keydown', function () { calKeyAt = Date.now(); });
   function refreshOk() {
     if (document.hidden || !drawer.hidden) return false;
     var a = document.activeElement;
-    return !(a && a !== document.body && $('scCal').contains(a));
+    return !(a && a !== document.body && $('scCal').contains(a) && Date.now() - calKeyAt < 30000);
   }
   function autoRefresh() {
+    if (pendingNormal) return;          // 달 넘기기 받는 중 — 조용한 받기가 덮었다 실패하면 흐린 앞 달이 남던 것(11-30 점검)
     if (Date.now() - loadedAt >= REFRESH_MS && refreshOk()) load(false, true);
   }
   setInterval(autoRefresh, 60 * 1000);
@@ -2236,11 +2255,16 @@
   //   ①이 탭에서 30분 안에 받은 같은 기간 자료가 있으면 그걸로 화면 전체를 먼저 그리고 새 자료는 조용히 받아 바꿔 그림
   //   ②없으면 작은 달력(날짜만 있으면 됨)이라도 먼저. 자료는 sessionStorage(탭을 닫으면 지워짐 — 고객 연락처가 들어 있어서)
   if ($('scPage')) $('scPage').classList.add('sc-booting');     // 첫 자료 전까지만 목록 자리에 회색 줄(시공팀이 없는 달에 남지 않게)
-  if (paintSnap()) {
-    quietFails = 1;          // 새 자료를 못 받으면 바로 '지금 보이는 건 몇 시 일정' 줄이 뜨게
-    load(false, true);
-  } else {
-    renderMini();
-    load();
+  function boot() {
+    if (paintSnap()) {
+      quietFails = 1;          // 새 자료를 못 받으면 바로 '지금 보이는 건 몇 시 일정' 줄이 뜨게
+      load(false, true);
+    } else {
+      renderMini();
+      load();
+    }
   }
+  // 공용 화면(modern_base)이 DOMContentLoaded 에서 로그인 메일을 정함 — 그 뒤에 돌아야 남겨 둔 자료를 찾음(11-30 점검)
+  if (document.readyState === 'loading' && !window.currentUserEmail) document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
