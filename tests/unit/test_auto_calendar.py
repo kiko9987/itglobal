@@ -647,7 +647,7 @@ def test_split_partial_failure_retries_only_missing(g, monkeypatch):
         return real(*a, **k)
     monkeypatch.setattr(ac, '_insert', flaky)
     r = ac.ensure(rec(**APT), 'x')
-    assert r['did'] == 'created' and r['failed'] == 1 and len(r['events']) == 1
+    assert r['did'] == 'partial' and r['failed'] == 1 and len(r['events']) == 1
     assert ac.failures()[0]['what'] == 'create'                                             # 확인할 공사 [다시 넣기]
     r = ac.ensure(rec(**APT), 'x')                                                          # 다시 넣기 = 빠진 공정만
     assert r['did'] == 'created' and len(r['events']) == 1
@@ -690,12 +690,13 @@ def test_undated_stage_reminder_near_end(g):
     ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}, {'stage': '제품 설치', 'date': ''}], 'x')
     ac.ensure(rec(**APT), 'x')
     cur = {'G4340-YG': rec(**APT)}
-    assert ac.stage_items(cur, ac.all_stages(), {}, today='2026-12-10') == []              # 종료(12/29)가 멀면 안 물음
-    it = ac.stage_items(cur, ac.all_stages(), {}, today='2026-12-23')[0]
+    live = {'G4340-YG': ac.links('G4340-YG')}
+    assert ac.stage_items(cur, ac.all_stages(), live, today='2026-12-10') == []            # 종료(12/29)가 멀면 안 물음
+    it = ac.stage_items(cur, ac.all_stages(), live, today='2026-12-23')[0]
     assert it['q'] == '날짜를 안 정한 공정이 있어요' and '제품 설치' in it['qs'] and it['action'] == {'type': 'project'}
-    assert ac.stage_items(cur, ac.all_stages(), {}, today='2027-03-01') == []              # 너무 지난 공사는 안 물음
+    assert ac.stage_items(cur, ac.all_stages(), live, today='2027-03-01') == []            # 너무 지난 공사는 안 물음
     cur = {'G4340-YG': rec(**dict(APT, spec='공사 취소'))}
-    assert ac.stage_items(cur, ac.all_stages(), {}, today='2026-12-23') == []
+    assert ac.stage_items(cur, ac.all_stages(), live, today='2026-12-23') == []
 
 
 def test_split_manual_event_fills_its_stage(g, monkeypatch):
@@ -704,11 +705,79 @@ def test_split_manual_event_fills_its_stage(g, monkeypatch):
     monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([hand], []))
     assert ac.ensure(rec(**APT), 'x')['did'] == 'linked'
     plan = ac.stages_of('G4340-YG')
-    assert plan[0]['event_id'] == 'hand0003' and plan[1]['event_id'] == ''
-    assert not [c for c in g.calls if c[0] == 'insert']                                     # 손 일정이 있으면 따로 안 만듦
+    assert plan[0]['event_id'] == 'hand0003' and plan[1]['event_id']                      # 손 일정이 덮은 선배관은 그대로
+    assert [c[1] for c in g.calls if c[0] == 'insert'] == ['YG 아이티 성북 삼성 5마력1대 마무리']   # 덮지 않은 마무리만 새로
 
 
 def test_rekey_moves_stages(g):
     ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}], 'x')
     ac.rekey('G4340-YG', 'G4340-JW')
-    assert ac.stages_of('G4340-YG') == [] and ac.stages_of('G4340-JW')[0]['stage'] == '선배관'
+    assert ac.stages_of('G4340-YG') is None and ac.stages_of('G4340-JW')[0]['stage'] == '선배관'
+
+
+def test_save_stages_twice_keeps_first_and_made_events(g):
+    ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}, {'stage': '마무리', 'date': '2026-12-29'}], 'x')
+    ac.ensure(rec(**APT), 'x')
+    before = ac.stages_of('G4340-YG')
+    ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}, {'stage': '마무리', 'date': '2026-12-29'}], 'x')
+    assert ac.stages_of('G4340-YG') == before                                               # 등록 처리가 다시 돌아도 안 덮임
+    assert ac.ensure(rec(**APT), 'x')['did'] == 'exists'
+    assert len([c for c in g.calls if c[0] == 'insert']) == 2
+
+
+def test_restore_after_cancel_keeps_stage_ids(g):
+    ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}, {'stage': '마무리', 'date': '2026-12-29'}], 'x')
+    evs = ac.ensure(rec(**APT), 'x')['events']
+    ac.remove('G4340-YG', evs, 'x', reason='공사 취소')
+    new = ac.restore('G4340-YG', evs, 'x')
+    assert sorted(s['event_id'] for s in ac.stages_of('G4340-YG')) == sorted(new)
+    assert ac.missing_stages('G4340-YG', ac.stages_of('G4340-YG')) == []
+
+
+def test_gap_item_when_dated_stage_has_no_event(g, monkeypatch):
+    ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}, {'stage': '마무리', 'date': '2026-12-29'}], 'x')
+    hand = {'id': 'hand0004', 'title': 'YG 성북 선배관', 'start': '2026-12-03', 'end': '2026-12-03', 'updated': 'h'}
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([hand], []))
+    r = ac.ensure(rec(**APT), 'x')                                                          # 손 일정 + 마무리는 새로
+    assert r['did'] == 'linked' and r['stages']['did'] == 'created'
+    eid = r['stages']['events'][0]
+    g.store.pop(eid)
+    ac._update_link(eid, state='gone', reason='구글에서 지워짐')                              # 사람이 구글에서 지움
+    items, codes = ac.check_items([rec(**APT)])
+    gap = [i for i in items if i['key'].endswith('calstagegap')]
+    assert gap and '마무리' in gap[0]['qs'] and gap[0]['action'] == {'type': 'calensure'} and 'G4340-YG' in codes
+    assert ac.ensure(rec(**APT), 'x')['did'] == 'created'                                   # [다시 넣기]
+    items, _ = ac.check_items([rec(**APT)])
+    assert not [i for i in items if i['key'].endswith('calstagegap')]
+
+
+def test_all_stages_dropped_never_makes_long_bar(g):
+    ac.save_stages('G4340-YG', [{'stage': '제품 설치', 'date': ''}], 'x')
+    ac.drop_stage('G4340-YG', ac.stages_of('G4340-YG')[0]['k'], 'x')
+    assert ac.stages_of('G4340-YG') == []
+    assert ac.ensure(rec(**APT), 'x')['did'] == 'skip' and not g.calls                      # 한 막대 안 만듦
+
+
+def test_broken_stage_record_raises_instead_of_long_bar(g):
+    with ac._conn() as conn:
+        conn.execute("INSERT INTO project_stages (code, stages) VALUES ('G4340-YG', '{broken')")
+    with pytest.raises(RuntimeError):
+        ac.ensure(rec(**APT), 'x')
+    assert not g.calls
+
+
+def test_undated_reminder_comes_back_next_week(g):
+    ac.save_stages('G4340-YG', [{'stage': '선배관', 'date': '2026-12-03'}, {'stage': '제품 설치', 'date': ''}], 'x')
+    ac.ensure(rec(**APT), 'x')
+    cur = {'G4340-YG': rec(**APT)}
+    a = ac.stage_items(cur, ac.all_stages(), {}, today='2026-12-23')
+    b = ac.stage_items(cur, ac.all_stages(), {}, today='2026-12-30')
+    fa = [i['fp'] for i in a if i['key'].endswith('calstage')]
+    fb = [i['fp'] for i in b if i['key'].endswith('calstage')]
+    assert fa and fb and fa != fb
+
+
+def test_set_stage_date_refuses_cancelled(g):
+    ac.save_stages('G4340-YG', [{'stage': '제품 설치', 'date': ''}], 'x')
+    with pytest.raises(ValueError):
+        ac.set_stage_date('G4340-YG', ac.stages_of('G4340-YG')[0]['k'], '2026-12-20', rec(**dict(APT, spec='공사 취소')), 'x')

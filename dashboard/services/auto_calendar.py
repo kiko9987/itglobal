@@ -317,21 +317,27 @@ def clean_stages(raw) -> List[dict]:
     return out
 
 
-def stages_of(code: str) -> List[dict]:
-    """이 공사의 공정 — 나눠서 하는 공사가 아니면 []."""
+class StageRecordError(RuntimeError):
+    """구글에는 일정을 만들었는데 우리 기록(공정 표)을 못 적음 — 다시 누르면 일정이 두 개가 되니 따로 알린다."""
+
+
+def stages_of(code: str) -> Optional[List[dict]]:
+    """이 공사의 공정 — 나눠서 하는 공사가 아니면 None(공정을 다 뺀 나눠서 하는 공사는 []).
+    기록이 깨졌으면 올린다(빈 것으로 보면 공사 기간 한 막대가 생김)."""
     with _conn() as conn:
         r = conn.execute('SELECT stages FROM project_stages WHERE code=?', (code,)).fetchone()
     if not r:
-        return []
+        return None
     try:
         v = json.loads(r[0] or '[]')
     except ValueError:
-        logger.error(f'[자동 일정] {code} 공정 기록을 읽지 못했어요: {str(r[0])[:120]}')
-        return []
+        logger.error(f'[자동 일정] {code} 공정 기록을 읽지 못했어요: {str(r[0])[:120]}', extra={'force_alert': True})
+        raise RuntimeError(f'{code} 공정 기록이 깨졌어요')
     return [s for s in v if isinstance(s, dict)]
 
 
 def all_stages() -> Dict[str, List[dict]]:
+    """나눠서 하는 공사 전부 — 깨진 기록은 [](나눠서 하는 공사로는 보되 공정은 모름)."""
     with _conn() as conn:
         rows = conn.execute('SELECT code, stages FROM project_stages').fetchall()
     out = {}
@@ -340,30 +346,63 @@ def all_stages() -> Dict[str, List[dict]]:
             out[code] = [s for s in json.loads(raw or '[]') if isinstance(s, dict)]
         except ValueError:
             logger.error(f'[자동 일정] {code} 공정 기록을 읽지 못했어요')
+            out[code] = []
     return out
 
 
 def put_stages(code: str, stages: List[dict], actor: str = '') -> None:
+    """공정 표 바꿔 쓰기 — 공정을 다 빼도 줄은 남긴다(나눠서 하는 공사 표시가 사라지면 한 막대가 생김)."""
     with _conn() as conn:
-        if stages:
-            conn.execute('INSERT INTO project_stages (code, stages, actor, updated_at) VALUES (?, ?, ?, ?) '
-                         'ON CONFLICT(code) DO UPDATE SET stages=excluded.stages, actor=excluded.actor, updated_at=excluded.updated_at',
-                         (code, json.dumps(stages, ensure_ascii=False), actor, _now()))
-        else:
-            conn.execute('DELETE FROM project_stages WHERE code=?', (code,))
+        conn.execute('INSERT INTO project_stages (code, stages, actor, updated_at) VALUES (?, ?, ?, ?) '
+                     'ON CONFLICT(code) DO UPDATE SET stages=excluded.stages, actor=excluded.actor, updated_at=excluded.updated_at',
+                     (code, json.dumps(stages, ensure_ascii=False), actor, _now()))
 
 
 def save_stages(code: str, raw, actor: str = '') -> List[dict]:
-    """등록 때 — 공정을 적어 둔다(자동 일정 켜짐과 상관없이). 공정이 없으면 아무것도 안 함."""
+    """등록 때(요청 안에서, 코드를 정한 바로 뒤) — 공정을 적어 둔다(자동 일정 켜짐과 상관없이).
+    이미 적혀 있으면 그대로 둔다(같은 등록이 다시 돌아도 공정 열쇠·만든 일정이 덮이지 않게)."""
     st = clean_stages(raw)
-    if st:
-        put_stages(code, st, actor)
+    if not st:
+        return st
+    with _conn() as conn:
+        cur = conn.execute('INSERT INTO project_stages (code, stages, actor, updated_at) VALUES (?, ?, ?, ?) '
+                           'ON CONFLICT(code) DO NOTHING', (code, json.dumps(st, ensure_ascii=False), actor, _now()))
+        fresh = cur.rowcount == 1
+    if fresh:
         logger.info(f"[자동 일정] {code} 나눠서 하는 공사 — " + ', '.join(f"{s['stage']} {s['date'] or '미정'}" for s in st))
+    else:
+        logger.info(f'[자동 일정] {code} 공정이 이미 적혀 있어 그대로 둠')
     return st
 
 
 def _stage_event_ids(code: str) -> set:
-    return {s.get('event_id') for s in stages_of(code) if s.get('event_id')}
+    return {s.get('event_id') for s in (stages_of(code) or []) if s.get('event_id')}
+
+
+def _live(code: str, event_id: str) -> bool:
+    if not event_id:
+        return False
+    ln = link_by_event(event_id)
+    return bool(ln and ln['code'] == code and ln['state'] == 'live')
+
+
+def missing_stages(code: str, plan: Optional[List[dict]]) -> List[dict]:
+    """날짜를 정했는데 이어진 일정이 없는 공정(넣다 실패·구글에서 지움·자동 반영이 꺼져 있을 때 날짜를 넣음)."""
+    return [s for s in (plan or []) if s.get('date') and not _live(code, s.get('event_id', ''))]
+
+
+def _restage(code: str, old_id: str, new_id: str, actor: str = '') -> None:
+    """공정 일정의 구글 id 가 바뀜(되돌리기로 다시 만듦) — 공정 표도 새 id 로. 부른 쪽이 공사 잠금을 잡고 있어야 함."""
+    plan = stages_of(code)
+    if not plan:
+        return
+    hit = False
+    for s in plan:
+        if s.get('event_id') == old_id:
+            s['event_id'] = new_id
+            hit = True
+    if hit:
+        put_stages(code, plan, actor)
 
 
 def _subject_for(code: str) -> str:
@@ -379,56 +418,64 @@ def _subject_for(code: str) -> str:
 
 def _create_stages(code: str, rec: dict, plan: List[dict], actor: str, factory=None) -> dict:
     """날짜를 정했는데 일정이 없는 공정마다 하루짜리 일정. 하나가 실패해도 나머지는 만들고, 실패는 남겨
-    '확인할 공사'의 [다시 넣기]가 빠진 공정만 다시 만든다. 호출하는 쪽이 공사 잠금을 잡고 있어야 함."""
-    todo = [s for s in plan if s.get('date') and not s.get('event_id')]
+    '확인할 공사'의 [다시 넣기]가 빠진 공정만 다시 만든다. 반환 did = created·partial(일부 실패)·failed·skip.
+    호출하는 쪽이 공사 잠금을 잡고 있어야 함."""
+    todo = missing_stages(code, plan)
     if not todo:
         return {'did': 'skip', 'why': '날짜를 정한 공정 없음'}
     subject = _subject_for(code)
     made, bad = [], []
     for s in todo:
+        s['event_id'] = ''
         try:
             ev = _stage_event(code, rec, s, subject, actor, factory)
+            put_stages(code, plan, actor)     # 만들 때마다 적음 — 중간에 끊겨도 만든 공정은 다시 안 만듦
         except Exception as e:
             bad.append(f"{s['stage']}: {type(e).__name__}: {str(e)[:120]}")
             continue
-        put_stages(code, plan, actor)         # 만들 때마다 적음 — 중간에 끊겨도 만든 공정은 다시 안 만듦
         made.append(ev['id'])
     if bad:
         _fail(code, 'create', ' / '.join(bad)[:600])
         logger.error(f'[자동 일정] {code} 공정 일정 {len(bad)}개 만들기 실패: ' + ' / '.join(bad)[:300], extra={'force_alert': True})
-        return {'did': 'created' if made else 'failed', 'events': made, 'failed': len(bad)}
+        return {'did': 'partial' if made else 'failed', 'events': made, 'failed': len(bad)}
     _clear_fail(code)
     return {'did': 'created', 'events': made}
 
 
 def _stage_event(code: str, rec: dict, s: dict, subject: str, actor: str, factory=None) -> dict:
-    """공정 하나 → 그날 하루 자동 일정 + 연결. s['event_id'] 를 채운다(공정 표에 적는 건 부른 쪽)."""
+    """공정 하나 → 그날 하루 자동 일정 + 연결. 연결을 적은 뒤에 s['event_id'] 를 채운다(공정 표에 적는 건 부른 쪽).
+    구글에는 들어갔는데 연결을 못 적으면 알림(그 일정은 공사와 이어지지 않아 취소 때 안 지워짐)."""
     initial = code.split('-')[-1] if '-' in code else ''
     title = stage_title(initial, rec, s['stage'])
     ev = _insert(subject, title, s['date'], s['date'], code, factory, rec=rec)
+    try:
+        _save_link(code, ev, 'auto', '', subject)
+    except Exception as e:
+        logger.error(f"[자동 일정] {code} 공정 일정은 만들었는데 연결을 못 적음({ev.get('id')} {title} {s['date']}): "
+                     f'{type(e).__name__}: {e}', extra={'force_alert': True})
+        raise
     s['event_id'] = ev['id']
-    _save_link(code, ev, 'auto', '', subject)
     _audit(actor, 'GW_AUTO_CALENDAR_CREATE', code, None, ev)
     logger.info(f"[자동 일정] {code} 공정 일정 만듦: {title} {s['date']}")
     return ev
 
 
 def set_stage_date(code: str, key: str, day: str, rec: dict, actor: str, factory=None) -> dict:
-    """공사 일정 칸에서 날짜 미정 공정에 날짜를 넣음 → 그날 하루 일정을 만든다. 이미 일정이 있는 공정은 달력에서 고친다.
-    구글에 못 넣으면 날짜도 적지 않고 올린다(날짜만 있고 일정이 없는 공정이 조용히 생기지 않게)."""
+    """공사 일정 칸에서 날짜 미정(또는 일정이 없는) 공정에 날짜를 넣음 → 그날 하루 일정을 만든다.
+    이미 일정이 있는 공정은 달력에서 고친다. 구글에 못 넣으면 날짜도 적지 않고 올린다."""
     day = _s(day)[:10]
     if not _DAY.match(day):
         raise ValueError('날짜를 골라 주세요.')
     date.fromisoformat(day)
+    if '취소' in _s(rec.get('수금 관련 특이사항')):
+        raise ValueError('취소된 공사라 일정을 만들지 않아요.')
     with _lock_for(code):
         plan = stages_of(code)
-        s = next((x for x in plan if x.get('k') == key), None)
+        s = next((x for x in (plan or []) if x.get('k') == key), None)
         if not s:
             raise LookupError('이 공정을 찾지 못했어요. 화면을 새로 고쳐 주세요.')
-        if s.get('event_id'):
-            ln = link_by_event(s['event_id'])
-            if ln and ln['state'] == 'live':
-                raise ValueError('이미 일정이 있는 공정이에요. 달력에서 날짜를 고쳐 주세요.')
+        if _live(code, s.get('event_id', '')):
+            raise ValueError('이미 일정이 있는 공정이에요. 달력에서 날짜를 고쳐 주세요.')
         if not enabled():
             s.update(date=day, event_id='')
             put_stages(code, plan, actor)
@@ -436,8 +483,12 @@ def set_stage_date(code: str, key: str, day: str, rec: dict, actor: str, factory
         s2 = dict(s, date=day, event_id='')
         ev = _stage_event(code, rec, s2, _subject_for(code), actor, factory)
         s.update(date=day, event_id=ev['id'])
-        put_stages(code, plan, actor)
-        _clear_fail(code)
+        try:
+            put_stages(code, plan, actor)
+        except Exception as e:
+            logger.error(f'[자동 일정] {code} 공정 일정은 만들었는데 공정 표를 못 적음({ev.get("id")}): {type(e).__name__}: {e}',
+                         extra={'force_alert': True})
+            raise StageRecordError('일정은 만들었는데 공정 기록을 못 했어요. 다시 누르지 말고 달력에서 확인해 주세요.')
         return {'did': 'created', 'event': ev}
 
 
@@ -445,15 +496,12 @@ def drop_stage(code: str, key: str, actor: str) -> None:
     """일정이 없는 공정을 뺌(하지 않기로 한 공정). 일정이 있는 공정은 달력에서 지운다."""
     with _lock_for(code):
         plan = stages_of(code)
-        s = next((x for x in plan if x.get('k') == key), None)
+        s = next((x for x in (plan or []) if x.get('k') == key), None)
         if not s:
             raise LookupError('이 공정을 찾지 못했어요. 화면을 새로 고쳐 주세요.')
-        if s.get('event_id'):
-            ln = link_by_event(s['event_id'])
-            if ln and ln['state'] == 'live':
-                raise ValueError('일정이 있는 공정이에요. 달력에서 일정을 지워 주세요.')
-        rest = [x for x in plan if x is not s]
-        put_stages(code, rest, actor)
+        if _live(code, s.get('event_id', '')):
+            raise ValueError('일정이 있는 공정이에요. 달력에서 일정을 지워 주세요.')
+        put_stages(code, [x for x in plan if x is not s], actor)
         _audit(actor, 'GW_PROJECT_STAGE_DROP', code, {'stage': s.get('stage'), 'date': s.get('date')}, None)
 
 
@@ -798,8 +846,8 @@ def ensure(rec: dict, actor: str = '', workload: str = '', factory=None, force: 
         plan = stages_of(code)
         lns = links(code)
         if lns:
-            # 나눠서 하는 공사 — 공정 일정을 만들다 일부만 실패했으면 빠진 공정만 다시(확인할 공사 [다시 넣기])
-            if plan and any(l['origin'] == 'auto' for l in lns) and any(s.get('date') and not s.get('event_id') for s in plan):
+            # 나눠서 하는 공사 — 날짜를 정했는데 일정이 없는 공정만 다시(넣다 실패·지워짐 — 확인할 공사 [다시 넣기])
+            if plan is not None and missing_stages(code, plan):
                 return _create_stages(code, rec, plan, actor, factory)
             return {'did': 'exists'}
         try:
@@ -811,20 +859,27 @@ def ensure(rec: dict, actor: str = '', workload: str = '', factory=None, force: 
         if found:
             for e in found:
                 _save_link(code, e, 'manual', '', '')
-                for s in plan:              # 그 날짜 공정은 이 손 일정으로 — 공정 일정을 또 만들지 않음
+                for s in plan or []:        # 그 날짜 공정은 이 손 일정으로 — 공정 일정을 또 만들지 않음
                     if s.get('date') and not s.get('event_id') and e['start'] <= s['date'] <= e['end']:
                         s['event_id'] = e['id']
-            if plan:
-                put_stages(code, plan, actor)
             _clear_fail(code)
             logger.info(f"[자동 일정] {code} 손 일정 {len(found)}개 이어받음")
-            return {'did': 'linked', 'events': [e['id'] for e in found]}
+            out = {'did': 'linked', 'events': [e['id'] for e in found]}
+            if plan is not None:
+                put_stages(code, plan, actor)
+                if missing_stages(code, plan):   # 손 일정이 덮지 않은 날짜 공정은 만든다
+                    r = _create_stages(code, rec, plan, actor, factory)
+                    out['stages'] = r
+                    if r['did'] in ('partial', 'failed'):
+                        out['did'] = 'partial'
+                        out['failed'] = r.get('failed', 0)
+            return out
         if maybe:       # 같은 공사일지 모르는 손 일정이 있으면 새로 만들지 않는다(겹침 막기) — '확인할 공사'가 묻는다
             _fail(code, 'ambiguous', json.dumps([{'id': e['id'], 'start': e['start'], 'end': e['end'], 'title': e['title']}
                                                  for e in maybe[:5]], ensure_ascii=False))
             logger.info(f"[자동 일정] {code} 애매한 손 일정 {len(maybe)}개 — 만들지 않고 확인으로")
             return {'did': 'ambiguous', 'events': [e['id'] for e in maybe]}
-        if plan:                        # 나눠서 하는 공사 — 한 막대 대신 공정마다 하루짜리(11-30 부장님)
+        if plan is not None:            # 나눠서 하는 공사 — 한 막대 대신 공정마다 하루짜리(11-30 부장님)
             return _create_stages(code, rec, plan, actor, factory)
         initial = code.split('-')[-1] if '-' in code else ''
         subject = _subject_for(code)
@@ -959,6 +1014,7 @@ def restore(code: str, event_ids: List[str], actor: str, factory=None) -> List[s
                                  "written_end=?, written_title=?, written_updated=?, updated_at=? WHERE event_id=?",
                                  (ev['id'], ev.get('start', ''), ev.get('end', ''), ev.get('title', ''), ev.get('updated', ''),
                                   _now(), eid))
+                _restage(code, eid, ev['id'], actor)
                 _audit(actor, 'GW_AUTO_CALENDAR_RESTORE', code, None, ev)
                 out.append(ev['id'])
             except Exception as e:
@@ -1205,7 +1261,7 @@ def follow_sheet(code: str, event_ids: List[str], rec: dict, actor: str, factory
     new = span_of(rec)
     if not new:
         raise ValueError('시트에 공사 날짜가 없어요.')
-    if stages_of(code):
+    if stages_of(code) is not None:
         raise ValueError('나눠서 하는 공사라 공정 일정은 달력에서 하나씩 옮겨 주세요.')
     auto = [l for l in links(code) if l['origin'] == 'auto' and l['written_start']]
     old = (auto[0]['written_start'], auto[0]['written_end']) if auto else None
@@ -1251,7 +1307,8 @@ def check_items(records: List[dict]) -> Tuple[List[dict], set]:
         by_code.setdefault(r['code'], []).append(r)
     items, suppress = [], set()
     plans = all_stages()
-    items += stage_items(cur, plans, by_code)
+    suppress |= set(plans)              # 나눠서 하는 공사는 밤 점검의 '기간 밖 일정'·'일정 없음'을 묻지 않음(공정이 따로 물음)
+    items += stage_items(cur, plans, by_code, skip={f['code'] for f in fails})
     for code, lns in by_code.items():
         rec = cur.get(code)
         if not rec:
@@ -1271,7 +1328,7 @@ def check_items(records: List[dict]) -> Tuple[List[dict], set]:
         sp = span_of(rec)
         if not auto:
             continue
-        if plans.get(code) and sp:           # 나눠서 하는 공사 — 공정 일정은 시트 기간과 다른 게 정상
+        if code in plans and sp:             # 나눠서 하는 공사 — 공정 일정은 시트 기간과 다른 게 정상
             continue
         a = auto[0]
         if sp and (a['written_start'], a['written_end']) != sp:
@@ -1349,12 +1406,16 @@ STAGE_REMIND_DAYS = 7                                # 공사 종료(없으면 �
 
 
 def stage_items(cur: Dict[str, dict], plans: Dict[str, List[dict]], by_code: Dict[str, List[dict]],
-                today: Optional[str] = None) -> List[dict]:
-    """'확인할 공사' — 나눠서 하는 공사에서 날짜를 아직 안 정한 공정. 공사 종료가 다가오거나 지났을 때만
-    (등록 때 '미정'으로 둔 공정을 잊지 않게). 너무 지난 공사(종료 60일 넘음)는 묻지 않는다."""
+                today: Optional[str] = None, skip: Optional[set] = None) -> List[dict]:
+    """'확인할 공사' — 나눠서 하는 공사의 공정 질문. 너무 지난 공사(종료 60일 넘음)는 묻지 않는다.
+      · 날짜를 정했는데 일정이 없는 공정(넣다 실패·구글에서 지움·꺼져 있을 때 날짜 넣음) → 다시 넣을까요?
+        (만들기 실패 기록이 있는 공사는 그 줄이 [다시 넣기]로 묻으니 빼고)
+      · 날짜 미정 공정 → 공사 종료 7일 전부터. [확인했어요]를 눌러도 다음 주에 다시 묻는다(잊지 않게)"""
     today = today or _today()
     soon = (date.fromisoformat(today) + timedelta(days=STAGE_REMIND_DAYS)).isoformat()
     old = (date.fromisoformat(today) - timedelta(days=60)).isoformat()
+    week = list(date.fromisoformat(today).isocalendar())[:2]
+    skip = skip or set()
     out = []
     for code, plan in plans.items():
         rec = cur.get(code)
@@ -1362,13 +1423,25 @@ def stage_items(cur: Dict[str, dict], plans: Dict[str, List[dict]], by_code: Dic
             continue
         sp = span_of(rec)
         ref = (sp[1] if sp else '') or ''
-        if not ref or ref > soon or ref < old:
+        if not ref or ref < old:
+            continue
+        live = {l['event_id'] for l in by_code.get(code, [])}
+        gap = [s for s in plan if s.get('date') and s.get('event_id', '') not in live]
+        if gap and code not in skip:
+            names = ', '.join(f"{s.get('stage')} {_md(s['date'])}" for s in gap)
+            out.append(_ck(code, rec, 'cal', 'calstagegap', [[s.get('k'), s.get('date')] for s in gap],
+                           q='일정이 없는 공정이 있어요', qs=names,
+                           ask='공정 일정을 캘린더에 넣을까요?',
+                           why='날짜를 정한 공정인데 캘린더에 이 공사 일정이 없어요. 넣다가 실패했거나 구글에서 지운 일정이에요.',
+                           cmp=[['공정', ' · '.join(f"{x.get('stage')} {_md(x['date']) if x.get('date') else '미정'}" for x in plan), 1]],
+                           action={'type': 'calensure'}, pri='다시 넣기', keep='그대로 둘게요', done='공정 일정을 넣었어요'))
+        if ref > soon:
             continue
         undated = [s for s in plan if not s.get('date')]
         if not undated:
             continue
         names = ', '.join(s.get('stage', '') for s in undated)
-        out.append(_ck(code, rec, 'cal', 'calstage', [s.get('k') for s in undated],
+        out.append(_ck(code, rec, 'cal', 'calstage', [[s.get('k') for s in undated], week],
                        q='날짜를 안 정한 공정이 있어요', qs=f'{names} · 날짜 미정',
                        ask='공정 날짜를 정해 주세요.',
                        why=f"나눠서 하는 공사인데 {names} 날짜가 아직 없어요. 공사 종료일이 {_md(ref)}이에요.",

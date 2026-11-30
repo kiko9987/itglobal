@@ -191,6 +191,8 @@ export default class ProjectSchedule {
       if (!res.ok || data.success !== true) throw new Error(data.message || `저장하지 못했어요 (${res.status})`);
       delete this.cache[code];
       await this.onAccordionRendered(code);
+      // 캘린더 자동 반영이 꺼져 있으면 날짜만 적힘 — 다시 그리면 사라지는 글 대신 창으로 알림
+      if (data.did === 'off' && data.message) window.alert(data.message);
     } catch (e) {
       logger.warn('[ProjectSchedule] 공정 저장 실패', code, k, e);
       li.querySelectorAll('button').forEach((b) => { b.disabled = false; });

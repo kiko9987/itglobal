@@ -3110,6 +3110,17 @@ def add_project_auto():
             return df  # 에러 응답
         data["프로젝트 코드"] = code
 
+        # 2-1. 나눠서 하는 공사의 공정 — 등록 뒤 처리보다 먼저 여기서 적는다(11-30 점검). 뒤에서 적다 실패하면
+        #   공사 기간 한 막대가 생기고, 등록 처리가 다시 돌면 공정이 덮였음. 못 적으면 등록하지 않음
+        if data.get('_stages'):
+            try:
+                from ..services import auto_calendar as _ac
+                _ac.save_stages(code, data.get('_stages'), (session.get('user') or {}).get('email', ''))
+            except Exception as _se:
+                logger.error(f"[자동 일정] 공정 저장 실패 ({code}): {type(_se).__name__}: {_se}", extra={'force_alert': True})
+                return jsonify({'success': False, 'error': '공정을 저장하지 못해 등록하지 않았어요. 잠시 뒤 다시 해 주세요.',
+                                'message': '공정을 저장하지 못해 등록하지 않았어요. 잠시 뒤 다시 해 주세요.'}), 500
+
         # 3. Sheets Manager 초기화
         manager, sheet_id = _initialize_sheets_manager()
         if not manager:
@@ -3251,21 +3262,10 @@ def _finalize_project_creation_bg(code, data, project_data, user_email='unknown'
     except Exception as calendar_error:
         logger.debug(f"[CALENDAR] 이벤트 생성 실패 ({code}): {calendar_error}")
     # 3-1. 공사 → 일정공유 자동 일정(A안, .env GW_AUTO_CALENDAR=1 일 때만) — 날짜가 있으면 만들거나 손 일정을 이어받음
-    #   나눠서 하는 공사(11-30)는 공정을 먼저 적어 두면 ensure 가 공정마다 하루짜리로 만든다
-    _stages_ok = True
-    if (data or {}).get('_stages'):
-        try:
-            from ..services import auto_calendar
-            auto_calendar.save_stages(code, data.get('_stages'), user_email)
-        except Exception as exc:
-            _stages_ok = False
-            logger.error(f"[자동 일정] 공정 저장 실패 ({code}): {type(exc).__name__}: {exc}", extra={'force_alert': True})
+    #   나눠서 하는 공사(11-30)는 등록 요청에서 공정을 먼저 적어 두어 ensure 가 공정마다 하루짜리로 만든다
     try:
         from ..services import auto_calendar
-        if not _stages_ok:
-            # 공정을 못 적었는데 그대로 만들면 공사 기간 한 막대가 생김 — 만들지 않고 '확인할 공사'에 남김
-            auto_calendar._fail(code, 'create', '공정 저장 실패')
-        elif auto_calendar.enabled():
+        if auto_calendar.enabled():
             _rec = dict(project_data or {})
             _rec['프로젝트 코드'] = code
             auto_calendar.ensure(_rec, user_email, str((data or {}).get('_calendar_workload') or ''))

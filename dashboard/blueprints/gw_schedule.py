@@ -295,7 +295,7 @@ def api_project_events(code):
     out.sort(key=lambda e: (e['origin'] != 'auto', e['start']))
     # 나눠서 하는 공사의 공정(11-30) — 일정이 없는 공정(날짜 미정·지워짐)을 칸이 보여 주게
     try:
-        stages = ac.stages_of(code)
+        stages = ac.stages_of(code) or []
     except Exception as e:
         logger.error(f'[일정] 공정 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': True, 'events': out, 'stages': [], 'stages_error': True})
@@ -327,6 +327,8 @@ def api_stage_set(code, key):
         return jsonify({'success': True, **r, 'message': '일정을 만들었어요'})
     except (ValueError, LookupError) as e:
         return jsonify({'success': False, 'message': str(e)}), 400
+    except ac.StageRecordError as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
     except Exception as e:
         logger.error(f'[일정] 공정 날짜 넣기 실패 {code} {key}: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '구글 캘린더에 일정을 넣지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
@@ -370,7 +372,7 @@ def api_links():
     try:
         # 구글 일시 실패면 view_links 가 올린다(지워짐으로 바꾸지 않음) → 502 로 확인 창에 '불러오지 못했어요'(11-30 점검)
         return jsonify({'success': True, 'enabled': True, 'links': ac.view_links(code), 'deleted': ac.deleted_on_cancel(code),
-                        'split': bool(ac.stages_of(code))})
+                        'split': ac.stages_of(code) is not None})
     except Exception as e:
         logger.error(f'[자동 일정] 연결 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '캘린더 일정을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
@@ -503,6 +505,9 @@ def api_link_act():
             did = r.get('did')
             if did == 'failed':
                 return jsonify({'success': False, 'message': '이번에도 넣지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
+            if did == 'partial':           # 나눠서 하는 공사 — 일부 공정만 들어감. 줄이 닫히지 않게 실패로(11-30 점검)
+                return jsonify({'success': False, 'message': f"공정 일정 {r.get('failed', 0)}개는 넣지 못했어요. "
+                                                             '잠시 뒤 다시 해 주세요.'}), 502
             if did in ('exists', 'skip'):
                 ac._clear_fail(code)
             msg = {'created': '캘린더에 일정을 넣었어요',
