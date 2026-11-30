@@ -256,6 +256,15 @@
   .gw-sc-cal { transition: none; }
 }
 .gw-sc-cal.is-loading { opacity: 0.45; pointer-events: none; }
+/* 처음 열 때 담당자·시공팀 목록 자리를 회색 줄로 미리 — 자료가 오면 갑자기 생겨 화면이 출렁이던 것(11-30 부장님) */
+.gw-sc.sc-booting #scOwners:empty, .gw-sc.sc-booting #scCrews:empty {
+  min-height: 196px;
+  background: repeating-linear-gradient(to bottom, #eef2f6 0 18px, transparent 18px 28px);
+  background-size: 70% 100%;
+  background-repeat: no-repeat;
+  background-position: 6px 5px;
+  border-radius: 6px;
+}
 .gw-sc-cal > .gw-empty { padding: 48px 16px; text-align: center; }
 .gw-sc-empty-note { padding: 10px 14px; margin: 0; font-size: 0.8125rem; color: var(--sc-ink-3); border-top: 1px solid var(--sc-line); }
 

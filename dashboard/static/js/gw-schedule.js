@@ -183,6 +183,7 @@
       loadedAt = Date.now();
       refreshNote = '';
       data = j;
+      saveSnap(r, j);
       applySaved();
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
@@ -216,6 +217,30 @@
       cal.innerHTML = '<div class="gw-empty" role="alert">' + esc(e.message) +
         ' <button type="button" class="btn btn-link btn-sm gw-sc-retry" data-retry>다시 불러오기</button></div>';
     });
+  }
+
+  var SNAP_KEY = 'gw.sc.snap', SNAP_MAX_MS = 30 * 60 * 1000;
+  function snapKey(r) { return iso(r.start) + '|' + iso(r.end); }
+  function saveSnap(r, j) {
+    try {
+      var all = JSON.parse(sessionStorage.getItem(SNAP_KEY) || '{}');
+      all[snapKey(r)] = { at: Date.now(), j: j };
+      var keys = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
+      keys.slice(3).forEach(function (k) { delete all[k]; });              // 최근 세 기간만
+      sessionStorage.setItem(SNAP_KEY, JSON.stringify(all));
+    } catch (e) { /* 저장소를 못 쓰면 늘 하던 대로 받아서 그림 */ }
+  }
+  function paintSnap() {
+    try {
+      var s = JSON.parse(sessionStorage.getItem(SNAP_KEY) || '{}')[snapKey(range())];
+      if (!s || !s.j || Date.now() - s.at > SNAP_MAX_MS) return false;
+      data = s.j;
+      loadedAt = s.at;
+      applySaved();
+      renderAll();
+      syncUrl();
+      return true;
+    } catch (e) { return false; }
   }
 
   function syncUrl() {
@@ -399,6 +424,7 @@
 
   function renderAll() {
     if (!data) return;
+    if ($('scPage')) $('scPage').classList.remove('sc-booting');
     var fm = focusMark();
     todayIso = iso(new Date());      // 밤새 열어 둔 탭도 '오늘'이 맞게
     renderTitle();
@@ -1967,5 +1993,15 @@
   setInterval(autoRefresh, 60 * 1000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) autoRefresh(); });
 
-  load();
+  // 새로 고침·다시 들어올 때 바로 보이게(11-30 부장님 '새로 고침하면 달력에 표시만 먼저 보임') —
+  //   ①이 탭에서 30분 안에 받은 같은 기간 자료가 있으면 그걸로 화면 전체를 먼저 그리고 새 자료는 조용히 받아 바꿔 그림
+  //   ②없으면 작은 달력(날짜만 있으면 됨)이라도 먼저. 자료는 sessionStorage(탭을 닫으면 지워짐 — 고객 연락처가 들어 있어서)
+  if ($('scPage')) $('scPage').classList.add('sc-booting');     // 첫 자료 전까지만 목록 자리에 회색 줄(시공팀이 없는 달에 남지 않게)
+  if (paintSnap()) {
+    quietFails = 1;          // 새 자료를 못 받으면 바로 '지금 보이는 건 몇 시 일정' 줄이 뜨게
+    load(false, true);
+  } else {
+    renderMini();
+    load();
+  }
 })();
