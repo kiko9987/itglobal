@@ -1655,7 +1655,7 @@
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' }; form.stage = '';
-    form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {}; form.udate = {}; form.utodo = {};   // 팀장님마다 공정·날짜·할 일(11-30)
+    form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {}; form.udate = {}; form.utodo = {}; form.usame = false;   // 팀장님마다 공정·날짜·할 일(11-30), 날짜 모두 같게는 기본 풀림(12-01)
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
     form.pmode = 'pick';                                    // 공사와의 관계(만들 때 꼭 고름, 11-30)
@@ -1938,7 +1938,7 @@
   function unitTodo(u) { return ((form.utodo || {})[u.key] || '').replace(/\s+/g, ' ').trim(); }   // 팀장님별 할 일(비면 아래 할 일)
   function unitDate(u) {                     // 팀장님별 날짜 — 안 고쳤으면 아래 시작·종료 값
     var ms = $('scfStart') ? $('scfStart').value : '', me = ($('scfEnd') && $('scfEnd').value) || ms;
-    if (form.usame !== false) return { s: ms, e: me };       // '날짜 모두 같게'(기본) — 위 시작·종료
+    if (form.usame === true) return { s: ms, e: me };        // '날짜 모두 같게'를 체크했으면 위 시작·종료(기본은 풀림 — 12-01 부장님)
     var d = form.udate[u.key];
     return d && d.touched ? { s: d.s, e: d.e || d.s } : { s: ms, e: me };
   }
@@ -1946,7 +1946,7 @@
   function renderUdates(us) {
     var ud = $('scfUdates');
     if (!ud) return;
-    var same = form.usame !== false;
+    var same = form.usame === true;
     var keys = us.map(function (u) { return u.key; }).join('|') + (same ? '#same' : '');
     // '날짜 모두 같게'(12-01 부장님) — 기본은 줄 하나(모든 팀장님), 풀면 팀장님별 줄
     var head = '<div class="gw-sc-udates-h"><span class="form-label">시작 · 종료</span>' +
