@@ -1985,7 +1985,7 @@
     Array.prototype.forEach.call(each.querySelectorAll('[data-umode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-umode') === form.umode)); });
     var un = $('scfUmodeN');
     if (un) un.textContent = '일정 ' + us.length + '개';
-    each.setAttribute('data-umode', form.umode);     // 함께면 팀장님별 할 일 칸을 숨김(CSS)
+    each.setAttribute('data-uview', form.umode);     // 함께면 팀장님별 할 일 칸을 숨김(CSS). data-umode 는 버튼 이름이라 쓰면 안 됨(누르기가 엉킴)
     var perDate = on && form.umode === 'each', dr = $('scfDateRow'), ud = $('scfUdates');
     if (dr) dr.hidden = perDate;
     if (ud) ud.hidden = !perDate;

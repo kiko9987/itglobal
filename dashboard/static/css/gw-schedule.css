@@ -671,7 +671,7 @@
 .gw-sc-urow { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; padding: 8px 0; border-top: 1px solid var(--sc-line); }
 .gw-sc-urow:first-child { border-top: 0; }
 .gw-sc-form .form-control.gw-sc-urow-todo { grid-column: 2; min-height: 36px; height: 36px; font-size: 0.875rem; margin-top: 2px; }   /* 팀장님별 할 일(11-30) */
-#scfStageEach[data-umode="one"] .gw-sc-urow-todo { display: none; }
+#scfStageEach[data-uview="one"] .gw-sc-urow-todo { display: none; }
 .gw-sc-urow-k { font-size: 0.875rem; font-weight: 700; color: var(--sc-ink); padding-top: 6px; overflow-wrap: anywhere; }
 .gw-sc-form .form-control.gw-sc-urow-in { width: 120px; height: 32px; min-height: 32px; padding: 2px 12px; font-size: 0.8125rem; border-radius: 999px; }   /* 창 안 글 칸 공통 44px 보다 앞서게 */
 .gw-sc-umode-k { margin-top: 4px; font-size: 0.8125rem; color: var(--sc-ink-2); }
