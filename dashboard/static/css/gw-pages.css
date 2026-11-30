@@ -5128,10 +5128,10 @@ html.gw-soft.gw-tb body.gw-shell:has(.gw-page) :is(.gw-ap-tabs button.active, .g
 }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-vtab[aria-current="page"] { border-bottom-color: var(--s-accent); }
 
-/* 오른쪽 창 — 머리 줄 흰 바탕, 왼쪽 모서리 둥글게 */
+/* 오른쪽 창 — 머리 줄은 옅은 회색 띠(11-30 부장님 '일정 만들기 머리가 아래 버튼·메뉴와 구분이 안 됨' — 흰 바탕이라 몸통과 한 덩어리로 보였음), 왼쪽 모서리 둥글게 */
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-drawer-panel { border-radius: 16px 0 0 16px; overflow: hidden; }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .gw-drawer-head,
-html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .modal.gw-modal-right .modal-header { background: #ffffff; color: var(--s-ink); border-bottom-color: var(--s-line); }
+html.gw-soft.gw-tb body.gw-shell:has(.gw-page) .modal.gw-modal-right .modal-header { background: #f3f5f8; color: var(--s-ink); border-bottom: 1px solid #dfe3e8; }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) :is(.gw-drawer-head, .modal.gw-modal-right .modal-header) :is(h2, h3, h5, .modal-title) { color: var(--s-ink); }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) :is(.gw-drawer-head, .modal.gw-modal-right .modal-header) :is(p, small, .text-muted, .gw-drawer-sub) { color: var(--s-ink-3) !important; }
 html.gw-soft.gw-tb body.gw-shell:has(.gw-page) :is(.gw-drawer-head, .modal.gw-modal-right .modal-header) .btn-close { filter: none; opacity: 0.6; }
