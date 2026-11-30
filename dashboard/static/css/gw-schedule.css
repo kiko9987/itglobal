@@ -657,6 +657,7 @@
 .gw-sc-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 999px; background: #ffffff; font-size: 0.8125rem; color: var(--sc-ink); }
 .gw-sc-chip:hover { background: var(--sc-hover, #f1f5f9); }
 .gw-sc-chip[aria-pressed="true"] { background: var(--sc-accent-soft, #fff1e6); border-color: var(--sc-accent, #c2410c); color: #7c2d12; font-weight: 700; }
+.gw-sc-stage-other { margin-top: 8px; max-width: 240px; }
 /* 아이티 이름 버튼(11-30) — 시공팀 칸 아래 */
 .gw-sc-members { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .gw-sc-members-k { font-size: 0.8125rem; color: var(--sc-ink-2); margin-right: 2px; }

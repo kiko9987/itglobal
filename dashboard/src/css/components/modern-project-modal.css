@@ -184,7 +184,7 @@
   border-color: #9a3412 !important;
 }
 
-/* 분할 시공 — 공정 줄 (ProjectStagesField.js, 2026-11-30) */
+/* 공정 분리 — 공정 줄 (ProjectStagesField.js, 2026-11-30) */
 #modernProjectModal .mp-stages { margin-top: 1rem; padding-top: .85rem; border-top: 1px dashed var(--gray-200, #e5e7eb); }
 #modernProjectModal .mp-stages .form-check-label { font-weight: 600; font-size: var(--font-size-sm, .875rem); }
 #modernProjectModal .mp-stage-hint { margin-left: .5rem; font-size: .8125rem; color: #6b7684; }

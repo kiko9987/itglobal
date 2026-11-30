@@ -594,7 +594,7 @@ def test_sweep_gone_alerts_when_all_fail(monkeypatch, caplog):
     assert errs and getattr(errs[0], 'force_alert', False)
 
 
-# ── 분할 시공(11-30 부장님 — 선배관 먼저, 제품 설치는 인테리어 진행 뒤) ──
+# ── 공정 분리(11-30 부장님 — 선배관 먼저, 제품 설치는 인테리어 진행 뒤) ──
 APT = dict(code='G4340-YG', start='2026-12-03', end='2026-12-29', crew='아이티', addr='서울 성북구 보문로 1',
            what='삼성 5마력1대 설치 공사 건')
 
@@ -608,9 +608,12 @@ def test_clean_stages_rejects_bad_rows():
             ac.clean_stages(bad)
 
 
-def test_stage_title_puts_stage_where_install_was():
-    assert ac.stage_title('YG', rec(**APT), '선배관') == 'YG 아이티 성북 삼성 5마력1대 선배관'
-    assert ac.stage_title('YG', rec(**APT), '제품 설치') == 'YG 아이티 성북 삼성 5마력1대 제품 설치'
+def test_stage_title_follows_create_window_order():
+    # 일정 만들기 창과 같은 순서 — 이니셜 시공팀 지역 공정 할 일
+    assert ac.stage_title('YG', rec(**APT), '선배관') == 'YG 아이티 성북 선배관 삼성 5마력1대'
+    assert ac.stage_title('YG', rec(**APT), '제품 설치') == 'YG 아이티 성북 제품 설치 삼성 5마력1대'
+    assert ac.stage_title('YG', rec(**APT), '선배관', '0.5') == 'YG 아이티(0.5) 성북 선배관 삼성 5마력1대'
+    assert ac.stage_title('YG', rec(**dict(APT, what='삼성 선배관 공사')), '선배관') == 'YG 아이티 성북 삼성 선배관'
 
 
 def test_split_project_makes_one_day_event_per_dated_stage(g):
@@ -619,8 +622,8 @@ def test_split_project_makes_one_day_event_per_dated_stage(g):
     r = ac.ensure(rec(**APT), 'x')
     assert r['did'] == 'created' and len(r['events']) == 2
     days = sorted((g.store[e]['start']['date'], g.store[e]['end']['date'], g.store[e]['summary']) for e in r['events'])
-    assert days == [('2026-12-03', '2026-12-04', 'YG 아이티 성북 삼성 5마력1대 선배관'),
-                    ('2026-12-29', '2026-12-30', 'YG 아이티 성북 삼성 5마력1대 마무리')]   # 막대 없이 하루씩
+    assert days == [('2026-12-03', '2026-12-04', 'YG 아이티 성북 선배관 삼성 5마력1대'),
+                    ('2026-12-29', '2026-12-30', 'YG 아이티 성북 마무리 삼성 5마력1대')]   # 막대 없이 하루씩
     plan = ac.stages_of('G4340-YG')
     assert [bool(s['event_id']) for s in plan] == [True, False, True]
     assert ac.ensure(rec(**APT), 'x')['did'] == 'exists'                                   # 다시 저장해도 더 안 만듦
@@ -706,7 +709,7 @@ def test_split_manual_event_fills_its_stage(g, monkeypatch):
     assert ac.ensure(rec(**APT), 'x')['did'] == 'linked'
     plan = ac.stages_of('G4340-YG')
     assert plan[0]['event_id'] == 'hand0003' and plan[1]['event_id']                      # 손 일정이 덮은 선배관은 그대로
-    assert [c[1] for c in g.calls if c[0] == 'insert'] == ['YG 아이티 성북 삼성 5마력1대 마무리']   # 덮지 않은 마무리만 새로
+    assert [c[1] for c in g.calls if c[0] == 'insert'] == ['YG 아이티 성북 마무리 삼성 5마력1대']   # 덮지 않은 마무리만 새로
 
 
 def test_rekey_moves_stages(g):

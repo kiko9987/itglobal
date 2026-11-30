@@ -293,7 +293,7 @@ def api_project_events(code):
             logger.warning(f'[일정] 공사 일정 확인 실패 {code}: {type(e).__name__}: {e}')
         out.append(ev)
     out.sort(key=lambda e: (e['origin'] != 'auto', e['start']))
-    # 분할 시공의 공정(11-30) — 일정이 없는 공정(날짜 미정·지워짐)을 칸이 보여 주게
+    # 공정 분리 공사의 공정(11-30) — 일정이 없는 공정(날짜 미정·지워짐)을 칸이 보여 주게
     try:
         stages = ac.stages_of(code) or []
     except Exception as e:
@@ -505,7 +505,7 @@ def api_link_act():
             did = r.get('did')
             if did == 'failed':
                 return jsonify({'success': False, 'message': '이번에도 넣지 못했어요. 잠시 뒤 다시 해 주세요.'}), 502
-            if did == 'partial':           # 분할 시공 — 일부 공정만 들어감. 줄이 닫히지 않게 실패로(11-30 점검)
+            if did == 'partial':           # 공정 분리 — 일부 공정만 들어감. 줄이 닫히지 않게 실패로(11-30 점검)
                 return jsonify({'success': False, 'message': f"공정 일정 {r.get('failed', 0)}개는 넣지 못했어요. "
                                                              '잠시 뒤 다시 해 주세요.'}), 502
             if did in ('exists', 'skip'):

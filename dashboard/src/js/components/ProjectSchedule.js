@@ -151,7 +151,7 @@ export default class ProjectSchedule {
     };
   }
 
-  /** 분할 시공 — 아직 일정이 없는 공정(날짜 미정·구글에서 지움). 날짜를 넣으면 그날 하루 일정을 만든다(11-30 부장님) */
+  /** 공정 분리 — 아직 일정이 없는 공정(날짜 미정·구글에서 지움). 날짜를 넣으면 그날 하루 일정을 만든다(11-30 부장님) */
   stageHtml(code, c) {
     if (c.stagesError) return '<p class="ps-err mb-0" role="alert">공정을 불러오지 못했어요. 날짜 미정 공정이 있을 수 있어요.</p>';
     const left = (c.stages || []).filter((s) => !s.event_id);

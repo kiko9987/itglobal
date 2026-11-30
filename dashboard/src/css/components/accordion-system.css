@@ -2133,7 +2133,7 @@ tr.accordion-row:hover .row-details,
 .project-schedule-card .ps-list .ps-go { flex: 1; min-width: 0; }
 .project-schedule-card .ps-list .ps-edit { flex: none; padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; color: #4e5968; text-decoration: none; }
 .project-schedule-card .ps-list .ps-edit:hover, .project-schedule-card .ps-list .ps-edit:focus-visible { background: #f2f4f6; color: #191f28; }
-/* 분할 시공 — 일정이 아직 없는 공정(11-30) */
+/* 공정 분리 — 일정이 아직 없는 공정(11-30) */
 .project-schedule-card .ps-stages { margin-top: 8px; padding: 8px 10px; border: 1px dashed #d1d6db; border-radius: 8px; background: #fafbfc; }
 .project-schedule-card .ps-stages-head { font-size: 0.8125rem; font-weight: 600; color: #4e5968; margin-bottom: 4px; }
 .project-schedule-card .ps-stage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

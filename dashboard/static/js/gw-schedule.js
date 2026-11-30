@@ -978,11 +978,26 @@
       pickMember();
       return;
     }
+    var so = e.target.closest('[data-stage-other]');
+    if (so && form) {                                    // 공정 직접 입력 — 누르면 칸이 열리고, 다시 누르면 닫고 풂
+      var oi = $('scfStageOther');
+      var on = so.getAttribute('aria-pressed') !== 'true';
+      so.setAttribute('aria-pressed', String(on));
+      Array.prototype.forEach.call(drawer.querySelectorAll('[data-stage]'), function (b) { b.setAttribute('aria-pressed', 'false'); });
+      if (oi) { oi.hidden = !on; if (!on) oi.value = ''; }
+      form.stage = on && oi ? oi.value.replace(/\s+/g, ' ').trim() : '';
+      if (on && oi) oi.focus();
+      syncPreview();
+      return;
+    }
     var sg = e.target.closest('[data-stage]');
     if (sg && form) {
       var v = sg.getAttribute('data-stage');
       form.stage = form.stage === v ? '' : v;            // 다시 누르면 풂
       Array.prototype.forEach.call(drawer.querySelectorAll('[data-stage]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-stage') === form.stage)); });
+      var ob = drawer.querySelector('[data-stage-other]'), oc = $('scfStageOther');
+      if (ob) ob.setAttribute('aria-pressed', 'false');
+      if (oc) { oc.hidden = true; oc.value = ''; }
       syncPreview();
       return;
     }
@@ -1540,7 +1555,10 @@
           '<div class="gw-sc-f"><span class="form-label d-block" id="scfStageLabel">공정 <span class="gw-sc-opt">선택</span></span>' +
             '<div class="gw-sc-stage" role="group" aria-labelledby="scfStageLabel">' + STAGES.map(function (s) {
               return '<button type="button" class="gw-sc-chip" data-stage="' + esc(s) + '" aria-pressed="false">' + esc(s) + '</button>';
-            }).join('') + '</div></div>' +
+            }).join('') +
+            // 목록에 없는 공정은 직접 적기(11-30 부장님)
+            '<button type="button" class="gw-sc-chip" data-stage-other aria-pressed="false" aria-controls="scfStageOther">직접 입력</button></div>' +
+            '<input class="form-control gw-sc-stage-other" id="scfStageOther" maxlength="20" autocomplete="off" placeholder="예: 배관 보강" aria-label="공정 직접 입력" hidden></div>' +
           '<div class="gw-sc-f"><label class="form-label" for="scfTitle">할 일</label>' +
             '<input class="form-control" id="scfTitle" name="title" maxlength="160" autocomplete="off" placeholder="예: 디퓨저 타공작업" aria-describedby="scfPreview">' +
             '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>'
@@ -2005,6 +2023,7 @@
 
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
+    if (e.target.id === 'scfStageOther' && form) { form.stage = e.target.value.replace(/\s+/g, ' ').trim(); syncPreview(); }
     if (e.target.id === 'scfCrew') { syncMembers(); checkCrew(); }
     if (e.target.id === 'scfProj') searchProj(e.target.value);
     if (e.target.id === 'scfOffNote') syncOff();
