@@ -533,9 +533,9 @@ def slack_text(row: dict) -> str:
         body = body[:SLACK_BODY_MAX].rstrip() + '\n…(이어지는 내용은 그룹웨어에서)'
     with _conn() as conn:
         n_files = len(_files(conn, [row['id']]).get(row['id'], []))
-    foot = f'<{url}|그룹웨어에서 확인하기>'
+    foot = f'👉 <{url}|그룹웨어에서 확인하기>'        # 예전 슬랙 공지에 붙인 링크 줄과 같은 모양(11-30 부장님)
     if n_files:
-        foot = f'📎 첨부 {n_files}개 · {foot}'
+        foot = f'📎 첨부 {n_files}개\n{foot}'
     return '\n\n'.join(x for x in (head, _mrk(body), foot) if x)
 
 

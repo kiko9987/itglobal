@@ -176,7 +176,8 @@ def test_slack_text_has_body_and_link(env):
     t = ns.slack_text(ns._get_row(nid))
     assert t.startswith('🔔 *업데이트 안내 (2026-11-30)*')
     assert '1. A &lt; B &amp; C' in t                                 # 슬랙 특수 글자는 글자 그대로
-    assert t.rstrip().endswith(f'/devnotes/{nid}|그룹웨어에서 확인하기>')
+    last = t.rstrip().split('\n')[-1]
+    assert last.startswith('👉 <') and last.endswith(f'/devnotes/{nid}|그룹웨어에서 확인하기>')   # 예전 공지의 링크 줄 모양
     long_nid = ns.save(ns.DEVNOTE, {'title': '긴 글', 'body': '가' * (ns.SLACK_BODY_MAX + 500)}, AUTHOR, True)['id']
     lt = ns.slack_text(ns._get_row(long_nid))
     assert '이어지는 내용은 그룹웨어에서' in lt and len(lt) < ns.SLACK_BODY_MAX + 300
