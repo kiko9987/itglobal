@@ -162,7 +162,10 @@ AREAS = [
         # 일정(11-29 부장님) — 구글 캘린더 '일정공유'(현장 일정) + 휴가 + 쉬는 날을 한 달력에. 홈 바로 아래.
         # 사무실 직원만(현장·미화 세션엔 안 보임 — field 없음, 문지기도 이 경로를 열지 않음)
         'key': 'schedule', 'label': '일정', 'icon': 'fas fa-calendar-days',
-        'items': [{'href': '/schedule', 'label': '일정', 'icon': 'fas fa-calendar-days'}],
+        # 공사·방문·입찰 셋으로(11-30 부장님) — 방문·입찰은 아직 개발 중(gw_schedule_more.py 가 '개발 중' 안내를 바로 보냄)
+        'items': [{'href': '/schedule', 'label': '공사 일정', 'icon': 'fas fa-calendar-days'},
+                  {'href': '/schedule/visits', 'label': '방문 일정', 'icon': 'fas fa-route'},
+                  {'href': '/schedule/bids', 'label': '입찰 일정', 'icon': 'fas fa-gavel'}],
     },
     {
         # 공지(11-25) — 홈 묶음에 넣으면 '홈'이 바로 열리지 않고 하위 메뉴가 펼쳐져서 따로 둔다.

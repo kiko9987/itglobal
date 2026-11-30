@@ -1,6 +1,6 @@
 {% extends "modern_base.html" %}
 
-{% block title %}개발 중 - 아이티글로벌그룹{% endblock %}
+{% block title %}{{ dev_page_title or '개발 중' }} - 아이티글로벌그룹{% endblock %}
 
 {% block additional_css %}
 <link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
@@ -11,9 +11,9 @@
 <div class="gw-page">
   <div class="gw-empty-box gw-dev">
     <i class="fas fa-screwdriver-wrench gw-dev-icon" aria-hidden="true"></i>
-    <h1 class="gw-dev-title">아직 개발 중인 화면이에요</h1>
-    <p class="gw-dev-text">다 만들면 열어 드릴게요.</p>
-    <a class="btn btn-primary" href="/home">홈으로</a>
+    <h1 class="gw-dev-title">{{ dev_title or '아직 개발 중인 화면이에요' }}</h1>
+    <p class="gw-dev-text">{{ dev_text or '다 만들면 열어 드릴게요.' }}</p>
+    <a class="btn btn-primary" href="{{ dev_back[0] if dev_back else '/home' }}">{{ dev_back[1] if dev_back else '홈으로' }}</a>
   </div>
 </div>
 {% endblock %}

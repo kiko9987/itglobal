@@ -198,3 +198,12 @@ def test_layout_pick_failure_logs_error(monkeypatch):
         session['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'admin'}
         assert render_template_string('{{ gw_layout }}') == 'False'
     assert log.calls and log.calls[-1][0] == 'error' and '틀 고르기 실패' in log.calls[-1][1]
+
+
+def test_schedule_area_has_three_kinds():
+    """일정 = 공사·방문·입찰(11-30 부장님) — 방문·입찰은 개발 중 화면, 가장 길게 맞는 메뉴 하나만 켜짐."""
+    from dashboard.services.groupware import build_nav
+    for path, on in (('/schedule', '공사 일정'), ('/schedule/visits', '방문 일정'), ('/schedule/bids', '입찰 일정')):
+        area = [a for a in build_nav(path, 'editor')['areas'] if a['key'] == 'schedule'][0]
+        assert [c['label'] for c in area['children']] == ['공사 일정', '방문 일정', '입찰 일정']
+        assert [c['label'] for c in area['children'] if c['active']] == [on]
