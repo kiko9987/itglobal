@@ -308,6 +308,35 @@
     return '<span class="gw-sc-bday" title="' + esc('생일: ' + names.join(', ')) + '"><i class="fas fa-cake-candles" aria-hidden="true"></i>' +
       esc(names[0] + (names.length > 1 ? ' 외 ' + (names.length - 1) : '')) + '</span>';
   }
+  // ── 일정이 빈 외주 팀장님(11-30 영업 건의 — 외주 팀은 일정이 끊기지 않게 계속 채워 줘야 하는 관계) ──
+  //   오늘부터 보이는 기간 끝까지, 평일(월~금)·쉬는 날 아닌 날만. 그날 걸친 일정 제목에 이름이 있으면(휴무·개인일정 포함) 빈 날 아님.
+  //   거르기(담당자·시공팀 체크)와 상관없이 전체 일정으로 셈. 서버 재시작 전(watch_crews 없음)·일정을 못 받은 달은 안 셈
+  //   (못 받았는데 셈하면 모두 '빈 팀'으로 보임)
+  function idleMap() {
+    var m = {};
+    var watch = (data && data.watch_crews) || [];
+    if (!watch.length || data.off || !data.events || (data.error && !data.events.length)) return m;
+    var miss = data.missing || [];
+    var hol = holidayMap();
+    var from = todayIso > data.start ? todayIso : data.start;
+    for (var d = parse(from), di = from; di <= data.end; d = addDays(d, 1), di = iso(d)) {
+      if (d.getDay() === 0 || d.getDay() === 6 || hol[di] || miss.indexOf(di.slice(0, 7)) >= 0) continue;
+      var busy = {};
+      data.events.forEach(function (e) {
+        if (e.start <= di && di <= e.end) (e.crew || []).forEach(function (c) { busy[c] = 1; });
+      });
+      var free = watch.filter(function (c) { return !busy[c]; });
+      if (free.length) m[di] = free;
+    }
+    return m;
+  }
+  function idleTag(di, names) {
+    if (!names || !names.length || isPhone()) return '';
+    return '<button type="button" tabindex="-1" class="gw-sc-idle" data-day="' + di + '" title="' + esc('일정 없는 팀장님: ' + names.join(', ')) + '"' +
+      ' aria-label="' + esc(mdw(di) + ' 일정 없는 팀장님 ' + names.length + '명 보기') + '">' +
+      '<b>빈 ' + names.length + '</b><span>' + esc(names.join('·')) + '</span></button>';
+  }
+
   function holidayMap() {
     var m = {};
     (data ? data.holidays : []).forEach(function (h) { m[h.day] = h.name; });
@@ -628,7 +657,7 @@
     var cal = $('scCal');
     var r = range();
     var list = items();
-    var hol = holidayMap(), bdays = bdayMap();
+    var hol = holidayMap(), bdays = bdayMap(), idle = idleMap();
     var weeks = [];
     for (var w = r.start; w <= r.end; w = addDays(w, 7)) weeks.push(w);
     var L = lanesFor(weeks.length);
@@ -670,9 +699,9 @@
         var cnt = onDay(list, di).length;
         h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + (i >= 5 ? ' we' : '') + (d.getMonth() !== month ? ' out' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') +
           '" style="grid-column:' + (i + 1) + '">' +
-          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음')) + '"' +
+          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 일정 없는 팀장님 ' + idle[di].length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
-          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + '</div>';
+          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di]) + '</div>';
       }
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
@@ -704,10 +733,23 @@
       return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko');
     });
     if (!crews.length) { box.innerHTML = ''; return; }
+    // 이 기간에 일정이 하나도 없는 외주 팀장님도 0건으로(가장 먼저 채워야 할 팀, 11-30 건의) + 오늘부터 빈 평일 수
+    var idleN = {}, idle = idleMap();
+    Object.keys(idle).forEach(function (d) { idle[d].forEach(function (n) { idleN[n] = (idleN[n] || 0) + 1; }); });
+    ((data && data.watch_crews) || []).forEach(function (n) {
+      if (!crews.some(function (c) { return c.name === n; })) crews.push({ name: n, count: 0 });
+    });
+    crews.sort(function (a, b) {
+      var k = function (c) { return [c.name ? 0 : 1, c.name === '아이티' ? 0 : 1, c.name]; };
+      var x = k(a), y = k(b);
+      return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko');
+    });
     box.innerHTML = crews.map(function (c) {
       var on = state.hiddenCrew.indexOf(c.name) < 0;
+      var nIdle = idleN[c.name] || 0;
       return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
         '<span class="gw-sc-oname">' + esc(c.name || '기타') + '</span>' +
+        (nIdle ? '<span class="gw-sc-idle-n" title="오늘부터 이 기간 끝까지 일정 없는 평일">빈 ' + nIdle + '일</span>' : '') +
         '<span class="gw-sc-n">' + c.count + '</span></label>';
     }).join('');
     var all = $('scCrewsAll');
@@ -928,6 +970,8 @@
     if (e.target.closest('[data-form-cancel]')) { cancelForm(); return; }
     var nw = e.target.closest('[data-new]');
     if (nw) { openForm('create', null, nw.getAttribute('data-new'), nw.getAttribute('data-new')); return; }
+    var inw = e.target.closest('[data-idle-new]');
+    if (inw) { newForCrew(drawer.getAttribute('data-day'), inw.getAttribute('data-idle-new')); return; }
     var b = e.target.closest('[data-back]');
     if (b) { openDay(b.getAttribute('data-back')); return; }
     var k = e.target.closest('[data-key]');
@@ -1298,6 +1342,15 @@
     }
   }
 
+  // 빈 팀장님으로 그날 일정 만들기 — 시공팀 칸을 채워 둠(공사를 골라도 이 팀장님은 그대로)
+  function newForCrew(di, name) {
+    if (!di || !name) return;
+    openForm('create', null, di, di);
+    var cr = $('scfCrew');
+    if (cr) { cr.value = name; syncPreview(); syncMembers(); checkCrew(); }
+    else if ($('scfTitle') && !$('scfTitle').value) $('scfTitle').value = name + ' ';
+  }
+
   function openDay(di) {
     var todays = onDay(items(), di);
     var hn = holidayMap()[di];
@@ -1324,6 +1377,14 @@
       h += '<h3 class="gw-sc-d-sec">' + SAT_WORD + '</h3><p class="mb-2">' + esc(sat[0].sat.names.join(', ')) + '</p>';
     }
     if (!todays.length) h += '<p class="gw-sc-none">' + (filtered() ? '조건에 맞는 일정이 없어요.' : '잡힌 일정이 없어요.') + '</p>';
+    var idleNames = idleMap()[di];
+    if (idleNames && idleNames.length) {
+      h += '<h3 class="gw-sc-d-sec">일정 없는 팀장님 <span>' + idleNames.length + '</span></h3><ul class="gw-sc-idle-list">' + idleNames.map(function (n) {
+        return '<li><span>' + esc(n) + '</span>' + (data && !data.off
+          ? '<button type="button" class="btn btn-outline-secondary btn-sm" data-idle-new="' + esc(n) + '" aria-label="' + esc(n + ' 팀장님 일정 만들기') + '">' +
+            '<i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</button>' : '') + '</li>';
+      }).join('') + '</ul>';
+    }
     if (data && !data.off) {
       h += '<button type="button" class="btn btn-outline-secondary w-100 mt-3" data-new="' + esc(di) + '"><i class="fas fa-plus me-1" aria-hidden="true"></i>이날 일정 만들기</button>';
     }

@@ -4,6 +4,13 @@ from unittest.mock import patch
 
 import pytest
 
+
+def test_watch_crews_are_outside_leaders_only():
+    # 11-30 영업 건의 — 일정이 빈 날을 보여 줄 팀: 외주 팀장님만(아이티·덕트 협력업체 우성덕트 빼고)
+    from dashboard.services import gw_schedule as sc
+    w = sc.watch_crews()
+    assert w and '아이티' not in w and '우성덕트' not in w and '남진열' in w
+
 from dashboard.services import gw_schedule as sc
 
 CODES = {'JW', 'MW', 'TH', 'YG', 'SJ', 'JSH'}
