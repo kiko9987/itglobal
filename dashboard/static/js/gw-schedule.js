@@ -115,6 +115,7 @@
           er.status = r.status;
           throw er;
         }
+        preCache = {};          // 무언가 바뀌었음 — 미리 받아 둔 공사 정보·이력은 다시 받게
         return j;
       });
     });
@@ -131,6 +132,42 @@
       return j;
     });
   }
+  // 일정 창의 공사 정보·이력 미리 받기(11-30 부장님 '일정 열 때마다 새로고침 되는 느낌') — 막대에 마우스를 올리면 받아 두고,
+  //   누를 때 이미 받은 것이면 창을 열면서 한 번에 그림(받은 약속은 그리기 전에 풀려 깜빡이지 않음). 2분 지나면 다시 받고,
+  //   고치기·작업량·연결처럼 저장하는 일을 하면(post 성공) 모두 비움. 실패는 기억하지 않음(누를 때 다시 받음)
+  var preCache = {};
+  var PRE_TTL = 120000;
+  function cachedJson(u) {
+    var c = preCache[u];
+    if (c && Date.now() - c.at < PRE_TTL) return c.p;
+    var p = getJson(u);
+    preCache[u] = { at: Date.now(), p: p };
+    p.catch(function () { if (preCache[u] && preCache[u].p === p) delete preCache[u]; });
+    return p;
+  }
+  function linkUrl(e) {
+    return '/api/schedule/links/by-event?id=' + encodeURIComponent(e.id) + '&title=' + encodeURIComponent(e.title || '') +
+      '&start=' + encodeURIComponent(e.start || '') + '&end=' + encodeURIComponent(e.end || '') + '&owner=' + encodeURIComponent(e.owner || '');
+  }
+  function histUrl(code) { return '/api/schedule/projects/' + encodeURIComponent(code) + '/events'; }
+  function prefetchEv(e) {
+    if (!e || !e.id || offKind(e.title)) return;
+    cachedJson(linkUrl(e)).then(function (j) {
+      var code = (j.link && j.link.code) || (j.projects && j.projects[0] && j.projects[0].code);
+      if (code && data && data.form >= 3) cachedJson(histUrl(code)).catch(function () {});
+    }).catch(function () {});
+  }
+  var preKey = '';
+  function onPreHover(ev) {
+    var k = ev.target && ev.target.closest && ev.target.closest('[data-key]');
+    if (!k) return;
+    var key = k.getAttribute('data-key');
+    if (key === preKey) return;
+    preKey = key;
+    var it = findItem(key);
+    if (it && it.ev) prefetchEv(it.ev);
+  }
+
   // 만들기 창 하나에 한 번 정하는 일정 id(구글 id 규칙: 0-9a-v 26자) — 답을 못 받고 [만들기]를 다시 눌러도 같은 id 라
   //   서버가 두 번 만들지 않음. 새 창이면 새 id(11-30 점검)
   function newClientId() {
@@ -1056,6 +1093,10 @@
     var k = e.target.closest('[data-key]');
     if (k) openItem(k.getAttribute('data-key'), drawer.getAttribute('data-day'));
   });
+  ['pointerover', 'focusin'].forEach(function (t) {
+    page.addEventListener(t, onPreHover, { passive: true });
+    drawer.addEventListener(t, onPreHover, { passive: true });
+  });
   document.addEventListener('keydown', function (e) {
     if (drawer.hidden) return;
     if (e.key === 'Escape') { closeDrawer(); return; }
@@ -1164,9 +1205,7 @@
       row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr) + row('기간', span) + folder(p.folder) + '</div>';
   }
   function loadLink(e, canWrite) {
-    var q = '?id=' + encodeURIComponent(e.id) + '&title=' + encodeURIComponent(e.title || '') +
-      '&start=' + encodeURIComponent(e.start || '') + '&end=' + encodeURIComponent(e.end || '') + '&owner=' + encodeURIComponent(e.owner || '');
-    getJson('/api/schedule/links/by-event' + q)
+    cachedJson(linkUrl(e))
       .catch(function () {          // 못 읽었으면 '이어진 공사 없음'처럼 보이지 않게 한 줄(11-30 점검)
         var fb = $('scLinkBox');
         if (fb && curEv === e) fb.innerHTML = '<p class="gw-sc-d-note gw-sc-link-fail" role="status">공사 정보를 불러오지 못했어요.</p>';
@@ -1263,7 +1302,7 @@
   function wlDays(t) { var w = titleWl(t); return w === 'day' ? 1 : (w ? parseFloat(w) : 0); }
   function loadHist(e, code) {
     if (!(data && data.form >= 3) || !code) return;
-    getJson('/api/schedule/projects/' + encodeURIComponent(code) + '/events')
+    cachedJson(histUrl(code))
       .catch(function () {          // 못 읽었으면 이력이 없는 것처럼 비우지 않고 알림(11-30 점검)
         var fb = $('scHistBox');
         if (fb && curEv === e) fb.innerHTML = '<p class="gw-sc-d-note" role="status">이력을 불러오지 못했어요.</p>';
