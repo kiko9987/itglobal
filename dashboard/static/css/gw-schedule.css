@@ -296,7 +296,7 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  font-size: 0.78125rem;
+  font-size: 0.8125rem;   /* 13px — 막대 글씨와 같게(11-30 부장님) */
   font-weight: 600;
   color: var(--sc-ink);
   font-variant-numeric: tabular-nums;
@@ -311,7 +311,7 @@
 .gw-sc-day.today .gw-sc-dnum { background: var(--sc-accent); color: #ffffff; }
 .gw-sc-hol {
   min-width: 0;
-  font-size: 0.71875rem;
+  font-size: 0.8125rem;   /* 빨간 날 이름 13px(11-30) */
   line-height: 22px;
   color: #b91c1c;
   overflow: hidden;
@@ -320,8 +320,8 @@
 }
 
 /* 직원 생일(11-30) — 날짜 줄에 이름만(막대 줄 안 씀) */
-.gw-sc-bday { min-width: 0; font-size: 0.71875rem; line-height: 22px; color: #9d174d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gw-sc-bday i { margin-right: 3px; font-size: 0.6875rem; }
+.gw-sc-bday { min-width: 0; font-size: 0.8125rem; line-height: 22px; color: #9d174d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-sc-bday i { margin-right: 4px; font-size: 0.75rem; }
 .gw-sc-sw.bday { background: #fce7f3; border-color: #db2777; }
 .gw-sc-d-bday { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; color: #9d174d; }
 .gw-sc-d-bday i { margin-right: 6px; }
