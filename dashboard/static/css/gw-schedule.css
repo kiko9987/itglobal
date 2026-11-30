@@ -529,15 +529,18 @@
 .gw-sc-d-note { margin: 10px 0 0; font-size: 0.78125rem; color: var(--sc-ink-3); }
 /* 공사와 이어진 일정(자동 일정, 11-29) — 공사 코드·작업량 */
 .gw-sc-dl-memo { margin-top: 12px; }
-.gw-sc-link { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; display: grid; gap: 8px; }
-.gw-sc-link-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.875rem; }
-.gw-sc-link-k { color: var(--sc-ink-3); font-size: 0.8125rem; min-width: 44px; }
+/* 위 날짜·담당 줄(gw-dl)과 한 목록처럼 — 회색 상자 없이 같은 제목 칸 폭·글씨(11-30 부장님 '상단이랑 이어지게') */
+.gw-sc-link { margin: -16px 0 14px; display: grid; gap: 2px; }
+.gw-sc-link-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 6px 0; font-size: 14.5px; font-weight: 500; color: #1a1c20; }
+.gw-sc-link-k { flex: 0 0 88px; color: #6b7079; font-size: 13px; font-weight: 400; }
 .gw-sc-link-row a { font-weight: 700; }
+.gw-sc-link-row:has(.gw-sc-wl) { align-items: center; }
+.gw-sc-link > .gw-sc-d-note { margin: 0 0 0 98px; }      /* 작업량 안내 — 값 칸 줄에 맞춤 */
 .gw-sc-link-tag { font-size: 0.75rem; color: var(--sc-ink-3); }
 .gw-sc-link-tag.warn { color: #b91c1c; font-weight: 600; }
-.gw-sc-link-v { flex: 1; min-width: 0; color: var(--sc-ink); overflow-wrap: anywhere; }
+.gw-sc-link-v { flex: 1; min-width: 0; color: #1a1c20; overflow-wrap: anywhere; }
 .gw-sc-link-row:has(.gw-sc-link-v) { align-items: flex-start; flex-wrap: nowrap; }
-.gw-sc-proj { display: grid; gap: 6px; }
+.gw-sc-proj { display: grid; gap: 2px; }
 .gw-sc-link-row a.gw-sc-tel { font-weight: 600; font-variant-numeric: tabular-nums; }
 .gw-sc-link-row a.gw-sc-folder { font-weight: 600; }
 .gw-sc-proj + .gw-sc-proj { border-top: 1px solid var(--sc-line); padding-top: 8px; }
