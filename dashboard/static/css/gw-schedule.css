@@ -332,20 +332,26 @@
 
 /* 일정이 빈 외주 팀장님(11-30 영업 건의) — 날짜 줄 오른쪽 빈자리에. 누르면 그날 창(명단·[일정 만들기]) */
 .gw-sc-idle {
-  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 82%;
   margin: 2px 0 0 auto;
   height: 18px;
-  padding: 0 8px;
+  padding: 0 6px 0 0;
   border: 0;
   border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
+  background: transparent;
   font-size: 0.75rem;
-  font-weight: 700;
   line-height: 18px;
+  color: var(--sc-ink-2);
   white-space: nowrap;
 }
-.gw-sc-idle:hover { background: #fde68a; }
+.gw-sc-idle b { flex: none; padding: 0 7px; border-radius: 999px; background: #fef3c7; color: #92400e; font-weight: 700; }
+.gw-sc-idle .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gw-sc-idle .more { flex: none; color: var(--sc-ink-3); font-weight: 600; }
+.gw-sc-idle:hover { background: #f2f4f6; }
 .gw-sc-idle:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 1px; }
 .gw-sc-idle-n { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.6875rem; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .gw-sc-idle-n + .gw-sc-n { margin-left: 6px; }

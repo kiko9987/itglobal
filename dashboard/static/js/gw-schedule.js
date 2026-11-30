@@ -334,7 +334,10 @@
     if (!names || !names.length || isPhone()) return '';
     return '<button type="button" tabindex="-1" class="gw-sc-idle" data-day="' + di + '" title="' + esc('대기 중인 팀장님: ' + names.join(', ')) + '"' +
       ' aria-label="' + esc(mdw(di) + ' 대기 중인 팀장님 ' + names.length + '명 보기') + '">' +
-      '대기 ' + names.length + '</button>';      // 숫자만(11-30 부장님 — 이름을 늘어놓으면 공휴일·생일과 겹쳐 늘 잘림). 이름은 마우스·그날 창에서
+      '<b>대기</b><span class="nm">' + esc(names.slice(0, 3).join('·')) + '</span>' +
+      (names.length > 3 ? '<span class="more">외 ' + (names.length - 3) + '명</span>' : '') + '</button>';
+      // 세 명까지 이름, 나머지는 '외 n명'(11-30 부장님 — 숫자만이면 누가 비는지 안 보이고, 다 늘어놓으면 늘 잘림).
+      //   칸이 좁으면(공휴일·생일과 같은 날) 이름만 줄임표로 줄고 '외 n명'은 남음. 전체 명단은 마우스·그날 창에서
   }
 
   function holidayMap() {
