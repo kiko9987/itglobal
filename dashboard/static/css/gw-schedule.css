@@ -670,6 +670,11 @@
 .gw-sc-umode-h { display: block; font-weight: 700; margin-bottom: 2px; }
 .gw-sc-umode-help ul { margin: 0; padding-left: 16px; }
 .gw-sc-umode-help li { overflow-wrap: anywhere; }
+.gw-sc-umode-d { color: #9a3412; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 팀장님별 날짜 줄(11-30) */
+.gw-sc-udates { margin-bottom: 12px; }
+.gw-sc-udate { display: grid; grid-template-columns: 72px 1fr auto 1fr; gap: 8px; align-items: center; padding: 4px 0; }
+.gw-sc-udate-sep { color: var(--sc-ink-3); }
 .gw-sc-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 999px; background: #ffffff; font-size: 0.8125rem; color: var(--sc-ink); }
 .gw-sc-chip:hover { background: var(--sc-hover, #f1f5f9); }
 .gw-sc-chip[aria-pressed="true"] { background: var(--sc-accent-soft, #fff1e6); border-color: var(--sc-accent, #c2410c); color: #7c2d12; font-weight: 700; }

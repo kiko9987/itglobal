@@ -1629,7 +1629,7 @@
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' }; form.stage = '';
-    form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {};   // 팀장님마다 공정(11-30)
+    form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {}; form.udate = {};   // 팀장님마다 공정·날짜(11-30)
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
     // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
@@ -1683,17 +1683,19 @@
         : '<div class="gw-sc-f"><label class="form-label" for="scfTitle">' + (ev ? '제목' : '현장·할 일') + '</label>' +
             '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
           ownerF + (canLink() ? formWl(ev ? titleWl(ev.title) : '') : '')) +
-      '<div class="gw-sc-f-row">' +
+      '<div class="gw-sc-f-row" id="scfDateRow">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
-        '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfEnd">종료</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
       '</div>' +
+      // 팀장님마다 따로 만들 때 — 날짜 칸이 팀장님별 줄로(11-30 부장님 '한 분은 2일, 한 분은 3일·중간 합류')
+      '<div class="gw-sc-udates" id="scfUdates" hidden></div>' +
       '<p class="gw-sc-span-warn" id="scfSpanNote" role="status" hidden></p>' +
       '<p class="gw-sc-span-warn" id="scfCrewNote" role="status" hidden></p>' +
       '<div class="form-check form-switch gw-sc-f"><input class="form-check-input" type="checkbox" role="switch" id="scfAllDay" name="all_day"' + (allDay ? ' checked' : '') + '>' +
         '<label class="form-check-label" for="scfAllDay">종일</label></div>' +
       '<div class="gw-sc-f-row" id="scfTimes"' + (allDay ? ' hidden' : '') + '>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfTime">시작 시간</label><input type="time" class="form-control" id="scfTime" name="time" step="600" value="' + esc(ev && !ev.all_day ? ev.time : '09:00') + '"></div>' +
-        '<div class="gw-sc-f"><label class="form-label" for="scfTimeEnd">끝 시간</label><input type="time" class="form-control" id="scfTimeEnd" name="time_end" step="600" value="' + esc(ev && !ev.all_day ? ev.time_end : '10:00') + '"></div>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfTimeEnd">종료 시간</label><input type="time" class="form-control" id="scfTimeEnd" name="time_end" step="600" value="' + esc(ev && !ev.all_day ? ev.time_end : '10:00') + '"></div>' +
       '</div>' +
       (form.parts ? '' : placeF) +
       '<div class="gw-sc-f"><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
@@ -1763,14 +1765,14 @@
       '<div class="gw-sc-f"><span class="form-label d-block" id="scoKindLabel">종류</span>' +
         '<div class="gw-sc-stage" role="group" aria-labelledby="scoKindLabel">' + OFF_KINDS.map(function (k) {
           return '<button type="button" class="gw-sc-chip" data-off-kind="' + k + '" aria-pressed="' + (k === form.offKind) + '">' + k + '</button>';
-        }).join('') + '</div><p class="gw-sc-f-help">휴무는 일을 쉬는 날, 개인일정은 사정이 있어 시간을 빼는 날이에요. 며칠이면 끝 날짜를 늘려 주세요.</p></div>' +
+        }).join('') + '</div><p class="gw-sc-f-help">휴무는 일을 쉬는 날, 개인일정은 사정이 있어 시간을 빼는 날이에요. 며칠이면 종료 날짜를 늘려 주세요.</p></div>' +
       '<div class="gw-sc-f"><label class="form-label" for="scfOffNote">사유·시간 <span class="gw-sc-opt">선택</span></label>' +
         '<input class="form-control" id="scfOffNote" name="off_note" maxlength="30" autocomplete="off" placeholder="예: 오전, 일요일 대체" aria-describedby="scfOffNoteHelp scfPreview">' +
         // 팀장님이 사유를 말하지 않을 때도 있어 — 짐작해서 적지 않게(11-30 부장님)
         '<p class="gw-sc-f-help" id="scfOffNoteHelp">전달받은 사유·시간이 있을 때만 적어 주세요. 모르면 비워두세요.</p></div>' +
       '<div class="gw-sc-f-row">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
-        '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(s) + '"></div>' +
+        '<div class="gw-sc-f"><label class="form-label" for="scfEnd">종료</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(s) + '"></div>' +
       '</div>' +
       '<p class="gw-sc-span-warn" id="scfCrewNote" role="status" hidden></p>' +
       '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p>' +
@@ -1887,9 +1889,37 @@
   }
   function splitOn() { return !!(form && form.parts && form.mode === 'create' && form.smode === 'each' && crewUnits().length >= 2); }
   function unitStage(u) { return (form.ustage[u.key] || '').replace(/\s+/g, ' ').trim(); }
+  function unitDate(u) {                     // 팀장님별 날짜 — 안 고쳤으면 아래 시작·종료 값
+    var ms = $('scfStart') ? $('scfStart').value : '', me = ($('scfEnd') && $('scfEnd').value) || ms;
+    var d = form.udate[u.key];
+    return d && d.touched ? { s: d.s, e: d.e || d.s } : { s: ms, e: me };
+  }
+  function spanShort(s, e) { return s ? shortMd(s) + (e && e !== s ? '~' + shortMd(e) : '') : ''; }
+  function renderUdates(us) {
+    var ud = $('scfUdates');
+    if (!ud) return;
+    var keys = us.map(function (u) { return u.key; }).join('|');
+    if (ud.getAttribute('data-keys') !== keys) {
+      ud.setAttribute('data-keys', keys);
+      ud.innerHTML = '<span class="form-label d-block">시작 · 종료</span>' + us.map(function (u) {
+        var d = unitDate(u), lab = u.key === '@it' ? '아이티' : u.crew;
+        return '<div class="gw-sc-udate"><span class="gw-sc-urow-k">' + esc(lab) + '</span>' +
+          '<input type="date" class="form-control" data-ud-s="' + esc(u.key) + '" value="' + esc(d.s) + '" aria-label="' + esc(lab) + ' 시작">' +
+          '<span class="gw-sc-udate-sep" aria-hidden="true">~</span>' +
+          '<input type="date" class="form-control" data-ud-e="' + esc(u.key) + '" value="' + esc(d.e) + '" aria-label="' + esc(lab) + ' 종료"></div>';
+      }).join('') + '<p class="gw-sc-f-help">팀장님마다 들어가는 날이 다르면 줄마다 고쳐 주세요.</p>';
+    } else {                                   // 안 고친 줄은 아래 날짜를 따라감
+      us.forEach(function (u) {
+        if (form.udate[u.key] && form.udate[u.key].touched) return;
+        var d = unitDate(u), si = ud.querySelector('[data-ud-s="' + u.key + '"]'), ei = ud.querySelector('[data-ud-e="' + u.key + '"]');
+        if (si) si.value = d.s;
+        if (ei) ei.value = d.e;
+      });
+    }
+  }
   function splitTitles() {                   // 따로 = 팀장님마다 제목, 함께 = 제목 하나
     var us = crewUnits();
-    if (form.umode === 'each') return us.map(function (u) { return { key: u.key, title: partsText(u.crew, unitStage(u)) }; });
+    if (form.umode === 'each') return us.map(function (u) { var d = unitDate(u); return { key: u.key, title: partsText(u.crew, unitStage(u)), s: d.s, e: d.e }; });
     var todo = ($('scfTitle') ? $('scfTitle').value : '').replace(/\s+/g, ' ').trim();
     var reg = regionOf($('scfPlace') ? $('scfPlace').value : '');
     var wl = form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
@@ -1910,6 +1940,10 @@
     Array.prototype.forEach.call(each.querySelectorAll('[data-umode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-umode') === form.umode)); });
     var un = $('scfUmodeN');
     if (un) un.textContent = '일정 ' + us.length + '개';
+    var perDate = on && form.umode === 'each', dr = $('scfDateRow'), ud = $('scfUdates');
+    if (dr) dr.hidden = perDate;
+    if (ud) ud.hidden = !perDate;
+    if (perDate) renderUdates(us);
     if (!on) return;
     var keys = us.map(function (u) { return u.key; }).join('|');
     if (rows.getAttribute('data-keys') !== keys) {      // 팀이 바뀌었을 때만 다시 그림(적던 칸이 지워지지 않게)
@@ -2146,7 +2180,7 @@
       if (hp) {
         var hs = splitTitles();
         hp.innerHTML = '<span class="gw-sc-umode-h">달력에 이렇게 생겨요' + (hs.length > 1 ? ' — 일정 ' + hs.length + '개' : ' — 일정 1개') + '</span>' +
-          '<ul>' + hs.map(function (x) { return '<li>' + esc(previewTitle($('scfOwner').value, x.title)) + '</li>'; }).join('') + '</ul>';
+          '<ul>' + hs.map(function (x) { return '<li>' + esc(previewTitle($('scfOwner').value, x.title)) + (x.s ? ' <span class="gw-sc-umode-d">(' + esc(spanShort(x.s, x.e)) + ')</span>' : '') + '</li>'; }).join('') + '</ul>';
       }
       var ts = $('scfTitle').value.trim() || crewUnits().some(unitStage) ? splitTitles() : [];
       p.textContent = !ts.length ? '할 일을 적거나 공정을 고르면 제목이 돼요.'
@@ -2227,7 +2261,15 @@
     if (t.id === 'scfOwner') syncPreview();
     if (t.hasAttribute('data-fwl-other') && t.value) setFormWl(t.value);
     if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
-    if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 끝도 따라감
+    if (t.hasAttribute('data-ud-s') || t.hasAttribute('data-ud-e')) {
+      var uk2 = t.getAttribute('data-ud-s') || t.getAttribute('data-ud-e');
+      var si2 = drawer.querySelector('[data-ud-s="' + uk2 + '"]'), ei2 = drawer.querySelector('[data-ud-e="' + uk2 + '"]');
+      if (si2 && ei2 && t === si2 && ei2.value && ei2.value < si2.value) ei2.value = si2.value;   // 시작을 뒤로 옮기면 종료도 따라감
+      form.udate[uk2] = { s: si2 ? si2.value : '', e: ei2 ? ei2.value : '', touched: true };
+      syncPreview();
+    }
+    if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 종료도 따라감
+    if ((t.id === 'scfStart' || t.id === 'scfEnd') && form && form.udate) { syncStageMode(); syncPreview(); }
     if (t.id === 'scfStart' || t.id === 'scfEnd') { checkSpan(); checkCrew(); syncOff(); }
   });
   drawer.addEventListener('submit', function (e) {
@@ -2252,13 +2294,19 @@
           err.textContent = (noS[0] ? (noS[0].key === '@it' ? '아이티' : noS[0].crew) + ' 공정을 고르거나 ' : '') + '할 일을 적어 주세요.';
           return;
         }
+        var badD = splitList.filter(function (x) { return !x.s || (x.e && x.e < x.s); })[0];
+        if (badD) {
+          var bu = crewUnits().filter(function (u) { return u.key === badD.key; })[0];
+          err.textContent = (bu ? (bu.key === '@it' ? '아이티' : bu.crew) + ' ' : '') + (!badD.s ? '시작 날짜를 골라 주세요.' : '종료 날짜가 시작 날짜보다 빨라요.');
+          return;
+        }
       }
     } else if (form.parts) body.title = (body.title.trim() || form.stage) ? partsText() : '';   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
     var bad = !body.title.trim() ? [form.parts ? '할 일을 적거나 공정을 골라 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]
       : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
-      : body.end < body.start ? ['끝 날짜가 시작 날짜보다 빨라요.', f.end]
-      : (!body.all_day && (!body.time || !body.time_end)) ? ['시작·끝 시간을 골라 주세요.', f.time]
-      : (!body.all_day && body.end === body.start && body.time_end <= body.time) ? ['끝 시간이 시작 시간보다 빨라요.', f.time_end]
+      : body.end < body.start ? ['종료 날짜가 시작 날짜보다 빨라요.', f.end]
+      : (!body.all_day && (!body.time || !body.time_end)) ? ['시작·종료 시간을 골라 주세요.', f.time]
+      : (!body.all_day && body.end === body.start && body.time_end <= body.time) ? ['종료 시간이 시작 시간보다 빨라요.', f.time_end]
       : null;
     Array.prototype.forEach.call(f.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); });
     if (bad) {
@@ -2304,12 +2352,12 @@
     busy = f0; busyAt = Date.now();
     btn.disabled = true;
     btn.textContent = '저장 중…';
-    var made = [], firstStart = base.start;
+    var made = [], firstStart = list.reduce(function (a, x) { return x.s && x.s < a ? x.s : a; }, base.start);
     var todo = list.filter(function (x) { return !f0.udone[x.key]; });
     var chain = Promise.resolve();
     todo.forEach(function (x) {
       chain = chain.then(function () {
-        var b = Object.assign({}, base, { title: x.title });
+        var b = Object.assign({}, base, { title: x.title }, x.s ? { start: x.s, end: x.e || x.s } : {});
         b.client_id = f0.ucid[x.key] || (f0.ucid[x.key] = newClientId());
         return post('/api/schedule/events', b).then(function (j) {
           f0.udone[x.key] = (j.event && j.event.title) || previewTitle(base.owner, x.title);
