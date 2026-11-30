@@ -131,16 +131,12 @@ def crew_names() -> List[str]:
 
 
 def active_staff(names: Dict[str, str]) -> List[dict]:
-    """일정 만들기 '담당' 고르기 — 재직·휴직자 중 이니셜이 있는 사람만(퇴사자 빼기, 11-30 부장님). 부서는 가리지 않음.
-    인사카드를 못 읽으면 이니셜 표 전체(고를 수 없는 것보다 낫다). 퇴사자가 맡은 옛 일정을 고칠 땐 화면이 그 이니셜을 그대로 둔다."""
-    try:
-        from dashboard.services import hr
-        alive = {(p.get('name') or '').strip() for p in hr.list_people()} or None   # 퇴사자 빠짐(비어 있으면 전체)
-    except Exception as e:
-        logger.warning(f'[일정] 인사카드 읽기 실패 — 담당 고르기에 이니셜 표 전체: {e}')
-        alive = None
+    """일정 만들기 '담당' 고르기 — 왼쪽 담당자 목록과 같은 사람(기술영업·CEO 재직·휴직자, 퇴사자 빠짐).
+    11-30 부장님: 퇴사자 빼기 → 경영지원(SB)도 빼고 기술영업·CEO만. 일정공유는 현장·영업 일정이라서.
+    인사카드를 못 읽으면 이니셜 표 전체(고를 수 없는 것보다 낫다). 목록 밖 사람이 맡은 옛 일정을 고칠 땐 화면이 그 이니셜을 그대로 둔다."""
+    team = set(team_codes(names))
     return [{'code': c, 'name': n} for c, n in sorted(names.items(), key=lambda kv: kv[1])
-            if alive is None or n in alive]
+            if not team or c in team]
 
 
 def my_initial(name: str, names: Optional[Dict[str, str]] = None) -> str:

@@ -440,11 +440,14 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
 
 
-def test_active_staff_drops_people_who_left(monkeypatch):
+def test_active_staff_is_sales_and_ceo_only(monkeypatch):
     from dashboard.services import hr
-    monkeypatch.setattr(hr, 'list_people', lambda: [{'name': '박용구'}, {'name': '권태훈'}])
-    out = sc.active_staff({'YG': '박용구', 'TH': '권태훈', 'SH': '퇴사한사람'})
-    assert [s['code'] for s in out] == ['TH', 'YG']                       # 이름 가나다순, 퇴사자 빠짐
+    monkeypatch.setattr(sc, 'team_codes', _REAL_TEAM_CODES)              # 위 공통 설정이 [] 로 바꿔 둠
+    monkeypatch.setattr(hr, 'list_people', lambda: [{'name': '박용구', 'department': 'CEO · 기술영업'},
+                                                    {'name': '권태훈', 'department': '기술영업'},
+                                                    {'name': '황샛별', 'department': '경영지원'}])
+    out = sc.active_staff({'YG': '박용구', 'TH': '권태훈', 'SB': '황샛별', 'SH': '퇴사한사람'})
+    assert [s['code'] for s in out] == ['TH', 'YG']                       # 이름 가나다순, 퇴사자·경영지원 빠짐
     monkeypatch.setattr(hr, 'list_people', lambda: (_ for _ in ()).throw(RuntimeError('db')))
     assert len(sc.active_staff({'YG': '박용구', 'SH': '퇴사한사람'})) == 2   # 인사카드 못 읽으면 전체
 
