@@ -1862,7 +1862,11 @@
   var DO_RE = /^(경기|강원|충북|충남|전북|전남|경북|경남|제주|충청북|충청남|전라북|전라남|경상북|경상남)(도|특별자치도)?$/;
   function regionOf(a) {
     var t = String(a || '').trim().split(/\s+/).filter(Boolean);
-    if (!t.length || !t.some(function (x) { return /(구|시|군|읍|면|동|로|길|리)$/.test(x) || /^\d/.test(x); })) return '';
+    if (!t.length) return '';
+    if (!t.some(function (x) { return /(구|시|군|읍|면|동|로|길|리)$/.test(x) || /^\d/.test(x); })) {
+      // 주소 대신 지역 이름만 짧게 적은 것('강남', '판교') — 그대로 지역으로(11-30 부장님). 시·도 이름만이면 뺌
+      return /^[가-힣]{2,4}$/.test(t[0]) && !DO_RE.test(t[0]) && !/^(서울|서울시|서울특별시)$/.test(t[0]) ? t[0] : '';
+    }
     if (/^(서울|서울시|서울특별시)$/.test(t[0])) { if (t.length < 2) return ''; t = t.slice(1); }
     else if (DO_RE.test(t[0]) && t.length > 1) t = t.slice(1);
     var x = t[0];
