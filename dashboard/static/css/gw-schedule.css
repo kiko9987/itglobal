@@ -657,6 +657,7 @@
 .gw-sc-picked .btn { flex: none; min-height: 32px; }
 /* 공정 버튼(11-30) — 하나만, 다시 누르면 풂 */
 .gw-sc-stage { display: flex; flex-wrap: wrap; gap: 6px; }
+.gw-sc-crew-in { margin-top: 8px; }      /* 시공팀 버튼 아래 글자 칸(11-30) */
 .gw-sc-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 999px; background: #ffffff; font-size: 0.8125rem; color: var(--sc-ink); }
 .gw-sc-chip:hover { background: var(--sc-hover, #f1f5f9); }
 .gw-sc-chip[aria-pressed="true"] { background: var(--sc-accent-soft, #fff1e6); border-color: var(--sc-accent, #c2410c); color: #7c2d12; font-weight: 700; }

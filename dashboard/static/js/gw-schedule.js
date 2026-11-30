@@ -1009,6 +1009,8 @@
     flushHeld();           // 창을 연 사이 받아 둔 자료·바꾼 작업량을 이제 달력에(11-30 점검)
   }
   drawer.addEventListener('click', function (e) {
+    var cpk = e.target.closest('[data-crew-pick]');
+    if (cpk && form) { toggleCrew(cpk.getAttribute('data-crew-pick')); return; }
     var mb = e.target.closest('[data-member]');
     if (mb && form) {
       mb.setAttribute('aria-pressed', String(mb.getAttribute('aria-pressed') !== 'true'));
@@ -1401,23 +1403,64 @@
     });
   }
   // 우리 시공팀(아이티) 이름 버튼(11-30 부장님) — 시공팀 칸이 '아이티…'면 보임. 고르면 '아이티(인원) 이름,이름'으로 채움
+  // 시공팀 칸 나누기 — 협력 팀장님(버튼 목록에 있는 이름)·직접 적은 이름·아이티 부분('아이티' 또는 '아이티(2) 태현,상흔')
+  function crewPickList() { return ((data && (data.crew_pick || data.crew_names)) || []).filter(function (c) { return c !== '아이티'; }); }
+  var IT_PART = /아이티(?:\(\d+\)\s+[^\s,()]+(?:,[^\s,()]+)*)?/;
+  function parseCrew(v) {
+    v = String(v || '');
+    var m = IT_PART.exec(v), it = m ? m[0].trim() : '';
+    var rest = m ? v.slice(0, m.index) + ',' + v.slice(m.index + m[0].length) : v;
+    var names = crewPickList(), outs = [], extras = [];
+    rest.split(/[,·+\/]/).forEach(function (t) {
+      t = t.trim();
+      if (t) (names.indexOf(t) >= 0 ? outs : extras).push(t);
+    });
+    return { outs: outs, extras: extras, it: it };
+  }
+  function composeCrew(p) { return p.outs.concat(p.extras).concat(p.it ? [p.it] : []).join(', '); }
+  function toggleCrew(name) {
+    var inp = $('scfCrew');
+    if (!inp) return;
+    var p = parseCrew(inp.value);
+    if (name === '아이티') p.it = p.it ? '' : '아이티';
+    else {
+      var i = p.outs.indexOf(name);
+      if (i >= 0) p.outs.splice(i, 1); else p.outs.push(name);
+    }
+    inp.value = composeCrew(p);
+    syncMembers();
+    syncPreview();
+    checkCrew();
+  }
+  // 우리 시공팀(아이티) 이름 버튼(11-30 부장님) — 시공팀에 아이티가 있으면 보임. 고르면 아이티 부분만 '아이티(인원) 이름,이름'으로
   function syncMembers() {
     var box = $('scfMembers'), inp = $('scfCrew');
     var list = (data && data.our_crew) || [];
-    if (!box || !inp) return;
+    if (!inp) return;
     var v = inp.value.trim();
-    var on = !!list.length && v.indexOf('아이티') === 0;
+    var p = parseCrew(v);
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-crew-pick]'), function (b) {
+      var n = b.getAttribute('data-crew-pick');
+      b.setAttribute('aria-pressed', String(n === '아이티' ? !!p.it : p.outs.indexOf(n) >= 0));
+    });
+    var many = $('scfCrewMany');
+    if (many) many.hidden = p.outs.length + p.extras.length + (p.it ? 1 : 0) < 2;
+    if (!box) return;
+    var on = !!list.length && !!p.it;
     box.hidden = !on;
     if (!on) return;
+    var itNames = p.it.replace(/^아이티(\(\d+\))?/, '');
     box.innerHTML = '<span class="gw-sc-members-k">누가 가나요</span>' + list.map(function (m) {
-      var sel = new RegExp('(^|[\\s,(+])' + m.short + '($|[\\s,)+])').test(v.replace(/^아이티(\(\d+\))?/, ''));
+      var sel = new RegExp('(^|[\\s,(+])' + m.short + '($|[\\s,)+])').test(itNames);
       return '<button type="button" class="gw-sc-chip" data-member="' + esc(m.short) + '" aria-pressed="' + sel + '">' + esc(m.short) + '</button>';
     }).join('');
   }
   function pickMember() {
     var picked = Array.prototype.filter.call(drawer.querySelectorAll('[data-member]'), function (b) { return b.getAttribute('aria-pressed') === 'true'; })
       .map(function (b) { return b.getAttribute('data-member'); });
-    $('scfCrew').value = picked.length ? '아이티(' + picked.length + ') ' + picked.join(',') : '아이티';
+    var p = parseCrew($('scfCrew').value);
+    p.it = picked.length ? '아이티(' + picked.length + ') ' + picked.join(',') : '아이티';
+    $('scfCrew').value = composeCrew(p);
     syncPreview();
     checkCrew();
   }
@@ -1430,7 +1473,8 @@
     var s = $('scfStart').value, en = $('scfEnd').value || s;
     var names = ((data && data.crew_names) || []).filter(function (c) { return c !== '아이티' && typed.indexOf(c) >= 0; });
     var msgs = [];
-    var ours = ((data && data.our_crew) || []).filter(function (m) { return typed.indexOf('아이티') === 0 && typed.indexOf(m.short) >= 0; });
+    var itPart = parseCrew(typed).it;
+    var ours = ((data && data.our_crew) || []).filter(function (m) { return itPart && itPart.indexOf(m.short) >= 0; });
     if (ours.length && s && data) {
       ours.forEach(function (m) {
         var lv = (data.leave || []).filter(function (l) { return l.name === m.full && l.start <= en && l.end >= s; });
@@ -1586,10 +1630,14 @@
       (canLink() ? projField() : '') +
       (form.parts
         ? ownerF +
+          // 시공팀(11-30 부장님) — 아이티·팀장님 버튼으로 여러 명 고름(콜라보 현장: 층을 나눠 며칠 같이). 글자 칸은 직접 적을 때
           '<div class="gw-sc-f"><label class="form-label" for="scfCrew">시공팀 <span class="gw-sc-opt">선택</span></label>' +
-            '<input class="form-control" id="scfCrew" name="crew" maxlength="60" autocomplete="off" list="scfCrewList" placeholder="예: 남진열, 아이티(2) 태현,종연">' +
-            '<datalist id="scfCrewList">' + ((data && (data.crew_pick || data.crew_names)) || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
-            '<div class="gw-sc-members" id="scfMembers" role="group" aria-label="아이티 시공 인원" hidden></div></div>' +
+            '<div class="gw-sc-stage gw-sc-crewpick" role="group" aria-label="시공팀 고르기">' + ['아이티'].concat(crewPickList()).map(function (c) {
+              return '<button type="button" class="gw-sc-chip" data-crew-pick="' + esc(c) + '" aria-pressed="false">' + esc(c) + '</button>';
+            }).join('') + '</div>' +
+            '<div class="gw-sc-members" id="scfMembers" role="group" aria-label="아이티 시공 인원" hidden></div>' +
+            '<input class="form-control gw-sc-crew-in" id="scfCrew" name="crew" maxlength="60" autocomplete="off" placeholder="버튼으로 고르거나 직접 적어요">' +
+            '<p class="gw-sc-f-help" id="scfCrewMany" hidden>여러 팀장님이 같이 하면 맡은 층·구역은 할 일에 적어 주세요.</p></div>' +
           formWl('') + placeF +
           '<div class="gw-sc-f"><span class="form-label d-block" id="scfStageLabel">공정 <span class="gw-sc-opt">선택</span></span>' +
             '<div class="gw-sc-stage" role="group" aria-labelledby="scfStageLabel">' + STAGES.map(function (s) {
