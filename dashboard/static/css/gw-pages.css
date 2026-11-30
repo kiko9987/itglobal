@@ -5246,7 +5246,7 @@ html body .gw-ck .gw-stats .gw-ck-stat { text-align: left; font: inherit; color:
 .gw-ck-field { display: grid; gap: 6px; margin-bottom: 12px; }
 .gw-ck-field label { font-size: 0.8125rem; font-weight: 600; color: var(--s-ink-2, #4e5968); }
 .gw-ck-choices { display: grid; gap: 8px; }
-.gw-ck-big { width: 100%; min-height: 48px; font-size: 0.9375rem; font-weight: 600; border-radius: 8px; }
+.gw-ck-big { width: 100%; min-height: 48px; font-size: 0.9375rem; font-weight: 600; border-radius: 8px; display: flex; align-items: center; justify-content: center; text-align: center; }   /* 링크(a)로 된 버튼도 글자 가운데(12-01) */
 .gw-ck-note { margin: 10px 0 0; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
 .gw-ck-meta { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--s-line, #e5e8eb); color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
 .gw-ck-meta a { display: inline-block; padding: 8px 0; color: var(--s-ink-2, #4e5968); font-size: 0.875rem; text-decoration: underline; }
