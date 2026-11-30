@@ -432,6 +432,8 @@ def _event_projects(eid: str, link) -> list:
         found.append((link['code'], {'auto': 'auto', 'staff': 'staff'}.get(link['origin'], 'manual')))
     try:                       # 밤 점검이 짝지은 공사(11-30) — 일정 하나에 여러 공사일 수 있음
         for m in pc.matches_for_event(eid):
+            if m.get('guess'):
+                continue                       # 밤 점검의 짐작(둘째 판)은 이어진 공사로 보이지 않음(12-01 점검)
             if all(m['code'] != c for c, _ in found):
                 found.append((m['code'], 'checked'))
     except Exception as e:

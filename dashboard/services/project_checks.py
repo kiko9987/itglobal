@@ -169,7 +169,7 @@ CREW_ALIAS = {'김석호': '김석홍', '남소장': '남진열'}
 BLANK_CREW = {'', '-', '미정'}
 LANDMARK = {'마곡': '강서구', '광교': '영통구', '구월': '남동구', '배곧': '시흥', '검단': '인천서구', '구래': '김포', '영종도': '영종',
             '동탄': '동탄', '일산': '일산', '분당': '분당구', '판교': '분당구', '잠실': '송파구', '여의도': '영등포구', '성수': '성동구'}
-NONWORK = re.compile(r'휴무|개인일정|연차|반차|휴가|미팅|회의|교육|건강검진|예비군')
+NONWORK = re.compile(r'휴무|개인일정|연차|반차|휴가|미팅|회의|교육|건강검진|예비군|결재일|결재')
 NONPROJ = re.compile(r'A/?S|에이에스|견적|실측|방문|점검|서비스|누수')
 # 짝 없는 일정 중 묻지 않을 것 — 마무리·수정처럼 공사로 따로 등록하지 않는 일
 NOT_NEW = re.compile(r'마무리|마감|수정|보수|잔|정리|결재|철거|이동|매입|회수|타공|선배관|배관|누설|조치|커버|교체작업|시운전|가스|전기|청소|회사|사무실|창고')
@@ -182,9 +182,15 @@ _PRODV = sorted(['LG', '엘지', '삼성', '캐리어', '멀티', '싱글', '주
                  '단배관', '가스', '누설', '전기', '재작업', '커버', '외부', '내부', '주방', '이동',
                  '잔', '및', '외', '건', '대', '평', '호', '층', '인', '일', '천', '스', '벽', '실'], key=len, reverse=True)
 _GENERIC = {'아파트', '빌딩', '타워', '사무실', '주택', '병원', '한의원', '상가', '카페', '프라자', '센터', '월드', '현장', '프로젝트',
-            '모델하우스', '학교', '교회', '본사', '지점', '매장', '공장', '창고', '식당', '영업', '콜라보', '메인', '소장님', '남소장님'}
+            '모델하우스', '학교', '교회', '본사', '지점', '매장', '공장', '창고', '식당', '영업', '콜라보', '메인', '소장님', '남소장님',
+            # 12-01 실제 자료 대조 — '배관90M 전후'의 '전후'가 현장 이름으로 잡혀 18일 떨어진 다른 지역 일정이 묶였음
+            '전후', '정도', '내외', '이상', '이하', '예정', '가능', '진행', '작업진행', '신규설치', '설치공사', '공사건',
+            '실외', '실내'}                                    # '실외기'의 앞부분 — 거래처·현장 낱말로 읽혔음(12-01 구로 두 공사)
 _INITIALS = {'JW', 'YG', 'MJ', 'MW', 'YM', 'JK', 'SJ', 'TH', 'SD', 'JSH', 'WAY', 'V', 'RT', 'S'}
 _ISO = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+_KINDS = {'천장': r'천장|카세트', '벽걸이': r'벽걸이', '스탠드': r'스탠드'}
 
 
 def feats(text: str) -> dict:
@@ -196,7 +202,8 @@ def feats(text: str) -> dict:
     u = re.sub(r'(마력|실외기|RT)\s*(실외기)?\s*\d{1,3}\s*대', ' ', t)
     u = re.sub(r'\d{1,3}\s*대\s*(철거|이전|중고매입|매입)', ' ', u)
     units = [int(x) for x in re.findall(r'(?<![총\d])(\d{1,3})\s*대', u)]
-    return {'brand': brand, 'py': py, 'units': int(tot.group(1)) if tot else (sum(units) if units else None)}
+    kind = {k for k, p in _KINDS.items() if re.search(p, t)}     # 제품 모양(같은 날 같은 지역 두 공사를 가를 때, 12-01)
+    return {'brand': brand, 'py': py, 'units': int(tot.group(1)) if tot else (sum(units) if units else None), 'kind': kind}
 
 
 def rooms(text: str) -> set:
@@ -255,6 +262,11 @@ def place_words(title: str) -> set:
     out = set()
     for w in re.findall(r'[가-힣]+|[A-Za-z]+', title or ''):
         if w.upper() in _INITIALS or w in _PRODV:
+            continue
+        # 지명은 통째로 — '수정구'의 '수정'이 작업 낱말로 지워졌음(12-01). '~시'는 '작업시'처럼 흔해서 뺌
+        if len(w) >= 3 and w[-1] in '구군동읍면' and w[:-1] in _PRODV and w[:-1] not in _GENERIC:
+            out.add(w)
+            out.add(w[:-1])
             continue
         for v in _PRODV:
             if len(v) >= 2:
@@ -721,6 +733,18 @@ class Matcher:
         self.region = set()
         for p in projects:
             p['ptext'] = ' '.join([p['addr'], p['client'], p['biz'], p.get('est_file', ''), p['what']]).replace(' ', '')
+            # 주소 낱말(지역 비교용) — '강서구 양천로73길'의 '양천로'가 '양천구'로, '강서구'가 '서구'로 맞던 것(12-01)
+            rt, roads = set(), set()
+            for w in p['addr'].split()[:4]:
+                w = re.sub(r'[\d\-]+.*$', '', w)
+                if len(w) >= 2 and re.search(r'[로길]$', w):
+                    roads.add(w)                          # 도로 이름('양천로') — 지역 낱말과 맞지도 엇갈리지도 않음
+                elif len(w) >= 2:
+                    rt.add(w)
+                    if len(w) >= 3 and w[-1] in '시구군동읍면도':
+                        rt.add(w[:-1])
+            p['rtoks'] = rt
+            p['roads'] = roads
             for w in p['addr'].split()[:3]:
                 w = re.sub(r'[\d\-]+.*$', '', w)
                 if len(w) >= 2 and not re.search(r'[로길]$', w):
@@ -731,21 +755,42 @@ class Matcher:
 
     def nhit(self, w: str) -> int:
         if w not in self._nh:
-            self._nh[w] = sum(1 for p in self.projects if self._has(w, p['ptext']))
+            self._nh[w] = sum(1 for p in self.projects if self.has(w, p))
         return self._nh[w]
 
     @staticmethod
     def _has(w: str, ptext: str) -> bool:
         return w in ptext or (w in LANDMARK and LANDMARK[w] in ptext)
 
+    @staticmethod
+    def _rhit(w: str, p: dict) -> bool:
+        # 주소 낱말과 같거나, 그 낱말의 앞부분('일산' → '일산서구')
+        return any(t == w or (t.startswith(w) and t[-1] in '구시군') for t in p.get('rtoks', ()))
+
+    def has(self, w: str, p: dict) -> bool:
+        """공사에 이 낱말이 있나 — 지역 이름은 주소 낱말 단위로(글자 포함이면 '양천로'→'양천', '강서구'→'서구'), 나머지는 글자 포함."""
+        if w in LANDMARK:
+            lm = LANDMARK[w]
+            return self._rhit(lm, p) or self._rhit(lm.rstrip('구시군'), p) or self._rhit(w, p)
+        if w in self.region:
+            return self._rhit(w, p)
+        return w in p['ptext']
+
+    @staticmethod
+    def road_like(w: str, p: dict) -> bool:
+        """지역 낱말이 이 공사 주소의 도로 이름 앞부분('양천구' ↔ '강서구 양천로') — 근처라 그렇게 적기도 해서 엇갈림으로 보지 않음."""
+        stem = w[:-1] if len(w) >= 3 and w[-1] in '시구군동' else w
+        return any(r.startswith(stem) for r in p.get('roads', ()))
+
     def score(self, e: dict, p: dict) -> dict:
         g = gap(p, e)
         s, why = 0, []
-        hit = {w for w in e['words'] if self._has(w, p['ptext'])}
-        spec = {w for w in hit if w not in self.region and self.nhit(w) <= 1}   # 한 공사에만 있는 낱말(건물·현장 이름)
+        hit = {w for w in e['words'] if self.has(w, p)}
+        # 한 공사에만 있는 낱말(건물·현장 이름). 랜드마크(잠실·판교 등)는 지역이지 현장 이름이 아님(12-01 점검)
+        spec = {w for w in hit if w not in self.region and w not in LANDMARK and self.nhit(w) <= 1}
         reg = hit - spec
         shared = {w for w in reg if w not in self.region}
-        ereg = {w for w in e['words'] if w in self.region or w in LANDMARK}
+        ereg = {w for w in e['words'] if (w in self.region or w in LANDMARK) and not self.road_like(w, p)}
         conflict = bool(shared and not spec and ereg and not (ereg & hit))   # 같은 거래처의 다른 지역 현장
         if spec:
             s += 5
@@ -762,9 +807,16 @@ class Matcher:
         elif ereg:
             s -= 3                                           # 일정의 지역 이름이 그 공사 주소에 없음
         named = (e['crew'] - {'아이티'}) & (p['crew_set'] - {'아이티'})
+        away = bool(ereg and not (ereg & hit))
+        # 같은 시공팀은 다른 지역이 아니고, 날짜가 가깝거나(±3일) 제목의 장소 낱말이 이 공사와 맞을 때만 '확실' 근거
+        #   (12-01 점검 — 시흥 공사에 '남진열 수원 …', 의정부 공사에 열흘 뒤 '노성현 민락동 …'이 묶였음). 점수는 그대로 더함
+        #   같은 날·같은 시공팀·제목의 담당 이니셜이 이 공사 — 지역을 다르게 적었어도 그 공사(12-01 '종로(주교동)' ↔ 중구 주소)
+        crew_near = bool(named and ((not away and (g is None or abs(g) <= 3 or hit or not e['words']))
+                                    or (g == 0 and e['explicit'] and p['ini'] == e['explicit'])))
         if named:
             s += 3
-            why.append('시공팀')
+            if crew_near:
+                why.append('시공팀')
         elif '아이티' in e['crew'] and '아이티' in p['crew_set']:
             s += 1
         pf, ef = p['pf'], e['f']
@@ -775,6 +827,8 @@ class Matcher:
             s += 2
         if ef['units'] and pf['units'] and ef['units'] == pf['units']:
             s += 1
+        if ef.get('kind') and pf.get('kind'):
+            s += 1 if ef['kind'] & pf['kind'] else -2          # 천장형·벽걸이·스탠드
         if e['rooms'] and p['rooms']:
             if e['rooms'] & p['rooms']:
                 s += 6
@@ -792,19 +846,23 @@ class Matcher:
                 s += 1
         if e['owner'] == p['ini']:
             s += 1
+        if g == 0 and p['start'] != p['end'] and (e['start'] == p['start'] or e['end'] == p['end']):
+            s += 1                                           # 여러 날 공사의 첫날·마지막 날과 같음(선배관·마무리, 12-01 성실한 3건)
         brm = bool(ef['brand'] and pf['brand'] and ef['brand'] & pf['brand'])
-        strong = bool(spec or named or (pym and brm) or (reg and g is not None and abs(g) <= 1)
+        # 다른 지역이 적힌 일정은 현장 이름 하나만으로는 확실하지 않음(날짜가 가깝거나 호실이 맞을 때만)
+        spec_ok = bool(spec and (not away or '호실' in spec or (g is not None and abs(g) <= 3)))
+        # 제품만 같고 제목의 장소 낱말이 하나도 안 맞는 먼 날짜 일정은 확실하지 않음(12-01 점검)
+        far_nohit = bool(e['words'] and not hit and (g is None or abs(g) > 3))
+        strong = bool(spec_ok or crew_near or (pym and brm and not away and not far_nohit) or (reg and g is not None and abs(g) <= 1)
                       or (shared and not conflict and g is not None and abs(g) <= 2))
         if g is None:
             strong = bool(spec)
         if e['rooms'] and p['rooms'] and e['rooms'] & p['rooms']:
             why.append('호실')
-        # 근거가 엇갈림 — 일정 제목의 지역이 이 공사 주소에 없거나, 시공팀이 둘 다 적혔는데 서로 다름(12-01 G4114-SJ: 판교 공사에
-        #   '9/22 SJ 남진열 마포그레이스' 가 '그 담당의 유일한 공사' 규칙으로 묶였음)
-        away = bool(ereg and not (ereg & hit))
-        crewx = bool((e['crew'] - {'아이티'}) and (p['crew_set'] - {'아이티'}) and not named)
+        # 근거가 엇갈림 — 일정 제목의 지역이 이 공사 주소에 없거나, 시공팀이 둘 다 적혔는데 겹치지 않음(아이티 포함, 12-01)
+        crewx = bool(e['crew'] and p['crew_set'] and not (e['crew'] & p['crew_set']))
         return {'code': p['code'], 's': s, 'g': g, 'strong': strong, 'place': sorted(spec | shared), 'why': why,
-                'away': away, 'crewx': crewx}
+                'away': away, 'crewx': crewx, 'nohit': bool(e['words'] and not hit), 'hit': bool(hit), 'hits': hit}
 
 
 def explicit_owner(title: str, codes: Iterable[str]) -> str:
@@ -852,23 +910,52 @@ def match_events(projects: List[dict], events: List[dict], links: Dict[str, str]
             c0 = cands[0]
             c1 = cands[1]['s'] if len(cands) > 1 else -99
             who = e['explicit'] or e['owner']
+            # '그 담당의 그 기간 유일한 공사' 규칙 — 제목에 이니셜이 적혔을 때만(만든 사람 이니셜은 담당이 아님),
+            #   근거가 엇갈리면 쓰지 않음(다른 지역·다른 시공팀·장소 낱말이 하나도 안 맞음, 12-01 점검)
+            who = e['explicit']
             alone = [c for c in cands if c['g'] == 0 and who and c['code'].endswith('-' + who)]
-            # '그 담당의 그 기간 유일한 공사' 규칙은 근거가 엇갈리면 쓰지 않음(다른 지역 이름·시공팀이 다르고 현장 낱말도 없음)
-            mixed = c0.get('away') or (c0.get('crewx') and not c0['place'])
-            ok = ((c0['strong'] and c0['s'] >= 6 and c0['s'] - c1 >= 2) or (c0['strong'] and c0['s'] >= 8)
+            mixed = c0.get('away') or (c0.get('crewx') and not c0['place']) or (c0.get('nohit') and not c0['place'])
+
+            def same_site(c):
+                # 같은 현장·같은 날 여러 공사(시립대 여러 대·호실 여럿) — 겹치는 낱말이 두 공사 주소에 다 있거나 호실일 때만.
+                #   거래처 이름만 같은 건 같은 현장이 아님(12-01 성실한: 같은 거래처의 다른 아파트 두 곳에 같이 묶였음)
+                same = (c['g'] == 0 and c0['g'] == 0) or (c['g'] is None and c0['g'] is None and '호실' in c['place'])
+                both = set(c['place']) & set(c0['place'])
+                a0 = by_code[c0['code']]['addr'].replace(' ', '')
+                a1 = by_code[c['code']]['addr'].replace(' ', '')
+                return same and bool(both) and ('호실' in both or any(w in a0 and w in a1 for w in both))
+
+            def clean(c):                                     # 근거가 엇갈리지 않고 제목의 장소가 맞음
+                return c['strong'] and c['g'] == 0 and c['hit'] and not c['away'] and not c['crewx']
+            top = [c for c in cands if c['s'] >= c0['s']]
+
+            def apart(cs):
+                # 제목에 적힌 장소가 공사마다 다르거나('관악구 서초'), 같은 건물 주소(번지까지 같음 — 1층·지하)
+                hs = [frozenset(c['hits']) for c in cs]
+                if len(set(hs)) == len(hs) and all(not (a & b) for i, a in enumerate(hs) for b in hs[i + 1:]):
+                    return True
+                heads = {' '.join(by_code[c['code']]['addr'].split()[:3]) for c in cs}
+                return len(heads) == 1
+            # 동점이면 시트 순서로 고르지 않음 — 같은 현장 여러 공사이거나, 제목에 적힌 장소가 각각 맞는 공사들만 함께(12-01 점검,
+            #   'MW 이경택 관악구 서초' = 그날 관악·서초 두 현장)
+            ok = ((c0['strong'] and c0['s'] >= 6 and c0['s'] - c1 >= 2)
+                  or (c0['strong'] and c0['s'] >= 8 and (c0['s'] > c1 or all(same_site(c) for c in top[1:])))
                   or (c0['g'] == 0 and len(alone) == 1 and alone[0]['code'] == c0['code'] and c0['s'] >= 4 and not mixed))
-            if ok:
+            if not ok and len(top) > 1 and c0['s'] >= 6 and all(clean(c) for c in top) and apart(top):
+                picked.extend(top)
+            elif ok:
                 picked.append(c0)
                 for c in cands[1:]:                          # 같은 현장·같은 날 여러 공사(시립대 2대·호실 여럿)
-                    same = (c['g'] == 0 and c0['g'] == 0) or (c['g'] is None and c0['g'] is None and '호실' in c['place'])
-                    if set(c['place']) & set(c0['place']) and same and c['s'] >= c0['s'] - 2:
+                    if same_site(c) and c['s'] >= c0['s'] - 2:
                         picked.append(c)
         if picked:
             shared = len(picked) > 1
             for c in picked:
                 out.setdefault(c['code'], []).append(dict(e, g=c['g'], shared=shared, why=c['why']))
         else:
-            g0 = cands[0] if cands and cands[0]['s'] >= 4 and (cands[0]['strong'] or cands[0]['place']) else None
+            # 둘째 판 짐작도 1등이 혼자일 때만(동점이면 짐작하지 않음)
+            g0 = cands[0] if (cands and cands[0]['s'] >= 4 and (cands[0]['strong'] or cands[0]['place'])
+                              and (len(cands) < 2 or cands[0]['s'] > cands[1]['s'])) else None
             loose.append({'id': e['id'], 'start': e['start'], 'end': e['end'], 'title': t,
                           'owner': e['explicit'] or e['owner'], 'guess': g0['code'] if g0 else '', '_e': e, '_g': g0,
                           'link_out': link_out})
@@ -970,10 +1057,13 @@ def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
                   done=f'공사 기간을 {sp}{_ro(sp)} 바꿨어요')]
 
 
-def crew_items(p: dict, evs: List[dict]) -> List[dict]:
+def crew_items(p: dict, evs: List[dict], auto_ids: Optional[set] = None) -> List[dict]:
     if not evs:
         return []
-    own = [e for e in evs if not e.get('shared') and (e['g'] == 0 or e['g'] is None or _solid(e))]
+    # 자동 일정 제목은 만들 때의 시공자 — 시트를 고친 뒤 '옛 시공자로 바꿀까요?'가 나오던 것(12-01 점검)
+    auto_ids = auto_ids or set()
+    own = [e for e in evs if not e.get('shared') and e.get('id') not in auto_ids
+           and (e['g'] == 0 or e['g'] is None or _solid(e))]
     if not own:
         return []
     titles = [e['title'] for e in own]
@@ -1163,7 +1253,7 @@ def projects_for_event(ev: dict, records: Optional[List[dict]] = None) -> List[T
          'end': str(ev.get('end') or ev.get('start'))[:10], 'owner': ev.get('owner') or ''}
     links = {k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')}
     by_code, _ = match_events(projects, [e], links)
-    out = [(c, list(evs[0].get('why') or [])) for c, evs in by_code.items() if evs]
+    out = [(c, list(evs[0].get('why') or [])) for c, evs in by_code.items() if evs and not evs[0].get('second')]   # 짐작은 뺌(12-01)
     out.sort(key=lambda x: ('직원 연결' not in x[1], x[0]))
     return out[:3]
 
@@ -1176,24 +1266,34 @@ def _marks() -> Dict[str, dict]:
 
 
 def build(projects: List[dict], events: List[dict], est: Dict[str, dict], today: date,
-          links: Optional[Dict[str, str]] = None) -> dict:
-    """공사·일정·견적 결과 → {items, loose}. 순수 함수(시험용)."""
+          links: Optional[Dict[str, str]] = None, extra: Optional[List[dict]] = None,
+          auto_ids: Optional[set] = None) -> dict:
+    """공사·일정·견적 결과 → {items, loose}. 순수 함수(시험용).
+    extra = 짝짓기 경쟁에만 넣는 공사(창보다 앞에 시작한 공사 — 그 일정이 창 안 공사에 잘못 붙지 않게, 12-01). 질문은 projects 만.
+    auto_ids = 자동 일정 id(시공자 질문에서 뺌)."""
     for p in projects:
         p['est_file'] = (est.get(p['code']) or {}).get('file', '')
-    by_code, loose = match_events(projects, events, links or {})
+    codes = {p['code'] for p in projects}
+    pool = projects + [p for p in (extra or []) if p['code'] not in codes]
+    by_code, loose = match_events(pool, events, links or {})
     items = []
     for p in projects:
         evs = sorted(by_code.get(p['code'], []), key=lambda e: e['start'])
         items += date_items(p, evs, today)
-        items += crew_items(p, evs)
+        items += crew_items(p, evs, auto_ids)
         items += cal_items(p, evs, today)
         if not p['nodate']:
             items += est_items(p, est.get(p['code']) or {})
     a = (today - timedelta(days=LOOSE_DAYS)).isoformat()
     b = (today + timedelta(days=LOOSE_DAYS)).isoformat()
     loose = [dict(x, key='ev|' + x['id'], fp=_fp(x['title'], x['start'], x['end'])) for x in loose
-             if x['id'] and a <= x['start'] <= b and not NOT_NEW.search(x['title'])]
+             if x['id'] and a <= x['start'] <= b and not NOT_NEW.search(_no_places(x['title']))]
     return {'items': items, 'loose': loose, 'matches': match_rows(by_code)}
+
+
+def _no_places(t: str) -> str:
+    """지명(○○구·○○시·○○동 등)을 뺀 제목 — '수정구'의 '수정'이 마무리·수정 같은 낱말로 읽히지 않게(12-01)."""
+    return re.sub(r'[가-힣]{1,4}[구시군동읍면](?=[\s:,·)]|$)', ' ', t or '')
 
 
 def match_rows(by_code: Dict[str, list]) -> List[dict]:
@@ -1359,7 +1459,17 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
             logger.error(f'[확인할 공사] 관계없는 일정 목록 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
             _none = set()
         evs = [e for e in g['events'] if e.get('id') not in _none]
-        out = build(projects, evs, est, today, links)
+        try:
+            wide = window_projects(records, today, back=WINDOW_BACK + MATCH_BACK_EXTRA)
+        except Exception as e:
+            logger.error(f'[확인할 공사] 넓은 공사 목록 실패: {type(e).__name__}: {e}', exc_info=True)
+            wide = []
+        try:
+            auto_ids = set(auto_calendar.live_auto_ids())
+        except Exception as e:
+            logger.error(f'[확인할 공사] 자동 일정 목록 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
+            auto_ids = set()
+        out = build(projects, evs, est, today, links, extra=wide, auto_ids=auto_ids)
         out.pop('matches', None)
         try:      # 점검으로 이을 짝은 후보 공사를 더 넓게(MATCH_BACK_EXTRA) — 묻는 항목은 그대로
             matches = wide_matches(records, evs, est, today, links)
@@ -1409,8 +1519,14 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
             continue
         now = {'공사 시작': _s(r.get('공사 시작'))[:10], '공사 종료': _s(r.get('공사 종료'))[:10],
                '시공자': _s(r.get('시공자')), '공사 내용': _s(r.get('공사 내용'))}
+        # 밤 결과(_proj)와 같은 규칙 — 시작이 날짜가 아니면 빈칸, 종료가 비었거나 시작보다 앞이면 시작일(12-01 점검:
+        #   종료일이 빈 공사는 '그 사이 바뀜'으로 보여 질문이 모두 숨겨졌음)
+        if not _ISO.match(now['공사 시작']):
+            now['공사 시작'] = ''
         if not now['공사 시작']:
             now['공사 종료'] = ''
+        elif not _ISO.match(now['공사 종료']) or now['공사 종료'] < now['공사 시작']:
+            now['공사 종료'] = now['공사 시작']
         changed = [f for f, v in (it.get('sheet') or {}).items() if f in now and not _same(now[f], v)]
         if changed:
             continue                                         # 그 사이 누가 고침 — 밤에 다시 맞춰 본다

@@ -819,13 +819,19 @@ def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optiona
             return False
 
     def elsewhere(e):
-        return any((w in m.region or w in pc.LANDMARK) and not m._has(w, ptext) for w in pc.place_words(e.get('title') or ''))
+        # 지역 이름은 주소 낱말로 비교(확인할 공사와 같게 — '서구'가 '강서구'에 맞지 않게, 도로 이름 '양천로'는 엇갈림 아님, 12-01)
+        if not mine:
+            return any((w in m.region or w in pc.LANDMARK) and not m._has(w, ptext) for w in pc.place_words(e.get('title') or ''))
+        return any((w in m.region or w in pc.LANDMARK) and not m.has(w, mine) and not m.road_like(w, mine)
+                   for w in pc.place_words(e.get('title') or ''))
 
     sure, maybe = [], []
     for e in by_code.get(code, []):
         why = set(e.get('why') or [])
         if '직원 연결' in why:                        # 사람이 이어 둔 것 — 그대로
             sure.append(e)
+        elif e.get('second'):
+            maybe.append(e)                           # 둘째 판 짐작 — 확실하지 않음(12-01 점검)
         elif e.get('shared') or elsewhere(e):
             maybe.append(e)                           # 여러 공사가 같이 걸렸거나 다른 지역 일정 — 사람이 정하게
         elif why & _SURE or ('시공팀' in why and e.get('g') == 0 and near(e)):
@@ -1397,6 +1403,12 @@ def sweep_gone(factory=None) -> int:
     if n:
         logger.info(f'[자동 일정] 구글에서 지워진 일정 연결 {n}개를 지워짐으로')
     return n
+
+
+def live_auto_ids() -> List[str]:
+    """자동으로 만든 일정 id(살아 있는 것) — 확인할 공사의 시공자 질문에서 뺀다(12-01)."""
+    with _conn() as conn:
+        return [r[0] for r in conn.execute("SELECT event_id FROM schedule_links WHERE state='live' AND origin='auto'").fetchall()]
 
 
 def live_link_map() -> Dict[str, str]:

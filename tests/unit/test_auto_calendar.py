@@ -399,6 +399,23 @@ def test_human_link_from_checks_is_sure(g, monkeypatch):
     sure, maybe = ac.find_manual(r, events=[near], records=[r], with_maybe=True)
     assert {e['id'] for e in sure} == {'evnear001', 'evfar0001'} and not maybe
 
+def test_second_round_guess_is_maybe_not_sure(g, monkeypatch):
+    """12-01 점검 — 확인할 공사의 둘째 판 짐작(일정이 없는 공사에 가장 그럴듯한 일정)은 자동 일정이 이어받지 않고 묻는다."""
+    monkeypatch.setattr(ac, 'find_manual', _REAL_FIND)
+    monkeypatch.setattr(ac, 'human_links', lambda: {})
+    monkeypatch.setattr(ac, 'link_by_event', lambda eid: None)
+    from dashboard.services import project_checks as pc
+    real = pc.match_events
+
+    def as_guess(projects, events, links):
+        by, loose = real(projects, events, links)
+        return {c: [dict(e, second=True) for e in es] for c, es in by.items()}, loose
+    monkeypatch.setattr(pc, 'match_events', as_guess)
+    r = rec(code='G4300-MW', start='2026-12-10', crew='이경택', addr='관악구 봉천로 1')
+    ev = {'id': 'evguess01', 'title': 'MW 이경택 관악구 설치', 'start': '2026-12-10', 'end': '2026-12-10', 'owner': 'MW'}
+    sure, maybe = ac.find_manual(r, events=[ev], records=[r], with_maybe=True)
+    assert not sure and [e['id'] for e in maybe] == ['evguess01']
+
 
 def test_same_owner_other_site_is_not_ambiguous(g, monkeypatch):
     """11-30 G4340-YG — 공사 기간이 길면 같은 담당의 다른 현장 일정('강남 …')까지 '애매함'으로 걸려 일정을 못 만들었음.
