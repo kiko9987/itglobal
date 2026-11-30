@@ -440,6 +440,11 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
 
 
+def test_our_crew_for_member_buttons():
+    names = [m['short'] for m in sc.our_crew()]
+    assert names[:2] == ['종연', '태현'] and '학현' in names and all(m['full'] for m in sc.our_crew())
+
+
 def test_conflict_ignores_time_only_change():
     ev = {'title': 'TH 남진열 인천', 'start': '2026-12-02', 'end': '2026-12-02', 'desc': '메모\n\n프로젝트 코드: R1', 'updated': 'T2'}
     sc._conflict(ev, 'T1', sc.content_sig(dict(ev, desc='메모')))      # 시각만 다름(내용 같음) → 통과

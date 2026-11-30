@@ -122,6 +122,15 @@ def team_codes(names: Dict[str, str]) -> List[str]:
     return out
 
 
+def our_crew() -> List[dict]:
+    """우리 시공팀(정규 종연·태현 + 일용직) [{short, full}] — 제목엔 성 뺀 이름('아이티(2) 태현,종연')."""
+    try:
+        from dashboard.services.project_checks import OUR_CREW
+        return [{'short': s, 'full': f} for s, f in OUR_CREW.items()]
+    except Exception:
+        return []
+
+
 def crew_names() -> List[str]:
     try:
         from dashboard.services.project_checks import OUTSIDE_CREW
@@ -551,6 +560,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'owners': owners, 'me': me, 'admin': bool(admin),
         'staff': active_staff(names),
         'crew_names': crew_names(),                       # 작업량을 시공팀 뒤에 붙일 때 쓰는 이름(화면 미리 보기)
+        'our_crew': our_crew(),                           # 우리 시공팀(아이티) 사람 — 만들기 창 이름 버튼(11-30 부장님)
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
         'missing': g.get('missing', []),
         'notes': [x for x in (e1, e2, e3) if x],

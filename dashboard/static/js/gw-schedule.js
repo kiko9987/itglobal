@@ -776,6 +776,12 @@
     openedKey = '';
   }
   drawer.addEventListener('click', function (e) {
+    var mb = e.target.closest('[data-member]');
+    if (mb && form) {
+      mb.setAttribute('aria-pressed', String(mb.getAttribute('aria-pressed') !== 'true'));
+      pickMember();
+      return;
+    }
     var sg = e.target.closest('[data-stage]');
     if (sg && form) {
       var v = sg.getAttribute('data-stage');
@@ -1057,6 +1063,27 @@
       else delete saved[id];
     });
   }
+  // 우리 시공팀(아이티) 이름 버튼(11-30 부장님) — 시공팀 칸이 '아이티…'면 보임. 고르면 '아이티(인원) 이름,이름'으로 채움
+  function syncMembers() {
+    var box = $('scfMembers'), inp = $('scfCrew');
+    var list = (data && data.our_crew) || [];
+    if (!box || !inp) return;
+    var v = inp.value.trim();
+    var on = !!list.length && v.indexOf('아이티') === 0;
+    box.hidden = !on;
+    if (!on) return;
+    box.innerHTML = '<span class="gw-sc-members-k">누가 가나요</span>' + list.map(function (m) {
+      var sel = new RegExp('(^|[\\s,(+])' + m.short + '($|[\\s,)+])').test(v.replace(/^아이티(\(\d+\))?/, ''));
+      return '<button type="button" class="gw-sc-chip" data-member="' + esc(m.short) + '" aria-pressed="' + sel + '">' + esc(m.short) + '</button>';
+    }).join('');
+  }
+  function pickMember() {
+    var picked = Array.prototype.filter.call(drawer.querySelectorAll('[data-member]'), function (b) { return b.getAttribute('aria-pressed') === 'true'; })
+      .map(function (b) { return b.getAttribute('data-member'); });
+    $('scfCrew').value = picked.length ? '아이티(' + picked.length + ') ' + picked.join(',') : '아이티';
+    syncPreview();
+    checkCrew();
+  }
   // 시공팀 겹침·휴무 알림(11-30 점검 B) — 만들기 창의 시공팀이 그 날짜에 이미 일정이 있거나 휴무·개인일정이면 알림.
   //   지금 받아 둔 달 안에서만 봄(다른 달 날짜는 그 달로 넘기면 보임)
   function checkCrew() {
@@ -1064,8 +1091,22 @@
     if (!n || !form || !form.parts) return;
     var typed = ($('scfCrew') ? $('scfCrew').value : '').trim();
     var s = $('scfStart').value, en = $('scfEnd').value || s;
-    var names = ((data && data.crew_names) || []).filter(function (c) { return typed.indexOf(c) >= 0; });
+    var names = ((data && data.crew_names) || []).filter(function (c) { return c !== '아이티' && typed.indexOf(c) >= 0; });
     var msgs = [];
+    var ours = ((data && data.our_crew) || []).filter(function (m) { return typed.indexOf('아이티') === 0 && typed.indexOf(m.short) >= 0; });
+    if (ours.length && s && data) {
+      ours.forEach(function (m) {
+        var lv = (data.leave || []).filter(function (l) { return l.name === m.full && l.start <= en && l.end >= s; });
+        if (lv.length) msgs.push(m.short + ' 님 ' + shortMd(lv[0].start) + ' ' + (lv[0].what || '휴가') + '예요.');
+        var hits = (data.events || []).filter(function (x) { return x.start <= en && x.end >= s && x.title.indexOf(m.short) >= 0 && (x.crew || []).indexOf('아이티') >= 0; });
+        var off = hits.filter(function (x) { return offKind(x.title); }), work = hits.filter(function (x) { return !offKind(x.title); });
+        if (off.length) msgs.push(m.short + ' 님 ' + shortMd(off[0].start) + ' 휴무·개인일정이 있어요.');
+        if (work.length) {
+          var d = work.reduce(function (a, x) { return a + wlDays(x.title); }, 0);
+          msgs.push(m.short + ' 님 이 기간에 일정 ' + work.length + '개가 이미 있어요' + (d ? '(작업량 ' + (Math.round(d * 10) / 10) + '일)' : '') + '.');
+        }
+      });
+    }
     if (names.length && s && data && data.events) {
       names.forEach(function (c) {
         var hits = data.events.filter(function (x) {
@@ -1190,7 +1231,8 @@
         ? ownerF +
           '<div class="gw-sc-f"><label class="form-label" for="scfCrew">시공팀 <span class="gw-sc-opt">선택</span></label>' +
             '<input class="form-control" id="scfCrew" name="crew" maxlength="60" autocomplete="off" list="scfCrewList" placeholder="예: 남진열, 아이티(2) 태현,종연">' +
-            '<datalist id="scfCrewList">' + ((data && data.crew_names) || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>' +
+            '<datalist id="scfCrewList">' + ((data && data.crew_names) || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+            '<div class="gw-sc-members" id="scfMembers" role="group" aria-label="아이티 시공 인원" hidden></div></div>' +
           formWl('') + placeF +
           '<div class="gw-sc-f"><span class="form-label d-block" id="scfStageLabel">공정 <span class="gw-sc-opt">선택</span></span>' +
             '<div class="gw-sc-stage" role="group" aria-labelledby="scfStageLabel">' + STAGES.map(function (s) {
@@ -1263,7 +1305,9 @@
     if (reg && (todo.indexOf(reg) === 0 || crew.indexOf(reg) >= 0)) reg = '';     // 할 일에 이미 지역을 적었으면 두 번 안 씀
     var st = form && form.stage && todo.indexOf(form.stage) < 0 ? form.stage : '';   // 공정(선배관·마무리 등) — 할 일 앞에
     var wl = form && form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
-    var bits = crew ? [crew + wl, reg, st, todo] : [reg, st, todo, wl];
+    var om = /^(아이티\(\d+\))\s+(.+)$/.exec(crew);
+    var crewW = om ? om[1] + wl + ' ' + om[2] : crew + wl;
+    var bits = crew ? [crewW, reg, st, todo] : [reg, st, todo, wl];
     return bits.filter(Boolean).join(' ');
   }
   function withWl(t, v) {                    // 미리 보기용 — 서버 with_workload 와 같은 규칙(작업량 자리만, 오전·오후와 '0.5일'의 '일'은 남김)
@@ -1420,6 +1464,7 @@
     if (ow && p.initial && Array.prototype.some.call(ow.options, function (o) { return o.value === p.initial; })) ow.value = p.initial;   // 메인 일정처럼 공사 담당 이니셜
     showProjList([], '');
     renderPicked();
+    syncMembers();
     syncPreview();
     checkSpan();
     checkCrew();
@@ -1504,7 +1549,7 @@
 
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
-    if (e.target.id === 'scfCrew') checkCrew();
+    if (e.target.id === 'scfCrew') { syncMembers(); checkCrew(); }
     if (e.target.id === 'scfProj') searchProj(e.target.value);
     if (e.target.getAttribute('aria-invalid')) {       // 고치기 시작하면 빨간 안내는 걷음
       e.target.removeAttribute('aria-invalid');

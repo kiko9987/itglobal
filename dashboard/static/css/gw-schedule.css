@@ -613,6 +613,9 @@
 .gw-sc-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 999px; background: #ffffff; font-size: 0.8125rem; color: var(--sc-ink); }
 .gw-sc-chip:hover { background: var(--sc-hover, #f1f5f9); }
 .gw-sc-chip[aria-pressed="true"] { background: var(--sc-accent-soft, #fff1e6); border-color: var(--sc-accent, #c2410c); color: #7c2d12; font-weight: 700; }
+/* 아이티 이름 버튼(11-30) — 시공팀 칸 아래 */
+.gw-sc-members { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.gw-sc-members-k { font-size: 0.8125rem; color: var(--sc-ink-2); margin-right: 2px; }
 /* 공사 기간 밖 알림 */
 .gw-sc-span-warn { margin: -6px 0 12px; padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #7c2d12; font-size: 0.8125rem; }
 /* 이 공사 일정 이력(일정 창 아래) */
