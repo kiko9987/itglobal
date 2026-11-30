@@ -1449,7 +1449,11 @@
     var names = crewPickList(), outs = [], extras = [];
     rest.split(/[,·+\/]/).forEach(function (t) {
       t = t.trim();
-      if (t) (names.indexOf(t) >= 0 ? outs : extras).push(t);
+      if (!t) return;
+      var ws = t.split(/\s+/);
+      // '김재광 남진열'처럼 띄어 쓴 이름이 모두 팀장님이면 한 분씩(공사를 고르면 시공자가 이 모양으로 채워짐, 11-30)
+      if (ws.length > 1 && ws.every(function (w) { return names.indexOf(w) >= 0; })) { ws.forEach(function (w) { if (outs.indexOf(w) < 0) outs.push(w); }); return; }
+      (names.indexOf(t) >= 0 ? outs : extras).push(t);
     });
     return { outs: outs, extras: extras, it: it };
   }
@@ -1828,7 +1832,7 @@
     if (!form || form.kind !== 'off') return;
     checkPast();
     var t = offTitle(), p = $('scfPreview'), n = $('scfCrewNote');
-    if (p) p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' +
+    if (p) p.innerHTML = t ? '달력에는 ' + qt(t) + ' 제목으로 보여요.' +
         (WORK_RE.test(t) ? ' 사유에 공사 낱말(설치·교체·세척 등)이 있으면 휴무가 아니라 현장 일정으로 보여요.' : '') : '팀장님을 고르면 제목이 돼요.';
     if (!n) return;
     var s = $('scfStart').value, en = $('scfEnd').value || s, msgs = [];
@@ -2186,7 +2190,10 @@
     var t = $('scfTitle'), pl = $('scfPlace'), ow = $('scfOwner'), cr = $('scfCrew');
     if (form.parts) {                          // 시공팀·할 일 조각(재시작 전 서버면 todo 가 없어 공사 내용 그대로)
       var todo = p.todo !== undefined ? p.todo : (p.what || '');
-      if (cr && p.crew !== undefined && (!cr.value.trim() || cr.value === form.fill.crew)) { cr.value = p.crew; form.fill.crew = p.crew; }
+      if (cr && p.crew !== undefined && (!cr.value.trim() || cr.value === form.fill.crew)) {
+        var pc0 = p.crew ? composeCrew(parseCrew(p.crew)) : '';     // '김재광 남진열' → '김재광, 남진열'(버튼과 같은 모양)
+        cr.value = pc0; form.fill.crew = pc0;
+      }
       if (t && todo && (!t.value.trim() || t.value === form.fill.title)) { t.value = todo; form.fill.title = todo; }
     } else if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
     if (pl && p.addr && (!pl.value.trim() || pl.value === form.fill.place)) { pl.value = p.addr.slice(0, 200); form.fill.place = pl.value; }
@@ -2268,6 +2275,7 @@
   drawer.addEventListener('focusout', function (e) {
     if (e.target.id === 'scfProj') setTimeout(function () { if (document.activeElement !== $('scfProj')) showProjList([], ''); }, 0);
   });
+  function qt(t) { return '‘<span class="gw-sc-qt">' + esc(t) + '</span>’'; }   // 미리 보기 제목에 색(11-30 부장님)
   function syncPreview() {
     var p = $('scfPreview');
     if (!p) return;
@@ -2277,17 +2285,17 @@
       if (hp) {
         var hs = splitTitles();
         hp.innerHTML = '<span class="gw-sc-umode-h">달력에 이렇게 생겨요' + (hs.length > 1 ? ' — 일정 ' + hs.length + '개' : ' — 일정 1개') + '</span>' +
-          '<ul>' + hs.map(function (x) { return '<li>' + esc(previewTitle($('scfOwner').value, x.title)) + (x.s ? ' <span class="gw-sc-umode-d">(' + esc(spanShort(x.s, x.e)) + ')</span>' : '') + '</li>'; }).join('') + '</ul>';
+          '<ul>' + hs.map(function (x) { return '<li><span class="gw-sc-qt">' + esc(previewTitle($('scfOwner').value, x.title)) + '</span>' + (x.s ? ' <span class="gw-sc-umode-d">(' + esc(spanShort(x.s, x.e)) + ')</span>' : '') + '</li>'; }).join('') + '</ul>';
       }
       var ts = $('scfTitle').value.trim() || crewUnits().some(unitStage) ? splitTitles() : [];
-      p.textContent = !ts.length ? '할 일을 적거나 공정을 고르면 제목이 돼요.'
-        : ts.length === 1 ? '달력에는 ‘' + previewTitle($('scfOwner').value, ts[0].title) + '’ 제목으로 보여요.'
-        : '달력에 일정 ' + ts.length + '개가 생겨요: ' + ts.map(function (x) { return '‘' + previewTitle($('scfOwner').value, x.title) + '’'; }).join(', ');
+      p.innerHTML = !ts.length ? '할 일을 적거나 공정을 고르면 제목이 돼요.'
+        : ts.length === 1 ? '달력에는 ' + qt(previewTitle($('scfOwner').value, ts[0].title)) + ' 제목으로 보여요.'
+        : '달력에 일정 ' + ts.length + '개가 생겨요: ' + ts.map(function (x) { return qt(previewTitle($('scfOwner').value, x.title)); }).join(', ');
       return;
     }
     var t = form && form.parts ? (($('scfTitle').value.trim() ? previewTitle($('scfOwner').value, partsText()) : ''))
       : previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
-    p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.'
+    p.innerHTML = t ? '달력에는 ' + qt(t) + ' 제목으로 보여요.'
       : (form && form.parts ? '할 일을 적으면 담당·시공팀·지역과 함께 제목이 돼요.' : '고른 사람 이니셜이 제목 앞에 붙어요.');
   }
   function cancelForm() {

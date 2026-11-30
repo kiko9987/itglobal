@@ -678,6 +678,7 @@
 .gw-sc-umode-h { display: block; font-weight: 700; margin-bottom: 2px; }
 .gw-sc-umode-help ul { margin: 0; padding-left: 16px; }
 .gw-sc-umode-help li { overflow-wrap: anywhere; }
+.gw-sc-qt { color: var(--sc-accent, #c2410c); font-weight: 700; }   /* 미리 보기 제목(11-30) */
 .gw-sc-umode-d { color: #9a3412; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 팀장님별 날짜 줄(11-30) */
 .gw-sc-udates { margin-bottom: 12px; }
