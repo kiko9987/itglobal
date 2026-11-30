@@ -182,8 +182,11 @@ def parse_workload(title: str) -> str:
 
 
 def build_title(initial: str, crew: str, workload: str, addr: str, what: str) -> str:
-    bits = [initial, crew_title(crew), wl_label(workload), region(addr), work_text(what)]
-    return re.sub(r'\s+', ' ', ' '.join(b for b in bits if b)).strip()[:200]
+    """자동 일정 제목 — '이니셜 시공팀 지역 공사 내용', 작업량은 직원들 손 일정처럼 시공팀에 붙여 씀
+    ('노성현(0.3)', '아이티(2)(0.5) 태현,준연' — 11-30 부장님, 예전엔 '노성현 (0.3)'으로 띄웠음). 시공팀이 없으면 끝에."""
+    bits = [initial, crew_title(crew), region(addr), work_text(what)]
+    base = re.sub(r'\s+', ' ', ' '.join(b for b in bits if b)).strip()
+    return (with_workload(base, workload) if wl_norm(workload) else base)[:200]
 
 
 def with_workload(title: str, workload: str) -> str:
@@ -358,18 +361,22 @@ def _all_day(start: str, end: str) -> Tuple[dict, dict]:
     return {'date': start}, {'date': e.isoformat()}
 
 
+def event_memo(rec: dict) -> str:
+    """설명 칸 네 줄 — 프로젝트 코드·공사 내용·고객명·연락처(옛 캘린더 연동 설계). 일정 만들기 창의 서브 일정 메모도 같게(11-30 부장님)."""
+    v = lambda k: '' if _s(rec.get(k)) in ('', '-') else _s(rec.get(k))
+    return '\n'.join([f"프로젝트 코드: {_s(rec.get('프로젝트 코드'))}",
+                      f"공사 내용: {v('공사 내용') or '-'}",
+                      f"고객명: {v('발주처 담당자') or '-'}",
+                      f"연락처: {v('발주처 연락처') or '-'}"])
+
+
 def event_details(rec: dict) -> Tuple[str, str]:
     """장소·설명 칸 — 옛 캘린더 연동(2025-10 매니저 요청)과 같은 내용(11-30 부장님).
     장소 = 현장 주소(구글 앱에서 누르면 지도), 설명 = 프로젝트 코드·공사 내용·고객명·연락처.
     사업자·담당자는 코드(R/G·이니셜)로 알 수 있어 뺀다(옛 설계와 같음)."""
     v = lambda k: '' if _s(rec.get(k)) in ('', '-') else _s(rec.get(k))
-    lines = [f"프로젝트 코드: {_s(rec.get('프로젝트 코드'))}",
-             f"공사 내용: {v('공사 내용') or '-'}",
-             f"고객명: {v('발주처 담당자') or '-'}",
-             f"연락처: {v('발주처 연락처') or '-'}",
-             '',
-             '그룹웨어 공사 등록으로 자동으로 만든 일정이에요.']
-    return v('현장 주소')[:300], '\n'.join(lines)[:2000]
+    desc = event_memo(rec) + '\n\n그룹웨어 공사 등록으로 자동으로 만든 일정이에요.'
+    return v('현장 주소')[:300], desc[:2000]
 
 
 def _insert(subject: str, title: str, start: str, end: str, code: str, factory=None, rec: Optional[dict] = None) -> dict:

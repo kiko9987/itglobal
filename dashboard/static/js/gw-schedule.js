@@ -1037,7 +1037,7 @@
     var s = ev ? ev.start : (day || defaultDay());
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
-    form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '' };
+    form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '' };
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
       (canLink() ? projField() : '') +
@@ -1233,6 +1233,8 @@
     var t = $('scfTitle'), pl = $('scfPlace'), ow = $('scfOwner');
     if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
     if (pl && p.addr && (!pl.value.trim() || pl.value === form.fill.place)) { pl.value = p.addr.slice(0, 200); form.fill.place = pl.value; }
+    var ds = $('scfDesc');                     // 메모 — 자동 일정과 같은 네 줄(프로젝트 코드·공사 내용·고객명·연락처)
+    if (ds && p.memo && (!ds.value.trim() || ds.value === form.fill.desc)) { ds.value = p.memo.slice(0, 2000); form.fill.desc = ds.value; }
     if (ow && p.initial && Array.prototype.some.call(ow.options, function (o) { return o.value === p.initial; })) ow.value = p.initial;   // 메인 일정처럼 공사 담당 이니셜
     showProjList([], '');
     renderPicked();

@@ -106,7 +106,7 @@ def test_title_parts():
     assert ac.region('서울 송파구 법원로 128') == '송파' and ac.region('인천 부평구 부영로 1') == '인천'
     assert ac.work_text('LG 천장형 냉난방기 40평 2대 설치 공사 건') == 'LG 천장형 40평 2대 설치'
     assert ac.build_title('MW', '이경택', 'day', '용인 기흥구 예현로 41', 'LG 천장형 냉난방기 40평 2대 설치 공사 건') == \
-        'MW 이경택 (1일) 용인 LG 천장형 40평 2대 설치'
+        'MW 이경택(1일) 용인 LG 천장형 40평 2대 설치'           # 작업량은 시공팀에 붙여 씀(11-30)
 
 
 def test_workload_swaps_only_its_part():
@@ -160,7 +160,10 @@ def test_workload_values_and_title_forms():
     # 실제 일정공유 제목 모양(11-30 1년치) — 0.3·0.7·(0.5일)·(오전0.5)·괄호 없는 0.3·0.4일
     assert ac.wl_norm('0.3') == '0.3' and ac.wl_norm('half') == '0.5' and ac.wl_norm('day') == 'day'
     assert ac.wl_norm('1.5') is None and ac.wl_norm('0.0') is None and ac.wl_norm('week') is None
-    assert ac.build_title('JSH', '노성현', '0.3', '용산구 한강대로 1', '벽걸이 1대 설치') == 'JSH 노성현 (0.3) 용산 벽걸이 1대 설치'
+    assert ac.build_title('JSH', '노성현', '0.3', '용산구 한강대로 1', '벽걸이 1대 설치') == 'JSH 노성현(0.3) 용산 벽걸이 1대 설치'
+    assert ac.build_title('TH', '김태현,김종연', '0.5', '인천 미추홀구', '천장형 설치') == 'TH 아이티(2)(0.5) 태현,종연 인천 천장형 설치'
+    memo = ac.event_memo({'프로젝트 코드': 'R1-TH', '공사 내용': '천장형', '발주처 담당자': '-'})
+    assert memo.splitlines() == ['프로젝트 코드: R1-TH', '공사 내용: 천장형', '고객명: -', '연락처: -']
     assert ac.with_workload('JSH 노성현(0.3) : 용산 벽1설치 공사', '0.7') == 'JSH 노성현(0.7) : 용산 벽1설치 공사'
     assert ac.with_workload('HS 아이티(0.5일) 하남 천1', '0.3') == 'HS 아이티(0.3일) 하남 천1'
     assert ac.with_workload('SH 남진열 (오전0.5)마곡 스탠드', '0.3') == 'SH 남진열 (오전0.3)마곡 스탠드'
@@ -195,7 +198,7 @@ def test_ensure_creates_once_with_long_bar(g):
     r = ac.ensure(rec(end='2026-12-05'), 'mw@itg-aircon.com', 'day')
     assert r['did'] == 'created'
     raw = g.store[r['event']]
-    assert raw['summary'] == 'MW 이경택 (1일) 용인 LG 천장형 40평 2대 설치'
+    assert raw['summary'] == 'MW 이경택(1일) 용인 LG 천장형 40평 2대 설치'
     assert raw['start'] == {'date': '2026-12-03'} and raw['end'] == {'date': '2026-12-06'}   # 구글 종일 끝 = 다음 날
     assert ac.ensure(rec(), 'x')['did'] == 'exists'                                          # 두 번 저장해도 하나
     assert len([c for c in g.calls if c[0] == 'insert']) == 1
