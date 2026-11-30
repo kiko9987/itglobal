@@ -1684,7 +1684,7 @@
       '<div class="gw-sc-f"><span class="form-label d-block" id="scoKindLabel">종류</span>' +
         '<div class="gw-sc-stage" role="group" aria-labelledby="scoKindLabel">' + OFF_KINDS.map(function (k) {
           return '<button type="button" class="gw-sc-chip" data-off-kind="' + k + '" aria-pressed="' + (k === form.offKind) + '">' + k + '</button>';
-        }).join('') + '</div><p class="gw-sc-f-help">휴무는 하루 못 나오는 날, 개인일정은 사정이 있는 날이에요.</p></div>' +
+        }).join('') + '</div><p class="gw-sc-f-help">휴무는 일을 쉬는 날, 개인일정은 사정이 있어 시간을 빼는 날이에요. 며칠이면 끝 날짜를 늘려 주세요.</p></div>' +
       '<div class="gw-sc-f"><label class="form-label" for="scfOffNote">사유·시간 <span class="gw-sc-opt">선택</span></label>' +
         '<input class="form-control" id="scfOffNote" name="off_note" maxlength="30" autocomplete="off" placeholder="예: 오전, 일요일 대체" aria-describedby="scfOffNoteHelp scfPreview">' +
         // 팀장님이 사유를 말하지 않을 때도 있어 — 짐작해서 적지 않게(11-30 부장님)
