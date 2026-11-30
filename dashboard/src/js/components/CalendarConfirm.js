@@ -160,7 +160,7 @@ export async function askOnSave(code, project, changes) {
     return { move: [], delete: [], workload: null };
   }
   const links = info.links || [];
-  // 나눠서 하는 공사(11-30) — 공정 일정은 날짜마다 따로라 공사 기간으로 옮기지 않는다(달력·공사 일정 칸에서 하나씩).
+  // 분할 시공(11-30) — 공정 일정은 날짜마다 따로라 공사 기간으로 옮기지 않는다(달력·공사 일정 칸에서 하나씩).
   //   날짜를 지울 때만 아래에서 지울지 묻는다
   if (info.split && newStart) return null;
   const ns = String(newStart).slice(0, 10), ne0 = String(newEnd || '').slice(0, 10);

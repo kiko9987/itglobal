@@ -1,5 +1,5 @@
 /**
- * ProjectStagesField — 새 프로젝트 등록 창 '나눠서 하는 공사' (2026-11-30 부장님).
+ * ProjectStagesField — 새 프로젝트 등록 창 '분할 시공' (2026-11-30 부장님).
  *
  * 인테리어 연계 아파트 공사처럼 선배관 먼저, 제품 설치는 인테리어 진행 뒤로 띄엄띄엄 가는 공사.
  * 체크하면 공정 줄(공정 이름 + 날짜, 모르면 '날짜 미정')이 나오고, 등록 때 _stages 로 보낸다.
@@ -29,7 +29,7 @@ export default class ProjectStagesField {
       <div class="mp-stages">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="mp-split-check" aria-controls="mp-stage-box">
-          <label class="form-check-label" for="mp-split-check">나눠서 하는 공사</label>
+          <label class="form-check-label" for="mp-split-check">분할 시공</label>
           <span class="mp-stage-hint">선배관 먼저, 제품 설치는 나중처럼 날짜가 떨어진 공사</span>
         </div>
         <div id="mp-stage-box" class="mp-stage-box" hidden>
@@ -123,14 +123,14 @@ export default class ProjectStagesField {
     if (!this.on()) return [];
     const st = this.read();
     const out = [];
-    if (st.length < 2) out.push("나눠서 하는 공사는 공정을 두 개 이상 넣어 주세요. 한 번에 끝나는 공사면 체크를 풀어 주세요.");
+    if (st.length < 2) out.push("분할 시공은 공정을 두 개 이상 넣어 주세요. 한 번에 끝나는 공사면 체크를 풀어 주세요.");
     if (st.some((s) => !s.stage)) out.push('공정 이름을 넣어 주세요.');
     if (st.some((s) => !s.tbd && !s.date)) out.push("공정 날짜를 고르거나 '날짜 미정'을 체크해 주세요.");
     if (!st.some((s) => s.date)) out.push('날짜를 정한 공정이 하나는 있어야 해요(첫 공정 날짜가 공사 시작일이 돼요).');
     return out;
   }
 
-  /** 보낼 값 — 나눠서 하는 공사가 아니면 null */
+  /** 보낼 값 — 분할 시공이 아니면 null */
   value() {
     if (!this.on()) return null;
     return this.read().map(({ stage, date }) => ({ stage, date }));

@@ -594,7 +594,7 @@ def test_sweep_gone_alerts_when_all_fail(monkeypatch, caplog):
     assert errs and getattr(errs[0], 'force_alert', False)
 
 
-# ── 나눠서 하는 공사(11-30 부장님 — 선배관 먼저, 제품 설치는 인테리어 진행 뒤) ──
+# ── 분할 시공(11-30 부장님 — 선배관 먼저, 제품 설치는 인테리어 진행 뒤) ──
 APT = dict(code='G4340-YG', start='2026-12-03', end='2026-12-29', crew='아이티', addr='서울 성북구 보문로 1',
            what='삼성 5마력1대 설치 공사 건')
 

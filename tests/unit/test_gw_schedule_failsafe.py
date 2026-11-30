@@ -404,7 +404,7 @@ def test_crew_list_failure_is_logged(monkeypatch):
 
 
 
-# ── 나눠서 하는 공사 공정 API(11-30) ──────────────────────────────────
+# ── 분할 시공 공정 API(11-30) ──────────────────────────────────
 def test_stage_api_write_permission_errors_and_failure(bp, monkeypatch):
     from dashboard.services import auto_calendar as ac
     monkeypatch.setattr(bp, '_can_write', lambda: False)

@@ -233,7 +233,7 @@ export default class ModernProjectModal {
       });
     }
 
-    // 나눠서 하는 공사(11-30 부장님) — 일정 정보 카드 아래에 공정 줄
+    // 분할 시공(11-30 부장님) — 일정 정보 카드 아래에 공정 줄
     if (startDateInput) {
       this.stages = new ProjectStagesField(startDateInput.closest('.card-body'), startDateInput, endDateInput, sameDateCheck);
     }
@@ -2051,7 +2051,7 @@ export default class ModernProjectModal {
       }
     }
 
-    // 6-1. 나눠서 하는 공사의 공정
+    // 6-1. 분할 시공의 공정
     if (this.stages) errors.push(...this.stages.validate());
 
     // 7. 이메일 검증 (이미 있지만 재확인)
@@ -2274,7 +2274,7 @@ export default class ModernProjectModal {
       // 5. 총액 2는 구글 시트 수식으로 처리되므로 프론트엔드에서는 전송하지 않음
       // 백엔드에서 다음 수식이 자동 삽입됨: =IF(R:R=TRUE, Q:Q+ROUND(Q:Q*0.1,0), Q:Q)
 
-      // 5-1. 나눠서 하는 공사 — 공정마다 하루짜리 자동 일정(서버 auto_calendar)
+      // 5-1. 분할 시공 — 공정마다 하루짜리 자동 일정(서버 auto_calendar)
       const stages = this.stages ? this.stages.value() : null;
       if (stages) projectData._stages = stages;
 
