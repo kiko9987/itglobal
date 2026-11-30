@@ -1009,6 +1009,8 @@
     flushHeld();           // 창을 연 사이 받아 둔 자료·바꾼 작업량을 이제 달력에(11-30 점검)
   }
   drawer.addEventListener('click', function (e) {
+    var mob = e.target.closest('[data-memo-open]');
+    if (mob) { var mbx = $('scfDescBox'); if (mbx) mbx.hidden = false; mob.hidden = true; if ($('scfDesc')) $('scfDesc').focus(); return; }
     var pmb = e.target.closest('[data-pmode]');
     if (pmb && form) {
       form.pmode = pmb.getAttribute('data-pmode');
@@ -1711,8 +1713,14 @@
         '<div class="gw-sc-f"><label class="form-label" for="scfTimeEnd">종료 시간</label><input type="time" class="form-control" id="scfTimeEnd" name="time_end" step="600" value="' + esc(ev && !ev.all_day ? ev.time_end : '10:00') + '"></div>' +
       '</div>' +
       (form.parts ? '' : placeF) +
-      '<div class="gw-sc-f"><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
-        '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(ev ? stripMemo(ev.desc) : '') + '</textarea></div>' +
+      // 메모는 접어 둠(11-30 부장님 — 석 달에 1건) — [+ 메모 추가]로 열고, 메모가 있는 일정을 고칠 땐 펼쳐서
+      (function () {
+        var memo = ev ? stripMemo(ev.desc) : '';
+        return '<button type="button" class="btn btn-link btn-sm gw-sc-memo-add" data-memo-open aria-controls="scfDescBox"' + (memo ? ' hidden' : '') + '>' +
+            '<i class="fas fa-plus me-1" aria-hidden="true"></i>메모 추가</button>' +
+          '<div class="gw-sc-f" id="scfDescBox"' + (memo ? '' : ' hidden') + '><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
+          '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(memo) + '</textarea></div>';
+      })() +
       '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
       '<div class="gw-sc-acts">' +
         '<button type="submit" class="btn btn-primary" id="scfSave">' + (mode === 'edit' ? '고친 내용 저장' : '만들기') + '</button>' +

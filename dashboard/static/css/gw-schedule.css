@@ -660,7 +660,9 @@
 .gw-sc-crew-in { margin-top: 8px; }      /* 시공팀 버튼 아래 글자 칸(11-30) */
 /* 팀장님마다 공정(11-30) — 팀장님 이름 줄 + 공정 버튼 */
 .gw-sc-smode { margin-bottom: 8px; }
-.gw-sc-pmode { margin-bottom: 8px; }     /* 공사 선택하기 | 등록 전 공사 | 공사와 관계없음(11-30) */
+.gw-sc-pmode { margin-bottom: 8px; }
+.gw-sc-memo-add { padding: 0; margin: 0 0 12px; font-size: 0.8125rem; color: var(--sc-ink-2); text-decoration: none; }   /* 메모 접기(11-30) */
+.gw-sc-memo-add:hover { color: var(--sc-ink); text-decoration: underline; text-underline-offset: 3px; }     /* 공사 선택하기 | 등록 전 공사 | 공사와 관계없음(11-30) */
 .gw-sc-urow { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; padding: 8px 0; border-top: 1px solid var(--sc-line); }
 .gw-sc-urow:first-child { border-top: 0; }
 .gw-sc-urow-k { font-size: 0.875rem; font-weight: 700; color: var(--sc-ink); padding-top: 6px; overflow-wrap: anywhere; }
