@@ -180,7 +180,9 @@ def api_schedule_projects():
                     'cancel': '취소' in g('수금 관련 특이사항'),
                     # 제목 채우기 — 자동 일정과 같은 규칙에서 이니셜만 뺀 것(이니셜은 '담당' 칸이 붙임)
                     'text': ac.build_title('', g('시공자'), '', g('현장 주소'), g('공사 내용')),
-                    'memo': ac.event_memo(r)})      # 메모 칸 — 자동 일정과 같은 네 줄(11-30 부장님)
+                    'memo': ac.event_memo(r),       # 메모 칸 — 자동 일정과 같은 네 줄(11-30 부장님)
+                    # 시공팀·할 일 칸 — 자동 일정 제목과 같은 조각(지역은 화면이 장소 주소에서 뽑음)
+                    'crew': ac.crew_title(g('시공자')), 'todo': ac.work_text(g('공사 내용'))})
     return jsonify({'success': True, 'projects': out})
 
 

@@ -1037,16 +1037,32 @@
     var s = ev ? ev.start : (day || defaultDay());
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
-    form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '' };
+    form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' };
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
+    // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
+    //   고치기는 옛 제목을 조각으로 나누기 어려워 제목 한 칸 그대로
+    form.parts = mode === 'create' && canLink();
+    var placeF = '<div class="gw-sc-f"><label class="form-label" for="scfPlace">' + (form.parts ? '현장 주소' : '장소') + ' <span class="gw-sc-opt">선택</span></label>' +
+        '<input class="form-control" id="scfPlace" name="place" maxlength="200" autocomplete="off" value="' + esc(ev ? ev.place : '') + '"' +
+        (form.parts ? ' placeholder="예: 강남구 도산대로 1" aria-describedby="scfPlaceHelp"' : '') + '>' +
+        (form.parts ? '<p class="gw-sc-f-help" id="scfPlaceHelp">적으면 지역(강남·용인 등)이 제목에 들어가요.</p>' : '') + '</div>';
+    var ownerF = '<div class="gw-sc-f"><label class="form-label" for="scfOwner">담당</label>' +
+        '<select class="form-select" id="scfOwner" name="owner" aria-describedby="scfPreview">' + staffOptions(owner) + '</select>' +
+        (form.parts ? '' : '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p>') + '</div>';
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' +
       (canLink() ? projField() : '') +
-      '<div class="gw-sc-f"><label class="form-label" for="scfTitle">현장·할 일</label>' +
-        '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
-      '<div class="gw-sc-f"><label class="form-label" for="scfOwner">담당</label>' +
-        '<select class="form-select" id="scfOwner" name="owner" aria-describedby="scfPreview">' + staffOptions(owner) + '</select>' +
-        '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>' +
-      (canLink() ? formWl(ev ? titleWl(ev.title) : '') : '') +
+      (form.parts
+        ? ownerF +
+          '<div class="gw-sc-f"><label class="form-label" for="scfCrew">시공팀 <span class="gw-sc-opt">선택</span></label>' +
+            '<input class="form-control" id="scfCrew" name="crew" maxlength="60" autocomplete="off" list="scfCrewList" placeholder="예: 남진열, 아이티(2) 태현,종연">' +
+            '<datalist id="scfCrewList">' + ((data && data.crew_names) || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>' +
+          formWl('') + placeF +
+          '<div class="gw-sc-f"><label class="form-label" for="scfTitle">할 일</label>' +
+            '<input class="form-control" id="scfTitle" name="title" maxlength="160" autocomplete="off" required placeholder="예: 디퓨저 타공작업" aria-describedby="scfPreview">' +
+            '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>'
+        : '<div class="gw-sc-f"><label class="form-label" for="scfTitle">' + (ev ? '제목' : '현장·할 일') + '</label>' +
+            '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
+          ownerF + (canLink() ? formWl(ev ? titleWl(ev.title) : '') : '')) +
       '<div class="gw-sc-f-row">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
@@ -1057,8 +1073,7 @@
         '<div class="gw-sc-f"><label class="form-label" for="scfTime">시작 시간</label><input type="time" class="form-control" id="scfTime" name="time" step="600" value="' + esc(ev && !ev.all_day ? ev.time : '09:00') + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfTimeEnd">끝 시간</label><input type="time" class="form-control" id="scfTimeEnd" name="time_end" step="600" value="' + esc(ev && !ev.all_day ? ev.time_end : '10:00') + '"></div>' +
       '</div>' +
-      '<div class="gw-sc-f"><label class="form-label" for="scfPlace">장소 <span class="gw-sc-opt">선택</span></label>' +
-        '<input class="form-control" id="scfPlace" name="place" maxlength="200" autocomplete="off" value="' + esc(ev ? ev.place : '') + '"></div>' +
+      (form.parts ? '' : placeF) +
       '<div class="gw-sc-f"><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
         '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(ev ? ev.desc : '') + '</textarea></div>' +
       '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
@@ -1085,6 +1100,29 @@
     if (/(^|[^.\d])1\s*일/.test(s)) return 'day';
     var n = (/\.(\d)(?!\d)/.exec(s) || [])[1];
     return n && n !== '0' && !/[1-9]\./.test(s) ? '0.' + n : '';
+  }
+  // 주소 → 짧은 지역(서버 auto_calendar.region 과 같게: 서울은 구, 그 밖은 첫 낱말(시·군은 뗌) — 시트 주소는 '용인 기흥구'처럼 줄여 씀).
+  //   주소처럼 안 보이는 말('본사')은 '' — 낱말 중 구·시·군·읍·면·동·로·길·리로 끝나거나 숫자로 시작하는 것이 있어야 주소로 봄.
+  //   '경기도 용인시'·'경기 용인시'처럼 도 이름이 앞에 있으면 떼고 본다
+  var DO_RE = /^(경기|강원|충북|충남|전북|전남|경북|경남|제주|충청북|충청남|전라북|전라남|경상북|경상남)(도|특별자치도)?$/;
+  function regionOf(a) {
+    var t = String(a || '').trim().split(/\s+/).filter(Boolean);
+    if (!t.length || !t.some(function (x) { return /(구|시|군|읍|면|동|로|길|리)$/.test(x) || /^\d/.test(x); })) return '';
+    if (/^(서울|서울시|서울특별시)$/.test(t[0])) { if (t.length < 2) return ''; t = t.slice(1); }
+    else if (DO_RE.test(t[0]) && t.length > 1) t = t.slice(1);
+    var x = t[0];
+    if (/구$/.test(x) && x.length >= 2) return x.length > 2 ? x.slice(0, -1) : x;
+    if (/(시|군)$/.test(x) && x.length > 2) return x.slice(0, -1);
+    return x;
+  }
+  function partsText() {                     // 담당 이니셜은 서버가 붙임 — 여기선 '시공팀(작업량) 지역 할 일'
+    var crew = ($('scfCrew') ? $('scfCrew').value : '').replace(/\s+/g, ' ').trim();
+    var todo = ($('scfTitle') ? $('scfTitle').value : '').replace(/\s+/g, ' ').trim();
+    var reg = regionOf($('scfPlace') ? $('scfPlace').value : '');
+    if (reg && (todo.indexOf(reg) === 0 || crew.indexOf(reg) >= 0)) reg = '';     // 할 일에 이미 지역을 적었으면 두 번 안 씀
+    var wl = form && form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
+    var bits = crew ? [crew + wl, reg, todo] : [reg, todo, wl];
+    return bits.filter(Boolean).join(' ');
   }
   function withWl(t, v) {                    // 미리 보기용 — 서버 with_workload 와 같은 규칙(작업량 자리만, 오전·오후와 '0.5일'의 '일'은 남김)
     var num = v === 'day' ? '1일' : v;
@@ -1230,8 +1268,12 @@
     if (!form || !p) return;
     form.proj = p;
     loadHas(p.code);
-    var t = $('scfTitle'), pl = $('scfPlace'), ow = $('scfOwner');
-    if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
+    var t = $('scfTitle'), pl = $('scfPlace'), ow = $('scfOwner'), cr = $('scfCrew');
+    if (form.parts) {                          // 시공팀·할 일 조각(재시작 전 서버면 todo 가 없어 공사 내용 그대로)
+      var todo = p.todo !== undefined ? p.todo : (p.what || '');
+      if (cr && p.crew !== undefined && (!cr.value.trim() || cr.value === form.fill.crew)) { cr.value = p.crew; form.fill.crew = p.crew; }
+      if (t && todo && (!t.value.trim() || t.value === form.fill.title)) { t.value = todo; form.fill.title = todo; }
+    } else if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
     if (pl && p.addr && (!pl.value.trim() || pl.value === form.fill.place)) { pl.value = p.addr.slice(0, 200); form.fill.place = pl.value; }
     var ds = $('scfDesc');                     // 메모 — 자동 일정과 같은 네 줄(프로젝트 코드·공사 내용·고객명·연락처)
     if (ds && p.memo && (!ds.value.trim() || ds.value === form.fill.desc)) { ds.value = p.memo.slice(0, 2000); form.fill.desc = ds.value; }
@@ -1270,8 +1312,10 @@
   function syncPreview() {
     var p = $('scfPreview');
     if (!p) return;
-    var t = previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
-    p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.' : '고른 사람 이니셜이 제목 앞에 붙어요.';
+    var t = form && form.parts ? (($('scfTitle').value.trim() ? previewTitle($('scfOwner').value, partsText()) : ''))
+      : previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
+    p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.'
+      : (form && form.parts ? '할 일을 적으면 담당·시공팀·지역과 함께 제목이 돼요.' : '고른 사람 이니셜이 제목 앞에 붙어요.');
   }
   function cancelForm() {
     if (form && form.ev) { var ev = form.ev, fr = form.from; form = null; openEvent(ev, fr, false); return; }
@@ -1306,7 +1350,7 @@
   }
 
   drawer.addEventListener('input', function (e) {
-    if (e.target.id === 'scfTitle') syncPreview();
+    if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
     if (e.target.id === 'scfProj') searchProj(e.target.value);
     if (e.target.getAttribute('aria-invalid')) {       // 고치기 시작하면 빨간 안내는 걷음
       e.target.removeAttribute('aria-invalid');
@@ -1330,7 +1374,8 @@
       all_day: f.all_day.checked, time: f.time.value, time_end: f.time_end.value,
       place: f.place.value, desc: f.desc.value
     };
-    var bad = !body.title.trim() ? ['현장명이나 할 일을 적어 주세요.', f.title]
+    if (form.parts && body.title.trim()) { body.title = partsText(); body.place = f.place.value; }   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
+    var bad = !body.title.trim() ? [form.parts ? '할 일을 적어 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]
       : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
       : body.end < body.start ? ['끝 날짜가 시작 날짜보다 빨라요.', f.end]
       : (!body.all_day && (!body.time || !body.time_end)) ? ['시작·끝 시간을 골라 주세요.', f.time]
