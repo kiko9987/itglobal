@@ -580,9 +580,25 @@ def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optiona
     taken = {e['id'] for c, evs in by_code.items() if c != code for e in evs}
     have = {e['id'] for e in sure + maybe}
     ini = code.split('-')[-1] if '-' in code else ''
+    # 단, 공사 시작일 앞뒤 사흘 안이고 다른 지역 이름이 적히지 않은 일정만 — 공사 기간이 길면(12/3~12/29) 같은 담당의
+    #   다른 현장 일정('강남 …')까지 걸려 새 일정을 못 만들고 기다렸음(11-30 부장님 G4340-YG '등록했는데 캘린더에 안 뜸')
+    m = pc.Matcher(projects)
+    mine = next((p for p in projects if p['code'] == code), None)
+    ptext = (mine or {}).get('ptext', '')
+
+    def near(e):
+        try:
+            return abs((date.fromisoformat(str(e['start'])[:10]) - date.fromisoformat(sp[0])).days) <= 3
+        except ValueError:
+            return False
+
+    def elsewhere(e):
+        return any((w in m.region or w in pc.LANDMARK) and not m._has(w, ptext) for w in pc.place_words(e.get('title') or ''))
+
     for e in events:
         if (e['id'] not in taken and e['id'] not in have and e.get('owner') == ini
-                and e['start'] <= sp[1] and e['end'] >= sp[0] and not pc.NONWORK.search(e.get('title') or '')):
+                and e['start'] <= sp[1] and e['end'] >= sp[0] and not pc.NONWORK.search(e.get('title') or '')
+                and near(e) and not elsewhere(e)):
             maybe.append(e)
     return (sure, maybe) if with_maybe else sure
 

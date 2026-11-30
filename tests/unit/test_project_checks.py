@@ -72,6 +72,18 @@ def test_josa_dates_and_names():
 
 
 # ── 캘린더 대조 → 물을 것 ──
+def test_same_client_other_region_goes_to_right_site():
+    # 11-30 G4340-YG — 해빛디자인(같은 거래처) 공사가 강남·성북에 있을 때 '해빛 강남 …' 일정은 강남 공사로
+    gang = _rec('G4224-YG', '2026-10-28', '2026-10-28', '삼성 천장형 설치 공사', '정건우', '강남구 선릉로112길 13 1층 2층')
+    seong = _rec('G4340-YG', '2026-12-03', '2026-12-29', '삼성 5마력 1대 설치공사', '아이티', '성북구 솔샘로25길 28 정릉풍림아이원')
+    for r in (gang, seong):
+        r['거래처명'] = '해빛디자인'
+    ev = {'id': 'e1', 'title': '정건우 : 해빛 강남 1층 2층 삼성 제품 설치마무리', 'start': '2026-12-04', 'end': '2026-12-04', 'owner': 'YG'}
+    projects = [pc._proj(gang, '2026-10-28', '2026-10-28'), pc._proj(seong, '2026-12-03', '2026-12-29')]
+    by_code, _ = pc.match_events(projects, [ev], {})
+    assert 'G4340-YG' not in by_code
+
+
 def test_num_nan_is_empty():
     # 11-30 — 옛 공사의 빈 금액 칸이 NaN 으로 와서 window_projects 가 멈췄음
     assert pc._num(float('nan')) is None and pc._num(1234.4) == 1234 and pc._num('1,200원') == 1200

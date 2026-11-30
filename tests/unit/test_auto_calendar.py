@@ -400,6 +400,24 @@ def test_human_link_from_checks_is_sure(g, monkeypatch):
     assert {e['id'] for e in sure} == {'evnear001', 'evfar0001'} and not maybe
 
 
+def test_same_owner_other_site_is_not_ambiguous(g, monkeypatch):
+    """11-30 G4340-YG — 공사 기간이 길면 같은 담당의 다른 현장 일정('강남 …')까지 '애매함'으로 걸려 일정을 못 만들었음.
+    시작일 앞뒤 사흘 안이고 다른 지역 이름이 없는 일정만 묻는다."""
+    monkeypatch.setattr(ac, 'find_manual', _REAL_FIND)
+    monkeypatch.setattr(ac, 'human_links', lambda: {})
+    monkeypatch.setattr(ac, 'link_by_event', lambda eid: None)
+    r = rec(code='G4340-YG', start='2026-12-03', end='2026-12-29', crew='아이티', addr='성북구 솔샘로25길 28 정릉풍림아이원',
+            what='삼성 5마력 1대 설치공사')
+    other = rec(code='G4100-YG', start='2026-11-20', addr='강남구 테헤란로 1 해빛빌딩')
+    evs = [{'id': 'evgangnam1', 'title': '정건우 : 해빛 강남 1층 2층 삼성 제품 설치마무리', 'start': '2026-12-04', 'end': '2026-12-04', 'owner': 'YG'},
+           {'id': 'evlate0001', 'title': '김재광 : 정릉 제품 설치 마무리', 'start': '2026-12-10', 'end': '2026-12-10', 'owner': 'YG'},
+           {'id': 'evnear0001', 'title': '아이티 2 제품 설치', 'start': '2026-12-03', 'end': '2026-12-03', 'owner': 'YG'}]
+    sure, maybe = ac.find_manual(r, events=evs, records=[r, other], with_maybe=True)
+    ids = {e['id'] for e in sure + maybe}
+    assert 'evgangnam1' not in ids                 # 다른 지역(강남) — 묻지 않음
+    assert 'evnear0001' in ids                     # 시작일·같은 담당·지역 다툼 없음 — 묻거나 이어받음
+
+
 # ── 조용한 실패 점검(11-30) ──
 def _http(status):
     err = RuntimeError(f'{status}')

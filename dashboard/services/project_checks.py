@@ -667,16 +667,21 @@ class Matcher:
         spec = {w for w in hit if w not in self.region and self.nhit(w) <= 1}   # 한 공사에만 있는 낱말(건물·현장 이름)
         reg = hit - spec
         shared = {w for w in reg if w not in self.region}
+        ereg = {w for w in e['words'] if w in self.region or w in LANDMARK}
+        conflict = bool(shared and not spec and ereg and not (ereg & hit))   # 같은 거래처의 다른 지역 현장
         if spec:
             s += 5
             why.append('현장')
         elif shared:
             s += 3
             why.append('거래처')
+            if conflict:
+                s -= 5                                       # 같은 거래처라도 일정의 지역이 이 공사 주소에 없음 — 그 거래처의 다른 현장
+                #   (11-30 G4340-YG: '해빛 강남 1층 2층'이 해빛디자인의 성북 공사로 짝지어져 자동 일정을 못 만들었음)
         elif reg:
             s += 2
             why.append('지역')
-        elif {w for w in e['words'] if w in self.region or w in LANDMARK}:
+        elif ereg:
             s -= 3                                           # 일정의 지역 이름이 그 공사 주소에 없음
         named = (e['crew'] - {'아이티'}) & (p['crew_set'] - {'아이티'})
         if named:
@@ -711,7 +716,7 @@ class Matcher:
             s += 1
         brm = bool(ef['brand'] and pf['brand'] and ef['brand'] & pf['brand'])
         strong = bool(spec or named or (pym and brm) or (reg and g is not None and abs(g) <= 1)
-                      or (shared and g is not None and abs(g) <= 2))
+                      or (shared and not conflict and g is not None and abs(g) <= 2))
         if g is None:
             strong = bool(spec)
         if e['rooms'] and p['rooms'] and e['rooms'] & p['rooms']:
