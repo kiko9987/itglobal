@@ -541,6 +541,12 @@
   .gw-page.gw-sc.side-open .gw-sc-side { display: block; }
   #scOwners { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gw-sc-check { min-height: 44px; }
+  /* 일정 만들기 창(11-30 점검) — 16px 아래면 아이폰이 칸을 누를 때 화면을 키움, 누르는 칸은 44px */
+  .gw-sc-form .form-control, .gw-sc-form .form-select { font-size: 16px; }
+  .gw-sc-chip { min-height: 44px; padding: 0 14px; }
+  .gw-sc-picked .btn, .gw-sc-fwl .gw-seg-btn, .gw-sc-fwl .gw-sc-wl-other { min-height: 44px; }
+  .gw-sc-has li { flex-direction: column; gap: 0; }       /* 좁은 화면 — 날짜 아래 제목(제목이 한 글자씩 접히던 것) */
+  .gw-sc-popt { padding: 10px; }
 
   /* 달 보기: 막대는 보기만, 칸을 누르면 그날 목록(구글 휴대폰처럼) */
   .gw-sc-day { padding: 2px 1px 0; flex-direction: column; align-items: center; gap: 0; }
