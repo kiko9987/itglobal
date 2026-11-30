@@ -1934,6 +1934,10 @@
   }
   function splitOn() { return !!(form && form.parts && form.mode === 'create' && form.smode === 'each' && crewUnits().length >= 2); }
   function unitStage(u) { return (form.ustage[u.key] || '').replace(/\s+/g, ' ').trim(); }
+  function utodoPh() {                       // 팀장님별 할 일 칸 안내 — 비워 두면 무엇이 들어가는지(11-30 부장님 '자동으로 채워진다는 거야?')
+    var c = ($('scfTitle') ? $('scfTitle').value : '').replace(/\s+/g, ' ').trim();
+    return c ? '비워 두면 ‘' + (c.length > 18 ? c.slice(0, 18) + '…' : c) + '’로 들어가요' : '이 팀장님 할 일 — 비워 두면 아래 할 일로 들어가요';
+  }
   function unitTodo(u) { return ((form.utodo || {})[u.key] || '').replace(/\s+/g, ' ').trim(); }   // 팀장님별 할 일(비면 아래 할 일)
   function unitDate(u) {                     // 팀장님별 날짜 — 안 고쳤으면 아래 시작·종료 값
     var ms = $('scfStart') ? $('scfStart').value : '', me = ($('scfEnd') && $('scfEnd').value) || ms;
@@ -2040,7 +2044,7 @@
           '<input class="form-control form-control-sm gw-sc-urow-in" data-ustage-in="' + esc(u.key) + '" maxlength="20" autocomplete="off" placeholder="직접 입력" aria-label="' + esc(lab) + ' 공정 직접 입력" value="' + esc(STAGES.indexOf(cur) < 0 ? cur : '') + '">' +
           '</div>' +
           // 팀장님별 할 일(11-30 부장님) — 따로 만들 때만, 비우면 아래 공통 할 일
-          '<input class="form-control gw-sc-urow-todo" data-utodo="' + esc(u.key) + '" maxlength="160" autocomplete="off" placeholder="할 일 — 비우면 아래 할 일" aria-label="' + esc(lab) + ' 할 일" value="' + esc((form.utodo || {})[u.key] || '') + '">' +
+          '<input class="form-control gw-sc-urow-todo" data-utodo="' + esc(u.key) + '" maxlength="160" autocomplete="off" placeholder="' + esc(utodoPh()) + '" aria-label="' + esc(lab) + ' 할 일" value="' + esc((form.utodo || {})[u.key] || '') + '">' +
           '</div>';
       }).join('');
     }
@@ -2332,6 +2336,8 @@
     if (!p) return;
     checkPast();
     if (splitOn()) {
+      var ph = utodoPh();
+      Array.prototype.forEach.call(drawer.querySelectorAll('[data-utodo]'), function (x) { x.placeholder = ph; });
       var hp = $('scfUmodeHelp');
       var hasPart = $('scfTitle').value.trim() || crewUnits().some(function (u) { return unitStage(u) || (form.umode === 'each' && unitTodo(u)); });
       if (hp && !hasPart) hp.innerHTML = '<span class="gw-sc-umode-h">할 일을 적거나 공정을 고르면 여기에 제목이 보여요.</span>';
