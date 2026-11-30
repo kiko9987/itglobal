@@ -126,6 +126,15 @@ def _write(action: str, event_id: str = ''):
         logger.error(f'[일정] {action} 실패: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
     out = {'success': True, 'event': ev}
+    if action == 'delete':
+        # 지운 일정의 공사 연결도 '지워짐'으로 — 남아 있으면 이력에 잠깐 남아 보이고 자동 일정이 다시 안 만들어짐(11-30 실사용 시험)
+        try:
+            from dashboard.services import auto_calendar as ac
+            ln = ac.link_by_event(event_id)
+            if ln and ln['state'] == 'live':
+                ac._update_link(event_id, state='deleted', reason='일정 화면에서 지움')
+        except Exception as e:
+            logger.warning(f'[일정] 지운 일정 연결 정리 실패: {type(e).__name__}: {e}')
     if proj is not None and ev:
         # 일정은 이미 저장됨 — 연결만 실패하면 그 사실을 알려 다시 잇게(조용히 넘기지 않음)
         from dashboard.services import auto_calendar as ac

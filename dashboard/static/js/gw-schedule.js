@@ -981,7 +981,12 @@
   var STAGES = ['선배관', '제품 설치', '마무리', '철거·이전', '타공', '덕트', 'A/S·점검', '세척'];
   var STAGE_RE = [['선배관', /선배관|배관/], ['마무리', /마무리/], ['철거·이전', /철거|이전|이설/], ['타공', /타공/],
     ['덕트', /덕트|급기|환기/], ['A/S·점검', /A\/?S|점검|수리|누수|누설/], ['세척', /세척/], ['제품 설치', /제품|설치/]];
-  function stageOf(t) { for (var i = 0; i < STAGE_RE.length; i++) if (STAGE_RE[i][1].test(t || '')) return STAGE_RE[i][0]; return ''; }
+  function stageOf(t) {
+    t = t || '';
+    for (var j = 0; j < STAGES.length; j++) if (t.indexOf(STAGES[j]) >= 0) return STAGES[j];   // 고른 공정 낱말이 먼저('제품 설치 … 급기 팬'이 덕트로 보이던 것)
+    for (var i = 0; i < STAGE_RE.length; i++) if (STAGE_RE[i][1].test(t)) return STAGE_RE[i][0];
+    return '';
+  }
   function wlDays(t) { var w = titleWl(t); return w === 'day' ? 1 : (w ? parseFloat(w) : 0); }
   function loadHist(e, code) {
     if (!(data && data.form >= 3) || !code) return;
