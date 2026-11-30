@@ -1152,34 +1152,54 @@
         var box = $('scLinkBox');
         if (!box || curEv !== e || !j) return;
         var projs = j.projects || [];
-        if (!j.link && !projs.length) return;
         var ln = j.link;
+        // 작업량(11-30 부장님 '어떤 건 뜨고 어떤 건 안 뜸') — 예전엔 공사 연결 기록이 있는 일정만. 이제 현장 일정(공사·시공팀이 보이는
+        //   일정)이면 모두: 연결 기록이 있으면 그 길로, 없으면 일정 고치기와 같은 길로 제목의 작업량만 바꿈. 고칠 수 없으면 값만 글자로
+        var fieldEv = !offKind(e.title) && !!(ln || projs.length || (e.crew && e.crew.length));
+        var wlCur = ln ? ln.workload : titleWl(e.title);
+        var wlLabel = function (w) { return w === 'day' ? '하루' : w; };
+        if (!ln && !projs.length && !(fieldEv && (canWrite || wlCur))) return;
         var h = '<div class="gw-sc-link">';
         if (projs.length) h += projs.map(projCard).join('');
-        else h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +      // 재시작 전 서버(공사 정보 없음)
+        else if (ln) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +      // 재시작 전 서버(공사 정보 없음)
           '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' +
           '<span class="gw-sc-link-tag">' + (ln.origin === 'auto' ? '자동으로 만든 일정' : '직접 올린 일정') + '</span></div>';
-        if (ln && canWrite) {
+        if (fieldEv && canWrite) {
           h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +
             '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scWlLabel">' + WL.map(function (w) {
-              return '<button type="button" class="gw-seg-btn" data-wl="' + w[0] + '" aria-pressed="' + (ln.workload === w[0]) + '">' + w[1] + '</button>';
-            }).join('') + '</div>' + wlOther(ln.workload) + '</div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 작업량 숫자만 바뀌어요. 하루는 (1일)로 붙어요.</p>';
+              return '<button type="button" class="gw-seg-btn" data-wl="' + w[0] + '" aria-pressed="' + (wlCur === w[0]) + '">' + w[1] + '</button>';
+            }).join('') + '</div>' + wlOther(wlCur) + '</div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 작업량 숫자만 바뀌어요. 하루는 (1일)로 붙어요.</p>';
+        } else if (fieldEv && wlCur) {
+          h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">작업량</span><span class="gw-sc-link-v">' + esc(wlLabel(wlCur)) + '</span></div>';
         }
         box.innerHTML = h + '</div>';
         // 장소가 공사 정보의 '현장' 주소와 같으면 위 장소 줄은 숨김(같은 주소가 두 번, 11-30 부장님)
         var pr = $('scPlaceRow'), pl = String(e.place || '').replace(/\s+/g, '');
         if (pr && pl && projs.some(function (p) { var a = String(p.addr || '').replace(/\s+/g, ''); return a && (a.indexOf(pl) === 0 || pl.indexOf(a) === 0); })) pr.hidden = true;
         loadHist(e, ln ? ln.code : (projs[0] && projs[0].code));
+        if (!(fieldEv && canWrite)) return;
         var other = box.querySelector('[data-wl-other]');
+        // 연결 기록이 없는 일정 — 일정 고치기와 같은 길(그사이 바뀌었으면 서버가 409 로 막음). 설명은 받은 그대로 보냄
+        function wlByEdit(wl) {
+          return post('/api/schedule/events/' + encodeURIComponent(e.id) + '/edit', {
+            title: stripOwner(e.title, e.owner), owner: e.owner || '', start: e.start, end: e.end || e.start,
+            all_day: !!e.all_day, time: e.time || '', time_end: e.time_end || '', place: e.place || '', desc: e.desc || '',
+            workload: wl, expect: e.updated || '', expect_sig: contentSig(e)
+          }).then(function (j2) {
+            if (j2.event) { Object.assign(e, j2.event); }
+            return { title: j2.event && j2.event.title };
+          });
+        }
         function sendWl(wl) {
-          if (wl === ln.workload) return;
+          if (wl === wlCur) return;
           var ctl = box.querySelectorAll('[data-wl], [data-wl-other]');
           ctl.forEach(function (x) { x.disabled = true; });
-          post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }).then(function (r) {
+          (ln ? post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }) : wlByEdit(wl)).then(function (r) {
             ctl.forEach(function (x) { x.disabled = false; });
             box.querySelectorAll('[data-wl]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-wl') === wl)); });
             if (other) { other.value = WL_OTHER.indexOf(wl) >= 0 ? wl : ''; other.classList.toggle('on', !!other.value); }
-            ln.workload = wl;
+            wlCur = wl;
+            if (ln) ln.workload = wl;
             var t = drawer.querySelector('.gw-sc-d-title');
             if (t && r.title) t.textContent = r.title;
             if (r.title) {
@@ -1193,7 +1213,7 @@
             load(true, true);
           }).catch(function (er) {
             box.querySelectorAll('[data-wl], [data-wl-other]').forEach(function (x) { x.disabled = false; });
-            if (other) { other.value = WL_OTHER.indexOf(ln.workload) >= 0 ? ln.workload : ''; other.classList.toggle('on', !!other.value); }
+            if (other) { other.value = WL_OTHER.indexOf(wlCur) >= 0 ? wlCur : ''; other.classList.toggle('on', !!other.value); }
             if ($('scWlMsg')) $('scWlMsg').textContent = er.message;
           });
         }
