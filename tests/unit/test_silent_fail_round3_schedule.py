@@ -100,10 +100,14 @@ def test_notify_returns_failed_names(monkeypatch):
 
 # ── 3. 일정 읽기 실패 알림은 꼭 알림 ──────────────────────────────────
 def test_schedule_read_alert_is_forced(monkeypatch):
-    monkeypatch.setattr(sc, '_alerted_on', None)
-    with patch.object(sc.logger, 'error') as err, patch.object(sc.logger, 'warning'):
-        sc._alert('구글 캘린더 읽기 실패: timeout')
-    assert len(_forced(err)) == 1
+    """권한 오류는 첫 번째에 바로 꼭 알림(1시간에 한 번) — 문구에 'timeout' 이 섞여도(11-30 점검)."""
+    monkeypatch.setattr(sc, '_auth_alerted_at', 0.0)
+    monkeypatch.setattr(sc, '_fail_streak', 0)
+    e = RuntimeError('invalid_grant: timeout')
+    with patch.object(sc.logger, 'error') as err, patch.object(sc.logger, 'warning') as warn:
+        sc._read_failed('구글 캘린더 읽기 실패: timeout', e)
+        sc._read_failed('구글 캘린더 읽기 실패: timeout', e)
+    assert len(_forced(err)) == 1 and warn.call_count == 1
 
 
 # ── 5·6. 못 받은 달 / 담당자 표 실패는 짧게만 ─────────────────────────
@@ -120,7 +124,7 @@ class FakeSvc:
         self.kw = kw
         return self
 
-    def execute(self):
+    def execute(self, num_retries=0):
         self.calls += 1
         if self.kw['timeMin'][:7] in self.fail_months:
             raise RuntimeError('503 backend error')
@@ -134,7 +138,10 @@ def sched(monkeypatch):
     sc.clear_cache()
     monkeypatch.setenv('GW_SHARED_CALENDAR_ID', 'yg@itg-aircon.com')
     monkeypatch.setattr(sc, 'owner_names', lambda: {'JW': '박정우'})
-    monkeypatch.setattr(sc, '_alerted_on', None)
+    monkeypatch.setattr(sc, '_last_write', 0.0)
+    monkeypatch.setattr(sc, '_failed', {})
+    monkeypatch.setattr(sc, '_fail_streak', 0)
+    monkeypatch.setattr(sc, '_streak_alerted', False)
     yield
     sc.clear_cache()
 

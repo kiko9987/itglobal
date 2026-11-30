@@ -70,7 +70,7 @@ class FakeSvc:
         self.kw = kw
         return self
 
-    def execute(self):
+    def execute(self, num_retries=0):
         self.calls += 1
         if self.fail:
             raise RuntimeError('403 forbidden')
@@ -80,6 +80,11 @@ class FakeSvc:
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     sc.clear_cache()
+    monkeypatch.setattr(sc, '_last_write', 0.0)                 # 시험 준비의 clear_cache 는 '저장'이 아님(11-30)
+    monkeypatch.setattr(sc, '_failed', {})
+    monkeypatch.setattr(sc, '_fail_streak', 0)
+    monkeypatch.setattr(sc, '_streak_alerted', False)
+    monkeypatch.setattr(sc, '_auth_alerted_at', 0.0)
     monkeypatch.setenv('GW_SHARED_CALENDAR_ID', 'yg@itg-aircon.com')
     monkeypatch.setenv('GW_SCHEDULE_GUESTS', 'office@itg-aircon.com, yg@itg-aircon.com')
     monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))
@@ -125,12 +130,20 @@ def test_failure_without_copy_is_not_silent():
     assert '읽지 못했어요' in r['error']
 
 
-def test_alert_once_a_day():
-    sc._alerted_on = None
+def test_alert_after_three_failures_in_a_row():
+    """일시 오류는 경고만, 3번 이어지면 한 번 꼭 알림, 받으면 처음부터(11-30 점검 — 예전엔 하루 한 번)."""
+    e = RuntimeError('503 backend error')
     with patch.object(sc.logger, 'error') as err, patch.object(sc.logger, 'warning') as warn:
-        sc._alert('x')
-        sc._alert('y')
-    assert err.call_count == 1 and warn.call_count == 1
+        sc._read_failed('x', e)
+        sc._read_failed('x', e)
+        assert err.call_count == 0 and warn.call_count == 2
+        sc._read_failed('x', e)
+        sc._read_failed('x', e)
+        assert err.call_count == 1 and err.call_args.kwargs['extra'] == {'force_alert': True}
+        sc._read_ok()
+        for _ in range(3):
+            sc._read_failed('x', e)
+    assert err.call_count == 2                       # 다시 3번 이어지면 또 한 번
 
 
 def test_range_limit():
@@ -226,7 +239,7 @@ class WriteSvc:
         self._op = ('delete', calendarId, eventId, None, sendUpdates)
         return self
 
-    def execute(self):
+    def execute(self, num_retries=0):
         op, cal, eid, body, su = self._op
         self.log.append((self.subject, op, cal, eid, su))
         if op == 'get':

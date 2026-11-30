@@ -109,14 +109,15 @@ def _write(action: str, event_id: str = ''):
     if action in ('create', 'edit'):
         try:
             _attach_memo(action, event_id, body, proj)
-        except Exception as e:
-            logger.warning(f'[일정] 공사 정보 붙이기 실패(메모만 저장): {type(e).__name__}: {e}')
+        except Exception as e:      # 구글 설명의 공사 정보 줄은 services.update_event 가 지킴(11-30 점검)
+            logger.warning(f'[일정] 공사 정보 붙이기 실패(구글의 공사 정보 줄은 그대로): {type(e).__name__}: {e}')
     try:
         if action == 'create':
             ev = sc.create_event(body, **who)
         elif action == 'edit':
+            # drop_project = 공사 칸을 비움('project': '') — 이때만 구글 설명의 공사 정보 줄을 뗀다(11-30 점검)
             ev = sc.update_event(event_id, body, str(body.get('expect') or ''), **who,
-                                 expect_sig=str(body.get('expect_sig') or '')[:3000])
+                                 expect_sig=str(body.get('expect_sig') or '')[:3000], drop_project=proj == '')
         else:
             ev = sc.delete_event(event_id, str(body.get('expect') or ''), **who,
                                  expect_sig=str(body.get('expect_sig') or '')[:3000])
@@ -133,8 +134,8 @@ def _write(action: str, event_id: str = ''):
             ln = ac.link_by_event(event_id)
             if ln and ln['state'] == 'live':
                 ac._update_link(event_id, state='deleted', reason='일정 화면에서 지움')
-        except Exception as e:
-            logger.warning(f'[일정] 지운 일정 연결 정리 실패: {type(e).__name__}: {e}')
+        except Exception as e:      # 이력에 남아 보이고 자동 일정이 안 만들어짐 — 경고가 아니라 오류로(밤 점검이 고침, 11-30 점검)
+            logger.error(f'[일정] 지운 일정 연결 정리 실패 {event_id}: {type(e).__name__}: {e}', exc_info=True)
     if proj is not None and ev:
         # 일정은 이미 저장됨 — 연결만 실패하면 그 사실을 알려 다시 잇게(조용히 넘기지 않음)
         from dashboard.services import auto_calendar as ac
@@ -156,8 +157,8 @@ def _write(action: str, event_id: str = ''):
             if ln and ln['state'] == 'live' and ln['origin'] != 'auto':      # 자동 일정은 '사람이 고침' 판단에 옛 값이 필요
                 ac._update_link(ev['id'], written_title=ev.get('title', ''), written_start=ev.get('start', ''),
                                 written_end=ev.get('end', ''), written_updated=ev.get('updated', ''))
-        except Exception as e:
-            logger.warning(f'[일정] 고친 일정 연결 표 맞추기 실패: {type(e).__name__}: {e}')
+        except Exception as e:      # 이력의 날짜·제목이 옛 값으로 남음 — 오류로(11-30 점검)
+            logger.error(f'[일정] 고친 일정 연결 표 맞추기 실패 {event_id}: {type(e).__name__}: {e}', exc_info=True)
     if wl is not None and ev and ev.get('id'):
         # 공사와 이어진 일정이면 연결 표의 작업량도 같게(일정 창 작업량 버튼이 이 값을 보여 줌)
         try:
@@ -165,8 +166,8 @@ def _write(action: str, event_id: str = ''):
             ln = ac.link_by_event(ev['id'])
             if ln and ln['state'] == 'live':
                 ac._update_link(ev['id'], workload=wl)
-        except Exception as e:
-            logger.warning(f'[일정] 작업량 연결 표 반영 실패: {type(e).__name__}: {e}')
+        except Exception as e:      # 일정 창 작업량 버튼이 옛 값을 보임 — 오류로(11-30 점검)
+            logger.error(f'[일정] 작업량 연결 표 반영 실패 {ev.get("id")}: {type(e).__name__}: {e}', exc_info=True)
     return jsonify(out)
 
 
@@ -240,8 +241,10 @@ def api_project_events(code):
     try:
         lns = ac.links(code)
     except Exception as e:
-        logger.warning(f'[일정] 공사 일정 읽기 실패 {code}: {type(e).__name__}: {e}')
-        return jsonify({'success': True, 'events': []})
+        # 빈 목록으로 답하면 '메인 일정이 이미 있어요' 알림이 사라져 메인 일정이 두 개 생김 — 못 읽었다고 알림(11-30 점검)
+        logger.error(f'[일정] 공사 일정 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False,
+                        'message': '이 공사에 이어진 일정을 확인하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 503
     out = []
     from datetime import datetime, timedelta
     fresh = (datetime.now() - timedelta(minutes=15)).strftime('%Y-%m-%d %H:%M:%S')
