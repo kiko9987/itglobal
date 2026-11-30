@@ -1009,6 +1009,21 @@
     flushHeld();           // 창을 연 사이 받아 둔 자료·바꾼 작업량을 이제 달력에(11-30 점검)
   }
   drawer.addEventListener('click', function (e) {
+    var smb = e.target.closest('[data-smode]');
+    if (smb && form) { form.smode = smb.getAttribute('data-smode'); syncStageMode(); syncPreview(); return; }
+    var umb = e.target.closest('[data-umode]');
+    if (umb && form) { form.umode = umb.getAttribute('data-umode'); form.udone = {}; syncStageMode(); syncPreview(); return; }
+    var usb = e.target.closest('[data-ustage]');
+    if (usb && form) {
+      var uk = usb.getAttribute('data-ustage'), uv = usb.getAttribute('data-v');
+      form.ustage[uk] = form.ustage[uk] === uv ? '' : uv;            // 다시 누르면 풂
+      var row = usb.closest('.gw-sc-urow');
+      Array.prototype.forEach.call(row.querySelectorAll('[data-ustage]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === form.ustage[uk])); });
+      var uin = row.querySelector('[data-ustage-in]');
+      if (uin) uin.value = '';
+      syncPreview();
+      return;
+    }
     var cpk = e.target.closest('[data-crew-pick]');
     if (cpk && form) { toggleCrew(cpk.getAttribute('data-crew-pick')); return; }
     var mb = e.target.closest('[data-member]');
@@ -1445,6 +1460,7 @@
     });
     var many = $('scfCrewMany');
     if (many) many.hidden = p.outs.length + p.extras.length + (p.it ? 1 : 0) < 2;
+    syncStageMode();
     if (!box) return;
     var on = !!list.length && !!p.it;
     box.hidden = !on;
@@ -1613,6 +1629,7 @@
     var en = ev ? ev.end : s;
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' }; form.stage = '';
+    form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {};   // 팀장님마다 공정(11-30)
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
     // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
@@ -1640,12 +1657,23 @@
             '<p class="gw-sc-f-help" id="scfCrewMany" hidden>여러 팀장님이 같이 하면 맡은 층·구역은 할 일에 적어 주세요.</p></div>' +
           formWl('') + placeF +
           '<div class="gw-sc-f"><span class="form-label d-block" id="scfStageLabel">공정 <span class="gw-sc-opt">선택</span></span>' +
+            // 시공팀이 둘 이상이면 공정을 팀장님마다 정할 수 있음(11-30 부장님 — 일정 때문에 같은 날 선배관·제품 설치를 나눠 치기도 함)
+            '<div class="gw-sc-stage gw-sc-smode" id="scfStageMode" role="group" aria-label="공정 정하는 방식" hidden>' +
+              '<button type="button" class="gw-sc-chip" data-smode="same" aria-pressed="true">모두 같은 공정</button>' +
+              '<button type="button" class="gw-sc-chip" data-smode="each" aria-pressed="false">팀장님마다 다르게</button></div>' +
+            '<div id="scfStageEach" hidden><div id="scfStageRows"></div>' +
+              '<span class="form-label d-block gw-sc-umode-k" id="scfUmodeLabel">만드는 방식</span>' +
+              '<div class="gw-sc-stage" role="group" aria-labelledby="scfUmodeLabel">' +
+                '<button type="button" class="gw-sc-chip" data-umode="each" aria-pressed="true">팀장님마다 따로</button>' +
+                '<button type="button" class="gw-sc-chip" data-umode="one" aria-pressed="false">일정 하나로 함께</button></div>' +
+              '<p class="gw-sc-f-help" id="scfUmodeHelp"></p></div>' +
+            '<div id="scfStageSame">' +
             '<div class="gw-sc-stage" role="group" aria-labelledby="scfStageLabel">' + STAGES.map(function (s) {
               return '<button type="button" class="gw-sc-chip" data-stage="' + esc(s) + '" aria-pressed="false">' + esc(s) + '</button>';
             }).join('') +
             // 목록에 없는 공정은 직접 적기(11-30 부장님)
             '<button type="button" class="gw-sc-chip" data-stage-other aria-pressed="false" aria-controls="scfStageOther">직접 입력</button></div>' +
-            '<input class="form-control gw-sc-stage-other" id="scfStageOther" maxlength="20" autocomplete="off" placeholder="예: 배관 보강" aria-label="공정 직접 입력" hidden></div>' +
+            '<input class="form-control gw-sc-stage-other" id="scfStageOther" maxlength="20" autocomplete="off" placeholder="예: 배관 보강" aria-label="공정 직접 입력" hidden></div></div>' +
           '<div class="gw-sc-f"><label class="form-label" for="scfTitle">할 일</label>' +
             '<input class="form-control" id="scfTitle" name="title" maxlength="160" autocomplete="off" placeholder="예: 디퓨저 타공작업" aria-describedby="scfPreview">' +
             '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>'
@@ -1833,17 +1861,68 @@
     if (/(시|군)$/.test(x) && x.length > 2) return x.slice(0, -1);
     return x;
   }
-  function partsText() {                     // 담당 이니셜은 서버가 붙임 — 여기선 '시공팀(작업량) 지역 할 일'
-    var crew = ($('scfCrew') ? $('scfCrew').value : '').replace(/\s+/g, ' ').trim();
+  function crewWl(crew, wl) {               // 작업량은 시공팀 바로 뒤 — 아이티는 '아이티(2)(0.5) 태현,상흔'
+    var om = /^(아이티\(\d+\))\s+(.+)$/.exec(crew);
+    return om ? om[1] + wl + ' ' + om[2] : crew + wl;
+  }
+  function partsText(crewOv, stageOv) {     // 담당 이니셜은 서버가 붙임 — 여기선 '시공팀(작업량) 지역 공정 할 일'
+    var crew = (crewOv !== undefined ? crewOv : ($('scfCrew') ? $('scfCrew').value : '')).replace(/\s+/g, ' ').trim();
     var todo = ($('scfTitle') ? $('scfTitle').value : '').replace(/\s+/g, ' ').trim();
     var reg = regionOf($('scfPlace') ? $('scfPlace').value : '');
     if (reg && (todo.indexOf(reg) === 0 || crew.indexOf(reg) >= 0)) reg = '';     // 할 일에 이미 지역을 적었으면 두 번 안 씀
-    var st = form && form.stage && todo.indexOf(form.stage) < 0 ? form.stage : '';   // 공정(선배관·마무리 등) — 할 일 앞에
+    var stage = stageOv !== undefined ? stageOv : (form && form.stage);
+    var st = stage && todo.indexOf(stage) < 0 ? stage : '';   // 공정(선배관·마무리 등) — 할 일 앞에
     var wl = form && form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
-    var om = /^(아이티\(\d+\))\s+(.+)$/.exec(crew);
-    var crewW = om ? om[1] + wl + ' ' + om[2] : crew + wl;
-    var bits = crew ? [crewW, reg, st, todo] : [reg, st, todo, wl];
+    var bits = crew ? [crewWl(crew, wl), reg, st, todo] : [reg, st, todo, wl];
     return bits.filter(Boolean).join(' ');
+  }
+  // 팀장님마다 공정(11-30 부장님) — 시공팀 칸의 팀 하나하나(협력 팀장님·직접 적은 이름·아이티 부분)
+  function crewUnits() {
+    var p = parseCrew($('scfCrew') ? $('scfCrew').value : '');
+    return p.outs.concat(p.extras).map(function (u) { return { key: u, crew: u }; })
+      .concat(p.it ? [{ key: '@it', crew: p.it }] : []);
+  }
+  function splitOn() { return !!(form && form.parts && form.mode === 'create' && form.smode === 'each' && crewUnits().length >= 2); }
+  function unitStage(u) { return (form.ustage[u.key] || '').replace(/\s+/g, ' ').trim(); }
+  function splitTitles() {                   // 따로 = 팀장님마다 제목, 함께 = 제목 하나
+    var us = crewUnits();
+    if (form.umode === 'each') return us.map(function (u) { return { key: u.key, title: partsText(u.crew, unitStage(u)) }; });
+    var todo = ($('scfTitle') ? $('scfTitle').value : '').replace(/\s+/g, ' ').trim();
+    var reg = regionOf($('scfPlace') ? $('scfPlace').value : '');
+    var wl = form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
+    var head = us.map(function (u) { var s = unitStage(u); return crewWl(u.crew, wl) + (s && todo.indexOf(s) < 0 ? ' ' + s : ''); }).join(', ');
+    if (reg && (todo.indexOf(reg) === 0 || head.indexOf(reg) >= 0)) reg = '';
+    return [{ key: '@one', title: [head, reg, todo].filter(Boolean).join(' ') }];
+  }
+  function syncStageMode() {
+    if (!form || !form.parts) return;
+    var mode = $('scfStageMode'), each = $('scfStageEach'), same = $('scfStageSame'), rows = $('scfStageRows');
+    if (!mode || !each || !same || !rows) return;
+    var us = crewUnits(), many = form.mode === 'create' && us.length >= 2;
+    mode.hidden = !many;
+    var on = many && form.smode === 'each';
+    each.hidden = !on;
+    same.hidden = on;
+    Array.prototype.forEach.call(mode.querySelectorAll('[data-smode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-smode') === (on ? 'each' : 'same'))); });
+    Array.prototype.forEach.call(each.querySelectorAll('[data-umode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-umode') === form.umode)); });
+    var help = $('scfUmodeHelp');
+    if (help) help.textContent = form.umode === 'each' ? '[만들기]를 누르면 팀장님마다 일정이 하나씩 생겨요. 작업량·공정은 일정마다 따로 남아요.'
+      : '일정 하나에 팀장님과 공정을 함께 적어요.';
+    if (!on) return;
+    var keys = us.map(function (u) { return u.key; }).join('|');
+    if (rows.getAttribute('data-keys') !== keys) {      // 팀이 바뀌었을 때만 다시 그림(적던 칸이 지워지지 않게)
+      rows.setAttribute('data-keys', keys);
+      rows.innerHTML = us.map(function (u) {
+        var cur = form.ustage[u.key] || '';
+        var lab = u.key === '@it' ? '아이티' : u.crew;
+        return '<div class="gw-sc-urow"><span class="gw-sc-urow-k">' + esc(lab) + '</span>' +
+          '<div class="gw-sc-stage" role="group" aria-label="' + esc(lab) + ' 공정">' + STAGES.map(function (s) {
+            return '<button type="button" class="gw-sc-chip" data-ustage="' + esc(u.key) + '" data-v="' + esc(s) + '" aria-pressed="' + (cur === s) + '">' + esc(s) + '</button>';
+          }).join('') +
+          '<input class="form-control form-control-sm gw-sc-urow-in" data-ustage-in="' + esc(u.key) + '" maxlength="20" autocomplete="off" placeholder="직접 입력" aria-label="' + esc(lab) + ' 공정 직접 입력" value="' + esc(STAGES.indexOf(cur) < 0 ? cur : '') + '">' +
+          '</div></div>';
+      }).join('');
+    }
   }
   function withWl(t, v) {                    // 미리 보기용 — 서버 with_workload 와 같은 규칙(작업량 자리만, 오전·오후와 '0.5일'의 '일'은 남김)
     var num = v === 'day' ? '1일' : v;
@@ -2060,6 +2139,13 @@
   function syncPreview() {
     var p = $('scfPreview');
     if (!p) return;
+    if (splitOn()) {
+      var ts = $('scfTitle').value.trim() || crewUnits().some(unitStage) ? splitTitles() : [];
+      p.textContent = !ts.length ? '할 일을 적거나 공정을 고르면 제목이 돼요.'
+        : ts.length === 1 ? '달력에는 ‘' + previewTitle($('scfOwner').value, ts[0].title) + '’ 제목으로 보여요.'
+        : '달력에 일정 ' + ts.length + '개가 생겨요: ' + ts.map(function (x) { return '‘' + previewTitle($('scfOwner').value, x.title) + '’'; }).join(', ');
+      return;
+    }
     var t = form && form.parts ? (($('scfTitle').value.trim() ? previewTitle($('scfOwner').value, partsText()) : ''))
       : previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
     p.textContent = t ? '달력에는 ‘' + t + '’ 제목으로 보여요.'
@@ -2112,6 +2198,12 @@
 
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
+    if (e.target.hasAttribute && e.target.hasAttribute('data-ustage-in') && form) {
+      var ik = e.target.getAttribute('data-ustage-in');
+      form.ustage[ik] = e.target.value.replace(/\s+/g, ' ').trim();
+      Array.prototype.forEach.call(e.target.closest('.gw-sc-urow').querySelectorAll('[data-ustage]'), function (b) { b.setAttribute('aria-pressed', 'false'); });
+      syncPreview();
+    }
     if (e.target.id === 'scfStageOther' && form) { form.stage = e.target.value.replace(/\s+/g, ' ').trim(); syncPreview(); }
     if (e.target.id === 'scfCrew') { syncMembers(); checkCrew(); }
     if (e.target.id === 'scfProj') searchProj(e.target.value);
@@ -2141,7 +2233,19 @@
       all_day: f.all_day.checked, time: f.time.value, time_end: f.time_end.value,
       place: f.place.value, desc: f.desc.value
     };
-    if (form.parts) body.title = (body.title.trim() || form.stage) ? partsText() : '';   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
+    var splitList = null;
+    if (splitOn()) {
+      var anyS = crewUnits().some(unitStage);
+      splitList = (body.title.trim() || anyS) ? splitTitles() : [];
+      body.title = splitList.length ? splitList[0].title : '';
+      if (splitList.length && form.umode === 'each') {
+        var noS = crewUnits().filter(function (u) { return !unitStage(u); });
+        if (!body.title.trim() || (!f.title.value.trim() && noS.length)) {   // 할 일이 비었으면 팀장님마다 공정이 있어야 제목이 됨
+          err.textContent = (noS[0] ? (noS[0].key === '@it' ? '아이티' : noS[0].crew) + ' 공정을 고르거나 ' : '') + '할 일을 적어 주세요.';
+          return;
+        }
+      }
+    } else if (form.parts) body.title = (body.title.trim() || form.stage) ? partsText() : '';   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
     var bad = !body.title.trim() ? [form.parts ? '할 일을 적거나 공정을 골라 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]
       : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
       : body.end < body.start ? ['끝 날짜가 시작 날짜보다 빨라요.', f.end]
@@ -2163,6 +2267,7 @@
     if (!form.projLocked && (!edit ? !!pc : (!form.auto && pc !== form.projOrig))) body.project = pc;   // 연결을 못 읽었으면 공사는 그대로
     if (!edit && form.cid) body.client_id = form.cid;     // 같은 창에서 다시 눌러도 같은 id — 두 번 만들어지지 않게(11-30 점검)
     var f0 = form;
+    if (splitList && splitList.length > 1) { submitEach(f0, body, splitList, btn, err); return; }
     busy = f0; busyAt = Date.now();
     btn.disabled = true;
     btn.textContent = '저장 중…';
@@ -2185,6 +2290,43 @@
     });
   });
 
+  // 팀장님마다 따로 만들기(11-30 부장님) — 차례로 만든다. 일정마다 id 를 정해 두고(다시 눌러도 같은 id) 만든 것은 기억해,
+  //   중간에 실패하면 다시 눌렀을 때 못 만든 것만 만든다. 하나라도 만들었으면 무엇을 만들었는지 알린다
+  function submitEach(f0, base, list, btn, err) {
+    busy = f0; busyAt = Date.now();
+    btn.disabled = true;
+    btn.textContent = '저장 중…';
+    var made = [], firstStart = base.start;
+    var todo = list.filter(function (x) { return !f0.udone[x.key]; });
+    var chain = Promise.resolve();
+    todo.forEach(function (x) {
+      chain = chain.then(function () {
+        var b = Object.assign({}, base, { title: x.title });
+        b.client_id = f0.ucid[x.key] || (f0.ucid[x.key] = newClientId());
+        return post('/api/schedule/events', b).then(function (j) {
+          f0.udone[x.key] = (j.event && j.event.title) || previewTitle(base.owner, x.title);
+          if (j.event && j.event.id) keepSaved(j.event, null);
+          made.push(f0.udone[x.key]);
+        });
+      });
+    });
+    chain.then(function () {
+      if (busy === f0) busy = null;
+      var all = list.map(function (x) { return '‘' + f0.udone[x.key] + '’'; });
+      var msg = '일정 ' + list.length + '개를 만들었어요: ' + all.join(', ');
+      if (!formShown(f0)) { flash(msg); load(); return; }
+      afterSave(msg, firstStart);
+    }).catch(function (er) {
+      if (busy === f0) busy = null;
+      var done = list.filter(function (x) { return f0.udone[x.key]; }).map(function (x) { return '‘' + f0.udone[x.key] + '’'; });
+      var m = (done.length ? done.join(', ') + ' 일정은 만들었어요. 나머지는 ' : '') + er.message +
+        (done.length ? ' 다시 누르면 못 만든 것만 만들어요.' : '');
+      if (!formShown(f0)) { flash(m, true); load(true); return; }
+      err.textContent = m;
+      btn.disabled = false;
+      btn.textContent = f0.sub ? '서브 일정 만들기' : '만들기';
+    });
+  }
   function openDelete(ev, fromDay) {
     form = { mode: 'delete', ev: ev, day: null, from: fromDay || null };
     var h = '<div class="gw-sc-d-kind danger">일정 지우기</div>' +
