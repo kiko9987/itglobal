@@ -22,7 +22,7 @@ def dashboard():
     """메인 페이지 - 로그인 상태에 따라 리다이렉트"""
     # 로그인 상태 확인
     if 'user' in session:
-        return redirect(url_for('projects.project_list'))
+        return redirect('/home')          # 예전 PM 시절엔 프로젝트 목록, 그룹웨어는 홈(11-30 부장님)
     else:
         return redirect(url_for('auth.login_page'))
 

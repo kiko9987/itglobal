@@ -27,15 +27,19 @@ auth_bp = Blueprint('auth', __name__)
 @auth_bp.route('/login')
 def login_page():
     """로그인 페이지 (Google OAuth 전용)"""
+    from dashboard.auth import safe_next, HOME_AFTER_LOGIN
+    nxt = safe_next(request.args.get('next'))
     if 'user' in session:
-        return redirect(url_for('projects.project_list'))
+        return redirect(nxt or HOME_AFTER_LOGIN)
+    if nxt:
+        session['login_next'] = nxt      # 로그인을 마치면 이 화면으로(11-30 부장님)
 
     # OAuth가 설정되지 않은 경우 오류 표시
     oauth_enabled = is_oauth_configured()
     if not oauth_enabled:
         logger.error("Google OAuth가 설정되지 않았습니다.")
 
-    return render_template('login.html', oauth_enabled=oauth_enabled)
+    return render_template('login.html', oauth_enabled=oauth_enabled, login_next=nxt)
 
 
 def _callback_uri() -> str:
@@ -58,6 +62,12 @@ def google_login():
     try:
         if not is_oauth_configured():
             return redirect(url_for('auth.login_page', message='oauth_not_configured'))
+
+        # 화면이 기억해 둔 원래 주소(로그인 화면 스크립트가 붙여 줌, 11-30)
+        from dashboard.auth import safe_next
+        nxt = safe_next(request.args.get('next'))
+        if nxt:
+            session['login_next'] = nxt
 
         # 2026-07-08 진단: 실제 전송되는 redirect_uri를 로그로 확인 + .env override
         # 2026-11-19: pm·gw 두 주소 — 들어온 주소에 맞는 복귀 주소(_callback_uri)
@@ -132,6 +142,10 @@ def google_callback():
         if not user:
             return redirect(url_for('auth.login_page', message='login_failed'))
 
+        # 돌아갈 화면은 세션을 비우기 전에 꺼내 둔다(11-30)
+        from dashboard.auth import safe_next, HOME_AFTER_LOGIN
+        back_to = safe_next(session.get('login_next')) or HOME_AFTER_LOGIN
+
         # 세션 생성 - 최소 정보만 저장 (보안). 로그인 전 세션 값은 비우고 새로 시작(세션 고정 방지, 2026-10-29)
         session.clear()
         session['user'] = {
@@ -161,8 +175,8 @@ def google_callback():
         #   동기화가 일정을 '삭제됨'으로 읽고 공사 시작·종료일을 지울 수 있었다.
         #   캘린더 연결은 관리자가 /auth/google/calendar 로 따로 한다.
 
-        logger.info(f"Google OAuth 로그인 성공: {user['email']}")
-        return redirect(url_for('projects.project_list'))
+        logger.info(f"Google OAuth 로그인 성공: {user['email']} → {back_to}")
+        return redirect(back_to)
 
     except Exception as e:
         error_id = generate_error_id()

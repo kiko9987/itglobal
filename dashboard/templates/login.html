@@ -419,7 +419,7 @@
                 {% endif %}
                 
                 {% if oauth_enabled %}
-                <a href="{{ url_for('auth.google_login') }}" class="btn btn-soft-primary">
+                <a href="{{ url_for('auth.google_login', next=login_next) if login_next else url_for('auth.google_login') }}" class="btn btn-soft-primary" id="googleLoginBtn">
                     <div class="google-icon"></div>
                     Google 계정으로 로그인
                 </a>
@@ -512,6 +512,17 @@
             }
         }
         
+        // 로그인이 끊겨 넘어온 경우 — 화면이 기억해 둔 원래 주소(returnUrl)를 구글 버튼에 붙여 로그인 뒤 그 화면으로(11-30)
+        (function () {
+            var a = document.getElementById('googleLoginBtn');
+            if (!a || a.href.indexOf('next=') >= 0) return;
+            var back = '';
+            try { back = sessionStorage.getItem('returnUrl') || ''; } catch (e) { return; }
+            if (back.charAt(0) !== '/' || back.charAt(1) === '/' || back.charAt(1) === '\\') return;
+            a.href = a.href + (a.href.indexOf('?') >= 0 ? '&' : '?') + 'next=' + encodeURIComponent(back);
+            a.addEventListener('click', function () { try { sessionStorage.removeItem('returnUrl'); } catch (e) {} });
+        })();
+
         // 번호로 로그인(현장 직원 휴대폰) — 번호 8자리(11-20, 그 전 6자리) → /gw/device/redeem → 내 휴가로(11-15)
         (function () {
             var f = document.getElementById('gwDeviceForm');
