@@ -156,12 +156,15 @@ def crew_names() -> List[str]:
 
 # 일정이 비는지 지켜볼 팀에서 뺄 곳 — 우성덕트는 덕트만 맡는 협력업체라 늘 채워 줄 팀이 아님(11-30)
 IDLE_SKIP = {'우성덕트'}
+# 거래를 끝낸 외주 팀장님(11-30 부장님) — 빈 팀·만들기 창 시공팀 목록에서 뺌. 옛 일정 제목은 그대로 알아보게
+#   project_checks.OUTSIDE_CREW 에는 남겨 둠(확인할 공사·시공팀 목록이 옛 일정을 '기타'로 잘못 묶지 않게)
+ENDED_CREW = {'이종혁', '김석홍'}
 
 
 def watch_crews() -> List[str]:
     """일정이 비는 날을 보여 줄 외주 팀장님(11-30 영업 건의 — 외주 팀은 일정이 끊기지 않게 계속 채워 줘야 하는 관계).
     우리 시공팀(아이티)·덕트 협력업체는 뺌. 명단을 못 읽으면 crew_names 가 '아이티'만 주므로 빈 목록 → 화면에 안 보임(경고는 그쪽에서 남김)."""
-    return [c for c in crew_names() if c != '아이티' and c not in IDLE_SKIP]
+    return [c for c in crew_names() if c != '아이티' and c not in IDLE_SKIP and c not in ENDED_CREW]
 
 
 def active_staff(names: Dict[str, str]) -> List[dict]:
@@ -666,6 +669,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'crew_names': crew_names(),                       # 작업량을 시공팀 뒤에 붙일 때 쓰는 이름(화면 미리 보기)
         'our_crew': our_crew(),                           # 우리 시공팀(아이티) 사람 — 만들기 창 이름 버튼(11-30 부장님)
         'watch_crews': watch_crews(),                     # 일정이 빈 날을 보여 줄 외주 팀장님(11-30 영업 건의)
+        'crew_pick': [c for c in crew_names() if c not in ENDED_CREW],   # 만들기 창 시공팀 고르기(거래 끝낸 팀장님 빼고)
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
         'missing': g.get('missing', []),
         'notes': [x for x in (e1, e2, e3) if x],

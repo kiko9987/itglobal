@@ -1442,7 +1442,7 @@
         ? ownerF +
           '<div class="gw-sc-f"><label class="form-label" for="scfCrew">시공팀 <span class="gw-sc-opt">선택</span></label>' +
             '<input class="form-control" id="scfCrew" name="crew" maxlength="60" autocomplete="off" list="scfCrewList" placeholder="예: 남진열, 아이티(2) 태현,종연">' +
-            '<datalist id="scfCrewList">' + ((data && data.crew_names) || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+            '<datalist id="scfCrewList">' + ((data && (data.crew_pick || data.crew_names)) || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
             '<div class="gw-sc-members" id="scfMembers" role="group" aria-label="아이티 시공 인원" hidden></div></div>' +
           formWl('') + placeF +
           '<div class="gw-sc-f"><span class="form-label d-block" id="scfStageLabel">공정 <span class="gw-sc-opt">선택</span></span>' +

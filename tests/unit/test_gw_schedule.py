@@ -10,6 +10,7 @@ def test_watch_crews_are_outside_leaders_only():
     from dashboard.services import gw_schedule as sc
     w = sc.watch_crews()
     assert w and '아이티' not in w and '우성덕트' not in w and '남진열' in w
+    assert not set(w) & sc.ENDED_CREW                      # 거래 끝낸 팀장님(이종혁·김석홍, 11-30)
 
 from dashboard.services import gw_schedule as sc
 
