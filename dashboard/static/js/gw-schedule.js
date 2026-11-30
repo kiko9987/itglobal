@@ -379,7 +379,8 @@
   // 달력에 놓을 것 하나로 — {kind, start, end, ref}
   function items() {
     var out = [];
-    visibleEvents().forEach(function (e) { out.push({ kind: e.owner && e.owner === data.me ? 'mine' : 'field', start: e.start, end: e.end, ev: e, off: offKind(e.title) }); });
+    // 팀장님 휴무·개인일정은 올린 사람의 '내 일정'(주황)이 아님 — 늘 휴무 모양(11-30 부장님 'SJ 가 올린 정건우 개인일정이 주황')
+    visibleEvents().forEach(function (e) { var off = offKind(e.title); out.push({ kind: e.owner && e.owner === data.me && !off ? 'mine' : 'field', start: e.start, end: e.end, ev: e, off: off }); });
     visibleLeave().forEach(function (l) { out.push({ kind: 'leave', start: l.start, end: l.end, lv: l }); });
     visibleSat().forEach(function (s) { out.push({ kind: 'sat', start: s.day, end: s.day, sat: s }); });
     var order = { mine: 0, field: 0, leave: 1, sat: 2 };
@@ -1072,7 +1073,8 @@
   // 현장 일정 창 — hiddenByFilter: 홈에서 바로 열었는데 지금 필터에 걸려 달력엔 안 보이는 일정
   var curEv = null, curFrom = null;     // 창에 열린 일정(고치기·지우기 대상)과 돌아갈 날
   function openEvent(e, fromDay, hiddenByFilter) {
-    var kind = e.owner && data && e.owner === data.me ? 'mine' : 'field';
+    var offK = offKind(e.title);
+    var kind = e.owner && data && e.owner === data.me && !offK ? 'mine' : 'field';
     drawer.removeAttribute('data-day');
     openedKey = 'e:' + e.id;
     curEv = e;
@@ -1092,7 +1094,7 @@
     }
     var h = backBtn(fromDay) +
       (hiddenByFilter ? '<p class="gw-sc-d-filter">필터 때문에 달력에는 안 보이는 일정이에요. <button type="button" class="btn btn-link btn-sm p-0" data-reset>필터 풀기</button></p>' : '') +
-      '<div class="gw-sc-d-kind ' + kind + '">' + (kind === 'mine' ? '내 현장 일정' : '현장 일정') + '</div>' +
+      '<div class="gw-sc-d-kind ' + kind + '">' + (offK ? (offK === 'full' ? '휴무' : '개인일정') : kind === 'mine' ? '내 현장 일정' : '현장 일정') + '</div>' +
         '<p class="gw-sc-d-title">' + esc(e.title) + '</p>' +
         '<dl class="gw-dl gw-sc-dl">' +
         '<div><dt>날짜</dt><dd>' + esc(spanText(e.start, e.end)) + '</dd></div>' +
