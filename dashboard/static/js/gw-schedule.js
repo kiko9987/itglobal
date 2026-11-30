@@ -1010,7 +1010,7 @@
   }
   drawer.addEventListener('click', function (e) {
     var smb = e.target.closest('[data-smode]');
-    if (smb && form) { form.smode = smb.getAttribute('data-smode'); syncStageMode(); syncPreview(); return; }
+    if (smb && form) { form.smode = smb.getAttribute('data-smode'); syncStageMode(); syncPreview(); return; }   // syncPreview 가 생길 제목도 그림
     var umb = e.target.closest('[data-umode]');
     if (umb && form) { form.umode = umb.getAttribute('data-umode'); syncStageMode(); syncPreview(); return; }   // 만든 기록(udone)은 그대로 — 다시 눌러도 겹쳐 만들지 않게
     var usb = e.target.closest('[data-ustage]');
@@ -1662,12 +1662,14 @@
             '<div class="gw-seg gw-sc-kind gw-sc-smode" id="scfStageMode" role="group" aria-label="공정 정하는 방식" hidden>' +
               '<button type="button" class="gw-seg-btn" data-smode="same" aria-pressed="true">모두 같은 공정</button>' +
               '<button type="button" class="gw-seg-btn" data-smode="each" aria-pressed="false">팀장님마다 다르게</button></div>' +
-            '<div id="scfStageEach" hidden><div id="scfStageRows"></div>' +
+            // 만드는 방식은 고르는 자리에서 몇 개가 생기는지 바로 보이게 — 공정 줄 위, 버튼에 개수, 아래에 생길 제목(11-30 부장님)
+            '<div id="scfStageEach" hidden>' +
               '<span class="form-label d-block gw-sc-umode-k" id="scfUmodeLabel">만드는 방식</span>' +
               '<div class="gw-seg gw-sc-kind gw-sc-smode" role="group" aria-labelledby="scfUmodeLabel">' +
-                '<button type="button" class="gw-seg-btn" data-umode="each" aria-pressed="true">팀장님마다 따로</button>' +
-                '<button type="button" class="gw-seg-btn" data-umode="one" aria-pressed="false">일정 하나로 함께</button></div>' +
-              '<p class="gw-sc-f-help" id="scfUmodeHelp"></p></div>' +
+                '<button type="button" class="gw-seg-btn" data-umode="each" aria-pressed="true">팀장님마다 따로 · <span id="scfUmodeN">일정 2개</span></button>' +
+                '<button type="button" class="gw-seg-btn" data-umode="one" aria-pressed="false">일정 하나로 함께 · 일정 1개</button></div>' +
+              '<div class="gw-sc-umode-help" id="scfUmodeHelp" aria-live="polite"></div>' +
+              '<div id="scfStageRows"></div></div>' +
             '<div id="scfStageSame">' +
             '<div class="gw-sc-stage" role="group" aria-labelledby="scfStageLabel">' + STAGES.map(function (s) {
               return '<button type="button" class="gw-sc-chip" data-stage="' + esc(s) + '" aria-pressed="false">' + esc(s) + '</button>';
@@ -1906,9 +1908,8 @@
     same.hidden = on;
     Array.prototype.forEach.call(mode.querySelectorAll('[data-smode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-smode') === (on ? 'each' : 'same'))); });
     Array.prototype.forEach.call(each.querySelectorAll('[data-umode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-umode') === form.umode)); });
-    var help = $('scfUmodeHelp');
-    if (help) help.textContent = form.umode === 'each' ? '[만들기]를 누르면 팀장님마다 일정이 하나씩 생겨요. 작업량·공정은 일정마다 따로 남아요.'
-      : '일정 하나에 팀장님과 공정을 함께 적어요.';
+    var un = $('scfUmodeN');
+    if (un) un.textContent = '일정 ' + us.length + '개';
     if (!on) return;
     var keys = us.map(function (u) { return u.key; }).join('|');
     if (rows.getAttribute('data-keys') !== keys) {      // 팀이 바뀌었을 때만 다시 그림(적던 칸이 지워지지 않게)
@@ -2141,6 +2142,12 @@
     var p = $('scfPreview');
     if (!p) return;
     if (splitOn()) {
+      var hp = $('scfUmodeHelp');
+      if (hp) {
+        var hs = splitTitles();
+        hp.innerHTML = '<span class="gw-sc-umode-h">달력에 이렇게 생겨요' + (hs.length > 1 ? ' — 일정 ' + hs.length + '개' : ' — 일정 1개') + '</span>' +
+          '<ul>' + hs.map(function (x) { return '<li>' + esc(previewTitle($('scfOwner').value, x.title)) + '</li>'; }).join('') + '</ul>';
+      }
       var ts = $('scfTitle').value.trim() || crewUnits().some(unitStage) ? splitTitles() : [];
       p.textContent = !ts.length ? '할 일을 적거나 공정을 고르면 제목이 돼요.'
         : ts.length === 1 ? '달력에는 ‘' + previewTitle($('scfOwner').value, ts[0].title) + '’ 제목으로 보여요.'
