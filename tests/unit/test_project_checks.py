@@ -237,6 +237,18 @@ def test_unrelated_event_hidden_and_listed(db):
     assert pc.unrelated_events() == set()
 
 
+def test_alone_rule_skips_other_region_and_other_crew():
+    """12-01 G4114-SJ — 같은 담당의 유일한 공사라도 다른 지역(마포)·다른 시공팀(남진열) 일정은 묶지 않는다."""
+    recs = [_rec('G4114-SJ', '2026-11-02', '2026-11-20', 'LG멀티12마력1대 실5대 설치공사', '정건우', '성남 분당구 판교공원로2길 65')]
+    evs = [_ev('SJ 정건우 판교 LG멀티 12마력 1대+실3대 신규설치', '2026-11-02', '2026-11-03', owner='SJ', id_='evpangyo1'),
+           _ev('SJ 남진열 마포그레이스 LG 싱글 스40평 2대 제품마무리', '2026-11-05', owner='SJ', id_='evmapo001')]
+    projects = pc.window_projects(recs, TODAY)
+    by_code, loose = pc.match_events(projects, [dict(e) for e in evs], {})
+    ids = {e['id'] for e in by_code.get('G4114-SJ', [])}
+    assert 'evpangyo1' in ids and 'evmapo001' not in ids
+    assert 'evmapo001' in {x['id'] for x in loose}
+
+
 # ── 화면 API ──
 @pytest.fixture
 def client(db, monkeypatch):

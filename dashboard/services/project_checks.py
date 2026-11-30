@@ -799,7 +799,12 @@ class Matcher:
             strong = bool(spec)
         if e['rooms'] and p['rooms'] and e['rooms'] & p['rooms']:
             why.append('호실')
-        return {'code': p['code'], 's': s, 'g': g, 'strong': strong, 'place': sorted(spec | shared), 'why': why}
+        # 근거가 엇갈림 — 일정 제목의 지역이 이 공사 주소에 없거나, 시공팀이 둘 다 적혔는데 서로 다름(12-01 G4114-SJ: 판교 공사에
+        #   '9/22 SJ 남진열 마포그레이스' 가 '그 담당의 유일한 공사' 규칙으로 묶였음)
+        away = bool(ereg and not (ereg & hit))
+        crewx = bool((e['crew'] - {'아이티'}) and (p['crew_set'] - {'아이티'}) and not named)
+        return {'code': p['code'], 's': s, 'g': g, 'strong': strong, 'place': sorted(spec | shared), 'why': why,
+                'away': away, 'crewx': crewx}
 
 
 def explicit_owner(title: str, codes: Iterable[str]) -> str:
@@ -848,8 +853,10 @@ def match_events(projects: List[dict], events: List[dict], links: Dict[str, str]
             c1 = cands[1]['s'] if len(cands) > 1 else -99
             who = e['explicit'] or e['owner']
             alone = [c for c in cands if c['g'] == 0 and who and c['code'].endswith('-' + who)]
+            # '그 담당의 그 기간 유일한 공사' 규칙은 근거가 엇갈리면 쓰지 않음(다른 지역 이름·시공팀이 다르고 현장 낱말도 없음)
+            mixed = c0.get('away') or (c0.get('crewx') and not c0['place'])
             ok = ((c0['strong'] and c0['s'] >= 6 and c0['s'] - c1 >= 2) or (c0['strong'] and c0['s'] >= 8)
-                  or (c0['g'] == 0 and len(alone) == 1 and alone[0]['code'] == c0['code'] and c0['s'] >= 4))
+                  or (c0['g'] == 0 and len(alone) == 1 and alone[0]['code'] == c0['code'] and c0['s'] >= 4 and not mixed))
             if ok:
                 picked.append(c0)
                 for c in cands[1:]:                          # 같은 현장·같은 날 여러 공사(시립대 2대·호실 여럿)
