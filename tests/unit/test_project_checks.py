@@ -72,6 +72,16 @@ def test_josa_dates_and_names():
 
 
 # ── 캘린더 대조 → 물을 것 ──
+def test_match_rows_keep_shared_and_guess():
+    # 11-30 부장님 '제대로 다 찾아 연결' — 짝지은 결과를 (일정, 공사) 줄로. 한 일정 여러 공사·둘째 판(추정) 표시
+    rows = pc.match_rows({'G1-TH': [{'id': 'e1', 'start': '2026-12-01', 'end': '2026-12-01', 'title': 'a', 'why': ['현장'], 'shared': True}],
+                          'G2-TH': [{'id': 'e1', 'start': '2026-12-01', 'end': '2026-12-01', 'title': 'a', 'why': ['현장'], 'shared': True},
+                                    {'id': 'e2', 'start': '2026-12-02', 'title': 'b', 'why': ['날짜'], 'second': True},
+                                    {'id': '', 'start': '2026-12-03', 'title': 'c'}]})
+    got = {(r['event_id'], r['code']): (r['shared'], r['guess']) for r in rows}
+    assert got == {('e1', 'G1-TH'): (1, 0), ('e1', 'G2-TH'): (1, 0), ('e2', 'G2-TH'): (0, 1)}
+
+
 def _build(records, events, est=None, links=None):
     projects = pc.window_projects(records, TODAY)
     return pc.build(projects, events, est or {}, TODAY, links)

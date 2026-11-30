@@ -2128,3 +2128,4 @@ tr.accordion-row:hover .row-details,
 .project-schedule-card .ps-main { flex: none; padding: 0 7px; border-radius: 999px; background: #fff1e6; color: #9a3412; font-size: 0.6875rem; font-weight: 700; }
 .project-schedule-card .ps-muted { font-size: 0.8125rem; color: #8b95a1; }
 .project-schedule-card .ps-err { font-size: 0.8125rem; color: #b42318; }
+.project-schedule-card .ps-chk { flex: none; padding: 0 7px; border-radius: 999px; background: #e7f5ff; color: #1864ab; font-size: 0.6875rem; font-weight: 600; }

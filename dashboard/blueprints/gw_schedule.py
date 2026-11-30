@@ -256,6 +256,18 @@ def api_project_events(code):
         logger.error(f'[일정] 공사 일정 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False,
                         'message': '이 공사에 이어진 일정을 확인하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 503
+    # 점검으로 이은 일정(11-30 부장님) — 연결 기록에 없는 것만 더함. 못 읽으면 연결 기록만(알림 남김)
+    try:
+        from dashboard.services import project_checks as pc
+        have = {ln['event_id'] for ln in lns}
+        for m in pc.matches_for_code(code):
+            if m['event_id'] in have:
+                continue
+            have.add(m['event_id'])
+            lns.append({'event_id': m['event_id'], 'origin': 'checked', 'written_title': m['title'],
+                        'written_start': m['start'], 'written_end': m['end'], 'updated_at': m['at'], 'created_at': m['at']})
+    except Exception as e:
+        logger.error(f'[일정] 점검으로 이은 일정 읽기 실패 {code}: {type(e).__name__}: {e}', exc_info=True)
     out = []
     from datetime import datetime, timedelta
     fresh = (datetime.now() - timedelta(minutes=15)).strftime('%Y-%m-%d %H:%M:%S')
@@ -357,6 +369,12 @@ def _event_projects(eid: str, link) -> list:
     found = []
     if link:
         found.append((link['code'], {'auto': 'auto', 'staff': 'staff'}.get(link['origin'], 'manual')))
+    try:                       # 밤 점검이 짝지은 공사(11-30) — 일정 하나에 여러 공사일 수 있음
+        for m in pc.matches_for_event(eid):
+            if all(m['code'] != c for c, _ in found):
+                found.append((m['code'], 'checked'))
+    except Exception as e:
+        logger.error(f'[일정] 점검으로 이은 공사 읽기 실패 {eid}: {type(e).__name__}: {e}', exc_info=True)
     a = request.args
     ev = {'id': eid, 'title': (a.get('title') or '')[:300], 'start': (a.get('start') or '')[:10],
           'end': (a.get('end') or '')[:10], 'owner': (a.get('owner') or '')[:5]}

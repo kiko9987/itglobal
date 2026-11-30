@@ -55,6 +55,21 @@ _DDL = [
         by_name TEXT NOT NULL DEFAULT '',
         at TEXT NOT NULL DEFAULT ''
     )''',
+    # 점검으로 이은 일정(11-30 부장님 '제목만으로 찾은 공사보다 제대로 다 찾아 연결') — 밤 점검이 공사 전체를 놓고 짝지은 결과.
+    #   일정 하나가 여러 공사일 수 있음(같은 현장·같은 날 호실 여럿) → (일정, 공사) 짝마다 한 줄. 밤마다 점검 기간 안은 새로 씀
+    '''CREATE TABLE IF NOT EXISTS schedule_matches (
+        event_id TEXT NOT NULL,
+        code TEXT NOT NULL,
+        why TEXT NOT NULL DEFAULT '',
+        shared INTEGER NOT NULL DEFAULT 0,
+        guess INTEGER NOT NULL DEFAULT 0,
+        start TEXT NOT NULL DEFAULT '',
+        end TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (event_id, code)
+    )''',
+    'CREATE INDEX IF NOT EXISTS ix_schedule_matches_code ON schedule_matches (code)',
     # 견적 검수 결과 — 폴더 파일(id·수정 시각)이 그대로면 다시 받지 않는다
     '''CREATE TABLE IF NOT EXISTS project_check_est (
         code TEXT PRIMARY KEY,
@@ -768,7 +783,7 @@ def match_events(projects: List[dict], events: List[dict], links: Dict[str, str]
         g0 = x.pop('_g')
         e = x.pop('_e')
         if g0 and g0['code'] not in out:
-            out[g0['code']] = [dict(e, g=g0['g'], shared=False, why=g0['why'])]
+            out[g0['code']] = [dict(e, g=g0['g'], shared=False, why=g0['why'], second=True)]
         else:
             rest.append(x)
     return out, rest
@@ -1081,7 +1096,71 @@ def build(projects: List[dict], events: List[dict], est: Dict[str, dict], today:
     b = (today + timedelta(days=LOOSE_DAYS)).isoformat()
     loose = [dict(x, key='ev|' + x['id'], fp=_fp(x['title'], x['start'], x['end'])) for x in loose
              if x['id'] and a <= x['start'] <= b and not NOT_NEW.search(x['title'])]
-    return {'items': items, 'loose': loose}
+    return {'items': items, 'loose': loose, 'matches': match_rows(by_code)}
+
+
+def match_rows(by_code: Dict[str, list]) -> List[dict]:
+    """짝지은 결과 → 저장할 줄(일정·공사 짝마다). 둘째 판(날짜만 가까워 붙인 것)은 guess."""
+    rows = []
+    for code, evs in by_code.items():
+        for e in evs:
+            if not e.get('id'):
+                continue
+            rows.append({'event_id': e['id'], 'code': code, 'why': ','.join(e.get('why') or []),
+                         'shared': int(bool(e.get('shared'))), 'guess': int(bool(e.get('second'))),
+                         'start': str(e.get('start') or '')[:10], 'end': str(e.get('end') or e.get('start') or '')[:10],
+                         'title': str(e.get('title') or '')[:300]})
+    return rows
+
+
+def save_matches(rows: List[dict], a: str, b: str) -> int:
+    """점검 기간(a~b, 일정 시작일) 안의 짝을 이번 결과로 바꿔 씀 — 직원이 확인할 공사에서 고친 것도 다음 밤에 따라옴."""
+    at = _now()
+    with _conn() as conn:
+        conn.execute('DELETE FROM schedule_matches WHERE start >= ? AND start <= ?', (a, b))
+        conn.executemany('INSERT OR REPLACE INTO schedule_matches (event_id, code, why, shared, guess, start, end, title, at) '
+                         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                         [(r['event_id'], r['code'], r['why'], r['shared'], r['guess'], r['start'], r['end'], r['title'], at)
+                          for r in rows if a <= r['start'] <= b])
+    return len(rows)
+
+
+def refresh_matches(today: Optional[date] = None) -> int:
+    """짝만 다시 맞춰 저장 — 처음 채우기용(견적 폴더는 안 보고, 확인할 공사 결과는 건드리지 않음). 밤 점검과 겹치면 -1."""
+    if not _run_lock.acquire(blocking=False):
+        return -1
+    try:
+        today = today or date.today()
+        from dashboard.services.project_service import get_project_records
+        from dashboard.services import gw_schedule, auto_calendar
+        projects = window_projects(_records_ok(get_project_records()), today)
+        if not projects:
+            raise ChecksUnavailable('확인할 기간 안 공사가 0건이에요(시트 칸 이상).')
+        a = today - timedelta(days=WINDOW_BACK + EVENT_PAD)
+        b = today + timedelta(days=WINDOW_AHEAD + EVENT_PAD)
+        g = gw_schedule.google_events(a, b, force=False)
+        if g.get('error') or g.get('off'):
+            raise RuntimeError(f"캘린더를 읽지 못함: {g.get('error') or '꺼짐'}")
+        links = dict(auto_calendar.live_link_map())
+        links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
+        by_code, _ = match_events(projects, g['events'], links)
+        return save_matches(match_rows(by_code), a.isoformat(), b.isoformat())
+    finally:
+        _run_lock.release()
+
+
+def matches_for_code(code: str) -> List[dict]:
+    with _conn() as conn:
+        cur = conn.execute('SELECT * FROM schedule_matches WHERE code=? ORDER BY start', (code,))
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def matches_for_event(event_id: str) -> List[dict]:
+    with _conn() as conn:
+        cur = conn.execute('SELECT * FROM schedule_matches WHERE event_id=? ORDER BY guess, code', (event_id,))
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
 def _prev_estimates() -> Dict[str, dict]:
@@ -1160,6 +1239,11 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
             raise ChecksUnavailable(f'일정 연결 표를 읽지 못했어요: {type(e).__name__}') from e
         links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
         out = build(projects, g['events'], est, today, links)
+        matches = out.pop('matches', [])
+        try:
+            save_matches(matches, a.isoformat(), b.isoformat())
+        except Exception as e:      # 짝 저장만 실패 — 확인할 공사 결과는 저장(어제 짝은 그대로 남음)
+            logger.error(f'[확인할 공사] 점검으로 이은 일정 저장 실패: {type(e).__name__}: {e}', exc_info=True)
         out['at'] = _now()
         out['n_projects'] = len(projects)
         _kv_set('result', json.dumps(out, ensure_ascii=False))

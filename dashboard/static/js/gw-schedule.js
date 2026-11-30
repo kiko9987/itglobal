@@ -1112,7 +1112,7 @@
       }).join('') + '</select>';
   }
   // 일정 → 공사 정보(11-30 부장님) — 자동 일정 연결·직원이 이어 준 것·제목으로 확실히 찾은 공사. 금액은 안 보임
-  var HOW = { auto: '자동으로 만든 일정', manual: '이어받은 일정', staff: '직원이 이어 준 공사', match: '일정 제목으로 찾은 공사' };
+  var HOW = { auto: '자동으로 만든 일정', manual: '이어받은 일정', staff: '직원이 이어 준 공사', checked: '점검으로 이은 공사', match: '일정 제목으로 찾은 공사' };
   function projCard(p) {
     var row = function (k, v) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + '</span></div>' : ''; };
     var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
