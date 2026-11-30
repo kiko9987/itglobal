@@ -319,12 +319,12 @@
   white-space: nowrap;
 }
 
-/* 직원 생일(11-30) — 날짜 줄에 이름만(막대 줄 안 씀) */
-.gw-sc-bday { min-width: 0; font-size: 0.8125rem; line-height: 22px; color: #9d174d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gw-sc-bday i { margin-right: 4px; font-size: 0.75rem; }
+/* 직원 생일(11-30) — 날짜 줄에 이름만(막대 줄 안 씀). 사람 이름은 빨간 계열로 쓰지 않음(한국 관습, 11-30 부장님) — 아이콘만 분홍 */
+.gw-sc-bday { min-width: 0; font-size: 0.8125rem; line-height: 22px; color: var(--sc-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-sc-bday i { margin-right: 4px; font-size: 0.75rem; color: #db2777; }
 .gw-sc-sw.bday { background: #fce7f3; border-color: #db2777; }
-.gw-sc-d-bday { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; color: #9d174d; }
-.gw-sc-d-bday i { margin-right: 6px; }
+.gw-sc-d-bday { margin: 0 0 10px; font-size: 0.875rem; font-weight: 600; color: var(--sc-ink); }
+.gw-sc-d-bday i { margin-right: 6px; color: #db2777; }
 
 /* 막대 — 여러 날이면 칸을 건너 하나로(구글처럼), 주를 넘어가면 잘린 쪽 모서리는 각지게 */
 .gw-sc-ev {
