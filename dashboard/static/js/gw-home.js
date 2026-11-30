@@ -446,6 +446,7 @@
     if (!box) return;
     if (S.off) { box.innerHTML = '<div class="gw-home-none">구글 캘린더가 아직 연결되지 않았어요.</div>'; return; }
     if (S.error && !S.stale) { fail('homeSchedule', S.error); return; }
+    if (!Array.isArray(S.today)) S.today = [];       // 받아 둔 일정(stale)인데 목록이 빠져 와도 멈추지 않게(11-30 점검)
     var t = isoDay(new Date());
     var tm = new Date(); tm.setDate(tm.getDate() + 1);
     var mine = S.today.filter(function (e) { return S.me && e.owner === S.me; }).length;
@@ -470,8 +471,13 @@
         h += '<a class="gw-home-more" href="/schedule?view=week&amp;date=' + t + '">오늘 일정 ' + (S.today.length - shown.length) + '건 더 보기</a>';
       }
     }
-    h += '<div class="gw-home-sc-next"><a class="gw-home-more" href="/schedule?view=week&amp;date=' + isoDay(tm) + '">내일 ' + S.tomorrow + '건</a>' +
-      (S.stale && S.fetched_at ? '<span class="gw-home-li-sub"> · ' + esc(S.fetched_at.slice(11)) + ' 기준(구글 캘린더를 지금 읽지 못했어요)</span>' : '') + '</div>';
+    h += '<div class="gw-home-sc-next"><a class="gw-home-more" href="/schedule?view=week&amp;date=' + isoDay(tm) + '">내일 ' + (S.tomorrow || 0) + '건</a></div>';
+    // 받아 둔 일정이면 한 줄 — fetched_at 이 없어도, 오늘 받은 게 아니면 날짜도('11/29 16:52', 11-30 점검)
+    if (S.stale) {
+      var fa = String(S.fetched_at || ''), fat = fa.slice(11, 16);
+      if (fat && fa.slice(0, 10) !== t) fat = Number(fa.slice(5, 7)) + '/' + Number(fa.slice(8, 10)) + ' ' + fat;
+      h += '<div class="gw-home-li-sub gw-home-sc-stale" role="status">구글 캘린더를 지금 읽지 못해 ' + (fat ? esc(fat) + '에 ' : '') + '받아 둔 일정이에요.</div>';
+    }
     box.innerHTML = h;
   }
   if (el('homeSchedule')) {
