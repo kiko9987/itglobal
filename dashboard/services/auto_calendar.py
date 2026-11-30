@@ -370,13 +370,29 @@ def event_memo(rec: dict) -> str:
                       f"연락처: {v('발주처 연락처') or '-'}"])
 
 
+AUTO_FOOT = '그룹웨어 공사 등록으로 자동으로 만든 일정이에요.'
+_MEMO_KEYS = ('프로젝트 코드:', '공사 내용:', '고객명:', '연락처:')
+
+
+def strip_memo(desc: str) -> str:
+    """구글 설명에서 공사 정보 네 줄·자동 일정 끝 줄을 뺀 것 = 직원이 적은 메모(그룹웨어 화면은 이것만 보임, 11-30 부장님)."""
+    keep = [l for l in str(desc or '').split('\n') if not l.strip().startswith(_MEMO_KEYS) and l.strip() != AUTO_FOOT]
+    return '\n'.join(keep).strip()
+
+
+def with_memo(desc: str, rec: dict, auto: bool = False) -> str:
+    """직원 메모 + 공사 정보 네 줄(구글 캘린더 앱에서 고객명·연락처가 보이게). 이미 붙어 있던 네 줄은 새로 바꿔 붙인다."""
+    base = strip_memo(desc)
+    block = event_memo(rec) + (f'\n\n{AUTO_FOOT}' if auto else '')
+    return (f'{base}\n\n{block}' if base else block)[:2000]
+
+
 def event_details(rec: dict) -> Tuple[str, str]:
     """장소·설명 칸 — 옛 캘린더 연동(2025-10 매니저 요청)과 같은 내용(11-30 부장님).
     장소 = 현장 주소(구글 앱에서 누르면 지도), 설명 = 프로젝트 코드·공사 내용·고객명·연락처.
     사업자·담당자는 코드(R/G·이니셜)로 알 수 있어 뺀다(옛 설계와 같음)."""
     v = lambda k: '' if _s(rec.get(k)) in ('', '-') else _s(rec.get(k))
-    desc = event_memo(rec) + '\n\n그룹웨어 공사 등록으로 자동으로 만든 일정이에요.'
-    return v('현장 주소')[:300], desc[:2000]
+    return v('현장 주소')[:300], with_memo('', rec, auto=True)
 
 
 def _insert(subject: str, title: str, start: str, end: str, code: str, factory=None, rec: Optional[dict] = None) -> dict:

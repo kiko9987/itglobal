@@ -115,6 +115,16 @@ def test_workload_swaps_only_its_part():
     assert ac.with_workload('MW 이경택 용인 천장형', 'day') == 'MW 이경택(1일) 용인 천장형'
 
 
+def test_memo_block_goes_to_google_only():
+    rec = {'프로젝트 코드': 'R1-TH', '공사 내용': '천장형', '발주처 담당자': '대표님', '발주처 연락처': '010-0000-0000'}
+    d = ac.with_memo('주차는 지하 2층', rec)
+    assert d.startswith('주차는 지하 2층\n\n프로젝트 코드: R1-TH') and ac.strip_memo(d) == '주차는 지하 2층'
+    assert ac.with_memo(d, dict(rec, **{'발주처 연락처': '010-1111-1111'})).count('프로젝트 코드') == 1   # 다시 붙여도 한 번
+    a = ac.with_memo('', rec, auto=True)
+    assert a.endswith(ac.AUTO_FOOT) and ac.strip_memo(a) == ''
+    assert ac.event_details(rec)[1] == a
+
+
 def test_staff_link_and_unlink(monkeypatch):
     rows = {}
     monkeypatch.setattr(ac, 'link_by_event', lambda eid: rows.get(eid))

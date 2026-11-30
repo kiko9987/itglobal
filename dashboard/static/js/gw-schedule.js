@@ -866,8 +866,8 @@
         '<div><dt>날짜</dt><dd>' + esc(spanText(e.start, e.end)) + '</dd></div>' +
         (e.all_day ? '' : '<div><dt>시간</dt><dd>' + esc(hm(e.time) + (e.time_end ? ' ~ ' + hm(e.time_end) : '')) + '</dd></div>') +
         '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>' +
-        (e.place ? '<div><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
-        (e.desc ? '<div><dt>메모</dt><dd class="gw-sc-desc">' + esc(e.desc) + '</dd></div>' : '') +
+        (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
+        (stripMemo(e.desc) ? '<div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div>' : '') +
         '</dl><div id="scLinkBox"></div>' + acts + '<div id="scHistBox"></div>';
     openDrawer('일정', h);
     loadLink(e, canWrite && e.can_edit);
@@ -935,6 +935,9 @@
             }).join('') + '</div>' + wlOther(ln.workload) + '</div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 작업량 숫자만 바뀌어요. 하루는 (1일)로 붙어요.</p>';
         }
         box.innerHTML = h + '</div>';
+        // 장소가 공사 정보의 '현장' 주소와 같으면 위 장소 줄은 숨김(같은 주소가 두 번, 11-30 부장님)
+        var pr = $('scPlaceRow'), pl = String(e.place || '').replace(/\s+/g, '');
+        if (pr && pl && projs.some(function (p) { var a = String(p.addr || '').replace(/\s+/g, ''); return a && (a.indexOf(pl) === 0 || pl.indexOf(a) === 0); })) pr.hidden = true;
         loadHist(e, ln ? ln.code : (projs[0] && projs[0].code));
         var other = box.querySelector('[data-wl-other]');
         function sendWl(wl) {
@@ -1018,6 +1021,15 @@
         var p = ((j && j.projects) || []).filter(function (x) { return x.code === code; })[0];
         if (p) pickProj(p);
       });
+  }
+
+  // 구글 설명의 공사 정보 네 줄(프로젝트 코드·공사 내용·고객명·연락처)·자동 일정 끝 줄은 그룹웨어 화면에선 숨김 —
+  //   공사 정보 칸에 이미 나오고, 저장할 때 서버가 다시 붙임(서버 auto_calendar.strip_memo 와 같게, 11-30 부장님)
+  var MEMO_KEYS = /^\s*(프로젝트 코드|공사 내용|고객명|연락처):/;
+  function stripMemo(d) {
+    return String(d || '').split('\n').filter(function (l) {
+      return !MEMO_KEYS.test(l) && l.trim() !== '그룹웨어 공사 등록으로 자동으로 만든 일정이에요.';
+    }).join('\n').trim();
   }
 
   function openItem(key, fromDay) {
@@ -1151,7 +1163,7 @@
       '</div>' +
       (form.parts ? '' : placeF) +
       '<div class="gw-sc-f"><label class="form-label" for="scfDesc">메모 <span class="gw-sc-opt">선택</span></label>' +
-        '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(ev ? ev.desc : '') + '</textarea></div>' +
+        '<textarea class="form-control" id="scfDesc" name="desc" rows="3" maxlength="2000">' + esc(ev ? stripMemo(ev.desc) : '') + '</textarea></div>' +
       '<p class="gw-sc-form-err" id="scfErr" role="alert"></p>' +
       '<div class="gw-sc-acts">' +
         '<button type="submit" class="btn btn-primary" id="scfSave">' + (mode === 'edit' ? '고친 내용 저장' : '만들기') + '</button>' +
@@ -1352,8 +1364,6 @@
       if (t && todo && (!t.value.trim() || t.value === form.fill.title)) { t.value = todo; form.fill.title = todo; }
     } else if (t && p.text && (!t.value.trim() || t.value === form.fill.title)) { t.value = p.text; form.fill.title = p.text; }
     if (pl && p.addr && (!pl.value.trim() || pl.value === form.fill.place)) { pl.value = p.addr.slice(0, 200); form.fill.place = pl.value; }
-    var ds = $('scfDesc');                     // 메모 — 자동 일정과 같은 네 줄(프로젝트 코드·공사 내용·고객명·연락처)
-    if (ds && p.memo && (!ds.value.trim() || ds.value === form.fill.desc)) { ds.value = p.memo.slice(0, 2000); form.fill.desc = ds.value; }
     if (ow && p.initial && Array.prototype.some.call(ow.options, function (o) { return o.value === p.initial; })) ow.value = p.initial;   // 메인 일정처럼 공사 담당 이니셜
     showProjList([], '');
     renderPicked();

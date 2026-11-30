@@ -104,6 +104,13 @@ def _write(action: str, event_id: str = ''):
         proj = str(body.get('project') or '').strip()[:20]
         if proj and not _project_rec(proj):
             return jsonify({'success': False, 'message': f'{proj} 공사를 찾지 못했어요. 공사를 다시 골라 주세요.'}), 400
+    # 공사 정보 네 줄은 메모 칸이 아니라 저장할 때 구글 설명에만 붙인다(11-30 부장님 — 만들기 창이 어수선).
+    #   화면 메모 칸엔 직원 메모만 오므로, 이어진 공사가 있으면 그 네 줄을 다시 붙이고 공사를 뺐으면 뗀다
+    if action in ('create', 'edit'):
+        try:
+            _attach_memo(action, event_id, body, proj)
+        except Exception as e:
+            logger.warning(f'[일정] 공사 정보 붙이기 실패(메모만 저장): {type(e).__name__}: {e}')
     try:
         if action == 'create':
             ev = sc.create_event(body, **who)
@@ -141,6 +148,21 @@ def _write(action: str, event_id: str = ''):
         except Exception as e:
             logger.warning(f'[일정] 작업량 연결 표 반영 실패: {type(e).__name__}: {e}')
     return jsonify(out)
+
+
+def _attach_memo(action: str, event_id: str, body: dict, proj) -> None:
+    from dashboard.services import auto_calendar as ac
+    desc = str(body.get('desc') or '')
+    code, auto = proj or '', False
+    if proj is None and action == 'edit':
+        ln = ac.link_by_event(event_id)
+        if ln and ln['state'] == 'live':
+            code, auto = ln['code'], ln['origin'] == 'auto'
+    rec = _project_rec(code) if code else None
+    if rec:
+        body['desc'] = ac.with_memo(desc, rec, auto=auto)
+    elif proj == '':
+        body['desc'] = ac.strip_memo(desc)
 
 
 def _project_rec(code: str):
