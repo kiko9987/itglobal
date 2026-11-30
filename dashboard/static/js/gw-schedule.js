@@ -245,7 +245,7 @@
       Object.keys(all).forEach(function (k) { if (k.indexOf(SNAP_USER + '|') !== 0) delete all[k]; });   // 다른 계정 자료는 지움
       all[snapKey(r)] = { at: Date.now(), j: j };
       var keys = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
-      keys.slice(3).forEach(function (k) { delete all[k]; });              // 최근 세 기간만
+      keys.slice(6).forEach(function (k) { delete all[k]; });              // 최근 여섯 기간만(앞뒤로 오갈 때 밀려나지 않게, 11-30)
       sessionStorage.setItem(SNAP_KEY, JSON.stringify(all));
     } catch (e) { /* 저장소를 못 쓰면 늘 하던 대로 받아서 그림 */ }
   }
