@@ -1,0 +1,83 @@
+{% extends "modern_base.html" %}
+
+{% block title %}매입 확인 - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 매입 확인(11-30) — 이카운트 매입을 공사별로 모아 이상한 것만 묻는다. 맞아요 → 원가 칸. 규칙은 services/purchase_check.py.
+   확인할 공사(gw-ck)와 같은 틀·부품을 쓴다. #}
+<div class="gw-page gw-ck gw-pc" id="pcPage">
+  <div class="gw-page-head">
+    <div>
+      <h1 class="gw-page-title">매입 확인</h1>
+      <p class="gw-ck-sub">내 공사로 들어온 매입이에요. 확인할 것만 따로 물어볼게요. [맞아요]를 누르면 원가 칸에 들어가요.</p>
+      <p class="gw-pc-basis" id="pcBasis"></p>
+    </div>
+    <div class="gw-page-actions">
+      <div class="gw-seg" role="group" aria-label="누구 공사" id="pcWho" hidden>
+        <button type="button" class="gw-seg-btn" data-who="me" aria-pressed="true">내 공사</button>
+        <button type="button" class="gw-seg-btn" data-who="all" aria-pressed="false">전체</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="pcRun" hidden>
+        <i class="fas fa-rotate me-1" aria-hidden="true"></i>지금 다시 맞춰 보기</button>
+    </div>
+  </div>
+
+  <div class="gw-stats" id="pcStats" role="group" aria-label="상태로 거르기"></div>
+
+  <div class="gw-ap-filters gw-ck-filters" id="pcFilters">
+    <select class="gw-chip-select" id="pcOwner" aria-label="담당" hidden><option value="">담당 전체</option></select>
+    <select class="gw-chip-select" id="pcVendor" aria-label="거래처"><option value="">거래처 전체</option></select>
+    <input type="search" class="gw-chip-search" id="pcSearch" name="q" autocomplete="off" spellcheck="false"
+           placeholder="코드·현장 찾기…" aria-label="코드나 현장으로 찾기">
+    <span class="gw-ap-count" id="pcCount" aria-live="polite"></span>
+  </div>
+
+  <div id="pcPaneItems">
+    <div class="gw-panel gw-ap-tablewrap">
+      <table class="gw-table gw-table-click gw-ck-table gw-pc-table">
+        <thead><tr>
+          <th class="gw-ck-who">담당</th><th>공사</th><th class="gw-ck-site">현장</th><th class="gw-pc-amt">들어온 매입(공급가)</th>
+          <th>확인할 점</th><th><span class="visually-hidden">살펴보기</span></th>
+        </tr></thead>
+        <tbody id="pcRows"><tr><td colspan="6" class="gw-empty">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="pcPaneWrites" hidden>
+    <div class="gw-panel gw-ap-tablewrap">
+      <table class="gw-table gw-ck-table gw-pc-table">
+        <thead><tr><th>넣은 때</th><th>공사</th><th>원가 칸</th><th class="gw-pc-amt">전</th><th class="gw-pc-amt">넣은 값</th><th>어떻게</th></tr></thead>
+        <tbody id="pcWriteRows"><tr><td colspan="6" class="gw-empty">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="gw-vh-foot" id="pcFoot">시트에 이미 넣은 원가는 덮어쓰지 않아요. 새 매입이 들어오면 그 공사만 다시 맞춰 봐요.</p>
+</div>
+
+<div class="gw-drawer" id="pcDrawer" hidden>
+  <div class="gw-drawer-backdrop" data-close></div>
+  <aside class="gw-drawer-panel gw-ck-panel" role="dialog" aria-modal="true" aria-labelledby="pcDrawerTitle">
+    <div class="gw-drawer-head">
+      <h2 id="pcDrawerTitle" tabindex="-1">공사</h2>
+      <button type="button" class="btn-close" data-close aria-label="닫기"></button>
+    </div>
+    <div class="gw-drawer-body" id="pcDrawerBody"></div>
+  </aside>
+</div>
+
+<p class="visually-hidden" id="pcLive" aria-live="polite"></p>
+<div class="gw-ck-toast" id="pcToast" hidden>
+  <span id="pcToastText"></span>
+  <button type="button" id="pcUndo" hidden>되돌리기</button>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-purchases.js') }}" defer></script>
+{% endblock %}

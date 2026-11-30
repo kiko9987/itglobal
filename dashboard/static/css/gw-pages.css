@@ -5271,3 +5271,38 @@ html body .gw-ck .gw-stats .gw-ck-stat { text-align: left; font: inherit; color:
   .gw-ck .gw-ck-filters .gw-chip-select:not([hidden]) { display: block; flex: 1 1 50%; height: 40px; font-size: 16px; }
   .gw-ck-toast button { min-height: 44px; }
 }
+
+/* ── 매입 확인(11-30) — 확인할 공사(gw-ck) 틀 위에 금액 칸·매입 줄 표만 보탠다 ── */
+.gw-pc-basis { margin: 2px 0 0; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
+.gw-pc-table th { text-align: center; }
+html body .gw-pc-table td.gw-pc-code, html body .gw-pc-table td.gw-pc-c, html body .gw-pc-lines td.gw-pc-c { text-align: center; }
+.gw-pc-amt, html body .gw-pc-table td.gw-pc-amt, html body .gw-pc-lines td.gw-pc-amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }   /* 공통 .gw-table td 왼쪽 정렬보다 세게 */
+.gw-pc-table th.gw-pc-amt { text-align: center; }
+.gw-pc-amt small, .gw-pc-small { display: block; margin-top: 1px; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; font-weight: 400; white-space: normal; }
+.gw-pc-ok { color: #047857; font-weight: 600; }
+html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; font-weight: 600; color: var(--s-ink-2, #4e5968); }
+.gw-pc-title-site { margin-left: 8px; color: var(--s-ink-3, #6b7684); font-size: 0.8125rem; font-weight: 500; }
+.gw-pc-h { margin: 20px 0 8px; color: var(--s-ink-3, #6b7684); font-size: 0.8125rem; font-weight: 600; }
+.gw-pc-lines-wrap { border: 1px solid var(--s-line, #e5e8eb); border-radius: 12px; overflow: hidden; }
+.gw-pc-lines { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.gw-pc-lines th { padding: 8px 10px; background: var(--s-hover, #f9fafb); color: var(--s-ink-3, #6b7684); font-size: 0.75rem; font-weight: 600; text-align: center; border-bottom: 1px solid var(--s-line, #e5e8eb); }
+.gw-pc-lines td { padding: 9px 10px; border-bottom: 1px solid var(--s-line, #e5e8eb); }
+.gw-pc-lines td + td, .gw-pc-lines th + th { border-left: 1px solid var(--s-line-soft, #f2f4f6); }
+.gw-pc-lines tr:last-child td { border-bottom: 0; }
+.gw-pc-lines tr.hl td { background: var(--s-accent-soft, #fff1e8); }
+.gw-pc-lines td.neg { color: var(--s-ink-3, #6b7684); }
+.gw-pc-lines td.gw-pc-lsite { color: var(--s-ink-2, #4e5968); word-break: keep-all; overflow-wrap: anywhere; }
+.gw-pc-cmp-row { grid-template-columns: 96px 1fr auto; align-items: baseline; }
+.gw-pc-cmp-row .gw-pc-amt { font-weight: 700; }
+.gw-pc-cost { margin: 18px 0 16px; padding: 12px 14px; border-radius: 12px; background: #ecfdf5; color: #065f46; }
+.gw-pc-cost-h { margin: 0 0 6px; font-weight: 600; }
+.gw-pc-cost-list { margin: 0; padding-left: 18px; }
+.gw-pc-cost-list li + li { margin-top: 2px; }
+.gw-pc-fields { grid-template-columns: 1fr 1fr; }
+@media (max-width: 767.98px) {
+  .gw-pc-table .gw-pc-amt { display: none; }
+  .gw-pc-lines .gw-pc-lsite { display: none; }
+  .gw-pc .gw-ck-filters .gw-chip-search { flex: 1 1 100%; height: 44px; font-size: 16px; }
+  .gw-pc-cmp-row { grid-template-columns: 80px 1fr; }
+  .gw-pc-cmp-row .gw-pc-amt { grid-column: 2; }
+}

@@ -194,6 +194,7 @@ AREAS = [
             {'href': '/case-posts', 'label': '시공 사례', 'icon': 'fas fa-camera', 'admin': True},
             {'href': '/stats', 'label': '매출 통계', 'icon': 'fas fa-chart-bar'},
             {'href': '/checks', 'label': '확인할 공사', 'icon': 'fas fa-list-check'},   # 시트↔견적·캘린더(11-29)
+            {'href': '/purchases', 'label': '매입 확인', 'icon': 'fas fa-receipt'},   # 이카운트 매입 → 원가(11-30, 종이 거래처 장부 대신)
         ],
     },
     {

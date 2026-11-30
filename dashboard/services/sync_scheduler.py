@@ -622,6 +622,16 @@ def start_scheduler():
             _scheduler.add_job(_safe_ecount_recon_dm, 'cron', day_of_week='mon-fri', hour=7, minute=50,
                                id='ecount_recon_dm', replace_existing=True)
             jobs.append('이카운트 대조 경영지원 DM 07:50')
+        # 2026-11-30 매입 확인(services/purchase_check) — 밤 대조가 읽은 매입을 공사별로 점검·원가 칸(그룹웨어 /purchases).
+        #   확인할 공사(01:40, 견적 원가 칸)를 읽은 뒤 02:30. 원가 쓰기는 .env PURCHASE_CHECK_WRITE=true 일 때만.
+        if os.getenv('PURCHASE_CHECK_ENABLED', '').strip().lower() in ('1', 'true', 'yes'):
+            _scheduler.add_job(_safe_purchase_check, 'cron', day_of_week='tue-sat', hour=2, minute=30, id='purchase_check',
+                               misfire_grace_time=3600, coalesce=True, replace_existing=True)
+            _scheduler.add_job(_safe_purchase_sb_digest, 'cron', day_of_week='mon-fri', hour=9, minute=10,
+                               id='purchase_sb_digest', replace_existing=True)
+            _scheduler.add_job(_safe_purchase_monthly_dm, 'cron', day='5-7', hour=9, minute=0, id='purchase_monthly_dm',
+                               misfire_grace_time=7200, coalesce=True, replace_existing=True)
+            jobs.append('매입 확인 화~토 02:30 · 경영지원 09:10 · 매달 5~7일 매니저 알림(한 번)')
     # 2026-11-26 차량 유류비·하이패스 ← SB 법인카드 월 지출결의서(services/vehicle_card_costs). 매일 아침 한 번 읽어
     #   차량 관리 비용에 넣음(SB 가 청구서 나온 뒤 채우는 파일이라 하루 한 번이면 충분)
     _scheduler.add_job(_safe_vehicle_card_costs, 'cron', day_of_week='mon-sat', hour=7, minute=20, id='vehicle_card_costs',
@@ -1332,6 +1342,36 @@ def _safe_ecount_recon():
         ecount_recon.run_nightly()          # 실패는 안에서 force_alert 로 알림
     except Exception as exc:
         logger.error(f'[SCHED] 이카운트 밤 대조 실패: {exc}', exc_info=True, extra={'force_alert': True})
+
+
+def _safe_purchase_check():
+    try:
+        from dashboard.services import purchase_check
+        res = purchase_check.run()
+        if not res.get('ok') and res.get('why') != 'running':
+            logger.error(f'[SCHED] 매입 확인 못 돌림 — 화면은 지난 결과: {res}', extra={'force_alert': True})
+    except Exception as exc:
+        logger.error(f'[SCHED] 매입 확인 실패: {exc}', exc_info=True, extra={'force_alert': True})
+
+
+def _safe_purchase_sb_digest():
+    try:
+        from dashboard.services import purchase_check
+        res = purchase_check.send_sb_digest()
+        if not res.get('ok'):
+            logger.error(f'[SCHED] 매입 확인 경영지원 DM 못 보냄: {res}', extra={'force_alert': True})
+    except Exception as exc:
+        logger.error(f'[SCHED] 매입 확인 경영지원 DM 실패: {exc}', exc_info=True, extra={'force_alert': True})
+
+
+def _safe_purchase_monthly_dm():
+    try:
+        from dashboard.services import purchase_check
+        res = purchase_check.send_monthly_dm()
+        if not res.get('ok'):
+            logger.error(f'[SCHED] 매입 확인 매니저 알림 일부 못 보냄: {res}', extra={'force_alert': True})
+    except Exception as exc:
+        logger.error(f'[SCHED] 매입 확인 매니저 알림 실패: {exc}', exc_info=True, extra={'force_alert': True})
 
 
 def _safe_ecount_recon_dm():

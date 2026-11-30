@@ -401,12 +401,54 @@ def _list_xlsx(svc, fid: str) -> List[dict]:
     return out
 
 
+COST_MIN_COL = 44          # AS — 견적 표 오른쪽(원가 칸은 비고 칸 뒤에 있다)
+_COST_HEAD = (('제품대', re.compile(r'제품')), ('자재비', re.compile(r'자재')), ('도급비', re.compile(r'도급')))
+
+
+def _cost_total(vals: List[float]) -> float:
+    """원가 칸 숫자들 → 합계. 맨 끝이 앞 숫자들의 합계 줄이면 그 값(JK 양식의 'VAT 별도' 줄), 아니면 다 더함."""
+    if not vals:
+        return 0.0
+    if len(vals) > 1 and abs(vals[-1] - sum(vals[:-1])) <= max(0.01 * abs(vals[-1]), 0.5):
+        return vals[-1]
+    return sum(vals)
+
+
+def _cost_won(v: float, manwon: Optional[bool] = None) -> int:
+    """원가 칸 값 → 원. 머리 칸에 '만원'이 있으면 만원 단위(86.57 = 865,700원). 단위가 없으면 1,000 미만은 만원,
+    그 이상은 원으로 적은 것으로 본다(원으로 적은 자재비 95,000원을 9억 5천만 원으로 읽던 것, 11-30 점검)."""
+    if manwon is None:
+        manwon = abs(v) < 1000
+    return int(round(v * 10000)) if manwon else int(round(v))
+
+
+def quote_cost(head_cells: list) -> Dict[str, int]:
+    """머리 줄 → 원가 칸 위치 {제품대: 열, 자재비: 열, 도급비: 열}. 이름표 있는 칸만(11-30 부장님 '견적서 우측에 단가').
+    '매입/도급 단가'처럼 단가 칸은 합계가 아니라 빼고, '총합'은 원가가 아니라 뺀다."""
+    cols: Dict[str, int] = {}
+    for i, c in enumerate(head_cells):
+        if i < COST_MIN_COL or c is None:
+            continue
+        t = re.sub(r'\s+', '', str(c))
+        if not t or '단가' in t or '총합' in t:
+            continue
+        for key, pat in _COST_HEAD:
+            if key not in cols and pat.search(t):
+                cols[key] = i
+                break
+    return cols
+
+
 def quotes_in(wb) -> List[dict]:
-    """견적서 모양 시트마다 {sheet, title, total, items}. 열 위치는 머리 줄(품명·수량)에서 찾는다."""
+    """견적서 모양 시트마다 {sheet, title, total, items, cost}. 열 위치는 머리 줄(품명·수량)에서 찾는다.
+    cost = 오른쪽 원가 칸 합계(원) — 이름표(제품대·자재비·도급비 합계)가 있는 견적만, 없으면 빈 dict."""
     res = []
     for ws in wb.worksheets:
         title = total = None
         items, cols = [], None
+        ccols: Dict[str, int] = {}
+        cunit: Dict[str, Optional[bool]] = {}
+        cvals: Dict[str, List[float]] = {}
         try:
             rows = list(ws.iter_rows(min_row=1, max_row=140, max_col=60, values_only=True))
         except Exception as e:
@@ -435,7 +477,15 @@ def quotes_in(wb) -> List[dict]:
                     for key, pat in (('name', r'품\s*명'), ('spec', r'규\s*격'), ('qty', r'수\s*량'), ('unit', r'단\s*위')):
                         if key not in cols and re.search(pat, t):
                             cols[key] = i
+                if not ccols:
+                    ccols = quote_cost(cells)
+                    cunit = {k: (True if '만원' in str(cells[i]) else None) for k, i in ccols.items()}
                 continue
+            if ccols and cols is not None:          # 원가 칸은 합계 줄 뒤(맨 아래 'VAT 별도' 줄)까지 모은다
+                for key, i in ccols.items():
+                    v = cells[i] if i < len(cells) else None
+                    if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v:
+                        cvals.setdefault(key, []).append(float(v))
             if re.search(r'합\s*계|TOTAL', joined, re.I):
                 nums = [_num(c) for c in cells if isinstance(c, (int, float)) and c > 1000]
                 if nums and total is None:
@@ -456,7 +506,16 @@ def quotes_in(wb) -> List[dict]:
         if title or (items and total):
             if title and re.search(r'000|○○', title) and len({i['name'] for i in items}) <= 1:
                 continue                                    # 빈 양식(갑지 자동 등)
-            res.append({'sheet': ws.title, 'title': title or '', 'total': total, 'items': items[:25]})
+            cost = {}
+            for k, v in cvals.items():
+                if v:
+                    tot = _cost_total(v)
+                    unit = cunit.get(k)
+                    if unit is None:                   # 단위가 없으면 줄 값들로 판단(한 줄이라도 1,000 넘으면 원)
+                        unit = max(abs(x) for x in v) < 1000
+                    cost[k] = _cost_won(tot, unit)
+            res.append({'sheet': ws.title, 'title': title or '', 'total': total, 'items': items[:25],
+                        'cost': {k: v for k, v in cost.items() if v}})
     return res
 
 
@@ -585,7 +644,8 @@ def check_estimate(p: dict, svc) -> dict:
         except Exception as e:      # 찾기 실패도 판정을 굳히지 않는다
             logger.warning(f"[확인할 공사] 주소로 견적 찾기 실패 {p['code']}: {type(e).__name__}: {str(e)[:120]}")
             return {'status': 'skip', 'why': 'search'}
-    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], [(x['id'], x['modifiedTime']) for x in found], p['amount'])
+    # 'cost1' — 견적 오른쪽 원가 칸을 읽게 된 판(11-30). 판이 바뀌면 지난 결과를 쓰지 않고 한 번 다시 읽는다
+    fp = _fp([(x['id'], x['modifiedTime']) for x in xs], [(x['id'], x['modifiedTime']) for x in found], p['amount'], 'cost1')
     with _conn() as conn:
         row = conn.execute('SELECT fp, result FROM project_check_est WHERE code=?', (p['code'],)).fetchone()
     if row and row[0] == fp:
@@ -610,7 +670,8 @@ def check_estimate(p: dict, svc) -> dict:
         f, q = picked
         qf = quote_feats(q)
         res = {'status': 'ok', 'how': how, 'file': f['name'], 'title': q.get('title') or '', 'total': q.get('total'),
-               'qf': {'brand': sorted(qf['brand']), 'py': sorted(qf['py']), 'units': qf['units']}}
+               'qf': {'brand': sorted(qf['brand']), 'py': sorted(qf['py']), 'units': qf['units']},
+               'cost': q.get('cost') or {}}
     elif cands:
         res = {'status': 'noamt', 'n': len(xs) + len(found)}
     elif not p['folder']:
@@ -621,6 +682,22 @@ def check_estimate(p: dict, svc) -> dict:
         conn.execute('INSERT OR REPLACE INTO project_check_est (code, fp, result, at) VALUES (?, ?, ?, ?)',
                      (p['code'], fp, json.dumps(res, ensure_ascii=False), _now()))
     return res
+
+
+def est_costs() -> Dict[str, dict]:
+    """확정 견적의 오른쪽 원가 칸 {공사 코드: {cost: {제품대·자재비·도급비: 원}, file, total}} — 매입 확인(11-30)이 씀.
+    원가 칸에 이름표가 있는 견적만 들어 있다. 밤 점검이 아직 그 공사를 못 읽었으면 없음."""
+    out: Dict[str, dict] = {}
+    with _conn() as conn:
+        rows = conn.execute('SELECT code, result FROM project_check_est').fetchall()
+    for code, raw in rows:
+        try:
+            r = json.loads(raw or '{}')
+        except ValueError:
+            continue
+        if r.get('status') == 'ok' and r.get('cost'):
+            out[code] = {'cost': r['cost'], 'file': r.get('file') or '', 'total': r.get('total')}
+    return out
 
 
 # ── 캘린더 대조 ─────────────────────────────────────────────────────
