@@ -195,7 +195,7 @@
         '<p class="gw-ck-note">' + esc(change
           ? (!state.canEdit ? '편집 권한이 있는 직원만 고칠 수 있어요.'
             : cal ? '일정공유 캘린더에 바로 반영돼요. 시트는 바뀌지 않아요.' : '바꾸면 프로젝트 화면과 슬랙 공사 카드도 같이 바뀌어요.')
-          : (GO_NOTE[act.type] || '')) + '</p>' +
+          : (it.note || GO_NOTE[act.type] || '')) + '</p>' +
         '<p class="gw-ck-meta">' + esc(it.site || '') + (it.sub ? ' · ' + esc(it.sub) : '') +
         '<br><a href="' + projectLink(it.code) + '" target="_blank" rel="noopener">프로젝트 화면에서 열기</a></p>';
       hasErr = act.type === 'edit';
@@ -270,7 +270,8 @@
     busy(true);
     api('/api/schedule/links/act', { method: 'POST', body: body }).then(function (j) {
       closeDrawer(false); drop(it);
-      var done = what === 'link' ? '일정을 이었어요' : what === 'ensure' ? '캘린더에 일정을 넣었어요' : it.done;
+      // 다시 넣기는 서버가 실제로 한 일(넣음·이음·이미 있음)을 말해 준다(11-30 점검 — 이미 있어도 '넣었어요'라 했음)
+      var done = j.message || (what === 'link' ? '일정을 이었어요' : what === 'ensure' ? '캘린더에 일정을 넣었어요' : it.done);
       var undo = what === 'remove' && j.done && j.done.length ? function () {
         return api('/api/schedule/links/restore', { method: 'POST', body: { code: it.code, event_ids: j.done } }).then(function () {
           putBack(state.items, it); toast(it.code + ' · 되돌렸어요');

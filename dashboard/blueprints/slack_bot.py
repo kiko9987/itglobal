@@ -15012,6 +15012,15 @@ def _process_project_edit_submission(client, body, view) -> None:
                 _post_project_edit_notice_card(client, code, project, direct_updates, reason, initial)
             except Exception as exc:
                 logger.warning(f'[SLACK/공사수정] 영업_관리 알림 실패 ({code}): {exc}')
+            # 공사 → 일정공유 자동 일정 — 여기서 날짜를 처음 넣거나 바꿔도 일정이 없으면 만들거나 이어받는다(11-30 점검:
+            #   PM 화면에서만 만들어졌음). 확인 창이 없어서 옮기기·지우기는 하지 않음(decision None) — '확인할 공사'가 묻는다
+            try:
+                from dashboard.services import auto_calendar
+                if auto_calendar.enabled():
+                    auto_calendar.after_save_bg(dict(project), {**project, **direct_updates}, f'slack:{initial}', None)
+            except Exception as exc:
+                logger.error(f'[자동 일정] 슬랙 공사 수정 뒤 처리 실패 ({code}): {type(exc).__name__}: {exc}',
+                             extra={'force_alert': True})
         else:
             direct_failed_reason = result.get('reason', 'unknown')
 
