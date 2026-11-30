@@ -145,6 +145,20 @@ def _write(action: str, event_id: str = ''):
                 ac._update_link(event_id, state='deleted', reason='일정 화면에서 지움')
         except Exception as e:      # 이력에 남아 보이고 자동 일정이 안 만들어짐 — 경고가 아니라 오류로(밤 점검이 고침, 11-30 점검)
             logger.error(f'[일정] 지운 일정 연결 정리 실패 {event_id}: {type(e).__name__}: {e}', exc_info=True)
+    if action == 'create' and ev and ev.get('id') and str(body.get('project_mode') or '') == 'none':
+        # 공사와 관계없는 일정(11-30 부장님) — '캘린더에만 있는 일정' 질문·공사 짝짓기에서 뺀다. 못 적으면 질문에 한 번 뜰 뿐
+        try:
+            from dashboard.services import project_checks as pc
+            pc.mark('ev|' + ev['id'], pc._fp(ev.get('title', ''), ev.get('start', ''), ev.get('end', '')), 'none', _me())
+        except Exception as e:
+            logger.error(f'[일정] 관계없는 일정 표시 실패 {ev.get("id")}: {type(e).__name__}: {e}', exc_info=True)
+    if proj and ev and ev.get('id'):
+        try:                          # 관계없음으로 만든 일정에 나중에 공사를 이으면 그 표시는 지움
+            from dashboard.services import project_checks as pc
+            if ev['id'] in pc.unrelated_events():
+                pc.unmark('ev|' + ev['id'])
+        except Exception as e:
+            logger.warning(f'[일정] 관계없음 표시 지우기 실패 {ev.get("id")}: {type(e).__name__}: {e}')
     if proj is not None and ev:
         # 일정은 이미 저장됨 — 연결만 실패하면 그 사실을 알려 다시 잇게(조용히 넘기지 않음)
         from dashboard.services import auto_calendar as ac
@@ -396,11 +410,18 @@ def api_link_by_event():
         wl = ac.wl_norm(ln['workload']) or ac.parse_workload(ln['written_title'])
         link = {'code': ln['code'], 'origin': ln['origin'], 'workload': wl}
     projects = []
+    unrelated = False
+    if not link:
+        try:
+            from dashboard.services import project_checks as pc
+            unrelated = eid in pc.unrelated_events()
+        except Exception as e:
+            logger.warning(f'[일정] 관계없는 일정 확인 실패 {eid}: {type(e).__name__}: {e}')
     try:
-        projects = _event_projects(eid, link)
+        projects = [] if unrelated else _event_projects(eid, link)
     except Exception as e:
         logger.warning(f'[일정] 일정 → 공사 찾기 실패: {type(e).__name__}: {e}')
-    return jsonify({'success': True, 'link': link, 'projects': projects})
+    return jsonify({'success': True, 'link': link, 'projects': projects, 'unrelated': unrelated})
 
 
 def _event_projects(eid: str, link) -> list:

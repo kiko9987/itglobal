@@ -1345,10 +1345,17 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
         except Exception as e:      # 제목 짐작만으로 저장하면 이은 서브 일정이 '짝 없음'으로 하루 보임 — 지난 결과를 둠(11-30 점검)
             raise ChecksUnavailable(f'일정 연결 표를 읽지 못했어요: {type(e).__name__}') from e
         links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
-        out = build(projects, g['events'], est, today, links)
+        # '공사와 관계없음'으로 만든 일정은 어느 공사에도 짝짓지 않는다(11-30)
+        try:
+            _none = unrelated_events()
+        except Exception as e:
+            logger.error(f'[확인할 공사] 관계없는 일정 목록 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
+            _none = set()
+        evs = [e for e in g['events'] if e.get('id') not in _none]
+        out = build(projects, evs, est, today, links)
         out.pop('matches', None)
         try:      # 점검으로 이을 짝은 후보 공사를 더 넓게(MATCH_BACK_EXTRA) — 묻는 항목은 그대로
-            matches = wide_matches(records, g['events'], est, today, links)
+            matches = wide_matches(records, evs, est, today, links)
         except Exception as e:
             logger.error(f'[확인할 공사] 점검으로 이을 짝 맞추기 실패: {type(e).__name__}: {e}', exc_info=True)
             matches = None
@@ -1424,15 +1431,19 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
             return False
         if m['mark'] == 'link':
             return not x.get('link_out')
+        if m['mark'] == 'none':          # 공사와 관계없는 일정 — 제목·날짜가 바뀌어도 묻지 않음
+            return True
         return m['fp'] == x['fp']
     loose = [x for x in data.get('loose', []) if not hidden(x)]
     return {'items': items, 'loose': loose, 'at': data.get('at', ''), 'ready': True}
 
 
 def mark(key: str, fp: str, choice: str, who: str, link_code: str = '') -> None:
-    """직원 답 기록 — keep(맞아요·확인했어요) 또는 link(캘린더 일정 → 공사)."""
-    if choice not in ('keep', 'link'):
+    """직원 답 기록 — keep(맞아요·확인했어요)·link(캘린더 일정 → 공사)·none(공사와 관계없는 일정, 11-30 — 일정 만들기에서 고름)."""
+    if choice not in ('keep', 'link', 'none'):
         raise ValueError('고를 수 없는 답이에요.')
+    if choice == 'none' and not key.startswith('ev|'):
+        raise ValueError('잘못된 요청이에요.')
     if not key or len(key) > 200 or not fp or len(fp) > 40:
         raise ValueError('잘못된 요청이에요.')
     code, _, kind = key.partition('|')
@@ -1444,6 +1455,11 @@ def mark(key: str, fp: str, choice: str, who: str, link_code: str = '') -> None:
         conn.execute('INSERT OR REPLACE INTO project_check_marks (item_key, code, kind, fp, mark, link_code, by_name, at) '
                      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                      (key, link_code if code == 'ev' else code, kind, fp, choice, link_code or '', (who or '')[:60], _now()))
+
+
+def unrelated_events() -> set:
+    """'공사와 관계없음'으로 만든 일정 id — 공사 짝짓기·'캘린더에만 있는 일정' 질문에서 뺀다(11-30 부장님)."""
+    return {k[3:] for k, v in _marks().items() if v['mark'] == 'none' and k.startswith('ev|')}
 
 
 def unmark(key: str) -> None:

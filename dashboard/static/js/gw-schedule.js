@@ -1009,6 +1009,16 @@
     flushHeld();           // 창을 연 사이 받아 둔 자료·바꾼 작업량을 이제 달력에(11-30 점검)
   }
   drawer.addEventListener('click', function (e) {
+    var pmb = e.target.closest('[data-pmode]');
+    if (pmb && form) {
+      form.pmode = pmb.getAttribute('data-pmode');
+      if (form.pmode !== 'pick' && form.proj && !form.auto) clearProj();     // 고른 공사는 풂
+      syncPMode();
+      var pe = $('scfErr');
+      if (pe && /공사를 고르거나/.test(pe.textContent)) pe.textContent = '';
+      if (form.pmode === 'pick' && $('scfProj')) $('scfProj').focus();
+      return;
+    }
     var smb = e.target.closest('[data-smode]');
     if (smb && form) { form.smode = smb.getAttribute('data-smode'); syncStageMode(); syncPreview(); return; }   // syncPreview 가 생길 제목도 그림
     var umb = e.target.closest('[data-umode]');
@@ -1238,8 +1248,9 @@
         var fieldEv = !offKind(e.title) && !!(ln || projs.length || (e.crew && e.crew.length));
         var wlCur = ln ? ln.workload : titleWl(e.title);
         var wlLabel = function (w) { return w === 'day' ? '하루' : w; };
-        if (!ln && !projs.length && !(fieldEv && (canWrite || wlCur))) return;
+        if (!ln && !projs.length && !j.unrelated && !(fieldEv && (canWrite || wlCur))) return;
         var h = '<div class="gw-sc-link">';
+        if (j.unrelated && !projs.length) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span><span class="gw-sc-link-v">공사와 관계없는 일정</span></div>';
         if (projs.length) h += projs.map(projCard).join('');
         else if (ln) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +      // 재시작 전 서버(공사 정보 없음)
           '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' +
@@ -1632,6 +1643,7 @@
     form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {}; form.udate = {};   // 팀장님마다 공정·날짜(11-30)
     form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
     form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
+    form.pmode = 'pick';                                    // 공사와의 관계(만들 때 꼭 고름, 11-30)
     // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
     //   고치기는 옛 제목을 조각으로 나누기 어려워 제목 한 칸 그대로
     form.parts = mode === 'create' && canLink();
@@ -2008,8 +2020,29 @@
 
   // ── 공사 칸(11-30 부장님 '일정 만들 때 프로젝트 연결 — 서브 일정 관리') ──────────────
   //   코드·현장·고객으로 찾아 고르면 이 공사 일정으로 이어짐. 제목·장소·담당이 비어 있거나 전에 채운 그대로면 채움(고칠 수 있음)
+  // 만들 때는 [공사 선택하기 | 등록 전 공사 | 공사와 관계없음] 중 하나를 꼭(11-30 부장님 — 깜빡 안 고르는 일정 막기)
+  var PMODE_HELP = {
+    pick: '고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.',
+    pre: '공사를 등록한 뒤 확인할 공사에서 이 일정을 공사와 이어 주세요.',
+    none: '공사와 잇지 않아요. 확인할 공사에서도 묻지 않아요.'
+  };
+  function syncPMode() {
+    var seg = $('scfPMode');
+    if (!seg || !form) return;
+    Array.prototype.forEach.call(seg.querySelectorAll('[data-pmode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-pmode') === form.pmode)); });
+    var pick = form.pmode === 'pick';
+    if (pick) { renderPicked(); return; }
+    ['scfPicked', 'scfPBox', 'scfHas'].forEach(function (id) { var el = $(id); if (el) el.hidden = true; });
+    var help = $('scfProjHelp');
+    if (help) help.textContent = PMODE_HELP[form.pmode] || '';
+  }
   function projField() {
-    return '<div class="gw-sc-f gw-sc-pf"><label class="form-label" for="scfProj">공사 <span class="gw-sc-opt">선택</span></label>' +
+    var create = form && form.mode === 'create';
+    return '<div class="gw-sc-f gw-sc-pf"><label class="form-label" for="scfProj">공사' + (create ? '' : ' <span class="gw-sc-opt">선택</span>') + '</label>' +
+      (create ? '<div class="gw-seg gw-sc-kind gw-sc-pmode" id="scfPMode" role="group" aria-label="공사와의 관계">' +
+        '<button type="button" class="gw-seg-btn" data-pmode="pick" aria-pressed="true">공사 선택하기</button>' +
+        '<button type="button" class="gw-seg-btn" data-pmode="pre" aria-pressed="false">등록 전 공사</button>' +
+        '<button type="button" class="gw-seg-btn" data-pmode="none" aria-pressed="false">공사와 관계없음</button></div>' : '') +
       '<div class="gw-sc-picked" id="scfPicked" hidden></div>' +
       '<div class="gw-sc-has" id="scfHas" role="status" hidden></div>' +
       '<div class="gw-sc-pbox" id="scfPBox"><input type="search" class="form-control" id="scfProj" role="combobox" aria-expanded="false" ' +
@@ -2027,7 +2060,8 @@
     var p = form.proj;
     box.hidden = !p;
     pbox.hidden = !!p;
-    if (!p) { box.innerHTML = ''; showHas([]); if (help) help.textContent = '고르면 이 공사 일정으로 이어지고, 제목·장소를 채워 드려요.'; return; }
+    if (form.pmode && form.pmode !== 'pick') { syncPMode(); return; }
+    if (!p) { box.innerHTML = ''; showHas([]); if (help) help.textContent = PMODE_HELP.pick; return; }
     box.innerHTML = '<div class="gw-sc-picked-main"><b>' + esc(p.code) + '</b>' + (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
       '<span class="gw-sc-picked-sub">' + esc(projLine(p)) + '</span></div>' +
       (form.auto ? '' : '<button type="button" class="btn btn-sm btn-outline-secondary" data-proj-clear aria-label="' + esc(p.code + ' 공사 선택 해제') + '">해제</button>');
@@ -2327,6 +2361,11 @@
       all_day: f.all_day.checked, time: f.time.value, time_end: f.time_end.value,
       place: f.place.value, desc: f.desc.value
     };
+    if (form.mode === 'create' && $('scfPMode') && form.pmode === 'pick' && !form.proj) {
+      err.textContent = '공사를 고르거나, 등록 전 공사·공사와 관계없음을 골라 주세요.';
+      if ($('scfProj')) { $('scfProj').setAttribute('aria-invalid', 'true'); $('scfProj').focus(); }
+      return;
+    }
     var splitList = null;
     if (splitOn()) {
       var anyS = crewUnits().some(unitStage);
@@ -2367,6 +2406,7 @@
     var pc = form.proj ? form.proj.code : '';
     if (!form.projLocked && (!edit ? !!pc : (!form.auto && pc !== form.projOrig))) body.project = pc;   // 연결을 못 읽었으면 공사는 그대로
     if (!edit && form.cid) body.client_id = form.cid;     // 같은 창에서 다시 눌러도 같은 id — 두 번 만들어지지 않게(11-30 점검)
+    if (!edit && $('scfPMode')) body.project_mode = form.pmode;
     var f0 = form;
     if (splitList && splitList.length > 1) { submitEach(f0, body, splitList, btn, err); return; }
     busy = f0; busyAt = Date.now();

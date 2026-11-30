@@ -789,6 +789,11 @@ def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optiona
             raise RuntimeError(g['error'])
         events = g['events']
     events = [e for e in events if not link_by_event(e['id'])]
+    try:                                  # '공사와 관계없음'으로 만든 일정은 이어받지 않음(11-30)
+        _none = pc.unrelated_events()
+        events = [e for e in events if e['id'] not in _none]
+    except Exception as e:
+        logger.warning(f'[자동 일정] 관계없는 일정 목록 읽기 실패: {type(e).__name__}: {e}')
     # 직원이 '확인할 공사'의 '캘린더에만 있는 일정'에서 [이 공사 일정이에요]로 이어 둔 일정 — 사람이 정한 것이라 확실한 이어받기
     #   (11-29 부장님 — 본 일정을 공사 등록보다 먼저 올리고 이어 둔 경우). 짝짓기 범위(앞뒤 14일) 밖이어도 이어받는다
     human = human_links()

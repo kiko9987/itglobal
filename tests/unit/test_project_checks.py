@@ -222,6 +222,21 @@ def test_mark_validates(db):
     assert pc._marks()['ev|x']['link'] == 'G4232-YG'
 
 
+def test_unrelated_event_hidden_and_listed(db):
+    """'공사와 관계없음'으로 만든 일정(11-30) — 제목·날짜가 바뀌어도 '캘린더에만 있는 일정'에 안 뜨고, 짝짓기에서 빠지는 목록에 든다."""
+    recs = [_rec('G4178-MW', '2026-10-28', '2026-10-28', 'LG 천장형 40평 2대', '이경택', '용인 기흥구 예현로 41')]
+    loose = [{'key': 'ev|evnone01', 'id': 'evnone01', 'title': '사무실 교육', 'start': '2026-10-27', 'end': '2026-10-27', 'fp': 'changed'},
+             {'key': 'ev|evother1', 'id': 'evother1', 'title': '어딘가 설치', 'start': '2026-10-27', 'end': '2026-10-27', 'fp': 'x'}]
+    _store(db, [], loose)
+    pc.mark('ev|evnone01', 'old', 'none', '나')
+    assert [x['id'] for x in pc.open_items(recs)['loose']] == ['evother1']
+    assert pc.unrelated_events() == {'evnone01'}
+    with pytest.raises(ValueError):
+        pc.mark('G4178-MW|date', 'abc', 'none', '나')        # 공사 줄에는 못 씀
+    pc.unmark('ev|evnone01')
+    assert pc.unrelated_events() == set()
+
+
 # ── 화면 API ──
 @pytest.fixture
 def client(db, monkeypatch):
