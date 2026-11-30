@@ -1688,7 +1688,7 @@
       '<div class="gw-sc-f"><label class="form-label" for="scfOffNote">사유·시간 <span class="gw-sc-opt">선택</span></label>' +
         '<input class="form-control" id="scfOffNote" name="off_note" maxlength="30" autocomplete="off" placeholder="예: 오전, 일요일 대체" aria-describedby="scfOffNoteHelp scfPreview">' +
         // 팀장님이 사유를 말하지 않을 때도 있어 — 짐작해서 적지 않게(11-30 부장님)
-        '<p class="gw-sc-f-help" id="scfOffNoteHelp">들은 사유·시간이 있을 때만 적어 주세요. 모르면 비워 두면 돼요.</p></div>' +
+        '<p class="gw-sc-f-help" id="scfOffNoteHelp">전달받은 사유·시간이 있을 때만 적어 주세요. 모르면 비워 두면 돼요.</p></div>' +
       '<div class="gw-sc-f-row">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(s) + '"></div>' +
