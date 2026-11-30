@@ -733,9 +733,11 @@ def _google(fn, what: str):
     except Exception as e:
         status = getattr(getattr(e, 'resp', None), 'status', None)
         text = str(e)
-        logger.error(f'[일정] {what} 실패: {type(e).__name__}: {text[:300]}')
         if status in (404, 410):
+            # 이미 지워진 일정(다른 사람이 먼저 지움 등) — 직원 화면에 안내하고 끝나는 정상 상황이라 에러 알림은 안 보냄(11-30 부장님)
+            logger.info(f'[일정] {what}: 구글에 없는 일정({status})')
             raise ScheduleError('구글에서 이 일정을 찾지 못했어요. 이미 지워졌을 수 있어요.', 404)
+        logger.error(f'[일정] {what} 실패: {type(e).__name__}: {text[:300]}')
         if status == 403 or 'unauthorized_client' in text or 'access_denied' in text:
             raise ScheduleError('구글 권한이 없어 저장하지 못했어요. 관리자에게 알려 주세요.', 502)
         raise ScheduleError('구글 캘린더에 저장하지 못했어요. 잠시 뒤 다시 해 주세요.', 502)
