@@ -4062,8 +4062,16 @@ def cancel_project_api():
                 # 매출 0원 반영 요청 카드 → #영업_관리 (샛별 ✅ 후 총액0). PM·슬랙 공용.
                 try:
                     from .slack_bot import _send_cancel_money_request_card
+                    # 요청자 슬랙 ID — ✅ 뒤 완료 DM(받은 돈 반환 안내 포함)이 PM 에서 취소한 사람에게도 가게
+                    #   (예전엔 '' 라 PM 취소는 DM 이 없었다, 2026-11-30 R4322-TH)
+                    _req_sid = ''
+                    try:
+                        from dashboard.services.gw_approval import _lookup_slack_id
+                        _req_sid = _lookup_slack_id(user_email) or '' if user_email else ''
+                    except Exception as exc:
+                        logger.warning(f"[BG/SLACK] {project_code} 취소 요청자 슬랙 ID 조회 실패: {exc}")
                     _send_cancel_money_request_card(
-                        updated_project, _reason, _cancel_initial, requester_id='')
+                        updated_project, _reason, _cancel_initial, requester_id=_req_sid)
                 except Exception as exc:
                     logger.warning(f"[BG/SLACK] {project_code} 매출0 요청 카드 오류: {exc}")
 

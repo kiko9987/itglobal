@@ -15719,6 +15719,21 @@ def _project_cancel_amount_disp(project: dict) -> str:
     return amt_disp
 
 
+def _project_cancel_received(project: dict) -> tuple:
+    """취소 공사에 이미 받은 돈 (합계, '계약금 870,000원 · 잔금 …' 표시). 없으면 (0, '').
+    취소 알림에 받은 돈이 안 보여 담당자가 반환할 돈을 놓쳤다(2026-11-30 R4322-TH 계약금)."""
+    parts, total = [], 0
+    for stage in ('계약금', '중도금', '잔금'):
+        try:
+            v = int(float(str(project.get(stage, '') or 0).replace(',', '').replace('₩', '').strip() or 0))
+        except (ValueError, TypeError):
+            v = 0
+        if v > 0:
+            parts.append(f'{stage} {v:,}원')
+            total += v
+    return total, ' · '.join(parts)
+
+
 def _send_cancel_money_request_card(project: dict, reason: str,
                                     requester_initial: str, requester_id: str):
     """공사 취소 '매출 0원 반영 요청' 카드 → #영업_관리(공사봇) + Redis pending. PM·슬랙 공용.
@@ -15732,6 +15747,7 @@ def _send_cancel_money_request_card(project: dict, reason: str,
     biz = (project.get('사업자명') or '-').strip() or '-'
     addr = (project.get('현장 주소') or '-').strip() or '-'
     amt_disp = _project_cancel_amount_disp(project)
+    _recv_total, recv_disp = _project_cancel_received(project)
     now_str = datetime.now().strftime('%m.%d %H:%M')
     lines = [
         f'💰 *[공사 취소 — 매출 0원 반영 요청]*  `{code}`',
@@ -15739,6 +15755,7 @@ def _send_cancel_money_request_card(project: dict, reason: str,
         *_site_head_lines(project),   # 거래처명 + 사업자명 (공사 카드와 같게, 2026-10-28)
         f'📍 현장 주소 : {_slack_esc_txt(addr)}',  # 표시만 이스케이프(5차 점검 #6) — 현장 주소는 리드 원문일 수 있음
         f'💵 취소 전 금액 : {amt_disp}  →  0원',
+        *([f'💳 이미 받은 돈 : {recv_disp}'] if recv_disp else []),
         f'📝 취소 사유 : {reason}',
         f'👤 요청자 : {requester_initial}  {now_str}',
         '--------------------------------------------',
@@ -15874,7 +15891,7 @@ def _maybe_apply_cancel_money_request(client, channel: str, ts: str, checker_use
     from dashboard.utils import durable_kv as _dkv
     _dkv.delete(key)
     _mark_project_cancel_money_done(channel, ts, data, checker_ini)
-    _dm_project_cancel_done(requester_id, code, data, checker_ini)
+    _dm_project_cancel_done(requester_id, code, data, checker_ini, project=result.get('project'))
     logger.info(f'[SLACK/취소매출0] ✅ 매출 0원 반영 완료 {code} by {checker_ini} (요청 {requester_ini})')
     return True
 
@@ -15896,8 +15913,10 @@ def _mark_project_cancel_money_done(channel: str, ts: str, data: dict, checker_i
         logger.warning(f'[SLACK/취소매출0] 요청 카드 완료 갱신 실패 (ts={ts}): {exc}')
 
 
-def _dm_project_cancel_done(requester_id: str, code: str, data: dict, checker_ini: str) -> None:
-    """요청자에게 매출 0원 반영 완료 DM (im:write 있는 메인봇)."""
+def _dm_project_cancel_done(requester_id: str, code: str, data: dict, checker_ini: str,
+                            project: Optional[dict] = None) -> None:
+    """요청자에게 매출 0원 반영 완료 DM (im:write 있는 메인봇).
+    project = ✅ 때 읽은 공사 행 — 이미 받은 돈이 있으면 반환 안내 줄을 붙인다(2026-11-30 R4322-TH)."""
     if not requester_id:
         return
     lines = [
@@ -15905,6 +15924,12 @@ def _dm_project_cancel_done(requester_id: str, code: str, data: dict, checker_in
         f'취소 사유 : {data.get("reason", "-")}',
         f'\n경영지원({checker_ini})이 확인했습니다. 매출(총액)이 0원으로 처리되었습니다.',
     ]
+    _recv_total, recv_disp = _project_cancel_received(project or {})
+    if recv_disp:
+        lines += [
+            f'\n:credit_card: *이미 받은 돈 : {recv_disp}*',
+            '고객에게 돌려줘야 하면 자금집행 결재로 반환을 요청해 주세요.',
+        ]
     text = '\n'.join(lines)
     dm = _dm_client()
     if dm is None:
