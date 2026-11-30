@@ -484,6 +484,7 @@
 .gw-sc-desc { white-space: pre-wrap; }
 .gw-sc-d-note { margin: 10px 0 0; font-size: 0.78125rem; color: var(--sc-ink-3); }
 /* 공사와 이어진 일정(자동 일정, 11-29) — 공사 코드·작업량 */
+.gw-sc-dl-memo { margin-top: 12px; }
 .gw-sc-link { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; display: grid; gap: 8px; }
 .gw-sc-link-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.875rem; }
 .gw-sc-link-k { color: var(--sc-ink-3); font-size: 0.8125rem; min-width: 44px; }

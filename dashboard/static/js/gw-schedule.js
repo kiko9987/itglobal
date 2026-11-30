@@ -867,8 +867,10 @@
         (e.all_day ? '' : '<div><dt>시간</dt><dd>' + esc(hm(e.time) + (e.time_end ? ' ~ ' + hm(e.time_end) : '')) + '</dd></div>') +
         '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>' +
         (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
-        (stripMemo(e.desc) ? '<div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div>' : '') +
-        '</dl><div id="scLinkBox"></div>' + acts + '<div id="scHistBox"></div>';
+        '</dl><div id="scLinkBox"></div>' +
+        // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)
+        (stripMemo(e.desc) ? '<dl class="gw-dl gw-sc-dl gw-sc-dl-memo"><div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div></dl>' : '') +
+        acts + '<div id="scHistBox"></div>';
     openDrawer('일정', h);
     loadLink(e, canWrite && e.can_edit);
   }
