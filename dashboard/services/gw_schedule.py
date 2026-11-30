@@ -789,7 +789,17 @@ def _load_for_change(event_id: str, my_emails, me: str, admin: bool, codes, name
     return ev, w
 
 
-def _conflict(ev: dict, expect: str) -> None:
+def content_sig(ev: dict) -> str:
+    """일정 내용 표(제목·시작·끝·직원 메모) — 화면 gw-schedule.js contentSig 와 같게."""
+    from dashboard.services.auto_calendar import strip_memo
+    return '|'.join([ev.get('title') or '', ev.get('start') or '', ev.get('end') or '', strip_memo(ev.get('desc') or '')])
+
+
+def _conflict(ev: dict, expect: str, sig: str = '') -> None:
+    # 고친 시각만 다르고 내용이 같으면 통과 — 만든 사람 캘린더에서 고친 뒤 일정공유 사본의 시각이 몇 초 늦게 바뀌어
+    #   '그사이 바뀌었어요'로 막히던 것(11-30 저장 시험에서 찾음)
+    if sig and sig == content_sig(ev):
+        return
     if expect and ev.get('updated') and ev['updated'] != expect:
         raise ScheduleError('그사이 구글에서 이 일정이 바뀌었어요. 새로 불러온 내용을 보고 다시 해 주세요.', 409)
 
@@ -816,7 +826,7 @@ def create_event(body: dict, actor: str, my_emails, me: str, admin: bool, ip: st
 
 
 def update_event(event_id: str, body: dict, expect: str, actor: str, my_emails, me: str, admin: bool,
-                 ip: str = '', factory=None) -> dict:
+                 ip: str = '', factory=None, expect_sig: str = '') -> dict:
     """만든 사람 이름으로 고친다 — 전 직원 캘린더에 함께 바뀐다."""
     _need_on()
     factory = factory or _service
@@ -824,7 +834,7 @@ def update_event(event_id: str, body: dict, expect: str, actor: str, my_emails, 
     codes = set(names) | {'YG'}
     new = parse_body(body, codes)
     before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
-    _conflict(before, expect)
+    _conflict(before, expect, expect_sig)
     svc = factory(subject)
     cur = _google(lambda: svc.events().get(calendarId=cal, eventId=event_id).execute(), '일정 읽기(만든 사람)')
     old = normalize(cur, codes, names) or {}
@@ -844,14 +854,14 @@ def update_event(event_id: str, body: dict, expect: str, actor: str, my_emails, 
 
 
 def delete_event(event_id: str, expect: str, actor: str, my_emails, me: str, admin: bool,
-                 ip: str = '', factory=None) -> dict:
+                 ip: str = '', factory=None, expect_sig: str = '') -> dict:
     """만든 사람 이름으로 지운다 — 전 직원 캘린더에서 함께 빠진다."""
     _need_on()
     factory = factory or _service
     names = owner_names()
     codes = set(names) | {'YG'}
     before, (subject, cal) = _load_for_change(event_id, my_emails, me, admin, codes, names, factory)
-    _conflict(before, expect)
+    _conflict(before, expect, expect_sig)
     svc = factory(subject)
     _google(lambda: svc.events().delete(calendarId=cal, eventId=event_id,
                                         sendUpdates=SEND_UPDATES).execute(), '일정 지우기')

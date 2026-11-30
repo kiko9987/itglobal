@@ -440,6 +440,15 @@ def test_range_view_lists_team_without_events(monkeypatch):
     assert [o['code'] for o in r['owners']] == ['JW', 'SJ', 'JSH']      # 그다음 이름 가나다순(빈승정·조성헌)
 
 
+def test_conflict_ignores_time_only_change():
+    ev = {'title': 'TH 남진열 인천', 'start': '2026-12-02', 'end': '2026-12-02', 'desc': '메모\n\n프로젝트 코드: R1', 'updated': 'T2'}
+    sc._conflict(ev, 'T1', sc.content_sig(dict(ev, desc='메모')))      # 시각만 다름(내용 같음) → 통과
+    with pytest.raises(sc.ScheduleError):
+        sc._conflict(ev, 'T1', sc.content_sig(dict(ev, title='다른 제목')))
+    with pytest.raises(sc.ScheduleError):
+        sc._conflict(ev, 'T1')                                            # 표 없이 시각만 보면 예전처럼
+
+
 def test_birthdays_month_day_only_and_leap_day(monkeypatch):
     from dashboard.services import hr
     monkeypatch.setattr(hr, 'birthdays_month_day', lambda: [('박용구', 12, 7), ('권태훈', 2, 29), ('황샛별', 1, 3)])

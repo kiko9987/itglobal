@@ -115,9 +115,11 @@ def _write(action: str, event_id: str = ''):
         if action == 'create':
             ev = sc.create_event(body, **who)
         elif action == 'edit':
-            ev = sc.update_event(event_id, body, str(body.get('expect') or ''), **who)
+            ev = sc.update_event(event_id, body, str(body.get('expect') or ''), **who,
+                                 expect_sig=str(body.get('expect_sig') or '')[:3000])
         else:
-            ev = sc.delete_event(event_id, str(body.get('expect') or ''), **who)
+            ev = sc.delete_event(event_id, str(body.get('expect') or ''), **who,
+                                 expect_sig=str(body.get('expect_sig') or '')[:3000])
     except sc.ScheduleError as e:
         return jsonify({'success': False, 'message': str(e)}), e.status
     except Exception as e:

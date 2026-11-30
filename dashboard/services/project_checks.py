@@ -1138,7 +1138,16 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
                         est[code] = json.loads(res)
                     except ValueError:
                         pass
-        links = {k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')}
+        # 이어 둔 일정(자동 일정·이어받은 일정·일정 화면에서 공사를 고른 서브 일정)은 그 공사 일정으로 바로 셈(11-30 점검 B),
+        #   '확인할 공사'에서 직원이 이은 것이 그 위에. 지워진 일정 연결은 먼저 정리
+        links = {}
+        try:
+            from dashboard.services import auto_calendar
+            auto_calendar.sweep_gone()
+            links.update(auto_calendar.live_link_map())
+        except Exception as e:
+            logger.warning(f'[확인할 공사] 일정 연결 읽기 실패 — 제목으로만 짝짓기: {type(e).__name__}: {e}')
+        links.update({k[3:]: v['link'] for k, v in _marks().items() if v['mark'] == 'link' and k.startswith('ev|')})
         out = build(projects, g['events'], est, today, links)
         out['at'] = _now()
         out['n_projects'] = len(projects)

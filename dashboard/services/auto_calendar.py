@@ -800,6 +800,30 @@ def staff_unlink(event_id: str, actor: str) -> bool:
     return True
 
 
+def sweep_gone(factory=None) -> int:
+    """밤 점검 때 — 구글에서 지워진 일정의 연결을 '지워짐'으로(11-30 점검 B). 남아 있으면 이 공사의 자동 일정이
+    다시 만들어지지 않고 이력·확인할 공사가 헷갈림. 일정공유 캘린더에서 하나씩 확인(404·취소만 지워짐으로)."""
+    n = 0
+    with _conn() as conn:
+        ids = [r[0] for r in conn.execute("SELECT event_id FROM schedule_links WHERE state='live'").fetchall()]
+    for eid in ids:
+        try:
+            if _get(eid, factory) is None:
+                _update_link(eid, state='gone', reason='구글에서 지워짐')
+                n += 1
+        except Exception as e:
+            logger.warning(f'[자동 일정] 지워진 일정 확인 실패 {eid}: {type(e).__name__}: {e}')
+    if n:
+        logger.info(f'[자동 일정] 구글에서 지워진 일정 연결 {n}개를 지워짐으로')
+    return n
+
+
+def live_link_map() -> Dict[str, str]:
+    """살아 있는 연결 — 일정 id → 공사 코드(확인할 공사가 제목 짐작보다 먼저 믿음)."""
+    with _conn() as conn:
+        return {r[0]: r[1] for r in conn.execute("SELECT event_id, code FROM schedule_links WHERE state='live'").fetchall()}
+
+
 def follow_sheet(code: str, event_ids: List[str], rec: dict, actor: str, factory=None) -> List[str]:
     """'캘린더를 시트 날짜로 옮기기' — 화면 밖에서 시트 날짜가 바뀐 공사. 직접 올린 일정은 같은 날수만큼."""
     new = span_of(rec)

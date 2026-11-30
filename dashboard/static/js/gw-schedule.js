@@ -127,6 +127,7 @@
       refreshNote = '';
       if (quiet && !refreshOk()) return;   // 받는 사이 창을 열었으면 그리지 않음(다음 차례에)
       data = j;
+      applySaved();
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
       renderAll();
@@ -1034,6 +1035,55 @@
     }).join('\n').trim();
   }
 
+  // 일정 내용 표(제목·시작·끝·직원 메모) — 서버 gw_schedule.content_sig 와 같게. 고친 시각만 다르면 막지 않게
+  function contentSig(e) { return [e.title || '', e.start || '', e.end || '', stripMemo(e.desc)].join('|'); }
+  // 방금 만들거나 고치거나 지운 일정 — 구글이 일정공유 캘린더로 옮기는 데 30초~1분 걸려(11-30 저장 시험), 그동안 받은
+  //   자료에 없거나 옛 모습이면 화면에서만 맞춰 보여 줌. 2분 지나거나 받은 자료가 따라오면 그만
+  var saved = {};
+  function keepSaved(ev, goneId) {
+    if (ev) saved[ev.id] = { ev: ev, at: Date.now() };
+    if (goneId) saved[goneId] = { gone: true, at: Date.now() };
+  }
+  function applySaved() {
+    if (!data || !data.events) return;
+    Object.keys(saved).forEach(function (id) {
+      var s = saved[id];
+      if (Date.now() - s.at > 120000) { delete saved[id]; return; }
+      var i = -1;
+      data.events.forEach(function (x, k) { if (x.id === id) i = k; });
+      if (s.gone) { if (i >= 0) data.events.splice(i, 1); else delete saved[id]; return; }
+      if (i < 0) { if (s.ev.start <= iso(range().end) && s.ev.end >= iso(range().start)) data.events.push(s.ev); }
+      else if (contentSig(data.events[i]) !== contentSig(s.ev)) data.events[i] = s.ev;
+      else delete saved[id];
+    });
+  }
+  // 시공팀 겹침·휴무 알림(11-30 점검 B) — 만들기 창의 시공팀이 그 날짜에 이미 일정이 있거나 휴무·개인일정이면 알림.
+  //   지금 받아 둔 달 안에서만 봄(다른 달 날짜는 그 달로 넘기면 보임)
+  function checkCrew() {
+    var n = $('scfCrewNote');
+    if (!n || !form || !form.parts) return;
+    var typed = ($('scfCrew') ? $('scfCrew').value : '').trim();
+    var s = $('scfStart').value, en = $('scfEnd').value || s;
+    var names = ((data && data.crew_names) || []).filter(function (c) { return typed.indexOf(c) >= 0; });
+    var msgs = [];
+    if (names.length && s && data && data.events) {
+      names.forEach(function (c) {
+        var hits = data.events.filter(function (x) {
+          return (x.crew || []).indexOf(c) >= 0 && x.start <= en && x.end >= s;
+        });
+        var off = hits.filter(function (x) { return offKind(x.title); });
+        var work = hits.filter(function (x) { return !offKind(x.title); });
+        if (off.length) msgs.push(c + ' 님 ' + shortMd(off[0].start) + ' 휴무·개인일정이 있어요(' + off[0].title + ').');
+        if (work.length) {
+          var d = work.reduce(function (a, x) { return a + wlDays(x.title); }, 0);
+          msgs.push(c + ' 님 이 기간에 일정 ' + work.length + '개가 이미 있어요' + (d ? '(작업량 ' + (Math.round(d * 10) / 10) + '일)' : '') + '.');
+        }
+      });
+    }
+    n.hidden = !msgs.length;
+    n.textContent = msgs.join(' ');
+  }
+
   function openItem(key, fromDay) {
     var it = findItem(key);
     if (!it) return;
@@ -1157,6 +1207,7 @@
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">끝</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
       '</div>' +
       '<p class="gw-sc-span-warn" id="scfSpanNote" role="status" hidden></p>' +
+      '<p class="gw-sc-span-warn" id="scfCrewNote" role="status" hidden></p>' +
       '<div class="form-check form-switch gw-sc-f"><input class="form-check-input" type="checkbox" role="switch" id="scfAllDay" name="all_day"' + (allDay ? ' checked' : '') + '>' +
         '<label class="form-check-label" for="scfAllDay">종일</label></div>' +
       '<div class="gw-sc-f-row" id="scfTimes"' + (allDay ? ' hidden' : '') + '>' +
@@ -1371,6 +1422,7 @@
     renderPicked();
     syncPreview();
     checkSpan();
+    checkCrew();
     if (t) t.focus({ preventScroll: true });
   }
   // 고른 공사의 공사 기간 밖이면 알림(11-30 부장님) — 공사 날짜가 바뀐 거면 PM 에서도 고치게
@@ -1452,6 +1504,7 @@
 
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
+    if (e.target.id === 'scfCrew') checkCrew();
     if (e.target.id === 'scfProj') searchProj(e.target.value);
     if (e.target.getAttribute('aria-invalid')) {       // 고치기 시작하면 빨간 안내는 걷음
       e.target.removeAttribute('aria-invalid');
@@ -1465,7 +1518,7 @@
     if (t.hasAttribute('data-fwl-other') && t.value) setFormWl(t.value);
     if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
     if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 끝도 따라감
-    if (t.id === 'scfStart' || t.id === 'scfEnd') checkSpan();
+    if (t.id === 'scfStart' || t.id === 'scfEnd') { checkSpan(); checkCrew(); }
   });
   drawer.addEventListener('submit', function (e) {
     if (e.target.id !== 'scForm' || !form) return;
@@ -1492,13 +1545,14 @@
     }
     err.textContent = '';
     var edit = form.mode === 'edit';
-    if (edit) body.expect = form.ev.updated || '';
+    if (edit) { body.expect = form.ev.updated || ''; body.expect_sig = contentSig(form.ev); }
     if (form.wlTouched) body.workload = form.wl;
     var pc = form.proj ? form.proj.code : '';
     if (!edit ? !!pc : (!form.auto && pc !== form.projOrig)) body.project = pc;
     btn.disabled = true;
     btn.textContent = '저장 중…';
     post(edit ? '/api/schedule/events/' + encodeURIComponent(form.ev.id) + '/edit' : '/api/schedule/events', body).then(function (j) {
+      if (j.event && j.event.id) keepSaved(j.event, null);
       var t = (j.event && j.event.title) || previewTitle(body.owner, body.title);
       if (j.link_error) { afterSave('‘' + t + '’ 일정을 ' + (edit ? '고쳤어요. ' : '만들었어요. ') + j.link_error, body.start); flash($('scFlash').textContent, true); return; }
       var pm = j.project ? ' ' + j.project + ' 공사에 이었어요.' : (j.project === '' && 'project' in body ? ' 공사 연결을 풀었어요.' : '');
@@ -1527,7 +1581,8 @@
     var ev = form.ev;
     btn.disabled = true;
     btn.textContent = '지우는 중…';
-    post('/api/schedule/events/' + encodeURIComponent(ev.id) + '/delete', { expect: ev.updated || '' }).then(function () {
+    post('/api/schedule/events/' + encodeURIComponent(ev.id) + '/delete', { expect: ev.updated || '', expect_sig: contentSig(ev) }).then(function () {
+      keepSaved(null, ev.id);
       afterSave('‘' + ev.title + '’ 일정을 지웠어요.', null);
     }).catch(function (er) {
       if (er.status === 409 || er.status === 404) { staleClose(er); return; }
