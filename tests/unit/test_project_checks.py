@@ -72,6 +72,11 @@ def test_josa_dates_and_names():
 
 
 # ── 캘린더 대조 → 물을 것 ──
+def test_num_nan_is_empty():
+    # 11-30 — 옛 공사의 빈 금액 칸이 NaN 으로 와서 window_projects 가 멈췄음
+    assert pc._num(float('nan')) is None and pc._num(1234.4) == 1234 and pc._num('1,200원') == 1200
+
+
 def test_match_rows_keep_shared_and_guess():
     # 11-30 부장님 '제대로 다 찾아 연결' — 짝지은 결과를 (일정, 공사) 줄로. 한 일정 여러 공사·둘째 판(추정) 표시
     rows = pc.match_rows({'G1-TH': [{'id': 'e1', 'start': '2026-12-01', 'end': '2026-12-01', 'title': 'a', 'why': ['현장'], 'shared': True}],

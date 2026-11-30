@@ -362,6 +362,8 @@ def _num(v) -> Optional[int]:
     if v is None or v == '':
         return None
     if isinstance(v, (int, float)):
+        if v != v or v in (float('inf'), float('-inf')):     # 빈 칸이 NaN 으로 오는 옛 공사(11-30 1~8월 채우기에서 멈춤)
+            return None
         return int(round(v))
     d = re.sub(r'[^\d\-]', '', str(v))
     return int(d) if d and d != '-' else None
