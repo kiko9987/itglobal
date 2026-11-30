@@ -7921,11 +7921,20 @@ def _slack_create_project(data: dict) -> str:
     except Exception as exc:
         logger.warning(f"[SLACK/공사확정] 캐시 무효화 실패: {exc}")
 
+    project_data = {}
     try:
         project_data = _build_project_response_data(code, data)
         create_project_calendar_event(project_data)
     except Exception as exc:
         logger.warning(f"[SLACK/공사확정] Calendar 등록 실패: {exc}")
+    # 일정공유 자동 일정 — 관리 사이트 등록과 같게(11-30 점검 — 이 길은 자동 일정을 부르지 않았음)
+    try:
+        from dashboard.services import auto_calendar
+        _rec = dict(project_data or data)
+        _rec['프로젝트 코드'] = code
+        auto_calendar.ensure_bg(_rec, 'slack:공사확정')
+    except Exception as exc:
+        logger.error(f"[SLACK/공사확정] 자동 일정 시작 실패 ({code}): {type(exc).__name__}: {exc}", extra={'force_alert': True})
 
     try:
         send_project_created_notification(data, code)

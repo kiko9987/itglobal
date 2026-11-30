@@ -784,3 +784,149 @@ def test_set_stage_date_refuses_cancelled(g):
     ac.save_stages('G4340-YG', [{'stage': '제품 설치', 'date': ''}], 'x')
     with pytest.raises(ValueError):
         ac.set_stage_date('G4340-YG', ac.stages_of('G4340-YG')[0]['k'], '2026-12-20', rec(**dict(APT, spec='공사 취소')), 'x')
+
+
+# ── 캘린더 누락 위험 점검(11-30 부장님 '전부 고쳐') ──
+def test_same_crew_far_from_start_is_not_sure(g, monkeypatch):
+    """1번 — 공사 기간이 길면 같은 시공팀의 다른 날 일정이 '확실'로 조용히 이어졌음. 시작일 사흘 안만 확실."""
+    monkeypatch.setattr(ac, 'find_manual', _REAL_FIND)
+    monkeypatch.setattr(ac, 'human_links', lambda: {})
+    monkeypatch.setattr(ac, 'link_by_event', lambda eid: None)
+    r = rec(code='G4400-MW', start='2026-12-03', end='2026-12-29', crew='노성현', addr='성북구 솔샘로25길 28',
+            what='삼성 천장형 3대 설치공사')
+    late = {'id': 'evlate0002', 'title': '노성현 제품 설치', 'start': '2026-12-20', 'end': '2026-12-20', 'owner': 'MW'}
+    sure, maybe = ac.find_manual(r, events=[late], records=[r], with_maybe=True)
+    assert 'evlate0002' not in {e['id'] for e in sure}
+    first = dict(late, id='evfirst002', start='2026-12-04', end='2026-12-04')
+    sure, _ = ac.find_manual(r, events=[first], records=[r], with_maybe=True)
+    assert 'evfirst002' in {e['id'] for e in sure}                 # 시작일 가까우면 그대로 확실
+
+
+def test_cancel_only_by_cancel_mark(g):
+    """5번 — '카드 취소 후 재결제' 같은 메모는 취소 공사가 아님."""
+    assert ac.skip_reason(rec(spec='카드 취소 후 재결제')) == ''
+    assert ac.skip_reason(rec(spec='공사 취소 (사유: 고객 변심)')) == '취소 공사'
+    assert ac.ensure(rec(spec='카드 취소 후 재결제'), 'x')['did'] == 'created'
+
+
+def test_fill_missing_creates_for_future_without_links(g):
+    """2·3번 — 이어진 일정이 없는 앞으로 할 공사는 밤 점검이 등록 때와 같은 처리를 한다."""
+    from datetime import date
+    today = date(2026, 12, 1)
+    recs = [rec(code='G4401-MW', start='2026-12-05'),                    # 넣음
+            rec(code='G4402-MW', start='2026-11-20'),                    # 오래 전 시작 — 안 건드림
+            rec(code='G4403-MW', start='2027-03-01'),                    # 너무 먼 공사 — 안 건드림
+            rec(code='G4404-MW', start='2026-12-06', spec='공사 취소'),    # 취소
+            rec(code='G4405-MW', start='2026-12-07'),                    # 이미 실패 기록 — 확인할 공사가 묻는 중
+            rec(code='G4406-MW', start='')]                              # 날짜 없음
+    ac._fail('G4405-MW', 'create', '503')
+    assert [r['프로젝트 코드'] for r in ac.fill_candidates(recs, today)] == ['G4401-MW']
+    done = ac.fill_missing(recs, today)
+    assert done == {'G4401-MW': 'created'} and ac.links('G4401-MW')
+    assert ac.fill_candidates(recs, today) == []                          # 다음 밤엔 다시 안 함
+
+
+def test_fill_missing_respects_removed_links(g):
+    """사람이 지운·뺀 일정이 있는 공사는 다시 만들지 않는다(정한 것)."""
+    from datetime import date
+    r = rec(code='G4407-MW', start='2026-12-05')
+    ev = ac.ensure(r, 'x')['event']
+    ac.remove('G4407-MW', [ev], 'x', reason='날짜 지움')
+    assert ac.fill_candidates([r], date(2026, 12, 1)) == []
+
+
+def test_resume_without_restore_creates_event(g):
+    """6번 — 지운 일정이 없는 공사(자동 일정을 켜기 전에 취소했거나 슬랙으로 되돌림)는 재개 때 새로 만들거나 잇는다."""
+    r = rec(code='G4410-MW', start='2026-12-05')
+    ac._set_pending('G4410-MW')
+    ac._resume_job(dict(r, **{'수금 관련 특이사항': ''}), [], 'x')
+    assert len(ac.links('G4410-MW')) == 1
+    with ac._conn() as conn:
+        assert not conn.execute('SELECT 1 FROM schedule_link_pending').fetchall()
+
+def test_resume_with_restore_does_not_double(g):
+    r = rec(code='G4411-MW', start='2026-12-05')
+    ev = ac.ensure(r, 'x')['event']
+    ac.remove('G4411-MW', [ev], 'x', reason='공사 취소')
+    ac._resume_job(r, [ev], 'x')
+    assert len(ac.links('G4411-MW')) == 1                                 # 되살린 것 하나만
+    assert len([c for c in g.calls if c[0] == 'insert']) == 2             # 처음 + 되살림
+
+
+def test_resume_bg_strips_cancel_mark(g, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ac, 'run_bg', lambda fn, *a, **k: seen.setdefault('rec', a[0]))
+    ac.resume_bg(rec(code='G4412-MW', spec='공사 취소'), [], 'x')
+    assert seen['rec']['수금 관련 특이사항'] == ''
+
+
+def test_ensure_job_clears_pending_and_notifies(g, monkeypatch):
+    """4번 — 애매해서 안 만들면 등록한 사람에게 알림, '처리 중' 표시는 걷음."""
+    sent = []
+    monkeypatch.setattr(ac, 'notify_owner', lambda code, email, did: sent.append((code, email, did)))
+    hand = {'id': 'handamb1', 'title': 'MW 이경택 제품 설치', 'start': '2026-12-03', 'end': '2026-12-03', 'updated': 'h'}
+    monkeypatch.setattr(ac, 'find_manual', lambda *a, **k: ([], [hand]))
+    ac._set_pending('G4178-MW')
+    assert ac._ensure_job(rec(), 'x', 'mw@itg-aircon.com')['did'] == 'ambiguous'
+    assert sent == [('G4178-MW', 'mw@itg-aircon.com', 'ambiguous')]
+    with ac._conn() as conn:
+        assert not conn.execute('SELECT 1 FROM schedule_link_pending').fetchall()
+
+
+def test_fail_question_returns_weekly(g, monkeypatch):
+    """8번 — [나중에 할게요]를 눌러도 다음 주엔 다시 묻는다(지문에 주)."""
+    from datetime import date as _d
+    ac._fail('G4178-MW', 'create', '503')
+    a = [i for i in ac.check_items([rec()])[0] if i.get('action', {}).get('type') == 'calensure']
+
+    class D(_d):
+        @classmethod
+        def today(cls):
+            return _d.today() + __import__('datetime').timedelta(days=7)
+    monkeypatch.setattr(ac, 'date', D)
+    b = [i for i in ac.check_items([rec()])[0] if i.get('action', {}).get('type') == 'calensure']
+    assert a and b and a[0]['fp'] != b[0]['fp']
+
+
+def test_resume_skips_when_deleted_left_unchosen_or_ended(g):
+    """점검 2 — 지운 일정을 일부러 안 골랐거나 끝난 공사면 재개 때 새로 만들지 않는다."""
+    r = rec(code='G4413-MW', start='2026-12-05')
+    ev = ac.ensure(r, 'x')['event']
+    ac.remove('G4413-MW', [ev], 'x', reason='공사 취소')
+    ac._resume_job(r, [], 'x')
+    assert not ac.links('G4413-MW')
+    old = rec(code='G4414-MW', start='2025-10-01')
+    ac._resume_job(old, [], 'x')
+    assert not ac.links('G4414-MW')
+
+
+def test_fill_missing_over_cap_makes_nothing(g, monkeypatch):
+    """점검 3 — 한도를 넘으면 하나도 만들지 않는다."""
+    from datetime import date
+    monkeypatch.setattr(ac, 'FILL_MAX', 2)
+    recs = [rec(code=f'G46{i:02d}-MW', start='2026-12-05') for i in range(3)]
+    assert ac.fill_missing(recs, date(2026, 12, 1)) == {}
+    assert not any(ac.links(f'G46{i:02d}-MW') for i in range(3))
+
+
+def test_fill_skips_split_without_dated_stage(g):
+    from datetime import date
+    ac.save_stages('G4415-MW', [{'stage': '선배관', 'date': ''}, {'stage': '제품 설치', 'date': ''}], 'x')
+    assert ac.fill_candidates([rec(code='G4415-MW', start='2026-12-05')], date(2026, 12, 1)) == []
+
+
+def test_pending_with_event_is_not_weekly(g, monkeypatch):
+    """점검 1 — 일정이 있는 '처리 중' 줄('확인했어요')은 주가 바뀌어도 지문이 같다."""
+    import datetime as _dt
+    ac.ensure(rec(), 'x')
+    with ac._conn() as conn:                                   # 10분 넘게 끝나지 않은 처리
+        conn.execute("INSERT OR REPLACE INTO schedule_link_pending (code, at) VALUES ('G4178-MW', '2026-01-01 00:00:00')")
+    a = [i for i in ac.check_items([rec()])[0] if i.get('keep') == '확인했어요']
+
+    class D(_dt.date):
+        @classmethod
+        def today(cls):
+            return _dt.date.today() + _dt.timedelta(days=7)
+    monkeypatch.setattr(ac, 'date', D)
+    b = [i for i in ac.check_items([rec()])[0] if i.get('keep') == '확인했어요']
+    assert a and b and a[0]['fp'] == b[0]['fp']

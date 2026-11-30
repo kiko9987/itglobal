@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, redirect, render_template, request, sessio
 
 from dashboard.blueprints.hr import _is_admin, _is_field, _me, _my_person, gw_page
 from dashboard.services import gw_schedule as sc
+from dashboard.services.project_state import is_cancelled
 from dashboard.utils.logging_config import get_logger
 import re
 
@@ -231,7 +232,7 @@ def api_schedule_projects():
         out.append({'code': code, 'initial': code.split('-')[-1] if '-' in code else '',
                     'addr': g('현장 주소'), 'what': g('공사 내용'), 'client': g('거래처명') or g('사업자명'),
                     'contact': g('발주처 담당자'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10],
-                    'cancel': '취소' in g('수금 관련 특이사항'),
+                    'cancel': is_cancelled(r),
                     # 제목 채우기 — 자동 일정과 같은 규칙에서 이니셜만 뺀 것(이니셜은 '담당' 칸이 붙임)
                     'text': ac.build_title('', g('시공자'), '', g('현장 주소'), g('공사 내용')),
                     'memo': ac.event_memo(r),       # 메모 칸 — 자동 일정과 같은 네 줄(11-30 부장님)
@@ -433,7 +434,7 @@ def _event_projects(eid: str, link) -> list:
         out.append({'code': code, 'how': how, 'contact': g('발주처 담당자'), 'phone': g('발주처 연락처'),
                     'client': g('거래처명') or g('사업자명'), 'addr': g('현장 주소'),
                     'what': g('공사 내용'), 'start': g('공사 시작')[:10], 'end': g('공사 종료')[:10],
-                    'cancel': '취소' in g('수금 관련 특이사항'),
+                    'cancel': is_cancelled(r),
                     # 문서 폴더(11-30 부장님) — 드라이브 폴더 ID 만(옛 경로 문자열은 안 보냄). 볼 수 있는지는 드라이브 공유 권한이 정함
                     'folder': folder if _FOLDER_ID.match(folder) else ''})
     return out
@@ -497,7 +498,7 @@ def api_link_act():
         if what == 'follow':
             return jsonify({'success': True, 'done': ac.follow_sheet(code, ids, rec, _me())})
         if what == 'remove':
-            return jsonify({'success': True, 'done': ac.remove(code, ids, _me(), reason='공사 취소' if '취소' in str(rec.get('수금 관련 특이사항') or '') else '날짜 지움')})
+            return jsonify({'success': True, 'done': ac.remove(code, ids, _me(), reason='공사 취소' if is_cancelled(rec) else '날짜 지움')})
         if what == 'ensure':
             # 실패 기록은 잘 됐을 때만 지운다 — 먼저 지우면 이번에도 실패할 때 '확인할 공사' 줄이 아주 사라졌음(11-30 점검).
             #   만듦·이음은 ensure 가 지우고, 애매함은 ensure 가 'ambiguous' 로 바꿔 적는다

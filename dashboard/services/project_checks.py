@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from dashboard.services.project_state import is_cancelled
 from dashboard.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -328,7 +329,7 @@ def window_projects(records: List[dict], today: date, back: Optional[int] = None
     dated, nodate = [], []
     for r in records:
         code = _s(r.get('프로젝트 코드'))
-        if not code or '취소' in _s(r.get('수금 관련 특이사항')):
+        if not code or is_cancelled(r):     # '공사 취소' 표시만(11-30 점검 — '카드 취소 후 재결제' 메모로 통째 빠졌음)
             continue
         st = _s(r.get('공사 시작'))[:10]
         if _ISO.match(st):
@@ -1330,6 +1331,13 @@ def run(today: Optional[date] = None, with_estimate: bool = True) -> dict:
             auto_calendar.sweep_gone()
         except Exception as e:      # 정리만 못 함 — 짝짓기는 계속(지워진 일정 연결은 다음 밤에)
             logger.error(f'[확인할 공사] 지워진 일정 연결 정리 실패: {type(e).__name__}: {e}', exc_info=True)
+        # 일정이 하나도 이어지지 않은 앞으로 할 공사 — 등록 때와 같은 처리를 지금(11-30 점검: 시트에 직접 날짜를 넣었거나
+        #   등록 때 끊긴 공사가 공사 시작 사흘 뒤에야 물어졌음). 만든 일정은 아래 연결 표로 바로 셈
+        try:
+            auto_calendar.fill_missing(records, today)
+        except Exception as e:
+            logger.error(f'[확인할 공사] 일정 없는 공사 채우기 실패: {type(e).__name__}: {e}', exc_info=True,
+                         extra={'force_alert': True})
         try:
             links.update(auto_calendar.live_link_map())
         except Exception as e:      # 제목 짐작만으로 저장하면 이은 서브 일정이 '짝 없음'으로 하루 보임 — 지난 결과를 둠(11-30 점검)
@@ -1381,7 +1389,7 @@ def open_items(records: Optional[List[dict]] = None) -> dict:
         if m and m['mark'] == 'keep' and m['fp'] == it['fp']:
             continue
         r = cur.get(it['code'])
-        if r is None or '취소' in _s(r.get('수금 관련 특이사항')):
+        if r is None or is_cancelled(r):
             continue
         now = {'공사 시작': _s(r.get('공사 시작'))[:10], '공사 종료': _s(r.get('공사 종료'))[:10],
                '시공자': _s(r.get('시공자')), '공사 내용': _s(r.get('공사 내용'))}

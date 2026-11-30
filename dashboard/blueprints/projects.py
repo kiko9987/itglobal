@@ -3268,9 +3268,17 @@ def _finalize_project_creation_bg(code, data, project_data, user_email='unknown'
         if auto_calendar.enabled():
             _rec = dict(project_data or {})
             _rec['프로젝트 코드'] = code
-            auto_calendar.ensure(_rec, user_email, str((data or {}).get('_calendar_workload') or ''))
+            _r = auto_calendar.ensure(_rec, user_email, str((data or {}).get('_calendar_workload') or ''))
+            # 애매해서 안 만들었거나 못 넣었으면 등록한 사람에게 바로 알림(11-30 점검 — '확인할 공사'에만 떠서 몰랐음)
+            if (_r or {}).get('did') in ('ambiguous', 'failed', 'partial'):
+                auto_calendar.notify_owner(code, user_email, _r['did'])
     except Exception as exc:
         logger.error(f"[자동 일정] 등록 뒤 처리 실패 ({code}): {type(exc).__name__}: {exc}", extra={'force_alert': True})
+        try:
+            from ..services import auto_calendar
+            auto_calendar.notify_owner(code, user_email, 'failed')
+        except Exception:
+            pass
         # '확인할 공사'에 [다시 넣기]가 나오게 실패로 남긴다(11-30 점검 — 알림만 가고 아무 데도 안 남았음)
         try:
             from ..services import auto_calendar
@@ -4263,11 +4271,18 @@ def resume_project_api():
 
             import threading as _th
             _th.Thread(target=_bg_resume_slack, daemon=True).start()
+            # 고른 일정을 되살리고, 그래도 이어진 일정이 없으면 새로 만들거나 손 일정을 잇는다(11-30 점검 — 고르지 않으면
+            #   일정이 영영 안 생겼음). '처리 중'을 먼저 적어 재시작에 끊겨도 확인할 공사가 묻는다
             _cal_back = _event_ids((data or {}).get('_calendar_restore'))
-            if _cal_back:
+            try:
                 from ..services import auto_calendar
-                if auto_calendar.enabled():
-                    auto_calendar.run_bg(auto_calendar.restore, project_code, _cal_back, user_email)
+                if auto_calendar.enabled() and updated_project:
+                    _resume_rec = dict(updated_project)
+                    _resume_rec.setdefault('프로젝트 코드', project_code)
+                    auto_calendar.resume_bg(_resume_rec, _cal_back, user_email)
+            except Exception as _ce:      # 재개는 이미 됐음 — 캘린더만 못 함(관리자 알림, 밤 점검이 다시 봄)
+                logger.error(f"[자동 일정] {project_code} 재개 뒤 캘린더 처리 시작 실패: {type(_ce).__name__}: {_ce}",
+                             extra={'force_alert': True})
 
             logger.info(f"프로젝트 재개 완료: {project_code} by {user_name}")
 

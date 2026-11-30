@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
+from dashboard.services.project_state import is_cancelled
 from dashboard.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -273,7 +274,7 @@ def span_of(rec: dict) -> Optional[Tuple[str, str]]:
 
 def skip_reason(rec: dict) -> str:
     """만들지 않을 공사면 그 이유('' = 만들어도 됨)."""
-    if '취소' in _s(rec.get('수금 관련 특이사항')):
+    if is_cancelled(rec):            # '공사 취소' 표시만 — '카드 취소 후 재결제' 같은 메모로 일정이 빠지지 않게(11-30 점검)
         return '취소 공사'
     if COMPANY_ADDR.search(_s(rec.get('현장 주소'))):
         return '회사 주소(중고 판매)'
@@ -471,7 +472,7 @@ def set_stage_date(code: str, key: str, day: str, rec: dict, actor: str, factory
     if not _DAY.match(day):
         raise ValueError('날짜를 골라 주세요.')
     date.fromisoformat(day)
-    if '취소' in _s(rec.get('수금 관련 특이사항')):
+    if is_cancelled(rec):
         raise ValueError('취소된 공사라 일정을 만들지 않아요.')
     with _lock_for(code):
         plan = stages_of(code)
@@ -800,20 +801,7 @@ def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optiona
             ev = _get(eid)
             if ev:
                 by_code.setdefault(code, []).append(dict(ev, g=None, why=['직원 연결'], shared=False))
-    sure, maybe = [], []
-    for e in by_code.get(code, []):
-        why = set(e.get('why') or [])
-        if not e.get('shared') and (why & _SURE or ('시공팀' in why and e.get('g') == 0)):
-            sure.append(e)
-        else:
-            maybe.append(e)                           # 여러 공사가 같이 걸렸거나 근거가 약함 — 사람이 정하게
-    maybe += [x for x in loose if x.get('guess') == code]
-    # 같은 기간·같은 담당 이니셜인데 다른 공사에 짝지어지지 않은 일정 — 이 공사일 수 있으니 새로 만들지 않고 묻는다
-    #   (11-29 미리보기 G4336: 11/30 'YM아이티1(준연) 서브덕트…' 이 있는데 만들 뻔함)
-    taken = {e['id'] for c, evs in by_code.items() if c != code for e in evs}
-    have = {e['id'] for e in sure + maybe}
-    ini = code.split('-')[-1] if '-' in code else ''
-    # 단, 공사 시작일 앞뒤 사흘 안이고 다른 지역 이름이 적히지 않은 일정만 — 공사 기간이 길면(12/3~12/29) 같은 담당의
+    # 공사 시작일 앞뒤 사흘 안인지·공사 주소에 없는 다른 지역 이름이 적혔는지 — 공사 기간이 길면(12/3~12/29) 같은 담당의
     #   다른 현장 일정('강남 …')까지 걸려 새 일정을 못 만들고 기다렸음(11-30 부장님 G4340-YG '등록했는데 캘린더에 안 뜸')
     m = pc.Matcher(projects)
     mine = next((p for p in projects if p['code'] == code), None)
@@ -827,6 +815,26 @@ def find_manual(rec: dict, events: Optional[List[dict]] = None, records: Optiona
 
     def elsewhere(e):
         return any((w in m.region or w in pc.LANDMARK) and not m._has(w, ptext) for w in pc.place_words(e.get('title') or ''))
+
+    sure, maybe = [], []
+    for e in by_code.get(code, []):
+        why = set(e.get('why') or [])
+        if '직원 연결' in why:                        # 사람이 이어 둔 것 — 그대로
+            sure.append(e)
+        elif e.get('shared') or elsewhere(e):
+            maybe.append(e)                           # 여러 공사가 같이 걸렸거나 다른 지역 일정 — 사람이 정하게
+        elif why & _SURE or ('시공팀' in why and e.get('g') == 0 and near(e)):
+            # 같은 시공팀·기간 안이라는 것만으로는 시작일 사흘 안일 때만 확실(11-30 점검 — 긴 공사 기간 안의
+            #   '노성현 제품 설치' 같은 다른 현장 일정이 이 공사로 조용히 이어졌음)
+            sure.append(e)
+        else:
+            maybe.append(e)                           # 근거가 약함 — 사람이 정하게
+    maybe += [x for x in loose if x.get('guess') == code]
+    # 같은 기간·같은 담당 이니셜인데 다른 공사에 짝지어지지 않은 일정 — 이 공사일 수 있으니 새로 만들지 않고 묻는다
+    #   (11-29 미리보기 G4336: 11/30 'YM아이티1(준연) 서브덕트…' 이 있는데 만들 뻔함)
+    taken = {e['id'] for c, evs in by_code.items() if c != code for e in evs}
+    have = {e['id'] for e in sure + maybe}
+    ini = code.split('-')[-1] if '-' in code else ''
 
     for e in events:
         if (e['id'] not in taken and e['id'] not in have and e.get('owner') == ini
@@ -1163,6 +1171,138 @@ def run_bg(fn, *a, **kw) -> None:
     threading.Thread(target=go, daemon=True, name='auto-calendar').start()
 
 
+def _ensure_job(rec: dict, actor: str, notify: str = '') -> dict:
+    """뒤에서 ensure — 끝나면 '처리 중' 표시를 걷는다(만듦·이음은 ensure 가, 그 밖은 여기서. 실패·애매함은 실패 기록이
+    '확인할 공사'에 남음). 도중에 예외가 나면 표시가 남아 '저장 뒤 캘린더 처리가 끊겼어요'로 묻는다.
+    notify 가 있으면(등록한 사람 메일) 애매함·실패를 그 사람에게 바로 알린다(11-30 점검 — 등록한 사람은 몰랐음)."""
+    code = _s(rec.get('프로젝트 코드'))
+    r = ensure(rec, actor)
+    if r.get('did') not in ('created', 'linked'):
+        _clear_pending(code)
+    if notify and r.get('did') in ('ambiguous', 'failed', 'partial'):
+        notify_owner(code, notify, r['did'])
+    return r
+
+
+def ensure_bg(rec: dict, actor: str, notify: str = '') -> None:
+    """다른 길(슬랙 등록 등)에서 공사를 만든 뒤 — '처리 중'을 적고 뒤에서 ensure."""
+    code = _s(rec.get('프로젝트 코드'))
+    if not enabled() or not code:
+        return
+    _set_pending(code)
+    run_bg(_ensure_job, rec, actor, notify)
+
+
+def _resume_job(rec: dict, restore_ids: List[str], actor: str) -> None:
+    code = _s(rec.get('프로젝트 코드'))
+    if restore_ids:
+        try:
+            restore(code, restore_ids, actor)
+        except PartialFailure:
+            _clear_pending(code)              # 못 되살린 것은 실패 기록이 묻는다 — 새로 만들면 겹칠 수 있어 여기서 멈춤
+            raise
+    sp = span_of(rec)
+    # 취소 때 지운 일정을 일부러 안 골랐으면(되살리지 말라는 뜻 — 손 일정이면 직원이 다시 올림) 새로 만들지 않고,
+    #   이미 끝난 공사(수금 때문에 재개 등)도 만들지 않는다(11-30 점검). 둘 다 아니면 등록 때와 같은 처리
+    if links(code) or links(code, states=('deleted',)) or not sp or sp[1] < date.today().isoformat():
+        _clear_pending(code)
+        return
+    _ensure_job(rec, actor)
+
+
+def resume_bg(rec: dict, restore_ids: List[str], actor: str) -> None:
+    """공사 재개 뒤 — 고른 일정을 되살리고, 그래도 이어진 일정이 없으면 새로 만들거나 손 일정을 잇는다
+    (11-30 점검 — 되살릴 일정을 안 고르거나 슬랙 [취소 되돌리기]면 일정이 영영 안 생겼음)."""
+    code = _s(rec.get('프로젝트 코드'))
+    if not enabled() or not code:
+        return
+    _set_pending(code)
+    run_bg(_resume_job, dict(rec, **{'수금 관련 특이사항': ''}) if is_cancelled(rec) else rec, list(restore_ids or []), actor)
+
+
+def notify_owner(code: str, email: str, did: str) -> bool:
+    """등록한 사람에게 슬랙 DM — 캘린더에 바로 안 들어간 까닭과 어디서 고르는지. 못 보내도 '확인할 공사'에는 남아 있다."""
+    try:
+        from dashboard.services.gw_approval import _lookup_slack_id
+        uid = _lookup_slack_id(email) if email and '@' in email else ''
+        tok = os.getenv('SLACK_BOT_TOKEN', '').strip()
+        if not uid or not tok:
+            why = '슬랙 봇 토큰 없음' if not tok else '슬랙 계정을 못 찾음'
+            logger.warning(f"[자동 일정] {code} 등록한 사람({email}) 알림 못 보냄 — {why}('확인할 공사'에는 남아 있어요)")
+            return False
+        base = ((os.getenv('GW_PUBLIC_URL') or '').strip() or 'https://gw.itg-aircon.com').rstrip('/')
+        if did == 'ambiguous':
+            text = (f'{code} 공사를 등록했어요. 캘린더에 이 공사로 보이는 일정이 이미 있어 새 일정은 넣지 않았어요.\n'
+                    f'<{base}/checks|확인할 공사>에서 맞는 일정을 골라 주세요.')
+        else:
+            text = (f'{code} 공사를 등록했는데 캘린더에 일정을 넣지 못했어요.\n'
+                    f'<{base}/checks|확인할 공사>에서 [다시 넣기]를 눌러 주세요.')
+        from slack_sdk import WebClient
+        WebClient(token=tok, timeout=10).chat_postMessage(channel=uid, text=text, unfurl_links=False)
+        return True
+    except Exception as e:
+        logger.warning(f'[자동 일정] {code} 등록한 사람 알림 실패: {type(e).__name__}: {str(e)[:160]}')
+        return False
+
+
+FILL_BACK_DAYS = 3        # 막 시작한 공사(사흘 안)까지
+FILL_AHEAD_DAYS = 60      # 두 달 뒤 공사까지
+FILL_MAX = 15             # 한 밤에 이보다 많으면 이상 — 앞에서부터 이만큼만 하고 알림
+
+
+def fill_candidates(records: List[dict], today: Optional[date] = None) -> List[dict]:
+    """이어진 일정이 하나도 없는 앞으로 할 공사(막 시작한 것 포함) — 시트에 직접 날짜를 넣었거나, 등록 때 끊겼거나,
+    자동 일정을 켜기 전 등록한 것. 실패 기록·처리 중 표시가 있거나 연결 기록(지움·뺌 포함)이 있으면 사람이 이미 보고
+    있거나 정한 것이라 뺀다."""
+    today = today or date.today()
+    a = (today - timedelta(days=FILL_BACK_DAYS)).isoformat()
+    b = (today + timedelta(days=FILL_AHEAD_DAYS)).isoformat()
+    with _conn() as conn:
+        linked = {r[0] for r in conn.execute('SELECT DISTINCT code FROM schedule_links').fetchall()}
+        busy = {r[0] for r in conn.execute('SELECT code FROM schedule_link_failures').fetchall()}
+        busy |= {r[0] for r in conn.execute('SELECT code FROM schedule_link_pending').fetchall()}
+    # 날짜 정한 공정이 없는 공정 분리 공사 — 만들 것이 없음(공정 질문이 따로 물음). 밤마다 다시 잡지 않게
+    busy |= {c for c, plan in all_stages().items() if not any(s.get('date') for s in plan)}
+    out = []
+    for r in records:
+        code = _s(r.get('프로젝트 코드'))
+        if not code or code == '-' or code in linked or code in busy or skip_reason(r):
+            continue
+        sp = span_of(r)
+        if sp and a <= sp[0] <= b:
+            out.append(r)
+    return sorted(out, key=lambda r: span_of(r)[0])
+
+
+def fill_missing(records: List[dict], today: Optional[date] = None, factory=None) -> Dict[str, str]:
+    """밤 점검 때 — 일정이 없는 앞으로 할 공사에 등록 때와 같은 처리(손 일정 잇기·애매하면 묻기·없으면 만들기).
+    예전엔 공사 시작 사흘 뒤에야 '캘린더에 일정이 없어요'로 물었다(11-30 점검)."""
+    if not enabled():
+        return {}
+    todo = fill_candidates(records, today)
+    if len(todo) > FILL_MAX:
+        # 한꺼번에 많으면 연결 표를 못 읽는 등 이상 — 밤마다 일정이 쌓이지 않게 하나도 만들지 않는다(11-30 점검)
+        logger.error(f'[자동 일정] 밤 점검 — 일정 없는 앞으로 할 공사가 {len(todo)}건이라 하나도 넣지 않았어요'
+                     f'(한도 {FILL_MAX}건, 연결 표 확인 필요): ' + ', '.join(_s(r.get('프로젝트 코드')) for r in todo[:20]),
+                     extra={'force_alert': True})
+        return {}
+    done = {}
+    for r in todo:
+        code = _s(r.get('프로젝트 코드'))
+        try:
+            done[code] = ensure(r, '밤 점검', factory=factory).get('did', '')
+        except Exception as e:
+            done[code] = 'error'
+            try:
+                _fail(code, 'create', f'{type(e).__name__}: {e}')
+            except Exception:
+                pass
+            logger.error(f'[자동 일정] 밤 점검 {code} 일정 넣기 실패: {type(e).__name__}: {str(e)[:200]}')
+    if done:
+        logger.info('[자동 일정] 밤 점검 — 일정 없던 공사: ' + ', '.join(f'{c} {d}' for c, d in done.items()))
+    return done
+
+
 def link_manual(code: str, event_id: str, actor: str, factory=None) -> None:
     """'이 일정에 잇기' — 손 일정을 이 공사 일정으로 이어받는다(제목 안 건드림)."""
     if link_by_event(event_id):
@@ -1322,7 +1462,7 @@ def check_items(records: List[dict]) -> Tuple[List[dict], set]:
             suppress.add(code)
         ids = [l['event_id'] for l in lns]
         listing = ' · '.join(f"{_sp(l['written_start'], l['written_end'])} {l['written_title']}".strip() for l in lns)[:240]
-        if '취소' in _s(rec.get('수금 관련 특이사항')):
+        if is_cancelled(rec):
             items.append(_ck(code, rec, 'cal', 'calcancel', ids,
                              q='취소된 공사에 일정이 남아 있어요', qs=f'캘린더 일정 {len(lns)}개',
                              ask='캘린더 일정도 지울까요?', why='공사는 취소됐는데 일정공유 캘린더에 이 공사 일정이 남아 있어요.',
@@ -1349,6 +1489,7 @@ def check_items(records: List[dict]) -> Tuple[List[dict], set]:
                              ask='캘린더 일정도 지울까요?', why='시트 공사 날짜가 비었는데 캘린더 일정은 남아 있어요.',
                              cmp=[['캘린더', listing, 1]], action={'type': 'calremove', 'event_ids': [l['event_id'] for l in auto]},
                              pri='일정 지우기', keep='그대로 둘게요', done='캘린더 일정을 지웠어요'))
+    wk = '%d-W%02d' % tuple(date.today().isocalendar()[:2])
     for f in fails:
         rec = cur.get(f['code'])
         if not rec or skip_reason(rec):
@@ -1377,7 +1518,7 @@ def check_items(records: List[dict]) -> Tuple[List[dict], set]:
                              note='새 창에서 그날 일정 화면이 열려요. 날짜를 맞춘 뒤 아래 버튼을 눌러 주세요.'))
         else:
             restore_fail = f['what'] == 'restore'
-            items.append(_ck(f['code'], rec, 'cal', 'calfail', [f['at']],
+            items.append(_ck(f['code'], rec, 'cal', 'calfail', [f['at'], wk],   # 주마다 다시(나중에 할게요가 영영 숨기지 않게)
                              q='지웠던 캘린더 일정을 되살리지 못했어요' if restore_fail else '캘린더에 일정을 못 넣었어요',
                              qs=f"{_md(f['at'][:10])} 실패",
                              ask='다시 넣어 볼까요?',
@@ -1393,7 +1534,7 @@ def check_items(records: List[dict]) -> Tuple[List[dict], set]:
             continue
         has = bool(by_code.get(p['code']))
         sp0 = (span_of(rec) or ('', ''))[0]
-        items.append(_ck(p['code'], rec, 'cal', 'calpending', [p['at']],
+        items.append(_ck(p['code'], rec, 'cal', 'calpending', [p['at']] + ([] if has else [wk]),   # '나중에 할게요'만 주마다 다시
                          q='저장 뒤 캘린더 처리가 끊겼어요', qs=f"{_md(p['at'][:10])} 저장",
                          ask='달력에서 날짜를 확인해 주세요.' if has else '캘린더에 넣어 볼까요?',
                          why=('저장하는 중에 서버가 다시 켜져 캘린더 일정을 옮기거나 고치지 못했을 수 있어요.' if has

@@ -343,6 +343,15 @@ def perform_uncancel(code: str, by_display_name: str, reason: str = '') -> Dict[
         after['수금 확인'] = restore_payment
     if restore_total_1 is not None:
         after['총액 1'] = restore_total_1
+    # 캘린더 — 관리 사이트 재개와 같게: 취소 때 지운 자동 일정은 되살리고, 없으면 새로 만들거나 손 일정을 잇는다
+    #   (11-30 점검 — 슬랙으로 되돌리면 일정이 영영 안 생겼음)
+    try:
+        from dashboard.services import auto_calendar
+        if auto_calendar.enabled():
+            back = [d['event_id'] for d in auto_calendar.deleted_on_cancel(code) if d.get('checked')]
+            auto_calendar.resume_bg(dict(after, **{'프로젝트 코드': code}), back, f'slack:{by_display_name}')
+    except Exception as exc:
+        logger.error(f'[SLACK/재개] 캘린더 처리 시작 실패 ({code}): {type(exc).__name__}: {exc}', extra={'force_alert': True})
     return {'ok': True, 'project': after, 'before_total': project.get('총액 1')}
 
 
