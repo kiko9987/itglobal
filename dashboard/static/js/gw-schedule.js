@@ -1658,14 +1658,15 @@
           formWl('') + placeF +
           '<div class="gw-sc-f"><span class="form-label d-block" id="scfStageLabel">공정 <span class="gw-sc-opt">선택</span></span>' +
             // 시공팀이 둘 이상이면 공정을 팀장님마다 정할 수 있음(11-30 부장님 — 일정 때문에 같은 날 선배관·제품 설치를 나눠 치기도 함)
-            '<div class="gw-sc-stage gw-sc-smode" id="scfStageMode" role="group" aria-label="공정 정하는 방식" hidden>' +
-              '<button type="button" class="gw-sc-chip" data-smode="same" aria-pressed="true">모두 같은 공정</button>' +
-              '<button type="button" class="gw-sc-chip" data-smode="each" aria-pressed="false">팀장님마다 다르게</button></div>' +
+            // 방식 고르기는 세그먼트(위 [현장 일정 | 휴무·개인일정]과 같은 모양) — 아래 공정 버튼과 다른 종류로 보이게(11-30 부장님)
+            '<div class="gw-seg gw-sc-kind gw-sc-smode" id="scfStageMode" role="group" aria-label="공정 정하는 방식" hidden>' +
+              '<button type="button" class="gw-seg-btn" data-smode="same" aria-pressed="true">모두 같은 공정</button>' +
+              '<button type="button" class="gw-seg-btn" data-smode="each" aria-pressed="false">팀장님마다 다르게</button></div>' +
             '<div id="scfStageEach" hidden><div id="scfStageRows"></div>' +
               '<span class="form-label d-block gw-sc-umode-k" id="scfUmodeLabel">만드는 방식</span>' +
-              '<div class="gw-sc-stage" role="group" aria-labelledby="scfUmodeLabel">' +
-                '<button type="button" class="gw-sc-chip" data-umode="each" aria-pressed="true">팀장님마다 따로</button>' +
-                '<button type="button" class="gw-sc-chip" data-umode="one" aria-pressed="false">일정 하나로 함께</button></div>' +
+              '<div class="gw-seg gw-sc-kind gw-sc-smode" role="group" aria-labelledby="scfUmodeLabel">' +
+                '<button type="button" class="gw-seg-btn" data-umode="each" aria-pressed="true">팀장님마다 따로</button>' +
+                '<button type="button" class="gw-seg-btn" data-umode="one" aria-pressed="false">일정 하나로 함께</button></div>' +
               '<p class="gw-sc-f-help" id="scfUmodeHelp"></p></div>' +
             '<div id="scfStageSame">' +
             '<div class="gw-sc-stage" role="group" aria-labelledby="scfStageLabel">' + STAGES.map(function (s) {
