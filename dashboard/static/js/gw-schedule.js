@@ -1938,6 +1938,7 @@
   function unitTodo(u) { return ((form.utodo || {})[u.key] || '').replace(/\s+/g, ' ').trim(); }   // 팀장님별 할 일(비면 아래 할 일)
   function unitDate(u) {                     // 팀장님별 날짜 — 안 고쳤으면 아래 시작·종료 값
     var ms = $('scfStart') ? $('scfStart').value : '', me = ($('scfEnd') && $('scfEnd').value) || ms;
+    if (form.usame !== false) return { s: ms, e: me };       // '날짜 모두 같게'(기본) — 위 시작·종료
     var d = form.udate[u.key];
     return d && d.touched ? { s: d.s, e: d.e || d.s } : { s: ms, e: me };
   }
@@ -1945,10 +1946,30 @@
   function renderUdates(us) {
     var ud = $('scfUdates');
     if (!ud) return;
-    var keys = us.map(function (u) { return u.key; }).join('|');
+    var same = form.usame !== false;
+    var keys = us.map(function (u) { return u.key; }).join('|') + (same ? '#same' : '');
+    // '날짜 모두 같게'(12-01 부장님) — 기본은 줄 하나(모든 팀장님), 풀면 팀장님별 줄
+    var head = '<div class="gw-sc-udates-h"><span class="form-label">시작 · 종료</span>' +
+      '<label class="form-check gw-sc-usame"><input type="checkbox" class="form-check-input" data-usame' + (same ? ' checked' : '') + '> 날짜 모두 같게</label></div>';
+    if (same) {
+      var ms = $('scfStart') ? $('scfStart').value : '', me = ($('scfEnd') && $('scfEnd').value) || ms;
+      if (ud.getAttribute('data-keys') !== keys) {
+        ud.setAttribute('data-keys', keys);
+        ud.innerHTML = head + '<div class="gw-sc-udate"><span class="gw-sc-urow-k">모든 팀장님</span>' +
+          '<input type="date" class="form-control" data-ud-all="s" value="' + esc(ms) + '" aria-label="모든 팀장님 시작">' +
+          '<span class="gw-sc-udate-sep" aria-hidden="true">~</span>' +
+          '<input type="date" class="form-control" data-ud-all="e" value="' + esc(me) + '" aria-label="모든 팀장님 종료"></div>' +
+          '<p class="gw-sc-f-help">팀장님마다 들어가는 날이 다르면 체크를 풀어 주세요.</p>';
+      } else {
+        var as = ud.querySelector('[data-ud-all="s"]'), ae = ud.querySelector('[data-ud-all="e"]');
+        if (as && document.activeElement !== as) as.value = ms;
+        if (ae && document.activeElement !== ae) ae.value = me;
+      }
+      return;
+    }
     if (ud.getAttribute('data-keys') !== keys) {
       ud.setAttribute('data-keys', keys);
-      ud.innerHTML = '<span class="form-label d-block">시작 · 종료</span>' + us.map(function (u) {
+      ud.innerHTML = head + us.map(function (u) {
         var d = unitDate(u), lab = u.key === '@it' ? '아이티' : u.crew;
         return '<div class="gw-sc-udate"><span class="gw-sc-urow-k">' + esc(lab) + '</span>' +
           '<input type="date" class="form-control" data-ud-s="' + esc(u.key) + '" value="' + esc(d.s) + '" aria-label="' + esc(lab) + ' 시작">' +
@@ -1987,7 +2008,7 @@
   // 따로 만들기가 일부만 됨 — 시공팀·방식을 바꾸거나 만든 줄을 고치면 겹치거나 옛 제목으로 남으니 잠근다(11-30 흐름 점검)
   function lockSplit() {
     if (!splitLocked()) return;
-    Array.prototype.forEach.call(drawer.querySelectorAll('[data-smode], [data-umode], [data-crew-pick], [data-member], #scfCrew, [data-pmode]'), function (x) { x.disabled = true; });
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-smode], [data-umode], [data-crew-pick], [data-member], #scfCrew, [data-pmode], [data-usame]'), function (x) { x.disabled = true; });
     Object.keys(form.udone).forEach(function (k) {
       var q = '"' + cssq(k) + '"';
       Array.prototype.forEach.call(drawer.querySelectorAll('[data-ustage=' + q + '], [data-ustage-in=' + q + '], [data-utodo=' + q + '], [data-ud-s=' + q + '], [data-ud-e=' + q + ']'), function (x) { x.disabled = true; });
@@ -2425,6 +2446,20 @@
     if (t.id === 'scfOwner') syncPreview();
     if (t.hasAttribute('data-fwl-other') && t.value) setFormWl(t.value);
     if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
+    if (t.hasAttribute('data-usame') && form) {
+      form.usame = t.checked;
+      syncStageMode(); syncPreview(); checkSpan(); checkCrew(); checkPast();
+      return;
+    }
+    if (t.hasAttribute('data-ud-all') && form) {      // '모든 팀장님' 줄 = 위 시작·종료(숨김)를 바꿈
+      var ms2 = $('scfStart'), me2 = $('scfEnd');
+      if (t.getAttribute('data-ud-all') === 's') { if (ms2) ms2.value = t.value; if (me2 && me2.value && me2.value < t.value) me2.value = t.value; }
+      else if (me2) me2.value = t.value;
+      var other = drawer.querySelector('[data-ud-all="e"]');
+      if (other && me2) other.value = me2.value;
+      syncPreview(); checkSpan(); checkCrew(); checkPast();
+      return;
+    }
     if (t.hasAttribute('data-ud-s') || t.hasAttribute('data-ud-e')) {
       var uk2 = t.getAttribute('data-ud-s') || t.getAttribute('data-ud-e');
       var si2 = drawer.querySelector('[data-ud-s="' + cssq(uk2) + '"]'), ei2 = drawer.querySelector('[data-ud-e="' + cssq(uk2) + '"]');

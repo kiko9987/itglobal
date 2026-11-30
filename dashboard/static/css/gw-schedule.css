@@ -687,6 +687,8 @@
 .gw-sc-udates { margin-bottom: 12px; }
 .gw-sc-udate { display: grid; grid-template-columns: 72px 1fr auto 1fr; gap: 8px; align-items: center; padding: 4px 0; }
 .gw-sc-udate-sep { color: var(--sc-ink-3); }
+.gw-sc-udates-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.gw-sc-usame { margin: 0; font-size: 0.8125rem; color: var(--sc-ink-2); display: inline-flex; align-items: center; gap: 6px; }
 .gw-sc-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 999px; background: #ffffff; font-size: 0.8125rem; color: var(--sc-ink); }
 .gw-sc-chip:hover { background: var(--sc-hover, #f1f5f9); }
 .gw-sc-chip[aria-pressed="true"] { background: var(--sc-accent-soft, #fff1e6); border-color: var(--sc-accent, #c2410c); color: #7c2d12; font-weight: 700; }
