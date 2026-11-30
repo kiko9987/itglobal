@@ -5306,3 +5306,7 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
   .gw-pc-cmp-row { grid-template-columns: 80px 1fr; }
   .gw-pc-cmp-row .gw-pc-amt { grid-column: 2; }
 }
+
+/* 비교 칸 일정 여러 개 — 일정마다 한 덩어리, 사이에 점선(12-01) */
+.gw-ck-cmp-l { display: block; }
+.gw-ck-cmp-l + .gw-ck-cmp-l { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(124, 45, 18, 0.25); }
