@@ -1007,7 +1007,9 @@
   }
   // [다음 일정 만들기] — 같은 공사·시공팀·주소를 채운 만들기 창, 날짜는 마지막 일정 다음 날
   function openNext(code, day) {
+    var back = curEv, backFrom = curFrom;
     openForm('create', null, day, null);
+    form.back = back; form.backFrom = backFrom;      // [취소]면 보던 일정 창으로
     var f0 = form;
     fetch('/api/schedule/projects?q=' + encodeURIComponent(code), { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
@@ -1405,6 +1407,7 @@
   }
   function cancelForm() {
     if (form && form.ev) { var ev = form.ev, fr = form.from; form = null; openEvent(ev, fr, false); return; }
+    if (form && form.back) { var bk = form.back, bf = form.backFrom; form = null; openEvent(bk, bf, false); return; }
     var back = form && form.from;
     form = null;
     if (back) openDay(back); else closeDrawer();
