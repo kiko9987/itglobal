@@ -1041,6 +1041,21 @@ def _set(fields: dict) -> dict:
     return {'type': 'set', 'fields': fields}
 
 
+def _days(evs: List[dict]) -> str:
+    """일정 날짜 나열 — '9/30·10/1'(같은 날은 한 번, 여러 날 일정은 9/28~9/29)."""
+    seen = []
+    for e in sorted(evs, key=lambda x: x['start']):
+        t = span_text(e['start'], e['end'])
+        if t not in seen:
+            seen.append(t)
+    return '·'.join(seen[:4]) + (f' 외 {len(seen) - 4}개' if len(seen) > 4 else '')
+
+
+def _sheet_word(p: dict) -> str:
+    """'공사일은'(하루)·'공사 기간은'(여러 날)."""
+    return '공사일은' if p['start'] == p['end'] else '공사 기간은'
+
+
 def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
     titles = [f"{span_text(e['start'], e['end'])}  {e['title']}" for e in evs]
     if p['nodate']:
@@ -1049,8 +1064,11 @@ def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
         a = min(e['start'] for e in evs)
         b = max(e['end'] for e in evs)
         sp = span_text(a, b)
+        days = _days(evs)
+        why = (f'시트에 공사 날짜가 없는데, 캘린더에 이 공사 일정이 {days}에 있어요.'
+               + (f' 첫 일정부터 마지막 일정까지 {sp}{_ro(sp)} 채우자는 거예요.' if a != b else ' 그 날로 채우자는 거예요.'))
         return [_item(p, 'date', q='공사 날짜가 비어 있어요', qs=f'캘린더 {sp}',
-                      ask=f'공사 날짜를 {sp}{_ro(sp)} 채울까요?', why='캘린더에 이 공사 일정이 있어요.',
+                      ask=f'공사 날짜를 {sp}{_ro(sp)} 채울까요?', why=why,
                       cmp=[['시트', '날짜 없음', 0], ['캘린더', ' · '.join(titles)[:240], 1]],
                       action=_set({'공사 시작': a, '공사 종료': b}),
                       pri=f'{sp}{_ro(sp)} 채우기', keep='아직 날짜가 안 정해졌어요',
@@ -1075,7 +1093,8 @@ def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
             return []
         return [_item(p, 'date', q=f'캘린더는 {sp}{_ieyo(sp)}', qs=f'시트 {sheet_sp}',
                       ask=f'공사한 날이 {sp}인가요?',
-                      why=f"캘린더 일정이 시트 공사 기간과 {abs(near['g'])}일 떨어져 있어요.",
+                      why=(f"시트 {_sheet_word(p)} {sheet_sp}{_ieyo(sheet_sp)}. 그 안에는 캘린더 일정이 없고, "
+                           f"{abs(near['g'])}일 떨어진 {_days(evs)}에만 있어요. 공사 날짜를 옮긴 거면 {sp}{_ro(sp)} 바꿔 주세요."),
                       cmp=[['시트', sheet_sp, 0], ['캘린더', ' · '.join(titles)[:240], 1]],
                       action=_set(fields), pri=f'{sp}{_ro(sp)} 바꾸기', keep='시트 날짜가 맞아요',
                       done=f'공사 날짜를 {sp}{_ro(sp)} 바꿨어요')]
@@ -1096,8 +1115,10 @@ def date_items(p: dict, evs: List[dict], today: date) -> List[dict]:
     return [_item(p, 'date', q='공사 기간 밖에도 일정이 있어요', qs=f'시트 {sheet_sp} · 캘린더 {span_text(a, b)}',
                   ask=f'공사 기간을 {sp}{_ro(sp)} 넓힐까요?',
                   # 기준(11-30 부장님): 마무리·추가 작업이 늦어지면 공사 종료일을 늘린다. A/S·점검처럼 따로 다녀온 것은 그대로
-                  why='시트 공사 기간 밖에 잡힌 일정이 있어요. 마무리·추가 작업이면 넓혀 주세요. '
-                      'A/S·점검처럼 공사가 끝난 뒤 따로 다녀온 거면 그대로 두면 돼요.',
+                  # 왜 이 기간인지 날짜로 — 기간 밖 줄만 보면 하루로 옮긴 것처럼 읽혔음(12-01 부장님 R4075)
+                  why=(f"시트 {_sheet_word(p)} {sheet_sp}{_ieyo(sheet_sp)}. 캘린더에는 기간 안 {_days(inside)} 일정 말고도 "
+                       f"기간 밖 {_days([e for e in evs if e['g'] != 0])} 일정이 있어서, 모두 담으면 {sp}{_ieyo(sp)}. "
+                       '마무리·추가 작업이면 넓히고, A/S·점검처럼 공사가 끝난 뒤 따로 다녀온 거면 그대로 두세요.'),
                   cmp=[['시트', sheet_sp, 0], ['기간 안', ' · '.join(in_titles)[:240], 0], ['기간 밖', ' · '.join(out_titles)[:240], 1]],
                   action=_set(fields), pri=f'{sp}{_ro(sp)} 넓히기', keep='그대로 둘게요',
                   done=f'공사 기간을 {sp}{_ro(sp)} 바꿨어요')]

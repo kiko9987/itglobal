@@ -471,6 +471,19 @@ def test_widen_shows_events_inside_period_too():
     it = next(i for i in _build(recs, evs)['items'] if i['kind'] == 'date')
     labels = [r[0] for r in it['cmp']]
     assert labels == ['시트', '기간 안', '기간 밖'] and '제품설치' in it['cmp'][1][1] and '마무리' in it['cmp'][2][1]
+    # 이유도 날짜로(12-01 부장님 — 이유를 같이 알려야 오해 안 함)
+    assert it['why'].startswith('시트 공사일은 9/30이에요. 캘린더에는 기간 안 9/30 일정 말고도 기간 밖 10/1 일정이 있어서, 모두 담으면 9/30~10/1이에요.')
+
+
+def test_date_reasons_say_which_days():
+    """옮기기·채우기 질문도 어느 날 일정 때문인지 적는다."""
+    recs = [_rec('R4106-SJ', '2026-09-28', '2026-09-29', '삼성 멀티', '정건우', '구로구 경인로65길 44 보미프라자')]
+    it = next(i for i in _build(recs, [_ev('SJ 정건우 구로 보미프라자 제품설치', '2026-10-02', owner='SJ')])['items'] if i['kind'] == 'date')
+    assert it['why'] == '시트 공사 기간은 9/28~9/29이에요. 그 안에는 캘린더 일정이 없고, 3일 떨어진 10/2에만 있어요. 공사 날짜를 옮긴 거면 10/2로 바꿔 주세요.'
+    recs = [_rec('G4500-MW', '', '', 'LG 스탠드', '이경택', '관악구 봉천로 1')]
+    evs = [_ev('MW 이경택 관악구 선배관', '2026-11-20', owner='MW', id_='a'), _ev('MW 이경택 관악구 마무리', '2026-11-22', owner='MW', id_='b')]
+    it = next(i for i in _build(recs, evs)['items'] if i['kind'] == 'date')
+    assert it['why'] == '시트에 공사 날짜가 없는데, 캘린더에 이 공사 일정이 11/20·11/22에 있어요. 첫 일정부터 마지막 일정까지 11/20~11/22로 채우자는 거예요.'
 
 
 # ── 화면 API ──
