@@ -472,10 +472,10 @@ def vat_edit_plan(e: dict) -> Optional[Tuple[str, Optional[Tuple[str, int, int]]
         part = round(abs(v1 - v0) * 10)
         if v1 < v0:
             # 매출전표가 여러 장일 수 있어(G4151: 원래 + 수정 −300,000) 한 장이 아니라 공사 합계로 말한다
-            return (f"원래 매출전표를 고쳐 이 공사의 계산서 매출 합계가 공급가액 {s1 - part:,}원·부가세 {v1:,}원이 "
-                    f"되게 하고, 부가세 없는 몫 {part:,}원은 이 줄로 붙여넣어 주세요.", (VAT_TYPE_NONE, part, 0))
-        return (f"원래 매출전표를 고쳐 이 공사의 부가세 없는 매출 합계가 공급가액 {s1 - part:,}원이 되게 하고, "
-                f"부가세 있는 몫 {part:,}원은 이 줄로 붙여넣어 주세요.", (VAT_TYPE, part, v1))
+            return (f"원래 매출전표도 고쳐서 이 공사 계산서 매출 합계를 공급가액 {s1 - part:,}원·부가세 {v1:,}원으로 "
+                    f"맞춰 주세요. 이 줄(부가세 없는 몫)은 [표 복사]에 같이 들어가요.", (VAT_TYPE_NONE, part, 0))
+        return (f"원래 매출전표도 고쳐서 이 공사 부가세 없는 매출 합계를 공급가액 {s1 - part:,}원으로 맞춰 주세요. "
+                f"이 줄(부가세 있는 몫)은 [표 복사]에 같이 들어가요.", (VAT_TYPE, part, v1))
     # 부가세 있음 ↔ 없음
     if not v1:
         fix = f"이 공사 원래 매출전표의 부가세를 없음으로 고쳐 주세요(부가세유형 1Z, 공급가액 합계 {s0:,}원 그대로)."
@@ -486,7 +486,7 @@ def vat_edit_plan(e: dict) -> Optional[Tuple[str, Optional[Tuple[str, int, int]]
     if s1 == s0:
         return fix + ' 새 전표는 넣지 않아요.', None
     ds, dv = s1 - s0, v1 - orig_vat
-    return (fix + f" 바뀐 금액 {ds:,}원은 이 줄로 붙여넣어 주세요.",
+    return (fix + f" 이 줄(바뀐 금액 {ds:,}원)은 [표 복사]에 같이 들어가요.",
             (VAT_TYPE if v1 else VAT_TYPE_NONE, ds, dv if v1 else 0))
 
 
@@ -536,7 +536,8 @@ def upload_rows(items: List[dict], today: Optional[date] = None,
         if line:
             cells = [day, vt, pcode, partner, str(sup), '', '', str(vv) if vv else '', memo, SALES_ACCOUNT, AR_ACCOUNT,
                      '', e['code']]
-        # guide = 이카운트에서 원래 전표를 고칠 내용. cells 가 None 이면 붙여넣을 줄 없음(고치기만) — [표 복사]에서 빠짐
+        # guide = 이카운트에서 원래 전표를 고칠 내용. cells 가 None 이면 붙여넣을 줄 없음(고치기만) — [표 복사]에서 빠짐.
+        # cells 가 있으면(나눠 낸 몫·바뀐 금액) 바로 넣을 줄 — 원래 전표 고치기를 잊으면 밤 대조 ③ 에 뜬다(11-30 부장님)
         sales.append({'key': e['key'], 'code': e['code'], 'kind': e['kind'], 'date': e.get('date') or '',
                       'partner': partner, 'supply': sup, 'vat': vv, 'memo': memo, 'vat_type': vt,
                       'sent': list(e['sent']), 'target': list(e['target']), 'warn': warn, 'trace': trace,

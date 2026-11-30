@@ -135,7 +135,7 @@ def test_vat_edit_plan_like_sb():
     part = _item('G4156-JW', '부가세 변경', 0, -161_350, partner='거래처', sent=(3_527_000, 352_700), target=(3_527_000, 191_350))
     r = es.upload_rows([part])['sales'][0]
     assert (r['cells'][1], r['cells'][4], r['cells'][7]) == ('1Z', '1613500', '')
-    assert '계산서 매출 합계가 공급가액 1,913,500원·부가세 191,350원이' in r['guide'] and '1,613,500원' in r['guide']
+    assert '계산서 매출 합계를 공급가액 1,913,500원·부가세 191,350원으로' in r['guide'] and '[표 복사]에 같이' in r['guide']
     on = _item('G4208-MJ', '부가세 변경', 0, 280_000, sent=(2_800_000, 0), target=(2_800_000, 280_000))
     r = es.upload_rows([on])['sales'][0]
     assert r['cells'] is None and '합계 280,000원이 되게' in r['guide']

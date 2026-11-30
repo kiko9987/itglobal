@@ -123,7 +123,7 @@
       if (!ready(r) && !divided) {
         divided = true;
         divider = '<tr class="gw-fe-divider"><td colspan="10"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>' +
-          '확인·수정이 필요한 줄 ' + S.sales.filter(function (x) { return !ready(x); }).length + '건 — 확인할 점을 보고, 원래 전표를 고칠 줄은 먼저 고친 뒤 골라서 복사해 주세요. 고르지 않으면 복사되지 않아요.</td></tr>';
+          '확인·수정이 필요한 줄 ' + S.sales.filter(function (x) { return !ready(x); }).length + '건 — 확인할 점을 보고 골라서 복사해 주세요. 고르지 않으면 복사되지 않아요.</td></tr>';
       }
       var warn = r.warn.map(function (w) { return '<span class="gw-badge gw-badge-wait">' + esc(w) + '</span>'; }).join(' ');
       var kindCls = r.kind === '공사 확정' ? 'gw-badge-active' : (r.kind === '공사 취소' ? 'gw-badge-reject' : 'gw-badge-wait');
@@ -138,7 +138,7 @@
         '<td class="num">' + (r.cells ? won(r.supply) : '<span class="text-muted">-</span>') + '</td>' +
         '<td class="num">' + (r.cells && r.vat ? won(r.vat) : '<span class="text-muted">-</span>') + '</td>' +
         '<td class="gw-fe-memo">' + memoCell(r) + '</td>' +
-        '<td class="text-nowrap"><strong>' + esc(r.code) + '</strong>' + (ready(r) ? '' : copyBtn('code', r.code, '코드 복사')) + '</td>' +
+        '<td class="text-nowrap"><strong>' + esc(r.code) + '</strong>' + (ready(r) && !r.guide ? '' : copyBtn('code', r.code, '코드 복사')) + '</td>' +
         '<td class="gw-fe-check">' + (warn || (r.trace ? '' : '<span class="text-muted">-</span>')) +
           (r.trace ? '<div class="gw-fe-trace">' + esc(r.trace) + '</div>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="10" class="gw-empty">이카운트에 넣을 매출전표가 없어요.</td></tr>';
@@ -208,7 +208,9 @@
     ev.target.setAttribute('data-edited', '1');
   });
 
-  function ready(r) { return !!r.cells && !(r.warn && r.warn.length) && !r.guide; }
+  // 바로 넣을 줄 = 붙여넣을 줄이 있고 확인할 점이 없음. 원래 전표 고치기 안내가 붙은 줄(나눠 낸 몫 등)도 줄 자체는 바로 넣음 —
+  // 고치기를 잊으면 밤 대조 ③·아침 DM 에 뜬다(11-30 부장님 '이 줄 복사가 굳이 필요해?')
+  function ready(r) { return !!r.cells && !(r.warn && r.warn.length); }
   function picked(t) { return S[t].filter(function (r) { return S.pick[t][r.key]; }); }
   function copyable(rows) { return rows.filter(function (r) { return !!r.cells; }); }   // 고치기만 하는 줄은 복사 안 함
   // 고르지 않고 복사할 때 들어가는 줄 — 매출전표는 확인할 점·고치기 안내가 없는 줄만(11-26 부장님 '전체 복사하면 안 되잖아')
