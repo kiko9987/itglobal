@@ -1449,7 +1449,8 @@
     var names = crewPickList(), outs = [], extras = [];
     rest.split(/[,·+\/]/).forEach(function (t) {
       t = t.trim();
-      if (!t) return;
+      if (!t || outs.indexOf(t) >= 0 || extras.indexOf(t) >= 0) return;          // 같은 이름 두 번은 한 번(11-30 흐름 점검)
+      if (it && /^아이티/.test(t)) return;                                       // 아이티를 두 번 적은 것
       var ws = t.split(/\s+/);
       // '김재광 남진열'처럼 띄어 쓴 이름이 모두 팀장님이면 한 분씩(공사를 고르면 시공자가 이 모양으로 채워짐, 11-30)
       if (ws.length > 1 && ws.every(function (w) { return names.indexOf(w) >= 0; })) { ws.forEach(function (w) { if (outs.indexOf(w) < 0) outs.push(w); }); return; }
@@ -1511,7 +1512,7 @@
     var n = $('scfCrewNote');
     if (!n || !form || !form.parts) return;
     var typed = ($('scfCrew') ? $('scfCrew').value : '').trim();
-    var s = $('scfStart').value, en = $('scfEnd').value || s;
+    var rg0 = dateRange(), s = rg0.s, en = rg0.e;
     var names = ((data && data.crew_names) || []).filter(function (c) { return c !== '아이티' && typed.indexOf(c) >= 0; });
     var msgs = [];
     var itPart = parseCrew(typed).it;
@@ -1956,7 +1957,7 @@
     } else {                                   // 안 고친 줄은 아래 날짜를 따라감
       us.forEach(function (u) {
         if (form.udate[u.key] && form.udate[u.key].touched) return;
-        var d = unitDate(u), si = ud.querySelector('[data-ud-s="' + u.key + '"]'), ei = ud.querySelector('[data-ud-e="' + u.key + '"]');
+        var d = unitDate(u), si = ud.querySelector('[data-ud-s="' + cssq(u.key) + '"]'), ei = ud.querySelector('[data-ud-e="' + cssq(u.key) + '"]');
         if (si) si.value = d.s;
         if (ei) ei.value = d.e;
       });
@@ -1972,11 +1973,45 @@
     if (reg && (todo.indexOf(reg) === 0 || head.indexOf(reg) >= 0)) reg = '';
     return [{ key: '@one', title: [head, reg, todo].filter(Boolean).join(' ') }];
   }
+  function setCommonStage(v) {               // 공통 공정 칸에 값 넣기 — 목록에 있으면 버튼, 없으면 직접 입력
+    form.stage = v;
+    var inList = STAGES.indexOf(v) >= 0;
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-stage]'), function (b) { b.setAttribute('aria-pressed', String(inList && b.getAttribute('data-stage') === v)); });
+    var ob = drawer.querySelector('[data-stage-other]'), oc = $('scfStageOther');
+    if (ob) ob.setAttribute('aria-pressed', String(!!v && !inList));
+    if (oc) { oc.hidden = !(v && !inList); oc.value = v && !inList ? v : ''; }
+  }
+  function cssq(s) { return window.CSS && CSS.escape ? CSS.escape(String(s)) : String(s).replace(/["\\]/g, '\\$&'); }
+  function splitLocked() { return !!(form && form.udone && Object.keys(form.udone).length); }
+  // 따로 만들기가 일부만 됨 — 시공팀·방식을 바꾸거나 만든 줄을 고치면 겹치거나 옛 제목으로 남으니 잠근다(11-30 흐름 점검)
+  function lockSplit() {
+    if (!splitLocked()) return;
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-smode], [data-umode], [data-crew-pick], [data-member], #scfCrew, [data-pmode]'), function (x) { x.disabled = true; });
+    Object.keys(form.udone).forEach(function (k) {
+      var q = '"' + cssq(k) + '"';
+      Array.prototype.forEach.call(drawer.querySelectorAll('[data-ustage=' + q + '], [data-ustage-in=' + q + '], [data-utodo=' + q + '], [data-ud-s=' + q + '], [data-ud-e=' + q + ']'), function (x) { x.disabled = true; });
+      Array.prototype.forEach.call(drawer.querySelectorAll('.gw-sc-urow, .gw-sc-udate'), function (row) {
+        var hit = row.querySelector('[data-ustage=' + q + '], [data-ud-s=' + q + ']');
+        var lab = row.querySelector('.gw-sc-urow-k');
+        if (hit && lab && !lab.querySelector('.gw-sc-done')) lab.insertAdjacentHTML('beforeend', ' <span class="gw-sc-done">만듦</span>');
+      });
+    });
+  }
+  function carryUnit(u) {
+    var st = unitStage(u), td = unitTodo(u), d = form.udate[u.key];
+    if (st && !form.stage) setCommonStage(st);
+    var t = $('scfTitle');
+    if (td && t && !t.value.trim()) t.value = td;
+    if (d && d.touched && d.s) { if ($('scfStart')) $('scfStart').value = d.s; if ($('scfEnd')) $('scfEnd').value = d.e || d.s; }
+    form.smode = 'same';
+  }
   function syncStageMode() {
     if (!form || !form.parts) return;
     var mode = $('scfStageMode'), each = $('scfStageEach'), same = $('scfStageSame'), rows = $('scfStageRows');
     if (!mode || !each || !same || !rows) return;
     var us = crewUnits(), many = form.mode === 'create' && us.length >= 2;
+    // '팀장님마다 다르게'였는데 한 분만 남음 — 그분 몫(공정·할 일·날짜)을 공통 칸으로 옮겨 제목에서 빠지지 않게(11-30 흐름 점검)
+    if (!many && form.smode === 'each' && us.length === 1) carryUnit(us[0]);
     mode.hidden = !many;
     var on = many && form.smode === 'each';
     each.hidden = !on;
@@ -2061,6 +2096,7 @@
     Array.prototype.forEach.call(seg.querySelectorAll('[data-pmode]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-pmode') === form.pmode)); });
     var pick = form.pmode === 'pick';
     if (pick) { renderPicked(); return; }
+    showHas([]);                                // 서브 일정 표시·버튼 글자도 되돌림(11-30 흐름 점검)
     ['scfPicked', 'scfPBox', 'scfHas'].forEach(function (id) { var el = $(id); if (el) el.hidden = true; });
     var help = $('scfProjHelp');
     if (help) help.textContent = PMODE_HELP[form.pmode] || '';
@@ -2245,10 +2281,17 @@
     var d = parse(far);
     return window.confirm(d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일, 지난 날짜예요.\n이 날짜로 만들까요?');
   }
+  function dateRange() {                     // 지금 창의 날짜 범위 — 팀장님별 날짜를 쓰면 줄들의 처음~끝
+    var ms = $('scfStart') ? $('scfStart').value : '', me = ($('scfEnd') && $('scfEnd').value) || ms;
+    if (!(form && form.udate && splitOn() && form.umode === 'each')) return { s: ms, e: me };
+    var s = '', e = '';
+    crewUnits().forEach(function (u) { var d = unitDate(u); if (d.s && (!s || d.s < s)) s = d.s; if (d.e && (!e || d.e > e)) e = d.e; });
+    return { s: s || ms, e: e || me };
+  }
   function checkSpan() {
     var n = $('scfSpanNote');
     if (!n) return;
-    var p = form && form.proj, s = $('scfStart') && $('scfStart').value, en = ($('scfEnd') && $('scfEnd').value) || s;
+    var p = form && form.proj, rg = dateRange(), s = rg.s, en = rg.e;
     var out = p && p.start && s && (s < p.start || en > (p.end || p.start));
     n.hidden = !out;
     n.textContent = out ? '공사 기간(' + (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) + ') 밖이에요. 공사 날짜가 바뀌었으면 PM에서도 고쳐 주세요.' : '';
@@ -2265,6 +2308,9 @@
     if (e.target.closest('.gw-sc-popt')) e.preventDefault();
   });
   drawer.addEventListener('keydown', function (e) {
+    // 시공팀·공정 직접 입력·할 일 칸에서 Enter 가 바로 저장되던 것(11-30 흐름 점검) — 메모 칸은 줄바꿈
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id !== 'scfProj' && e.target.closest('#scForm')
+        && !/^(button|submit|checkbox|radio)$/.test(e.target.type)) { e.preventDefault(); return; }
     if (e.target.id !== 'scfProj') return;
     var ul = $('scfProjList');
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (ul && !ul.hidden) moveProj(e.key === 'ArrowDown' ? 1 : -1); return; }
@@ -2287,7 +2333,9 @@
     checkPast();
     if (splitOn()) {
       var hp = $('scfUmodeHelp');
-      if (hp) {
+      var hasPart = $('scfTitle').value.trim() || crewUnits().some(function (u) { return unitStage(u) || (form.umode === 'each' && unitTodo(u)); });
+      if (hp && !hasPart) hp.innerHTML = '<span class="gw-sc-umode-h">할 일을 적거나 공정을 고르면 여기에 제목이 보여요.</span>';
+      else if (hp) {
         var hs = splitTitles();
         hp.innerHTML = '<span class="gw-sc-umode-h">달력에 이렇게 생겨요' + (hs.length > 1 ? ' — 일정 ' + hs.length + '개' : ' — 일정 1개') + '</span>' +
           '<ul>' + hs.map(function (x) { return '<li><span class="gw-sc-qt">' + esc(previewTitle($('scfOwner').value, x.title)) + '</span>' + (x.s ? ' <span class="gw-sc-umode-d">(' + esc(spanShort(x.s, x.e)) + ')</span>' : '') + '</li>'; }).join('') + '</ul>';
@@ -2298,7 +2346,7 @@
         : '달력에 일정 ' + ts.length + '개가 생겨요: ' + ts.map(function (x) { return qt(previewTitle($('scfOwner').value, x.title)); }).join(', ');
       return;
     }
-    var t = form && form.parts ? (($('scfTitle').value.trim() ? previewTitle($('scfOwner').value, partsText()) : ''))
+    var t = form && form.parts ? (($('scfTitle').value.trim() || form.stage ? previewTitle($('scfOwner').value, partsText()) : ''))
       : previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
     p.innerHTML = t ? '달력에는 ' + qt(t) + ' 제목으로 보여요.'
       : (form && form.parts ? '할 일을 적으면 담당·시공팀·지역과 함께 제목이 돼요.' : '고른 사람 이니셜이 제목 앞에 붙어요.');
@@ -2378,10 +2426,12 @@
     if (t.id === 'scfAllDay') $('scfTimes').hidden = t.checked;
     if (t.hasAttribute('data-ud-s') || t.hasAttribute('data-ud-e')) {
       var uk2 = t.getAttribute('data-ud-s') || t.getAttribute('data-ud-e');
-      var si2 = drawer.querySelector('[data-ud-s="' + uk2 + '"]'), ei2 = drawer.querySelector('[data-ud-e="' + uk2 + '"]');
+      var si2 = drawer.querySelector('[data-ud-s="' + cssq(uk2) + '"]'), ei2 = drawer.querySelector('[data-ud-e="' + cssq(uk2) + '"]');
       if (si2 && ei2 && t === si2 && ei2.value && ei2.value < si2.value) ei2.value = si2.value;   // 시작을 뒤로 옮기면 종료도 따라감
       form.udate[uk2] = { s: si2 ? si2.value : '', e: ei2 ? ei2.value : '', touched: true };
       syncPreview();
+      checkSpan();
+      checkCrew();
     }
     if (t.id === 'scfStart' && $('scfEnd').value && $('scfEnd').value < t.value) $('scfEnd').value = t.value;   // 시작을 뒤로 옮기면 종료도 따라감
     if ((t.id === 'scfStart' || t.id === 'scfEnd') && form && form.udate) { syncStageMode(); syncPreview(); }
@@ -2404,6 +2454,10 @@
       if ($('scfProj')) { $('scfProj').setAttribute('aria-invalid', 'true'); $('scfProj').focus(); }
       return;
     }
+    if (splitLocked() && !(splitOn() && form.umode === 'each')) {
+      err.textContent = '이미 만든 일정이 있어요. [팀장님마다 따로]로 못 만든 것만 다시 만들어 주세요.';
+      return;
+    }
     var splitList = null;
     if (splitOn()) {
       var anyS = crewUnits().some(function (u) { return unitStage(u) || (form.umode === 'each' && unitTodo(u)); });
@@ -2423,11 +2477,13 @@
         }
       }
     } else if (form.parts) body.title = (body.title.trim() || form.stage) ? partsText() : '';   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
-    var bad = !body.title.trim() ? [form.parts ? '할 일을 적거나 공정을 골라 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]
-      : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
-      : body.end < body.start ? ['종료 날짜가 시작 날짜보다 빨라요.', f.end]
+    var perDate = splitOn() && form.umode === 'each';     // 팀장님별 날짜 — 줄마다 아래에서 따로 검사(11-30 흐름 점검)
+    var bad = !body.title.trim() && !(perDate && crewUnits().some(function (u) { return unitStage(u) || unitTodo(u); }))
+        ? [form.parts ? '할 일을 적거나 공정을 골라 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]
+      : !perDate && !body.start ? ['시작 날짜를 골라 주세요.', f.start]
+      : !perDate && body.end < body.start ? ['종료 날짜가 시작 날짜보다 빨라요.', f.end]
       : (!body.all_day && (!body.time || !body.time_end)) ? ['시작·종료 시간을 골라 주세요.', f.time]
-      : (!body.all_day && body.end === body.start && body.time_end <= body.time) ? ['종료 시간이 시작 시간보다 빨라요.', f.time_end]
+      : (!perDate && !body.all_day && body.end === body.start && body.time_end <= body.time) ? ['종료 시간이 시작 시간보다 빨라요.', f.time_end]
       : null;
     Array.prototype.forEach.call(f.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); });
     if (bad) {
@@ -2475,7 +2531,7 @@
     busy = f0; busyAt = Date.now();
     btn.disabled = true;
     btn.textContent = '저장 중…';
-    var made = [], firstStart = list.reduce(function (a, x) { return x.s && x.s < a ? x.s : a; }, base.start);
+    var made = [], firstStart = list.reduce(function (a, x) { return x.s && (!a || x.s < a) ? x.s : a; }, list[0].s || base.start);
     var todo = list.filter(function (x) { return !f0.udone[x.key]; });
     var chain = Promise.resolve();
     todo.forEach(function (x) {
@@ -2502,6 +2558,7 @@
         (done.length ? ' 다시 누르면 못 만든 것만 만들어요.' : '');
       if (!formShown(f0)) { flash(m, true); load(true); return; }
       err.textContent = m;
+      lockSplit();
       btn.disabled = false;
       btn.textContent = f0.sub ? '서브 일정 만들기' : '만들기';
     });
