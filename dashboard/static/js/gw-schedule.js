@@ -332,9 +332,9 @@
   }
   function idleTag(di, names) {
     if (!names || !names.length || isPhone()) return '';
-    return '<button type="button" tabindex="-1" class="gw-sc-idle" data-day="' + di + '" title="' + esc('일정 없는 팀장님: ' + names.join(', ')) + '"' +
-      ' aria-label="' + esc(mdw(di) + ' 일정 없는 팀장님 ' + names.length + '명 보기') + '">' +
-      '<b>빈 ' + names.length + '</b><span>' + esc(names.join('·')) + '</span></button>';
+    return '<button type="button" tabindex="-1" class="gw-sc-idle" data-day="' + di + '" title="' + esc('대기 중인 팀장님: ' + names.join(', ')) + '"' +
+      ' aria-label="' + esc(mdw(di) + ' 대기 중인 팀장님 ' + names.length + '명 보기') + '">' +
+      '<b>대기 ' + names.length + '</b><span>' + esc(names.join('·')) + '</span></button>';
   }
 
   function holidayMap() {
@@ -699,7 +699,7 @@
         var cnt = onDay(list, di).length;
         h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + (i >= 5 ? ' we' : '') + (d.getMonth() !== month ? ' out' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') +
           '" style="grid-column:' + (i + 1) + '">' +
-          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 일정 없는 팀장님 ' + idle[di].length + '명' : '')) + '"' +
+          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
           (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di]) + '</div>';
       }
@@ -749,7 +749,7 @@
       var nIdle = idleN[c.name] || 0;
       return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
         '<span class="gw-sc-oname">' + esc(c.name || '기타') + '</span>' +
-        (nIdle ? '<span class="gw-sc-idle-n" title="오늘부터 이 기간 끝까지 일정 없는 평일">빈 ' + nIdle + '일</span>' : '') +
+        (nIdle ? '<span class="gw-sc-idle-n" title="오늘부터 이 기간 끝까지 일정이 없는 평일">대기 ' + nIdle + '일</span>' : '') +
         '<span class="gw-sc-n">' + c.count + '</span></label>';
     }).join('');
     var all = $('scCrewsAll');
@@ -1379,7 +1379,7 @@
     if (!todays.length) h += '<p class="gw-sc-none">' + (filtered() ? '조건에 맞는 일정이 없어요.' : '잡힌 일정이 없어요.') + '</p>';
     var idleNames = idleMap()[di];
     if (idleNames && idleNames.length) {
-      h += '<h3 class="gw-sc-d-sec">일정 없는 팀장님 <span>' + idleNames.length + '</span></h3><ul class="gw-sc-idle-list">' + idleNames.map(function (n) {
+      h += '<h3 class="gw-sc-d-sec">대기 중인 팀장님 <span>' + idleNames.length + '</span></h3><ul class="gw-sc-idle-list">' + idleNames.map(function (n) {
         return '<li><span>' + esc(n) + '</span>' + (data && !data.off
           ? '<button type="button" class="btn btn-outline-secondary btn-sm" data-idle-new="' + esc(n) + '" aria-label="' + esc(n + ' 팀장님 일정 만들기') + '">' +
             '<i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</button>' : '') + '</li>';
