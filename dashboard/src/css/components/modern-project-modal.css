@@ -200,3 +200,6 @@
   #modernProjectModal .mp-stage-row { grid-template-columns: 1fr 1fr auto; }
   #modernProjectModal .mp-stage-row .mp-stage-name { grid-column: 1 / -1; }
 }
+/* 창 안 글 칸 공통 규칙(padding 16px·16px 글씨)이 공정 이름 칸까지 키워 날짜 칸과 높이가 달랐음 — 둘을 같게 */
+#modernProjectModal .mp-stage-row input.mp-stage-name,
+#modernProjectModal .mp-stage-row input.mp-stage-date { height: 2.125rem; min-height: 2.125rem; padding: .3rem .65rem; font-size: .875rem; }
