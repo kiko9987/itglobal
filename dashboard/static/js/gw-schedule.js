@@ -171,13 +171,16 @@
     openEvent(ev, null, !findItem('e:' + id));
   }
 
+  var loadingTimer = 0;
   function load(force, quiet) {
     var r = range();
     var my = ++seq;
     var cal = $('scCal');
     if (!quiet) held = null;
     if (!quiet) {
-      cal.classList.add('is-loading');
+      // 흐리게 하기는 0.25초 뒤에 — 받아 둔 달은 0.1초쯤이면 와서 깜빡이기만 했음(11-30 부장님 '날짜 이동할 때 로딩')
+      clearTimeout(loadingTimer);
+      loadingTimer = setTimeout(function () { if (my === seq) cal.classList.add('is-loading'); }, 250);
       cal.setAttribute('aria-busy', 'true');
       renderTitle();
       syncUrl();
@@ -196,6 +199,7 @@
       data = j;
       applySaved();
       saveSnap(r, data);
+      clearTimeout(loadingTimer);
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
       renderAll();
@@ -215,6 +219,7 @@
         }
         return;
       }
+      clearTimeout(loadingTimer);
       cal.classList.remove('is-loading');
       cal.removeAttribute('aria-busy');
       if ($('scPage')) $('scPage').classList.remove('sc-booting');   // 못 불러왔으면 '불러오는 중' 회색 줄도 걷음
@@ -1941,11 +1946,18 @@
       var m = new Date(state.cur.getFullYear(), state.cur.getMonth() + n, 1);
       state.cur = m.getFullYear() === t.getFullYear() && m.getMonth() === t.getMonth() ? t : m;   // 그 뒤 [주]를 눌러도 오늘 주가 나오게
     }
-    load();
+    goLoad();
+  }
+  // 이 탭에서 30분 안에 본 기간이면 그 자료로 바로 그리고 새 자료는 조용히 받음(앞뒤로 오갈 때 기다리지 않게, 11-30)
+  function goLoad() {
+    ++seq;                                   // 받는 중이던 앞 화면 자료가 덮지 않게
+    clearTimeout(loadingTimer);
+    $('scCal').classList.remove('is-loading');
+    if (paintSnap()) load(false, true); else load();
   }
   $('scPrev').addEventListener('click', function () { move(-1); });
   $('scNext').addEventListener('click', function () { move(1); });
-  $('scToday').addEventListener('click', function () { state.cur = new Date(); load(); });
+  $('scToday').addEventListener('click', function () { state.cur = new Date(); goLoad(); });
   function setView(v) {
     if (v === state.view) return;
     state.view = v;

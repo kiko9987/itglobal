@@ -18,6 +18,7 @@ CAL = 'yg@itg-aircon.com'
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     sc.clear_cache()
+    sc._cache.clear()                # clear_cache 는 이제 '새로 받아야 함' 표시만 함(11-30) — 시험마다 빈 캐시로
     monkeypatch.setenv('GW_SHARED_CALENDAR_ID', CAL)
     monkeypatch.setenv('GW_SCHEDULE_GUESTS', 'office@itg-aircon.com')
     monkeypatch.setattr(sc, 'owner_names', lambda: dict(NAMES))

@@ -303,6 +303,8 @@ def _settling_now() -> bool:
 
 def _ttl(c: dict, force: bool = False) -> int:
     """받아 둔 달을 얼마나 믿나 — 담당자 표 없이 받은 달(partial)·저장 직후 받은 달(settling)·[지금 새로 받기]는 30초."""
+    if c.get('dirty'):           # 저장 뒤 '새로 받아야 함' — 화면(stale_ok)은 받아 둔 것을 바로 쓰고 뒤에서 새로 받음
+        return 0
     return FORCE_MIN_SEC if (force or c.get('partial') or c.get('settling')) else CACHE_SEC
 
 
@@ -540,11 +542,14 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
 
 
 def clear_cache() -> None:
-    """일정을 저장한 뒤 부른다(이 파일·auto_calendar). 캐시를 비우고 세대를 올려 그 전에 시작한 읽기 결과는 버리고,
-    저장 시각을 적어 3분 동안 받은 달은 30초만 믿게 한다. 구글 읽기(_fetch_lock)를 기다리지 않는다(11-30 점검)."""
+    """일정을 저장한 뒤 부른다(이 파일·auto_calendar). 받아 둔 달마다 '새로 받아야 함'(dirty) 표시를 하고 세대를 올려
+    그 전에 시작한 읽기 결과는 버리고, 저장 시각을 적어 3분 동안 받은 달은 30초만 믿게 한다. 구글 읽기(_fetch_lock)를 기다리지 않는다.
+    예전엔 통째로 비워서, 누가 저장하면 다음 미리 받기(4분)까지 달을 넘길 때마다 구글을 기다렸다(1~5초 로딩, 11-30 부장님
+    '날짜 이동할 때 로딩'). 화면은 표시된 달을 바로 쓰고 뒤에서 새로 받고, 정확해야 하는 곳(stale_ok 아님)은 새로 받는다."""
     global _gen, _last_write
     with _lock:
-        _cache.clear()
+        for m, c in list(_cache.items()):
+            _cache[m] = dict(c, dirty=True)
         _gen += 1
         _last_write = time.time()
 

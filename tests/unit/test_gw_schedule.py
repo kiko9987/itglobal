@@ -88,6 +88,7 @@ class FakeSvc:
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     sc.clear_cache()
+    sc._cache.clear()                # clear_cache 는 이제 표시만 함(11-30) — 시험마다 빈 캐시로
     monkeypatch.setattr(sc, '_last_write', 0.0)                 # 시험 준비의 clear_cache 는 '저장'이 아님(11-30)
     monkeypatch.setattr(sc, '_failed', {})
     monkeypatch.setattr(sc, '_fail_streak', 0)
@@ -117,6 +118,21 @@ def test_cache_five_minutes_and_month_boundary():
     assert svc.calls == 2                                   # 5분 안 → 다시 안 읽음
     sc.google_events(date(2026, 10, 26), date(2026, 11, 8), svc=svc, now=1000.0 + 301)
     assert svc.calls == 4
+
+
+def test_save_keeps_months_for_screen_but_marks_refresh(monkeypatch):
+    # 11-30 '날짜 이동할 때 로딩' — 저장 뒤에도 화면(stale_ok)은 받아 둔 달을 바로 쓰고, 뒤에서 새로 받음
+    svc = FakeSvc([ev(id='a')])
+    sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=svc, now=1000.0)
+    sc.clear_cache()
+    assert sc._cache['2026-11']['dirty'] is True
+    calls = []
+    monkeypatch.setattr(sc, '_refresh_async', lambda cal, months: calls.append(months))
+    monkeypatch.setattr(sc.time, 'time', lambda: 1010.0)
+    r = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), stale_ok=True)
+    assert [e['id'] for e in r['events']] == ['a'] and not r['error'] and calls == [['2026-11']]
+    r2 = sc.google_events(date(2026, 11, 1), date(2026, 11, 30), svc=svc, now=1010.0)   # 정확해야 하는 곳은 새로 받음
+    assert svc.calls == 2 and not sc._cache['2026-11'].get('dirty')
 
 
 def test_month_lost_without_error_is_reported(monkeypatch):
