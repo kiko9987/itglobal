@@ -314,7 +314,7 @@
   //   (못 받았는데 셈하면 모두 '빈 팀'으로 보임)
   function idleMap() {
     var m = {};
-    var watch = (data && data.watch_crews) || [];
+    var watch = ((data && data.watch_crews) || []).slice().sort(function (a, b) { return a.localeCompare(b, 'ko'); });   // 가나다순(11-30 부장님)
     if (!watch.length || data.off || !data.events || (data.error && !data.events.length)) return m;
     var miss = data.missing || [];
     var hol = holidayMap();
