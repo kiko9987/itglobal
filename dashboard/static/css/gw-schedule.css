@@ -14,6 +14,7 @@
   --sc-accent-text: var(--s-accent-text, #c2410c);
   --sc-lh: 24px;           /* 달 보기 막대 한 줄 높이 */
   --sc-dayline: #d1d6dd;   /* 달 보기 날짜 사이 선 — 꽉 찬 달에서 날짜 구분이 안 된다는 건의(11-30) */
+  --sc-weekline: #aab3bf;  /* 주 사이 선 — 날짜 선보다 한 단계 더 진하게(11-30 부장님). 굵기는 1px 그대로(주 높이 계산이 1px 기준) */
   --sc-head: 28px;         /* 달 보기 날짜 줄 높이 */
   /* 폭 제한 없음(11-29 부장님) — 달력은 칸이 넓을수록 일정 제목이 더 보여서 표 화면(1400)과 달리 화면 전체를 쓴다.
      1920 모니터 기준 날짜 칸 약 160px → 약 225px. 모니터 여러 대에 따로 띄운 창도 창 폭만큼 넓어짐 */
@@ -273,7 +274,7 @@
 .gw-sc-wdrow {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-bottom: 1px solid var(--sc-line);
+  border-bottom: 1px solid var(--sc-weekline, var(--sc-line));
 }
 .gw-sc-wd { text-align: center; font-size: 0.75rem; font-weight: 600; color: var(--sc-ink-3); padding: 7px 0; }
 .gw-sc-wd.we { color: #b91c1c; }
@@ -283,7 +284,7 @@
   grid-template-rows: var(--sc-head) repeat(var(--sc-lanes), var(--sc-lh)) minmax(20px, 1fr);   /* 마지막 = '+N개' 줄 */
   /* 화면 아래 끝까지(--sc-week-h, JS) — 일정 줄이 그보다 많으면 그만큼 */
   min-height: max(calc(var(--sc-head) + var(--sc-lanes) * var(--sc-lh) + 20px), var(--sc-week-h, 0px));   /* 20 = '+N개' 줄(JS WEEK_FIXED 48 과 같게) */
-  border-bottom: 1px solid var(--sc-dayline, var(--sc-line));
+  border-bottom: 1px solid var(--sc-weekline, var(--sc-line));
   cursor: pointer;
 }
 .gw-sc-week:last-child { border-bottom: 0; }
