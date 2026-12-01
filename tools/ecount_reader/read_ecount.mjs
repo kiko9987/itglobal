@@ -195,13 +195,32 @@ async function setDay(index, d) {
   if (String(v).padStart(2, '0') !== d) throw new Error(`일이 ${d} 로 들어가지 않았어요(지금 ${v}).`);
 }
 
-// 앞으로 갈 때(endFirst)는 끝 날짜부터 바꿔 잠깐이라도 시작 > 끝이 되지 않게
+// 검색 창의 기간 여섯 칸을 'YYYY-MM-DD~YYYY-MM-DD' 로 읽음
+async function formRange() {
+  return await js(`(() => { const t = (k, i) => ((document.querySelectorAll('button[data-id=' + k + ']')[i] || {}).textContent || '').trim();
+    const d = i => String((document.querySelectorAll('input#day')[i] || {}).value || '').padStart(2, '0');
+    return t('year', 0) + '-' + t('month', 0) + '-' + d(0) + '~' + t('year', 1) + '-' + t('month', 1) + '-' + d(1); })()`);
+}
+
+// 앞으로 갈 때(endFirst)는 끝 날짜부터 바꿔 잠깐이라도 시작 > 끝이 되지 않게.
+// 시작은 월 → 연 → 일 차례: 연부터 바꾸면 해를 넘는 구간(2025-10-01 → 2026-01-01)에서 잠깐 2026/10/01 이 되어
+// 끝(2026/03/31)보다 늦어지고, 이카운트가 끝 날짜를 10/01 로 밀어 버림(12-02 자정 실패). 월을 먼저 바꾸면 옛 연도 안에서
+// 앞당겨져 끝을 넘지 않음. 다 넣은 뒤 여섯 칸을 다시 읽어 어긋나면 한 번 더 넣음.
 async function setRange(from, to, endFirst = false) {
   const [y1, m1, d1] = from.split('-'), [y2, m2, d2] = to.split('-');
+  const want = `${from}~${to}`;
   await openSearchForm();
-  const start = async () => { await pick('year', 0, y1); await pick('month', 0, m1); await setDay(0, d1); };
+  const start = async () => { await pick('month', 0, m1); await pick('year', 0, y1); await setDay(0, d1); };
   const end = async () => { await pick('year', 1, y2); await pick('month', 1, m2); await setDay(1, d2); };
-  if (endFirst) { await end(); await start(); } else { await start(); await end(); }
+  let got = '';
+  for (let t = 0; t < 2; t++) {
+    if (endFirst) { await end(); await start(); } else { await start(); await end(); }
+    await sleep(400);
+    got = await formRange();
+    if (got === want) return;
+    log(`기간 칸이 어긋남(원하는 ${want}, 지금 ${got}) — 다시 넣음`);
+  }
+  throw new Error(`기간을 넣지 못했어요(원하는 ${want}, 지금 ${got}).`);
 }
 
 // 분기마다 한 구간. 마지막 구간 끝은 다음 달 말일(미리 날짜로 넣은 전표까지)
