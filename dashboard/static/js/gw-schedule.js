@@ -1808,11 +1808,12 @@
              parts: false, proj: null, fill: { title: '', place: '', desc: '', crew: '' }, cid: newClientId() };
     var s = day || defaultDay();
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' + kindSwitch(true) +
-      (offWatch().length ? '<div class="gw-sc-f"><span class="form-label d-block" id="scoWhoLabel">팀장님</span>' +
-        '<div class="gw-sc-stage" role="group" aria-labelledby="scoWhoLabel">' + offChips(offWatch()) + '</div></div>' : '') +
-      (offOurs().length ? '<div class="gw-sc-f"><span class="form-label d-block" id="scoOurLabel">아이티</span>' +
-        '<div class="gw-sc-stage" role="group" aria-labelledby="scoOurLabel">' + offChips(offOurs()) + '</div></div>' : '') +
-      '<p class="gw-sc-f-help gw-sc-off-many">여러 분이 같은 날 쉬면 함께 골라요.</p>' +
+      '<div class="gw-sc-f">' +
+        (offWatch().length ? '<span class="form-label d-block" id="scoWhoLabel">팀장님</span>' +
+          '<div class="gw-sc-stage" role="group" aria-labelledby="scoWhoLabel">' + offChips(offWatch()) + '</div>' : '') +
+        (offOurs().length ? '<span class="form-label d-block' + (offWatch().length ? ' mt-2' : '') + '" id="scoOurLabel">아이티</span>' +
+          '<div class="gw-sc-stage" role="group" aria-labelledby="scoOurLabel">' + offChips(offOurs()) + '</div>' : '') +
+        '<p class="gw-sc-f-help">여러 분이 같은 날 쉬면 함께 골라요.</p></div>' +
       '<div class="gw-sc-f"><span class="form-label d-block" id="scoKindLabel">종류</span>' +
         '<div class="gw-sc-stage" role="group" aria-labelledby="scoKindLabel">' + OFF_KINDS.map(function (k) {
           return '<button type="button" class="gw-sc-chip" data-off-kind="' + k + '" aria-pressed="' + (k === form.offKind) + '">' + k + '</button>';
