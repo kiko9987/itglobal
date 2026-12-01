@@ -698,3 +698,19 @@ def test_py_one_apart_is_same_machine():
     # 30평·31평 — 제조사마다 표기만 조금 다른 같은 기계(11-30 부장님)
     assert pc.compare_est({'brand': set(), 'py': {'30'}, 'units': None}, {'brand': set(), 'py': {'31'}, 'units': None}) == []
     assert pc.compare_est({'brand': set(), 'py': {'18'}, 'units': None}, {'brand': set(), 'py': {'23'}, 'units': None}) == ['평형']
+
+
+def test_crew_question_says_who_and_when():
+    """시공자 질문 — 어느 날 일정에 누가 적혀 있는지 이유로, 빈칸이면 '비워 두기', 근거 이름은 hl(12-01 부장님)."""
+    recs = [_rec('G4500-MW', '2026-11-20', '2026-11-20', 'LG 스탠드 1대', '-', '관악구 봉천로 1')]
+    evs = [_ev('MW 남진열 : 관악구 : 스탠드 선배관 작업', '2026-11-20', owner='MW', id_='e1')]
+    it = next(i for i in pc.build(pc.window_projects(recs, TODAY), evs, {}, TODAY, {'e1': 'G4500-MW'})['items'] if i['kind'] == 'crew')
+    assert it['why'].startswith('시트 시공자 칸이 비어 있는데, 11/20 캘린더 일정 제목에 시공팀이 남진열로 적혀 있어요. 시공자 칸은 시공팀 정산에 써요.')
+    assert it['why'].endswith(' 캘린더 일정은 이것 하나예요. 다른 공정을 맡은 시공팀이 있으면 ‘다른 시공자로 고치기’에서 같이 적어 주세요.')
+    assert it['keep'] == '비워 두기' and it['hl'] == ['남진열']
+    # 시트에 다른 팀 — '시트가 맞아요', 일정 두 개면 하나뿐이라는 말 없음
+    recs = [_rec('G4500-MW', '2026-11-20', '2026-11-21', 'LG 스탠드 1대', '이경택', '관악구 봉천로 1')]
+    evs = [_ev('MW 남진열 관악구 선배관', '2026-11-20', owner='MW', id_='e1'), _ev('MW 남진열 관악구 마무리', '2026-11-21', owner='MW', id_='e2')]
+    it = next(i for i in pc.build(pc.window_projects(recs, TODAY), evs, {}, TODAY, {'e1': 'G4500-MW', 'e2': 'G4500-MW'})['items'] if i['kind'] == 'crew')
+    assert it['why'] == '시트 시공자는 이경택인데, 11/20·11/21 캘린더 일정 제목에는 시공팀이 남진열로 적혀 있어요. 시공자 칸은 시공팀 정산에 써요.'
+    assert it['keep'] == '시트가 맞아요'

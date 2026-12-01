@@ -5247,6 +5247,9 @@ html body .gw-ck .gw-stats .gw-ck-stat { text-align: left; font: inherit; color:
 .gw-ck-cmp-row b { padding-top: 2px; color: var(--s-ink-2, #4e5968); font-size: 0.75rem; font-weight: 600; }   /* 회색 바탕에서 4.5:1 넘게 */
 .gw-ck-cmp-row.hl { background: var(--s-accent-soft, #fff1e8); }
 .gw-ck-cmp-row.hl b { color: var(--s-accent-text, #c2410c); }
+.gw-ck-cmp-row.proj { background: transparent; box-shadow: inset 0 0 0 1px var(--s-line, #e5e8eb); }   /* 어느 공사인지 — 비교 줄과 다른 모양(12-01) */
+.gw-ck-cmp-row strong { font-weight: 800; color: var(--s-ink, #191f28); }
+.gw-ck-empty { color: var(--s-ink-3, #6b7684); }
 .gw-ck-field { display: grid; gap: 6px; margin-bottom: 12px; }
 .gw-ck-field label { font-size: 0.8125rem; font-weight: 600; color: var(--s-ink-2, #4e5968); }
 .gw-ck-choices { display: grid; gap: 8px; }

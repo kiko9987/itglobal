@@ -138,12 +138,26 @@
     for (var j = 0; j < state.loose.length; j++) if (state.loose[j].key === key) return { it: state.loose[j], loose: true };
     return null;
   }
-  function cmpHtml(rows) {
-    return '<div class="gw-ck-cmp">' + (rows || []).map(function (r) {
+  // 비교 상자 — 맨 위 '공사' 줄(어느 공사인지 대조, 12-01 부장님), 근거가 되는 이름은 굵게(it.hl), 빈 값은 옅게
+  var EMPTY_VAL = { '비어 있음': 1, '날짜 없음': 1 };
+  function markNames(text, names) {
+    var h = esc(text);
+    if (!names || !names.length) return h;
+    var list = names.filter(function (n) { return /^[가-힣A-Za-z]+$/.test(n); }).sort(function (a, b) { return b.length - a.length; });   // 이름만(정규식 특수 글자 없음)
+    if (!list.length) return h;
+    return h.replace(new RegExp(list.join('|'), 'g'), function (m) { return '<strong>' + m + '</strong>'; });
+  }
+  function cmpHtml(rows, it) {
+    var names = (it && it.hl) || [];
+    var proj = it && it.site ? '<div class="gw-ck-cmp-row proj"><b>공사</b><span>' + esc(it.site) +
+      (it.sub && it.kind !== 'est' ? ' · ' + esc(it.sub) : '') + '</span></div>' : '';
+    return '<div class="gw-ck-cmp">' + proj + (rows || []).map(function (r) {
       // 일정 여러 개를 ' · '로 이은 것은 날짜로 시작하는 일정마다 줄을 나눔(12-01 부장님). '9/21 · 갤러리작업'처럼 뒤가 날짜가 아니면 그대로
-      var lines = String(r[1] == null ? '' : r[1]).split(/ · (?=\d{1,2}\/\d{1,2})/);
-      return '<div class="gw-ck-cmp-row' + (r[2] ? ' hl' : '') + '"><b>' + esc(r[0]) + '</b><span>' +
-        (lines.length > 1 ? lines.map(function (l) { return '<span class="gw-ck-cmp-l">' + esc(l) + '</span>'; }).join('') : esc(lines[0])) + '</span></div>';
+      var v = String(r[1] == null ? '' : r[1]);
+      var lines = v.split(/ · (?=\d{1,2}\/\d{1,2})/);
+      var one = function (l) { return r[2] ? markNames(l, names) : esc(l); };
+      return '<div class="gw-ck-cmp-row' + (r[2] ? ' hl' : '') + '"><b>' + esc(r[0]) + '</b><span' + (EMPTY_VAL[v] ? ' class="gw-ck-empty"' : '') + '>' +
+        (lines.length > 1 ? lines.map(function (l) { return '<span class="gw-ck-cmp-l">' + one(l) + '</span>'; }).join('') : one(lines[0])) + '</span></div>';
     }).join('') + '</div>';
   }
   function projectLink(code) { return '/projects?search=' + encodeURIComponent(code) + '&fresh=1'; }
@@ -248,7 +262,7 @@
         pri = '';
       }
       var cust = customKind(it);
-      h = '<p class="gw-ck-ask">' + esc(it.ask) + '</p><p class="gw-ck-why">' + esc(it.why) + '</p>' + cmpHtml(it.cmp) +
+      h = '<p class="gw-ck-ask">' + esc(it.ask) + '</p><p class="gw-ck-why">' + esc(it.why) + '</p>' + cmpHtml(it.cmp, it) +
         (act.type === 'edit' ? field('ckEdit', '고칠 공사 내용', act.value, 'maxlength="200"') : '') +
         '<div class="gw-ck-choices">' + pri +
         '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="keep">' + esc(it.keep) + '</button>' +
@@ -257,8 +271,7 @@
           ? (!state.canEdit ? '편집 권한이 있는 직원만 고칠 수 있어요.'
             : cal ? '일정공유 캘린더에 바로 반영돼요. 시트는 바뀌지 않아요.' : '바꾸면 프로젝트 화면과 슬랙 공사 카드도 같이 바뀌어요.')
           : (it.note || GO_NOTE[act.type] || '')) + '</p>' +
-        '<p class="gw-ck-meta">' + esc(it.site || '') + (it.sub ? ' · ' + esc(it.sub) : '') +
-        '<br><a href="' + projectLink(it.code) + '" target="_blank" rel="noopener">프로젝트 화면에서 열기</a></p>';
+        '<p class="gw-ck-meta"><a href="' + projectLink(it.code) + '" target="_blank" rel="noopener">프로젝트 화면에서 열기</a></p>';
       hasErr = act.type === 'edit';
     }
     $('ckDrawerBody').innerHTML = h + (hasErr ? '' : '<p class="gw-ck-err" id="ckErr" role="alert" hidden></p>');
@@ -483,7 +496,7 @@
       var le = j.last_error || {};
       if (le.message) warn = '⚠️ ' + md(String(le.at || '').slice(0, 10)) + ' ' + String(le.at || '').slice(11, 16) + ' 다시 맞추기를 하지 못했어요(' + le.message + '). 아래는 그 전 결과예요. ';
       else if (j.at && (Date.now() - new Date(j.at.replace(' ', 'T')).getTime()) > 26 * 3600 * 1000) warn = '⚠️ 마지막으로 맞춘 결과가 오래됐어요. ';
-      if (j.at) $('ckFoot').textContent = warn + '밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 봐요(마지막 ' + md(j.at.slice(0, 10)) + ' ' + j.at.slice(11, 16) + '). ‘시트가 맞아요’를 고른 공사는 값이 바뀌기 전까지 다시 묻지 않아요.';
+      if (j.at) $('ckFoot').textContent = warn + '밤마다 시트·견적 폴더·일정공유 캘린더를 다시 맞춰 봐요(마지막 ' + md(j.at.slice(0, 10)) + ' ' + j.at.slice(11, 16) + '). ‘시트가 맞아요’·‘비워 두기’를 고른 공사는 값이 바뀌기 전까지 다시 묻지 않아요.';
       else if (warn) $('ckFoot').textContent = warn;
       drawAll();
     }).catch(function (e) {

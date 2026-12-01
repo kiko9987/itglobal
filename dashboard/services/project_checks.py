@@ -1140,26 +1140,40 @@ def crew_items(p: dict, evs: List[dict], auto_ids: Optional[set] = None) -> List
     cal_set = crew_set(cal)
     sheet = p['crew']
     blank = sheet in BLANK_CREW
+    # 이유는 어느 날 일정에 누가 적혀 있는지로 — 매니저가 이 창만 보고 판단하게(12-01 부장님)
+    days = _days(own)
     if blank:
         q, qs, ask = '시공자 칸이 비어 있어요', f'캘린더 {cal}', f'시공자를 {cal}{_ro(cal)} 채울까요?'
         new = cal
+        why = f'시트 시공자 칸이 비어 있는데, {days} 캘린더 일정 제목에 시공팀이 {cal}{_ro(cal)} 적혀 있어요.'
     elif not (cal_set & p['crew_set']) and p['crew_set'] != {'아이티'}:
         q, qs, ask = '시공팀이 달라요', f'시트 {sheet} · 캘린더 {cal}', f'시공자를 {cal}{_ro(cal)} 바꿀까요?'
         new = cal
+        why = f'시트 시공자는 {sheet}인데, {days} 캘린더 일정 제목에는 시공팀이 {cal}{_ro(cal)} 적혀 있어요.'
     else:                                                    # 시트가 '아이티'뿐이면 캘린더 팀을 보탠다
         extra = (cal_set - p['crew_set']) - {'아이티'}
         if not extra:
             return []
-        new = ', '.join([sheet] + [n for n in cal.split(', ') if n in extra])
+        add = [n for n in cal.split(', ') if n in extra]
+        new = ', '.join([sheet] + add)
         q, qs = '캘린더에 시공팀이 더 있어요', f'시트 {sheet} · 캘린더 {cal}'
         ask = f'시공자를 {new}{_ro(new)} 바꿀까요?'
+        why = f"시트 시공자는 {sheet}뿐인데, {days} 캘린더 일정 제목에 {', '.join(add)}도 적혀 있어요. 함께 공사했다면 같이 적어요."
     if new == sheet:
         return []
-    return [_item(p, 'crew', q=q, qs=qs, ask=ask, why='캘린더 일정 제목의 시공팀이에요. 시공팀 정산에 쓰는 칸이에요.',
+    why += ' 시공자 칸은 시공팀 정산에 써요.'
+    # 이어진 일정이 하나뿐이면 다른 공정(제품 설치 등)은 다른 시공팀이 맡았을 수도 있음 — 같이 적을 길을 알려 줌
+    if len(own) == 1:
+        why += ' 캘린더 일정은 이것 하나예요. 다른 공정을 맡은 시공팀이 있으면 ‘다른 시공자로 고치기’에서 같이 적어 주세요.'
+    # 일정 제목에서 시공팀으로 읽은 글자 — 화면이 굵게 보여 줌(답 기억 fp 에는 안 들어감)
+    names = list(OUTSIDE_CREW) + list(CREW_ALIAS) + list(OUR_CREW.values()) + list(OUR_CREW) + ['아이티']
+    hl = [n for n in names if any(n in e['title'] for e in own)]
+    return [_item(p, 'crew', q=q, qs=qs, ask=ask, why=why, hl=hl,
                   cmp=[['시트', sheet if not blank else '비어 있음', 0],
                        ['캘린더', ' · '.join(f"{span_text(e['start'], e['end'])}  {e['title']}" for e in own)[:240], 1]],
                   action=_set({'시공자': new}), pri=f'{new}{_ro(new)} {"채우기" if blank else "바꾸기"}',
-                  keep='시트가 맞아요', done=f'시공자를 {new}{_ro(new)} {"채웠어요" if blank else "바꿨어요"}')]
+                  keep='비워 두기' if blank else '시트가 맞아요',
+                  done=f'시공자를 {new}{_ro(new)} {"채웠어요" if blank else "바꿨어요"}')]
 
 
 def cal_items(p: dict, evs: List[dict], today: date) -> List[dict]:
@@ -1243,7 +1257,8 @@ def _est_diff(p: dict, est: dict) -> List[dict]:
                       est.get('how'), '‘공사확정’·‘최종’이 붙은 견적의 내용이 달라요.'),
                   cmp=[['시트', p['what'] or '비어 있음', 0], ['견적', f'{title}{total}', 1]],
                   action={'type': 'edit', 'field': '공사 내용', 'value': suggestion or p['what']},
-                  pri='이렇게 고치기', keep='시트가 맞아요', done='공사 내용을 고쳤어요', file=est.get('file') or '')]
+                  pri='이렇게 고치기', keep='시트가 맞아요' if p['what'] else '비워 두기', done='공사 내용을 고쳤어요',
+                  file=est.get('file') or '')]
 
 
 def _ga(word: str) -> str:
