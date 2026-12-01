@@ -261,13 +261,19 @@ def match_approvals(outs: List[dict], approvals: List[dict], ambiguous: Optional
 
 
 def transfers_done(start: str, end: str) -> List[dict]:
-    """그 기간 이체 완료된 전자결재(자금집행 등)."""
+    """그 기간 이체 완료된 전자결재(자금집행·개인경비·비품) — 실제로 돈이 나간 결재만.
+    업무요청형(계약서 작성·보증보험·카드결제·법인서류·폐기물 등)도 '처리 완료'가 step='transfer' 로 적히지만
+    출금이 아니다. 예전엔 같이 읽혀 입출금 화면 '출금 문자 없는 이체 완료'에 계약서(잔금 금액)가 떴다(12-01 SB).
+    같은 금액 출금과 잘못 짝지어질 수도 있어(자금일보·반환 짝짓기도 이 함수) 여기서 뺀다."""
     from dashboard.utils.user_database import get_user_database
+    from dashboard.services.e_approval_forms import FORMS
+    task_forms = {k for k, f in FORMS.items() if f.kind == 'task'}
     with get_user_database()._get_connection() as c:
-        return [dict(r) for r in c.execute(
+        rows = [dict(r) for r in c.execute(
             "SELECT a.id, a.form, a.amount, a.project_code, a.cost_category, a.content, a.partner, a.payee_name, "
             "a.requester_name, a.grn, s.at AS done_at FROM approvals a JOIN approval_steps s ON s.approval_id=a.id "
             "WHERE s.step='transfer' AND s.result='done' AND s.at >= ? AND s.at < ?", (start, end))]
+    return [r for r in rows if r.get('form') not in task_forms]
 
 
 def build_rows(txs: List[dict], hints=None, projects: Optional[Dict[str, dict]] = None,

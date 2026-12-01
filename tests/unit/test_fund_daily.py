@@ -287,3 +287,27 @@ def test_scheduler_fund_daily_retries_and_alerts(monkeypatch):
     ss._safe_fund_daily()
     assert len(calls) == 3
     assert seen and (seen[-1][1].get('extra') or {}).get('force_alert')
+
+
+def test_transfers_done_skips_task_forms(monkeypatch):
+    """업무요청형(계약서 작성 등)의 '처리 완료'는 출금이 아님 — 입출금 '출금 문자 없는 이체 완료'에 뜨던 것(12-01 SB)."""
+    import sqlite3
+    from contextlib import contextmanager
+    from dashboard.utils import user_database
+    conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        "CREATE TABLE approvals (id INTEGER, form TEXT, amount INTEGER, project_code TEXT, cost_category TEXT, content TEXT,"
+        " partner TEXT, payee_name TEXT, requester_name TEXT, grn TEXT);"
+        "CREATE TABLE approval_steps (approval_id INTEGER, step TEXT, result TEXT, at TEXT);")
+    for i, form in [(1, 'fund'), (2, 'expense'), (3, 'supply'), (4, 'contract'), (5, 'waste'), (6, 'insurance')]:
+        conn.execute("INSERT INTO approvals (id, form, amount, grn) VALUES (?, ?, 1000, 'R')", (i, form))
+        conn.execute("INSERT INTO approval_steps VALUES (?, 'transfer', 'done', '2026-11-30 10:00:00')", (i,))
+
+    class DB:
+        @contextmanager
+        def _get_connection(self):
+            yield conn
+    monkeypatch.setattr(user_database, 'get_user_database', lambda: DB())
+    got = fd.transfers_done('2026-11-30', '2026-12-01')
+    assert sorted(r['form'] for r in got) == ['expense', 'fund', 'supply']
