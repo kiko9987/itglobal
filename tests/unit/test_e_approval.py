@@ -1441,7 +1441,7 @@ def test_contract_needs_project_folder(se, monkeypatch):
     import dashboard.services.business_license_handler as blh
     st = {'v': ('trashed', 'F1')}
     monkeypatch.setattr(blh, 'project_folder_status', lambda code: st['v'])
-    monkeypatch.setattr(se, 'license_missing', lambda code: '')
+    monkeypatch.setattr(se, 'license_missing', lambda code, personal=False: '')
     monkeypatch.setattr(se, 'license_note', lambda code: '')
     monkeypatch.setattr(se, 'contract_note', lambda code: '')
     vals = dict(CONTRACT, project='G4049-JW')
@@ -1478,7 +1478,7 @@ def test_invariant_project_folders(monkeypatch):
 
 def test_contract_blocked_without_license(se, monkeypatch):
     """계약서 요청 — 사업자명 있는데 등록증 없으면 제출을 막고 공사 카드 스레드로 돌려보낸다(11-17 KiKO).
-    거래처 탭만 있음·사업자명 없음(개인일 수 있음)·조회 실패는 통과."""
+    거래처 탭만 있음·조회 실패는 통과. 사업자명 없음은 막고 '개인 고객'을 고른 것만 통과(12-01 SB)."""
     import dashboard.services.business_license_handler as blh
     import dashboard.services.project_slack_notifier as psn
     recs = {'G4049-JW': {'사업자명': '주식회사 엠제이디앤엠'}, 'P-': {'사업자명': '-'}}
@@ -1499,7 +1499,14 @@ def test_contract_blocked_without_license(se, monkeypatch):
     assert se.validate_form_submit(view)[2] == {}
     state['v'] = {'exists': False, 'source': None, 'view_url': None}
     vals['project'] = 'P-'
-    assert se.validate_form_submit(view)[2] == {}                     # 사업자명 없음 → 안내만
+    err = se.validate_form_submit(view)[2]['project']                 # 사업자명 없음 → 막음
+    assert '사업자명이 없어요' in err and forms.PERSONAL_CUSTOMER in err
+    assert '⚠️' in se.license_note('P-') and forms.PERSONAL_CUSTOMER in se.license_note('P-')
+    vals['personal'] = forms.PERSONAL_CUSTOMER
+    assert se.validate_form_submit(view)[2] == {}                     # 개인 고객을 고르면 통과
+    vals.pop('personal')
+    vals['project'] = 'G9999-XX'
+    assert se.validate_form_submit(view)[2] == {}                     # 공사를 못 찾으면 막지 않음
     vals['project'] = 'G4049-JW'
     monkeypatch.setattr(blh, 'get_license_state', lambda code, **k: (_ for _ in ()).throw(RuntimeError('drive')))
     assert se.validate_form_submit(view)[2] == {}                     # 조회 실패면 막지 않음
@@ -2530,3 +2537,20 @@ def test_standby_receiver_signature_and_filter(tmp_path):
     assert sb.block_actions_payload(b'{"type":"event_callback"}') is None
     f = sb.save('/slack/eapproval-events', body, inbox=tmp_path)
     assert json.loads(f.read_text(encoding='utf-8'))['path'] == '/slack/eapproval-events'
+
+
+def test_contract_personal_check_round_trip():
+    """'개인 고객' 체크 칸 — 창에 체크 상자, 고르면 값이 남고 카드에 보임, 안 고르면 빈 값·카드에 없음(12-01)."""
+    f = next(x for x in forms.FORMS[forms.FORM_CONTRACT].fields if x.key == 'personal')
+    view = forms.form_view(forms.FORM_CONTRACT, {}, {'personal': forms.PERSONAL_CUSTOMER})
+    blk = next(b for b in view['blocks'] if b.get('block_id', '').startswith('personal'))
+    assert blk['element']['type'] == 'checkboxes' and blk['optional'] is True
+    assert blk['element']['initial_options'][0]['value'] == forms.PERSONAL_CUSTOMER
+    picked = {blk['block_id']: {'personal': {'selected_options': [{'value': forms.PERSONAL_CUSTOMER}]}}}
+    assert forms._state_value(picked, f) == forms.PERSONAL_CUSTOMER
+    assert forms._state_value({blk['block_id']: {'personal': {'selected_options': []}}}, f) == ''
+    assert '고객 구분: 개인 고객 (사업자 없음)' in forms.card_lines(forms.FORM_CONTRACT, dict(CONTRACT, personal=forms.PERSONAL_CUSTOMER))
+    assert not any('고객 구분' in x for x in forms.card_lines(forms.FORM_CONTRACT, dict(CONTRACT)))
+    assert 'initial_options' not in forms.form_view(forms.FORM_CONTRACT, {}, {})['blocks'][
+        [i for i, b in enumerate(forms.form_view(forms.FORM_CONTRACT, {}, {})['blocks'])
+         if b.get('block_id', '').startswith('personal')][0]]['element']

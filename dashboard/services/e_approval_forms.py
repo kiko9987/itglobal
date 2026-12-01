@@ -28,6 +28,7 @@ INSTALLMENTS = ['일시불'] + [f'{n}개월' for n in range(2, 13)]   # 카드�
 GUARANTEE_TYPES = ['입찰보증', '계약보증', '선금보증', '하자보증', '지급보증', '공사이행보증']
 # 계약서에 적어 두는 보증(11-01) — 보증보험 신청 종류와 같은 이름이라 그대로 맞춰 본다
 CONTRACT_GUARANTEES = ['계약보증', '선금보증', '하자보증']
+PERSONAL_CUSTOMER = '개인 고객 (사업자 없음)'
 GRN_OPTIONS = ['G (글로벌)', 'R (글로벌그룹)', 'N (사업자 없음)']
 
 # 은행 — 직접 쓰면 '국민/국민은행/KB국민', '신한은핸' 처럼 29가지로 갈려(11-05 장부 확인) 고르기로.
@@ -63,7 +64,8 @@ CORP_DOC_TYPES = ['인감증명서', '사용인감계', '법인등기사항전�
 
 @dataclass
 class F:
-    """입력 칸. kind: text·multiline·money·number·date·select·multiselect·project."""
+    """입력 칸. kind: text·multiline·money·number·date·select·multiselect·project·check.
+    check = 체크 한 개(options[0] 이 체크 글자이자 저장 값, 안 고르면 '')."""
     key: str
     label: str
     kind: str = 'text'
@@ -107,6 +109,9 @@ _add(Form(FORM_CONTRACT, '계약서 작성 요청', '📑', 'task', project_card
           fields=[
               # 칸이 많아 묶음마다 구분선·제목(11-05). 총 금액을 대금 묶음 맨 위로 — 총액 → 나눠 받는 금액 순
               F('project', '프로젝트', 'project'),
+              # 사업자명이 빈 공사는 계약서 요청을 막고, 이걸 고른 개인 고객만 통과(12-01 SB 제보·부장님)
+              F('personal', '고객 구분', 'check', required=False, options=[PERSONAL_CUSTOMER],
+                hint='사업자등록증이 없는 개인 고객일 때만 골라 주세요. 계약서에 이름·주소·연락처·주민번호가 필요해요.'),
               F('total', '총 금액 (VAT 포함, 원)', 'money', auto='총액 2', section='💰 대금'),
               F('deposit', '계약금 (VAT 포함, 원)', 'money', required=False),
               F('deposit_date', '계약금 입금 일자', 'date', required=False),
@@ -311,6 +316,12 @@ def _element(form: Form, f: F, value: str, today: Optional[date] = None) -> dict
         if value:
             el['initial_date'] = value
         return el
+    if f.kind == 'check':
+        opt = _opt(f.options[0])
+        el = {'type': 'checkboxes', 'action_id': aid, 'options': [opt]}
+        if value:
+            el['initial_options'] = [opt]
+        return el
     if f.kind in ('select', 'multiselect'):
         opts = [_opt(o) for o in _field_options(form, f, today)]
         el = {'type': 'static_select' if f.kind == 'select' else 'multi_static_select',
@@ -495,6 +506,8 @@ def _state_value(values: dict, f: F):
         return (el.get('selected_option') or {}).get('value') or ''
     if f.kind == 'multiselect':
         return [o.get('value') for o in (el.get('selected_options') or [])]
+    if f.kind == 'check':
+        return f.options[0] if el.get('selected_options') else ''
     return (el.get('value') or '').strip()
 
 
