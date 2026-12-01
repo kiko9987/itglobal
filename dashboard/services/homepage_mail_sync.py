@@ -292,13 +292,19 @@ def parse_mail_body(body: str) -> Dict[str, Any]:
         #   세척 랜딩(2026-09-25)은 폼 끝에 숨은 '문의유형' 필드를 붙여 보냄 → 그 값이
         #   문의 내용에 섞이지 않도록 '문의유형'도 종료 앵커에 포함.
         #   유입경로(2026-10-02)도 숨은 필드 → 줄 단위 라벨로 종료 앵커에 포함(필드 순서 무관).
-        result['details'] = _clean(
-            _safe_search(
-                r'문의 내용[^\n]*\n\s*([\s\S]+?)'
-                r'(?:문의유형|\n[ \t]*유입경로[ \t]*\r?\n|\n[ \t]*gclid[ \t]*\r?\n|입력폼 관리하기|$)',
-                body,
-            )
+        _details_raw = _safe_search(
+            r'문의 내용[^\n]*\n\s*([\s\S]+?)'
+            r'(?:문의유형|\n[ \t]*유입경로[ \t]*\r?\n|\n[ \t]*gclid[ \t]*\r?\n|입력폼 관리하기|$)',
+            body,
         )
+        # 문의 내용을 비운 메일(2026-12 선택 칸 전환): 아임웹은 라벨 줄만 남기고 값 줄을 빼서
+        #   위 정규식이 다음 숨은 칸('문의유형'/'설치'…)을 값으로 집어 감 → 첫 줄이 숨은 칸
+        #   라벨이면 빈 값. 본문이 '문의유형은…'처럼 낱말로 시작하는 경우는 그대로 두려고
+        #   라벨은 줄 전체 일치로만 본다('입력폼 관리하기'는 뒤에 링크가 붙어 앞부분 일치).
+        _first = _details_raw.split('\n', 1)[0].strip()
+        if _first in ('문의유형', '유입경로', 'gclid') or _first.startswith('입력폼 관리하기'):
+            _details_raw = ''
+        result['details'] = _clean(_details_raw)
         # 문의유형(설치/세척) — 세척 전용 랜딩이 숨은 라디오로 전송. 없으면 설치(기본).
         _itype = _safe_search(r'문의유형\s*\n\s*(\S[^\n]*)', body).strip()
         result['inquiry_type'] = '' if _itype.startswith(_HIDDEN_FIELD_STOP_LINES) else _itype
