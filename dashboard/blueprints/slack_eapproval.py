@@ -1837,10 +1837,10 @@ def license_note(code: str) -> str:
     biz = str(rec.get('사업자명') or '').strip()
     if biz in ('', '-', 'None'):
         # 등록증은 공사 카드 스레드 한 곳으로(11-17) — 결재 창에 첨부하면 공사 폴더에 저장되지 않는다(11-18 #58)
-        # 사업자명이 비면 막고 개인 고객만 통과(12-01) — license_missing 과 같은 규칙
+        # 사업자명이 비면 막고 '고객 구분'을 고른 것만 통과(12-01) — license_missing 과 같은 규칙
         return (f'⚠️ 프로젝트에 사업자명이 없어요. 사업자 고객이면 {_project_card_link(code)}에 '
                 '사업자등록증(고유번호증)을 먼저 올리고 이 창을 다시 열어 주세요. 상호가 사업자명에 자동으로 들어가요. '
-                f'사업자가 없는 개인 고객이면 아래 「{ea.forms.PERSONAL_CUSTOMER}」을 골라 주세요.')
+                f'개인 고객이거나 등록증이 아직 나오지 않았으면 아래 고객 구분에서 골라 주세요.')
     try:
         from dashboard.services.business_license_handler import get_license_state
         st = get_license_state(code) or {}
@@ -1860,7 +1860,8 @@ def license_note(code: str) -> str:
             bno = ''
         return f'✅ 거래처 탭에 등록된 거래처예요 ({biz}{" · " + bno if bno else ""}). 등록증 파일 없이 진행할 수 있어요.'
     return (f'⚠️ {biz}의 사업자등록증이 없어 계약서 요청을 올릴 수 없어요. '
-            f'{_project_card_link(code)}에 등록증을 먼저 올리고 이 창을 다시 열어 주세요.')
+            f'{_project_card_link(code)}에 등록증을 먼저 올리고 이 창을 다시 열어 주세요. '
+            f'아직 발급 전이면 아래 고객 구분에서 「{ea.forms.PRE_LICENSE}」을 골라 주세요.')
 
 
 def _project_card_link(code: str) -> str:
@@ -1873,12 +1874,13 @@ def _project_card_link(code: str) -> str:
     return f'<{url}|{code} 공사 카드 스레드>' if url else f'공사 카드 스레드({code})'
 
 
-def license_missing(code: str, personal: bool = False) -> str:
+def license_missing(code: str, customer: str = '') -> str:
     """계약서 요청을 막을 이유(11-17 KiKO) — 사업자명은 있는데 등록증이 없을 때.
 
     등록증 올리는 곳은 공사 카드 스레드 하나로 둔다(글자 판별·사업자명 대조·카드 ✅·재사용 색인이 거기 묶여 있음).
     거래처 탭에만 있는 사업자(source=partner)는 세금계산서 요청과 같이 통과.
-    사업자명이 비면 막는다 — 창에서 '개인 고객'을 고른 것만 통과(12-01 SB: 사업자 정보 없이 계약서가 4건 나감).
+    사업자명이 비면 막는다 — 창 '고객 구분'에서 개인 고객·발급 전을 고른 것만 통과(12-01 SB: 사업자 정보 없이 4건 나감).
+    사업자명은 있는데 등록증이 없으면 '발급 전'만 통과(등록증은 세금계산서 요청 때 다시 걸러진다).
     공사·상태 조회가 실패하면 막지 않는다(판단할 근거가 없음 — 경고 로그만)."""
     if not code:
         return ''
@@ -1888,10 +1890,12 @@ def license_missing(code: str, personal: bool = False) -> str:
         return ''
     biz = str(rec.get('사업자명') or '').strip()
     if biz in ('', '-', 'None'):
-        if personal:
+        if customer in (ea.forms.PERSONAL_CUSTOMER, ea.forms.PRE_LICENSE):
             return ''
         return (f'{code} 공사에 사업자명이 없어요. 사업자 고객이면 공사 카드 스레드에 사업자등록증을 먼저 올려 주세요. '
-                f'개인 고객이면 아래 「{ea.forms.PERSONAL_CUSTOMER}」을 골라 주세요.')
+                '개인 고객이거나 등록증이 아직 나오지 않았으면 아래 고객 구분에서 골라 주세요.')
+    if customer == ea.forms.PRE_LICENSE:
+        return ''
     try:
         from dashboard.services.business_license_handler import get_license_state
         if (get_license_state(code) or {}).get('exists'):
@@ -1899,7 +1903,8 @@ def license_missing(code: str, personal: bool = False) -> str:
     except Exception as exc:
         logger.warning(f'{_LOG} 등록증 상태 조회 실패 — 막지 않음 ({code}): {exc}')
         return ''
-    return f'{biz}의 사업자등록증이 없어요. {code} 공사 카드 스레드에 먼저 올리고 다시 제출해 주세요.'
+    return (f'{biz}의 사업자등록증이 없어요. {code} 공사 카드 스레드에 먼저 올리고 다시 제출해 주세요. '
+            f'아직 발급 전이면 아래 고객 구분에서 「{ea.forms.PRE_LICENSE}」을 골라 주세요.')
 
 
 def folder_problem(code: str) -> str:
@@ -1969,7 +1974,7 @@ def validate_form_submit(view: dict):
     if form_key == ea.forms.FORM_CONTRACT and not errs.get('project'):
         # 계약서는 경영지원이 공사 폴더의 견적서를 보고 쓴다 — 폴더가 없으면 어차피 보완 요청으로 돌아온다(11-18 KiKO)
         lic = folder_problem(vals.get('project') or '') or license_missing(vals.get('project') or '',
-                                                                    personal=bool(vals.get('personal')))
+                                                                    customer=str(vals.get('personal') or ''))
         if lic:
             errs['project'] = lic
     if not errs and not is_configured():
