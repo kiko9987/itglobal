@@ -557,5 +557,19 @@ def test_dong_stem_building_poi_other_dong_rejected(monkeypatch):
     assert ar._dong_stem_building_poi_fallback('중앙 sk 아파트 3층') is None
 
 
+@pytest.mark.parametrize('s, expected', [
+    # L-04740: 역 이름은 건물 신호 — 등록 건물명('수서역사')으로 바꾸지 않음
+    ('SRT 수서역', True),
+    ('서울역 2층', True),
+    ('수서역', True),
+    ('공사 구역', False),
+    ('상업 지역 2층', False),
+    ('3층 302호', False),
+    ('', False),
+])
+def test_station_word_l04740(s, expected):
+    assert ar._has_station_word(s) is expected
+
+
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-v']))

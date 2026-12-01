@@ -1230,6 +1230,15 @@ def _maybe_upgrade_apartment_name(base: str, building_tail: str,
     return None
 
 
+_NOT_STATION_WORDS = frozenset(('지역', '구역', '영역', '권역', '광역', '전역', '수역', '해역'))
+
+
+def _has_station_word(s: Optional[str]) -> bool:
+    """'SRT 수서역'·'서울역' 처럼 역 이름 낱말이 있나 ('지역·구역'은 아님)."""
+    return any(re.fullmatch(r'[가-힣A-Za-z0-9]{1,10}역', w) and w not in _NOT_STATION_WORDS
+               for w in (s or '').split())
+
+
 def verify_address(
     text: str, regex_addr: Optional[str] = None
 ) -> Optional[Tuple[str, str]]:
@@ -1477,6 +1486,10 @@ def verify_address(
                 if (_raw_tail and building_name.replace(' ', '').lower()
                         in _raw_tail.replace(' ', '').lower()):
                     building_tail = _raw_tail
+                # 원문이 역 이름이면 원문 채택 (2026-12-01 L-04740 'SRT 수서역' → '수서역사'로 바뀌어
+                #   SRT 가 빠짐 — 수서역은 3호선·SRT 역사가 따로 있음)
+                elif _raw_tail and _has_station_word(_raw_tail):
+                    building_tail = _raw_tail
             # 아파트명 축약·오기 승격 (L-03695): 고객 tail 이 아파트 근사치이고 카카오·
             #   행안부가 같은 아파트로 일치하면 공식명으로 tail 교체 → 아래 skip 로직이
             #   중복 없이 공식명 부착. 조건 미충족이면 building_tail 불변(원문 유지).
@@ -1512,6 +1525,8 @@ def verify_address(
                     building_tail,
                     re.IGNORECASE,
                 )
+                # 역 이름도 건물 신호 (2026-12-01 L-04740, 아래 _has_station_word)
+                or _has_station_word(building_tail)
             )
             # 카카오 building_name 이 입주 시설(교회·학원 등) 접미인데 고객이 이미 별도
             #   상호(tail)를 준 경우 = 상가 건물의 한 입주 업체를 건물명으로 잘못 받은 것.
