@@ -570,6 +570,12 @@
   }
   function loadAudit() {
     return api('/api/finance/ecount/audit').then(function (j) {
+      // 처음 열 때는 처리 전이 있는 쪽(매출 → 매입)으로 — 매출이 0이면 매입 29건이 있어도 '처리할 것이 없어요'로 보였음(12-02 부장님).
+      // 고른 뒤 다시 불러올 때(처리·새로 고침)는 보던 쪽 그대로
+      if (!S.auditLoaded) {
+        var todo = (j.sides || []).filter(function (x) { return (x.key === 'sales' || x.key === 'buy') && x.open > 0; })[0];
+        if (todo) S.af.side = todo.key;
+      }
       S.audit = j; S.auditLoaded = true; renderAudit();
     }).catch(function (e) {
       if ($('feAudit')) $('feAudit').innerHTML = '<p class="gw-empty">' + esc(e.message) + '</p>';
