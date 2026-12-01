@@ -1441,7 +1441,7 @@ def test_contract_needs_project_folder(se, monkeypatch):
     import dashboard.services.business_license_handler as blh
     st = {'v': ('trashed', 'F1')}
     monkeypatch.setattr(blh, 'project_folder_status', lambda code: st['v'])
-    monkeypatch.setattr(se, 'license_missing', lambda code, customer='': '')
+    monkeypatch.setattr(se, 'license_missing', lambda code, personal=False: '')
     monkeypatch.setattr(se, 'license_note', lambda code: '')
     monkeypatch.setattr(se, 'contract_note', lambda code: '')
     vals = dict(CONTRACT, project='G4049-JW')
@@ -1478,8 +1478,7 @@ def test_invariant_project_folders(monkeypatch):
 
 def test_contract_blocked_without_license(se, monkeypatch):
     """계약서 요청 — 사업자명 있는데 등록증 없으면 제출을 막고 공사 카드 스레드로 돌려보낸다(11-17 KiKO).
-    거래처 탭만 있음·조회 실패는 통과. 사업자명 없음은 막고 고객 구분(개인·발급 전)을 고른 것만 통과,
-    사업자명은 있는데 등록증이 없으면 '발급 전'만 통과(12-01 SB·부장님)."""
+    거래처 탭만 있음·조회 실패는 통과. 사업자명 없음은 막고 '개인 고객'을 고른 것만 통과(12-01 SB)."""
     import dashboard.services.business_license_handler as blh
     import dashboard.services.project_slack_notifier as psn
     recs = {'G4049-JW': {'사업자명': '주식회사 엠제이디앤엠'}, 'P-': {'사업자명': '-'}}
@@ -1495,25 +1494,16 @@ def test_contract_blocked_without_license(se, monkeypatch):
     monkeypatch.setattr(ea, 'field_block_id', lambda values, k: k)
     _, _, errs = se.validate_form_submit(view)
     assert '사업자등록증이 없어요' in errs['project'] and '공사 카드 스레드' in errs['project']
-    assert forms.PRE_LICENSE in errs['project'] and forms.PRE_LICENSE in se.license_note('G4049-JW')
-    vals['personal'] = forms.PERSONAL_CUSTOMER                         # 사업자명 있는데 개인 고객 → 그래도 막음
-    assert '사업자등록증이 없어요' in se.validate_form_submit(view)[2]['project']
-    vals['personal'] = forms.PRE_LICENSE                               # 발급 전 → 통과
-    assert se.validate_form_submit(view)[2] == {}
-    vals.pop('personal')
     assert '<https://s/card|G4049-JW 공사 카드 스레드>' in se.license_note('G4049-JW')
     state['v'] = {'exists': True, 'source': 'partner', 'view_url': None}
     assert se.validate_form_submit(view)[2] == {}
     state['v'] = {'exists': False, 'source': None, 'view_url': None}
     vals['project'] = 'P-'
     err = se.validate_form_submit(view)[2]['project']                 # 사업자명 없음 → 막음
-    assert '사업자명이 없어요' in err and '고객 구분' in err
-    assert '⚠️' in se.license_note('P-') and '고객 구분' in se.license_note('P-')
-    for pick in (forms.PERSONAL_CUSTOMER, forms.PRE_LICENSE):
-        vals['personal'] = pick
-        assert se.validate_form_submit(view)[2] == {}                 # 개인 고객·발급 전을 고르면 통과
-    vals['personal'] = [forms.PERSONAL_CUSTOMER, forms.PRE_LICENSE]
-    assert se.validate_form_submit(view)[2]['personal'] == '하나만 골라 주세요.'
+    assert '사업자명이 없어요' in err and forms.PERSONAL_CUSTOMER in err
+    assert '⚠️' in se.license_note('P-') and forms.PERSONAL_CUSTOMER in se.license_note('P-')
+    vals['personal'] = forms.PERSONAL_CUSTOMER
+    assert se.validate_form_submit(view)[2] == {}                     # 개인 고객을 고르면 통과
     vals.pop('personal')
     vals['project'] = 'G9999-XX'
     assert se.validate_form_submit(view)[2] == {}                     # 공사를 못 찾으면 막지 않음
@@ -2555,11 +2545,7 @@ def test_contract_personal_check_round_trip():
     view = forms.form_view(forms.FORM_CONTRACT, {}, {'personal': forms.PERSONAL_CUSTOMER})
     blk = next(b for b in view['blocks'] if b.get('block_id', '').startswith('personal'))
     assert blk['element']['type'] == 'checkboxes' and blk['optional'] is True
-    assert [o['value'] for o in blk['element']['options']] == [forms.PERSONAL_CUSTOMER, forms.PRE_LICENSE]
-    assert [o['value'] for o in blk['element']['initial_options']] == [forms.PERSONAL_CUSTOMER]
-    both = {blk['block_id']: {'personal': {'selected_options': [{'value': forms.PERSONAL_CUSTOMER},
-                                                                 {'value': forms.PRE_LICENSE}]}}}
-    assert forms._state_value(both, f) == [forms.PERSONAL_CUSTOMER, forms.PRE_LICENSE]
+    assert blk['element']['initial_options'][0]['value'] == forms.PERSONAL_CUSTOMER
     picked = {blk['block_id']: {'personal': {'selected_options': [{'value': forms.PERSONAL_CUSTOMER}]}}}
     assert forms._state_value(picked, f) == forms.PERSONAL_CUSTOMER
     assert forms._state_value({blk['block_id']: {'personal': {'selected_options': []}}}, f) == ''
