@@ -3767,6 +3767,10 @@ button.gw-vc-pick:focus-visible { outline: 2px solid #2a3038; outline-offset: 2p
 .gw-vtab:hover { color: #1a1c20; text-decoration: none; }
 .gw-vtab[aria-current="page"] { color: #1a1c20; border-bottom-color: #2a3038; cursor: default; }
 .gw-vtab:focus-visible { outline: 2px solid #2a3038; outline-offset: 2px; }
+/* 공사 대조 ↔ 매입 확인 탭 숫자(12-01) — 내 공사에서 확인할 것. 빨강 아님(사람 이름 옆 빨간 글씨 금지 관습), 회색 알약 */
+.gw-cktab-n { display: inline-block; min-width: 20px; margin-left: 6px; padding: 1px 6px; border-radius: 10px; background: #eef0f3;
+  color: #4e5968; font-size: 0.75rem; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.gw-vtab[aria-current="page"] .gw-cktab-n { background: #e4e7ec; color: #1a1c20; }
 /* 코스 메모 한 줄(11-24) — 갈라 타기 대신 */
 .gw-vc-cmemo { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; color: #475569; font-size: 0.84rem; }
 .gw-vc-cmemo i { color: #94a3b8; font-size: 0.8rem; flex: 0 0 auto; }

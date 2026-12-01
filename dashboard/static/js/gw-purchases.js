@@ -73,6 +73,9 @@
       '<span class="v">' + n + '<small>' + (v === 'writes' ? '' : '건') + '</small></span></button>';
   }
   function drawStats() {
+    if (window.gwCkTabCount && state.ready && state.me) {            // 위 탭 숫자 — 내 공사에서 확인할 것(12-01)
+      window.gwCkTabCount('purchases', state.items.filter(function (x) { return x.owner === state.me && x.state === 'ask'; }).length);
+    }
     var n = counts();
     var focusV = document.activeElement && document.activeElement.closest && document.activeElement.closest('#pcStats [data-view]');
     focusV = focusV ? focusV.getAttribute('data-view') : null;

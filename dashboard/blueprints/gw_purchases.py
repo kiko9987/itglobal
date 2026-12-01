@@ -54,7 +54,7 @@ def _me() -> str:
 @gw_purchases_bp.route('/purchases')
 @gw_page
 def page_purchases():
-    return render_template('gw/purchases.html')
+    return render_template('gw/purchases.html', ctab_on='purchases')
 
 
 @gw_purchases_bp.route('/api/purchases', methods=['GET'])

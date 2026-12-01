@@ -61,6 +61,9 @@
       '<span class="v">' + n + '<small>건</small></span></button>';
   }
   function drawStats() {
+    if (window.gwCkTabCount && state.ready && state.me) {            // 위 탭 숫자 — 내 공사에서 확인할 것(12-01)
+      window.gwCkTabCount('checks', state.items.filter(function (x) { return x.owner === state.me; }).length);
+    }
     var list = state.items.filter(mine), n = {};
     KINDS.forEach(function (k) { n[k] = 0; });
     list.forEach(function (it) { n[it.kind] = (n[it.kind] || 0) + 1; });

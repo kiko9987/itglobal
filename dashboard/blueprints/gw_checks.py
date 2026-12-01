@@ -33,7 +33,7 @@ def _is_admin() -> bool:
 @gw_checks_bp.route('/checks')
 @gw_page
 def page_checks():
-    return render_template('gw/checks.html')
+    return render_template('gw/checks.html', ctab_on='checks')
 
 
 @gw_checks_bp.route('/api/checks', methods=['GET'])
