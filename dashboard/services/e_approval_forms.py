@@ -111,7 +111,8 @@ _add(Form(FORM_CONTRACT, '계약서 작성 요청', '📑', 'task', project_card
               F('project', '프로젝트', 'project'),
               # 사업자명이 빈 공사는 계약서 요청을 막고, 이걸 고른 개인 고객만 통과(12-01 SB 제보·부장님)
               F('personal', '고객 구분', 'check', required=False, options=[PERSONAL_CUSTOMER],
-                hint='사업자등록증이 없는 개인 고객일 때만 골라 주세요. 계약서에 이름·주소·연락처·주민번호가 필요해요.'),
+                hint='사업자가 없는 고객일 때만 골라 주세요. 창업 준비 중이라 등록증이 아직 없으면 개인으로 계약하고, 등록증이 나오면 계약서를 다시 써요. '
+                     '계약서에 이름·주소·연락처·주민번호가 필요해요.'),
               F('total', '총 금액 (VAT 포함, 원)', 'money', auto='총액 2', section='💰 대금'),
               F('deposit', '계약금 (VAT 포함, 원)', 'money', required=False),
               F('deposit_date', '계약금 입금 일자', 'date', required=False),
