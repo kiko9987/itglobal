@@ -376,3 +376,85 @@ def test_direct_card_title():
     lead = h.to_lead(h.parse_mail_body(_mail('문의유형\r\n설치\r\n', '유입경로\r\ndirect\r\n')))
     t = _section(lead)
     assert '온라인 (홈페이지 · 직접 방문 등)*' in t
+
+
+# ── 문의 내용 빈 칸 (2026-12-01 선택 칸 전환) ──────────────
+# 아임웹은 빈 칸도 라벨 줄은 남기고 값 줄만 뺀다 → 숨은 칸 글자가 문의 내용으로 밀려 들어가면 안 됨.
+
+EMPTY_HEAD = HEAD.replace('테스트 문의입니다.\r\n둘째 줄.\r\n', '')
+
+
+def _empty_mail(*hidden: str, head: str = EMPTY_HEAD) -> str:
+    return head + ''.join(hidden) + TAIL
+
+
+@pytest.mark.parametrize('hidden', [
+    ('문의유형\r\n설치\r\n', '유입경로\r\n', 'gclid\r\n'),
+    ('문의유형\r\n설치\r\n',),
+    ('유입경로\r\n', '문의유형\r\n설치\r\n'),
+    ('gclid\r\n',),
+    (),                                     # 숨은 칸 없음 → 바로 '입력폼 관리하기'
+])
+def test_empty_details_without_inflow(hidden):
+    p = h.parse_mail_body(_empty_mail(*hidden))
+    assert p['details'] == ''
+    assert p['inflow'] == ''
+    lead = h.to_lead(p)
+    assert lead['문의 내용'] == ''
+    assert '문의유형' not in lead['문의 내용'] and '입력폼' not in lead['문의 내용']
+    t = _section(lead)
+    assert '>*문의 내용* : \n>-' in t
+    assert '문의유형' not in t and '입력폼 관리하기' not in t
+
+
+def test_empty_details_with_inflow_keeps_marker():
+    p = h.parse_mail_body(_empty_mail(
+        '문의유형\r\n설치\r\n', '유입경로\r\ngoogle/search/A\r\n', 'gclid\r\nCj0KCQ_abc-123\r\n'))
+    assert p['details'] == ''
+    assert p['inquiry_type'] == '설치'
+    assert p['inflow'] == 'google/search/A'
+    assert p['gclid'] == 'Cj0KCQ_abc-123'
+    lead = h.to_lead(p)
+    assert lead['문의 내용'] == '[유입:구글/search/A]'     # 마커만 — 유입 분류 유지
+    assert lead['_meta_inflow'] == '구글/search/A'
+    assert lead['gclid'] == 'Cj0KCQ_abc-123'
+    t = _section(lead)
+    assert '온라인 (홈페이지 · 구글)*' in t
+    assert '>*문의 내용* : \n>-' in t and '[유입' not in t and '문의유형' not in t
+    # 시트에서 읽어 재렌더(메타 없음)해도 동일
+    t2 = _section({k: v for k, v in lead.items() if not k.startswith('_meta')})
+    assert '온라인 (홈페이지 · 구글)*' in t2 and '>*문의 내용* : \n>-' in t2
+
+
+def test_empty_details_cleaning_keeps_marker_order():
+    lead = h.to_lead(h.parse_mail_body(_empty_mail('문의유형\r\n세척\r\n', '유입경로\r\ndaangn/web_clean/B\r\n')))
+    assert lead['문의 내용'] == '[세척]\n[유입:당근/web_clean/B]'
+    assert _is_clean_lead(lead)
+
+
+def test_empty_device_and_details():
+    head = EMPTY_HEAD.replace(
+        '필요한 기기 종류를 선택해 주세요. [복수 선택 가능]\r\n스탠드\r\n',
+        '필요한 기기 종류를 선택해 주세요. [복수 선택 가능]\r\n')
+    p = h.parse_mail_body(_empty_mail('문의유형\r\n설치\r\n', '유입경로\r\nnaver/냉난방기\r\n', 'gclid\r\n', head=head))
+    assert p['device'] == ''
+    assert p['details'] == ''
+    assert p['place'] == '상가 / 상업시설 / 의료시설'
+    assert p['address_block'].endswith('1층')
+    assert p['name'] == '클로드테스트'
+    lead = h.to_lead(p)
+    assert lead['_meta_device'] == '-'
+    assert lead['방문 주소'] == '서울 마포구 월드컵로 114 (성산동) 1층'
+    assert lead['문의 내용'] == '[유입:네이버/냉난방기]'
+    assert h.is_test_submission(lead)
+
+
+@pytest.mark.parametrize('text', [
+    '문의유형은 설치입니다.\r\n천장형 2대',
+    '유입경로 궁금하시면 연락주세요',
+    'gclid 가 뭔가요?',
+])
+def test_details_starting_with_label_word_kept(text):
+    body = HEAD.replace('테스트 문의입니다.\r\n둘째 줄.', text) + '문의유형\r\n설치\r\n' + TAIL
+    p = h.parse_mail_body(body)
+    assert p['details'] == text
