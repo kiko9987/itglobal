@@ -109,6 +109,16 @@ def entry_key(code: str, sent: Tuple[int, int], target: Tuple[int, int]) -> str:
     return f'{code}|{sent[0]},{sent[1]}>{target[0]},{target[1]}'
 
 
+_CODE_NUM = re.compile(r'\d+')
+
+
+def sort_key(e: dict) -> Tuple[str, int, str]:
+    """일자 → 코드 번호 순(G4339·R4338 → R4338 먼저, 12-01 부장님). 이카운트는 붙여넣은 차례대로 전표를 만들어
+    번호순으로 넣어야 전표 목록이 공사 현황 시트 차례와 맞는다. 번호 없는 코드는 그날 맨 뒤."""
+    m = _CODE_NUM.search(e.get('code') or '')
+    return (e.get('date') or '9999', int(m.group()) if m else 10 ** 9, e.get('code') or '')
+
+
 def compute_pending(recs: List[dict], ledger: Dict[str, Tuple[int, int]],
                     change_dates: Optional[Dict[str, str]] = None) -> List[dict]:
     """시트 레코드 + 장부 → 넣을 전표 목록 (확정일·변경일 순).
@@ -151,7 +161,7 @@ def compute_pending(recs: List[dict], ledger: Dict[str, Tuple[int, int]],
             'split': is_split(r),
             'key': entry_key(code, sent, target),
         })
-    out.sort(key=lambda e: (e['date'] or '9999', e['code']))
+    out.sort(key=sort_key)
     return out
 
 
@@ -359,7 +369,7 @@ def collect_items(force_refresh: bool = True) -> Optional[List[dict]]:
         if e['kind'] != '공사 확정':
             e['date'] = dates.get(e['code'], '')
             e['reason'] = reasons.get(e['code'], '')
-    items.sort(key=lambda e: (e['date'] or '9999', e['code']))
+    items.sort(key=sort_key)
     return items
 
 

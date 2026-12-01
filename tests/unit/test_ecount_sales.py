@@ -153,3 +153,12 @@ def test_todo_dm_off_unless_enabled(monkeypatch):
     monkeypatch.setenv('SETTLEMENT_TODO_DM_ENABLED', 'true')
     ss._safe_pin_remind_daily()
     assert sent == [1]
+
+
+def test_same_day_sorted_by_code_number_not_letter():
+    """같은 날 안에서는 코드 번호순 — 앞 글자(G·R)로 나누지 않는다(12-01 부장님)."""
+    recs = [_rec(c, 1000000, 1100000, confirmed='2026-11-30')
+            for c in ('G4339-JW', 'G4340-YG', 'R4338-YG', 'R4341-TH')]
+    recs.append(_rec('G4300-AA', 1000000, 1100000, confirmed='2026-11-29'))
+    items = ecs.compute_pending(recs, {}, {})
+    assert [e['code'] for e in items] == ['G4300-AA', 'R4338-YG', 'G4339-JW', 'G4340-YG', 'R4341-TH']
