@@ -1292,11 +1292,49 @@ def lead_items(records: List[dict], leads: List[dict], dismissed: set, today: Op
     return out
 
 
+# 공사 대조 화면용 리드 목록(12-01 부장님 '공사 대조가 느리다') — 리드 캐시는 1분짜리이고 리드가 고쳐질 때마다 지워져서
+#   화면을 열 때마다 리드 5천여 행을 구글에서 새로 읽느라 2초 넘게 걸렸음. 리드 질문의 답은 공사 현황 'Lead No' 에 쓰이므로
+#   (공사 목록은 늘 새로 읽음) 리드를 몇 분 묵혀 써도 답한 질문이 다시 나오지 않는다. 5분 안이면 그대로, 그보다 오래됐으면
+#   들고 있는 것을 바로 쓰고 뒤에서 한 번만 새로 받는다(30분 넘게 묵었거나 처음이면 기다려서 받음).
+_LEAD_TTL, _LEAD_STALE_MAX = 300, 1800
+_lead_cache = {'at': 0.0, 'v': None, 'busy': False}
+_lead_lock = threading.Lock()
+
+
+def _load_leads_into_cache() -> Optional[List[dict]]:
+    import time
+    from dashboard.services.lead_service import get_lead_records
+    try:
+        v = get_lead_records() or []
+    except Exception as e:
+        logger.warning(f'[확인할 공사] 리드 새로 받기 실패 — 들고 있던 것을 씀: {type(e).__name__}: {e}')
+        v = []
+    with _lead_lock:
+        _lead_cache['busy'] = False
+        if v:                                  # 빈 목록(못 읽음)으로 들고 있던 것을 덮지 않음
+            _lead_cache['v'], _lead_cache['at'] = v, time.monotonic()
+        return _lead_cache['v']
+
+
+def _leads_for_checks() -> List[dict]:
+    import time
+    now = time.monotonic()
+    with _lead_lock:
+        v, age, busy = _lead_cache['v'], now - _lead_cache['at'], _lead_cache['busy']
+        if v is not None and age < _LEAD_TTL:
+            return v
+        if v is not None and age < _LEAD_STALE_MAX:
+            if not busy:
+                _lead_cache['busy'] = True
+                threading.Thread(target=_load_leads_into_cache, name='checks-leads-refresh', daemon=True).start()
+            return v
+    return _load_leads_into_cache() or []
+
+
 def _live_lead_items(records: List[dict]) -> List[dict]:
     try:
-        from dashboard.services.lead_service import get_lead_records
         from dashboard.services import lead_link_postcheck as lp
-        leads = get_lead_records() or []
+        leads = _leads_for_checks()
         if not leads:          # 리드를 못 읽으면 묻지 않는다(빈 목록이면 '없음'으로 보임) — 사후 점검 DM 은 따로 돈다
             logger.warning('[확인할 공사] 리드를 읽지 못해 리드 연결 질문을 건너뜀')
             return []

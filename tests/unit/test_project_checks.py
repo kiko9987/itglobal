@@ -19,6 +19,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setattr(pc, 'MIN_SHEET_ROWS', 1)          # 시험 공사는 몇 줄뿐(운영 하한 1000줄은 따로 시험)
     import dashboard.services.lead_service as ls
     monkeypatch.setattr(ls, 'get_lead_records', lambda *a, **k: LEADS)   # 진짜 리드 시트를 읽지 않게
+    monkeypatch.setattr(pc, '_lead_cache', {'at': 0.0, 'v': None, 'busy': False})   # 시험마다 리드 묵혀 두기 비움
     LEADS.clear()
     return d
 
@@ -714,3 +715,24 @@ def test_crew_question_says_who_and_when():
     it = next(i for i in pc.build(pc.window_projects(recs, TODAY), evs, {}, TODAY, {'e1': 'G4500-MW', 'e2': 'G4500-MW'})['items'] if i['kind'] == 'crew')
     assert it['why'] == '시트 시공자는 이경택인데, 11/20·11/21 캘린더 일정 제목에는 시공팀이 남진열로 적혀 있어요. 시공자 칸은 시공팀 정산에 써요.'
     assert it['keep'] == '시트가 맞아요'
+
+
+def test_leads_for_checks_keeps_and_refreshes_in_background(monkeypatch):
+    """공사 대조가 리드 5천여 행을 매번 새로 읽어 느렸음(12-01) — 5분 안은 그대로, 오래되면 들고 있는 것을 바로 쓰고 뒤에서 받음."""
+    import time
+    import dashboard.services.lead_service as ls
+    calls = []
+    monkeypatch.setattr(ls, 'get_lead_records', lambda *a, **k: calls.append(1) or [{'리드 No': f'L-{len(calls)}'}])
+    monkeypatch.setattr(pc, '_lead_cache', {'at': 0.0, 'v': None, 'busy': False})
+    assert pc._leads_for_checks() == [{'리드 No': 'L-1'}] and len(calls) == 1      # 처음 — 기다려서 받음
+    assert pc._leads_for_checks() == [{'리드 No': 'L-1'}] and len(calls) == 1      # 5분 안 — 다시 안 읽음
+    pc._lead_cache['at'] = time.monotonic() - pc._LEAD_TTL - 1
+    assert pc._leads_for_checks() == [{'리드 No': 'L-1'}]                          # 오래됨 — 들고 있던 것을 바로
+    for _ in range(50):
+        if len(calls) == 2 and not pc._lead_cache['busy']:
+            break
+        time.sleep(0.02)
+    assert len(calls) == 2 and pc._leads_for_checks() == [{'리드 No': 'L-2'}]      # 뒤에서 새로 받음
+    monkeypatch.setattr(ls, 'get_lead_records', lambda *a, **k: [])
+    pc._lead_cache['at'] = 0.0
+    assert pc._leads_for_checks() == [{'리드 No': 'L-2'}]                          # 30분 넘었는데 못 읽으면 들고 있던 것
