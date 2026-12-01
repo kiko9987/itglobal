@@ -62,6 +62,13 @@ def _get_drive():
     return svc
 
 
+# 미리 데우기(warm_license_states) 동안만 쓰는 '코드 → 폴더 경로' 표 — 이 스레드에서만 보인다.
+#   12-01 부장님 '서버가 느리다': 데우기가 공사 3,600여 개를 확인할 때마다 get_project_records() 로 공사 목록 4천 줄을
+#   통째로 다시 만들어(한 번에 0.1~0.3초 CPU) 한 시간 넘게 파이썬을 독차지했음(py-spy: 30초 중 실행 시간의 절반).
+#   다른 요청 스레드는 이 표를 보지 않고 늘 새로 읽는다.
+_folder_snap = threading.local()
+
+
 def _project_folder_id_for(code: str, fresh: bool = False) -> Optional[str]:
     """프로젝트 코드 → 시트의 '견적서 및 계약서 폴더 경로' 값을 진짜 폴더 ID로 정규화.
 
@@ -73,13 +80,17 @@ def _project_folder_id_for(code: str, fresh: bool = False) -> Optional[str]:
     fresh=True: 캐시 대신 시트 강제 재조회. PM에서 폴더 경로를 방금 넣고 바로 재첨부하면
     캐시 지연으로 '폴더 없음' 오판정되던 문제 방지 (2026-08-26 R4035-JW 계기, 저장 실패 시 재시도용).
     """
-    from dashboard.services.project_service import get_project_records
-    records = get_project_records(force_refresh=fresh) or []
-    raw = None
-    for r in records:
-        if (r.get('프로젝트 코드') or '').strip() == code:
-            raw = str(r.get('견적서 및 계약서 폴더 경로') or '').strip()
-            break
+    snap = getattr(_folder_snap, 'folders', None)
+    if snap is not None and not fresh:
+        raw = snap.get(code)                  # 미리 데우기 중 — 시작할 때 읽은 공사 목록 그대로(아래 _folder_snap)
+    else:
+        from dashboard.services.project_service import get_project_records
+        records = get_project_records(force_refresh=fresh) or []
+        raw = None
+        for r in records:
+            if (r.get('프로젝트 코드') or '').strip() == code:
+                raw = str(r.get('견적서 및 계약서 폴더 경로') or '').strip()
+                break
     if not raw:
         return None
     try:
@@ -981,6 +992,22 @@ def warm_license_states(throttle: float = 0.15, limit: Optional[int] = None) -> 
     drive = _get_drive()
     needing = []
     checked = 0
+    # 공사 목록은 시작할 때 한 번만 — 공사마다 4천 줄을 다시 만들던 것(12-01, 위 _folder_snap 설명)
+    folders = {}
+    for r in records:
+        c = (r.get('프로젝트 코드') or '').strip()
+        if c and c not in folders:
+            folders[c] = str(r.get('견적서 및 계약서 폴더 경로') or '').strip()
+    _folder_snap.folders = folders
+    try:
+        checked = _warm_pass_a(active, rc, drive, needing, _cache, limit, throttle)
+    finally:
+        _folder_snap.folders = None
+    return _warm_pass_b(needing, _cache, checked, len(active))
+
+
+def _warm_pass_a(active, rc, drive, needing, _cache, limit, throttle) -> int:
+    checked = 0
     # ── Pass A: 인덱스 구축 + own 캐시 ──
     for r in active:
         code = (r.get('프로젝트 코드') or '').strip()
@@ -1015,7 +1042,10 @@ def warm_license_states(throttle: float = 0.15, limit: Optional[int] = None) -> 
             break
         if throttle:
             time.sleep(throttle)
+    return checked
 
+
+def _warm_pass_b(needing, _cache, checked: int, n_active: int) -> int:
     # ── Pass B: 재사용 참조 / 거래처 탭 발행가능 / 없음 캐시 (인덱스 완성 후) ──
     try:
         from dashboard.services.partner_status_sync import is_partner_known
@@ -1036,7 +1066,7 @@ def warm_license_states(throttle: float = 0.15, limit: Optional[int] = None) -> 
             partner += 1
         else:
             _cache(code, {'exists': False, 'view_url': None, 'source': None})
-    logger.info(f'[LICENSE/WARM] 상태·인덱스 워밍: own-check {checked}건 / 재사용 {reused} / 거래처발행가능 {partner} / 대상 {len(active)}')
+    logger.info(f'[LICENSE/WARM] 상태·인덱스 워밍: own-check {checked}건 / 재사용 {reused} / 거래처발행가능 {partner} / 대상 {n_active}')
     return checked
 
 
