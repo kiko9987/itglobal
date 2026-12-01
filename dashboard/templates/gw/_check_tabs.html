@@ -1,5 +1,8 @@
 {# 공사 대조 ↔ 매입 확인 탭(12-01 부장님 — 메뉴는 '공사 대조' 하나, 매입은 탭으로). 방문 일정 ↔ 차량 배정(_visit_tabs)과 같은 줄.
-   탭 옆 숫자 = 내 공사에서 확인할 것. 지금 화면은 그 화면 JS 가 gwCkTabCount 로 알려 주고, 다른 탭은 여기서 한 번 받아 센다.
+   탭 옆 숫자 = 내 공사에서 확인할 것. 지금 화면은 그 화면 JS 가 gwCkTabCount 로 알려 주고(이 창에서 기억해 둠),
+   다른 탭은 기억해 둔 숫자를 쓴다. 매입 확인 숫자는 가벼워서(DB만) 공사 대조 화면에서 새로 받는다.
+   공사 대조 목록(/api/checks)은 리드 시트·캘린더까지 읽어 무거워 매입 확인 화면에서 부르지 않는다
+   (12-01 부장님 '탭을 왔다 갔다 하면 느려진다' — 숫자 세려고 매번 /api/checks 를 한 번 더 불렀음).
    ctab_on = 'checks' | 'purchases' #}
 <nav class="gw-vtabs gw-cktabs" aria-label="공사 대조·매입 확인">
   <a class="gw-vtab" href="/checks"{% if ctab_on == 'checks' %} aria-current="page"{% endif %}>공사 대조<span class="gw-cktab-n" id="ckTabN-checks" hidden></span></a>
@@ -7,23 +10,28 @@
 </nav>
 <script>
   (function () {
-    function setN(key, n) {
+    function show(key, n) {
       var el = document.getElementById('ckTabN-' + key);
       if (!el) return;
       el.hidden = !(n > 0);
       el.textContent = n > 0 ? String(n) : '';
       el.setAttribute('aria-label', n > 0 ? '내가 확인할 것 ' + n + '건' : '');
     }
+    function setN(key, n) {
+      show(key, n);
+      try { sessionStorage.setItem('gw.cktab.' + key, String(n)); } catch (e) { /* 숫자는 덤 */ }
+    }
     window.gwCkTabCount = setN;
     var other = {{ ('purchases' if ctab_on == 'checks' else 'checks') | tojson }};
-    fetch('/api/' + other, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    try { var kept = sessionStorage.getItem('gw.cktab.' + other); if (kept !== null) show(other, +kept); } catch (e) { /* 숫자는 덤 */ }
+    if (other !== 'purchases') return;
+    fetch('/api/purchases', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (!j || !j.success || !j.ready || !j.me) return;          // 숫자는 덤 — 못 받으면 숫자 없이 둔다
-        var n = (j.items || []).filter(function (x) {
-          return (x.owner === j.me || x.watch) && (other === 'checks' || x.state === 'ask');
-        }).length;
-        setN(other, n);
+        setN('purchases', (j.items || []).filter(function (x) {
+          return (x.owner === j.me || x.watch) && x.state === 'ask';
+        }).length);
       })
       .catch(function () { /* 숫자는 덤 — 탭은 그대로 쓸 수 있다 */ });
   })();
