@@ -423,3 +423,16 @@ def test_handler_states(db, monkeypatch):
     with pytest.raises(RuntimeError):
         _registry[pc.QUEUE_OP]({'log_ids': ids[:1]})
     assert {r['code']: r['state'] for r in pc.recent_writes()}['G4000-YG'] == 'failed'
+
+
+def test_today_and_future_dated_lines_wait(db, monkeypatch):
+    """엘림은 발주를 미리 넣고 전표를 그 자리에서 고친다 — 오늘 이후 날짜 줄은 날짜가 지난 뒤에 맞춘다(12-01 SB)."""
+    recs = [rec(**{'프로젝트 코드': 'G4000-YG'}), rec(**{'프로젝트 코드': 'G4001-YG'})]
+    t = TODAY.strftime('%Y/%m/%d')
+    rows = [{'d': '2026/11/10 -1', 'code': 'G4000-YG', 'partner': '엘림공조', 's': 3000000},
+            {'d': f'{t} -2', 'code': 'G4000-YG', 'partner': '엘림공조', 's': 700000},             # 오늘 날짜 → 아직
+            {'d': '2099/01/01 -3', 'code': 'G4001-YG', 'partner': '엘림공조', 's': 900000}]     # 미래 발주 → 아직
+    sent = _setup(monkeypatch, recs, rows)
+    res = pc.run(today=TODAY)
+    assert res['ok'] and res['items'] == 1
+    assert sent[0][1]['items'] == [{'code': 'G4000-YG', 'fields': {'제품대': 3000000}, 'expect': {'제품대': 0}}]

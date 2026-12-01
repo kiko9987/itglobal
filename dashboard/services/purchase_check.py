@@ -589,7 +589,15 @@ def _run(today: date, apply: bool) -> dict:
         logger.error(f'[매입 확인] 견적 원가를 못 읽어 오늘 밤은 원가를 바로 넣지 않음: {type(e).__name__}: {e}',
                      extra={'force_alert': True})
 
-    lines = lines_of(data)
+    # 오늘 이후 날짜 줄은 아직 굳지 않은 매입(엘림은 발주를 미리 넣고 전표를 그 자리에서 고침) — 어제까지만 본다(12-01 SB)
+    lines, held = [], 0
+    for ln in lines_of(data):
+        if ln['date'] < today.isoformat():
+            lines.append(ln)
+        else:
+            held += 1
+    if held:
+        logger.info(f'[매입 확인] 오늘({today}) 이후 날짜 매입 {held}줄은 날짜가 지난 뒤 맞춰 봄')
     since = from_date()
     groups: Dict[str, List[dict]] = {}
     bad_codes: Dict[str, int] = {}
