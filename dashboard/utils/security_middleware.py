@@ -358,6 +358,11 @@ class SecurityMiddleware:
         if request.path.startswith('/channeltalk/'):
             return None
 
+        # 1.65. 구글 Ads 리드 양식 웹훅 — 구글 서버가 보냄(세션·CSRF 없음). 본문 google_key 를
+        #       google_leadform 라우트가 .env 값과 비교해 자체 인증 (2026-12-01)
+        if request.path.startswith('/webhooks/'):
+            return None
+
         # 1.7. SMS 인입 webhook 우회 — 폰 SMS 포워딩(로그인 세션 없음).
         #      기기별 토큰(SMS_INBOUND_TOKENS)으로 sms_inbound 라우트가 자체 인증.
         if request.path.startswith('/sms/'):

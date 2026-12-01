@@ -132,6 +132,14 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
                     headers = req.get('headers') or {}
                     for h in ['Authorization', 'Cookie', 'X-CSRF-Token', 'X-Session-ID']:
                         headers.pop(h, None)
+                    # 구글 리드 양식 웹훅 본문의 키 (2026-12-01) — sentry 는 JSON 본문을 request.data 에 싣고
+                    #   기본 가림 목록에 'google_key' 가 없음. 고객 이름·전화(user_column_data)도 함께 뺌
+                    data = req.get('data')
+                    if isinstance(data, dict):
+                        for k in ('google_key', 'user_column_data'):
+                            data.pop(k, None)
+                    elif isinstance(data, str) and ('google_key' in data or 'user_column_data' in data):
+                        req['data'] = '[가림]'
                 except Exception:
                     pass  # scrubber 자체 실패는 이벤트 전송 안 막음
                 return event
@@ -482,6 +490,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         from dashboard.blueprints.constructors import constructors_bp
         from dashboard.blueprints.slack_bot import slack_bp
         from dashboard.blueprints.channeltalk import channeltalk_bp
+        from dashboard.blueprints.google_leadform import google_leadform_bp
         from dashboard.blueprints.sms_inbound import sms_bp
         from dashboard.blueprints.call_track import call_track_bp
         from dashboard.blueprints.public_info import public_info_bp
@@ -523,6 +532,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         app.register_blueprint(constructors_bp)
         app.register_blueprint(slack_bp)  # Slack 봇 webhook
         app.register_blueprint(channeltalk_bp)  # 채널톡 ↔ 슬랙 webhook
+        app.register_blueprint(google_leadform_bp)  # 구글 Ads 리드 양식 웹훅 → 리드 자동 등록 (12-01)
         app.register_blueprint(sms_bp)  # 은행 입금 SMS 인입 webhook (폰 포워딩 → 슬랙)
         app.register_blueprint(call_track_bp)  # 홈페이지 전화 버튼 클릭 측정 (아임웹 비콘)
         app.register_blueprint(public_info_bp)  # 회사 정보 공개 페이지 /company·/llms.txt (AI 검색용, 로그인 없음)
