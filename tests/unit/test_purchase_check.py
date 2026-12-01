@@ -37,6 +37,7 @@ def test_vendor_fields():
     assert pc.field_of('엘림공조', VMAP) == '제품대'
     assert pc.field_of('정성시스템/노성현', VMAP) == '도급비'
     assert pc.field_of('지급운반비', VMAP) == '기타비'
+    assert pc.field_of('큐플레이스', VMAP) == '기타비'           # 공사 소개 수수료(12-01 부장님)
     assert pc.field_of('알만에이엠 용산점', VMAP) is None      # 애매한 거래처는 경영지원이 정함
     assert pc.short_partner('（주）삼한공조시스템') == '삼한'
     assert pc.short_partner('정성시스템/노성현') == '정성'
