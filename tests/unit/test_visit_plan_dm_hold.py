@@ -1,7 +1,7 @@
 """방문 일정 DM 을 차량 배정까지 기다렸다 한 통으로(2026-11-25 부장님).
 - 방문 일정 확정: 시트·List·캔버스는 바로, 담당자·당번 DM 은 기다림(차량 배정을 이미 확정한 날이면 바로 차와 함께)
 - 차량 배정 확정: 방문 일정 + 차를 사람마다 한 통, 그 사람은 차량 DM 을 따로 안 받음(방문 없이 차만 탄 사람은 차량 DM)
-- 16:30 자동 발송·[일정만 먼저 보내기]: 일정만 먼저, 그 뒤 차는 차량 DM 으로 따로
+- 차량 배정 전엔 몇 시든 보내지 않음(12-01 부장님) — 16:30 엔 관리자에게 알림만. [일정만 먼저 보내기]로 일정만 먼저, 그 뒤 차는 차량 DM 으로 따로
 이름·번호는 모두 가짜."""
 from datetime import date, timedelta
 
@@ -13,11 +13,6 @@ from dashboard.services import visit_plan as vp
 from test_visit_plan import DAY, LEADS, STAFF, _Client, _lead, _NowThread, _RC, _Redis, db  # noqa: F401  (db = 픽스처)
 import pytest
 
-
-@pytest.fixture(autouse=True)
-def _before_auto_send(monkeypatch):
-    """이 파일은 16:30 자동 발송 전 확정을 가정(11-25 — 16:30 뒤 확정은 바로 일정 DM). 시계에 따라 달라지지 않게."""
-    monkeypatch.setattr(vp, '_past_auto_send', lambda day, now=None: False)
 
 RAY, SORENTO = '237허5358', '03모8021'
 PLAN = {'courses': [{'members': ['TH'], 'leads': ['L-3'], 'memo': ''},
@@ -108,23 +103,44 @@ def test_plan_dm_failure_falls_back_to_car_dm(db, monkeypatch):
     assert vp.dm_mode(DAY) == vp.DM_HELD
 
 
-def test_auto_send_and_send_now(db, monkeypatch):
-    """16:30 — 차량 배정을 확정하지 않은 다음 근무일은 일정만 먼저 + 관리자에게 알림. 그 뒤 차는 차량 DM 으로 따로."""
+def test_remind_held_only_tells_admins(db, monkeypatch):
+    """16:30 — 차량 배정을 기다리는 다음 근무일은 관리자에게 알림만, 직원 DM 은 그대로 기다림(12-01 부장님).
+    차량 배정을 확정하면 그때 방문 일정과 차를 한 번에."""
     _, car_dm, plan_dm = _env(monkeypatch)
     monkeypatch.setattr(va, 'next_workday', lambda today=None: DAY)
     monkeypatch.setattr(va, 'assigners', lambda: ['jw@example.com', 'sj@example.com'])
     monkeypatch.setattr(hr, 'is_admin_email', lambda e: e in ('jw@example.com', 'p@example.com'))
     monkeypatch.setattr(hr, 'find_by_email', lambda e: {'slack_id': 'U' + e.split('@')[0].upper()})
-    assert vp.auto_send_held() is None                                    # 확정 전 — 할 일 없음
+    assert vp.remind_held() is None                                       # 확정 전 — 할 일 없음
     _confirm()
-    res = vp.auto_send_held()
-    assert res['ok'] and res['dm'] == 3 and plan_dm == [None]           # 차 없이 일정만
-    assert sorted(s for s, _ in car_dm) == ['UJW', 'UP'] and '먼저 보냈어요' in car_dm[0][1]   # 관리자(배정 담당·확정한 사람)에게
-    assert vp.dm_mode(DAY) == vp.DM_PLAIN and res['admin_notified'] == 2
-    assert vp.auto_send_held() is None                                    # 두 번은 안 보냄
+    res = vp.remind_held()
+    assert res == {'day': DAY, 'admin_notified': 2} and not plan_dm      # 직원 DM 은 안 감
+    assert sorted(s for s, _ in car_dm) == ['UJW', 'UP'] and '차량 배정을 아직 확정하지 않아' in car_dm[0][1]
+    assert vp.dm_mode(DAY) == vp.DM_HELD
     car_dm.clear()
     va.save_day(DAY, [{'plate': RAY, 'people': ['TH']}], 'p@example.com', confirm=True)
-    assert [s for s, _ in car_dm] == ['UTH'] and plan_dm == [None]       # 차는 차량 DM 으로 따로
+    assert set(plan_dm[-1]) == {'TH', 'YM', 'LSH'} and vp.dm_mode(DAY) == vp.DM_COMBINED    # 그때 한 번에
+    assert vp.remind_held() is None
+
+
+def test_remind_held_logs_when_no_admin_reached(db, monkeypatch, caplog):
+    """관리자 누구에게도 못 알리면 ERROR — 담당자 DM 이 아직 안 나간 걸 아무도 모르는 일이 없게."""
+    import logging
+    _, _, _ = _env(monkeypatch)
+    monkeypatch.setattr(va, 'next_workday', lambda today=None: DAY)
+    monkeypatch.setattr(va, 'assigners', lambda: [])
+    _confirm()
+    monkeypatch.setattr(va, '_dm', lambda sid, text: False)
+    with caplog.at_level(logging.ERROR):
+        assert vp.remind_held()['admin_notified'] == 0
+    assert any('차량 배정 기다림 알림' in r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR)
+
+
+def test_late_confirm_still_waits_for_cars(db, monkeypatch):
+    """16:30 뒤에 확정해도 차량 배정을 기다린다(12-01 — 전엔 바로 일정만 보냈음)."""
+    seen, _, plan_dm = _env(monkeypatch)
+    _confirm()
+    assert seen[-1]['send_dm'] is False and not plan_dm and vp.dm_mode(DAY) == vp.DM_HELD
 
 
 def test_send_now_route(db, monkeypatch):

@@ -17,11 +17,6 @@ from test_visit_plan import LEADS, db  # noqa: F401  (db = 픽스처)
 from test_visit_plan_dm_hold import DAY, PLAN, _confirm, _env
 
 
-@pytest.fixture(autouse=True)
-def _before_auto_send(monkeypatch):
-    monkeypatch.setattr(vp, '_past_auto_send', lambda day, now=None: False)
-
-
 def _failing_send(monkeypatch, fails):
     """vas.send_plan_dms 가짜 — fails 목록을 앞에서 하나씩 꺼내 그 회차의 실패 수로."""
     calls = []
@@ -82,21 +77,6 @@ def test_send_now_route_retries_after_partial_failure(db, monkeypatch):
         assert cl.post('/api/vehicles/plan/send-now', json={'day': DAY}).status_code == 409    # 다 받으면 막힘
 
 
-def test_auto_send_names_duty_failure(db, monkeypatch):
-    """16:30 자동 발송 — 당번만 못 받아도 '보냈어요'가 아니라 못 보냈다고 관리자에게."""
-    _, car_dm, _ = _env(monkeypatch)
-    _failing_send(monkeypatch, [{'duty': 1}])
-    monkeypatch.setattr(va, 'next_workday', lambda today=None: DAY)
-    monkeypatch.setattr(va, 'assigners', lambda: ['jw@example.com'])
-    monkeypatch.setattr(hr, 'is_admin_email', lambda e: True)
-    monkeypatch.setattr(hr, 'find_by_email', lambda e: {'slack_id': 'U' + e.split('@')[0].upper()})
-    _confirm()
-    res = vp.auto_send_held()
-    assert res['fail_text'] == '당번 1명'
-    assert car_dm and all('못 받은 사람: 당번 1명' in t and '차량 배정 화면에서 다시' in t for _, t in car_dm)
-    assert vp.can_send_now(DAY)
-
-
 def test_combined_send_clears_failed(db, monkeypatch):
     """차와 함께 보낸 날은 차량 배정 결과가 따로 알려 줌 — 일정만 실패 기록은 지운다."""
     _env(monkeypatch)
@@ -108,10 +88,10 @@ def test_combined_send_clears_failed(db, monkeypatch):
     assert vp.confirmed_info(DAY)['dm_failed'] == ''
 
 
-def test_confirm_after_auto_send_records_failed(db, monkeypatch):
-    """16:30 뒤 확정(일정만 바로 보냄)에서 당번이 못 받으면 — 차량 배정 화면에서 다시 보낼 수 있게 남김."""
+def test_plain_confirm_records_failed(db, monkeypatch):
+    """확정 때 일정만 바로 보내는 날(차량 DM 을 꺼 둔 때)에 당번이 못 받으면 — 차량 배정 화면에서 다시 보낼 수 있게 남김."""
     _env(monkeypatch)
-    monkeypatch.setattr(vp, '_past_auto_send', lambda day, now=None: True)
+    monkeypatch.setattr(va, 'CAR_DM_ON', False)
     monkeypatch.setattr(vas, 'commit_plan', lambda parsed, target_date=None, **k: {
         'ok': True, 'dm': {'visit_mgr_sent': 3, 'online_duty_sent': 0, 'online_duty_failed': 1}})
     _confirm()

@@ -63,11 +63,12 @@ _run_lock = threading.Lock()
 _dm_lock = threading.Lock()
 
 # 담당자·당번 DM 을 언제 보내나(11-25 부장님) — 방문 일정을 확정해도 바로 보내지 않고, 차량 배정을 확정할 때
-#   방문 일정 + 차를 사람마다 한 통으로. 차량 배정이 늦으면 AUTO_SEND_AT 에 일정만 먼저(관리자에게 알림).
+#   방문 일정 + 차를 사람마다 한 통으로. 차량 배정 전엔 보내지 않는다(12-01 부장님 — 16:30 자동 발송 없앰).
+#   REMIND_AT 에 아직 기다리면 관리자에게 알림만, 급하면 차량 배정 화면 [일정만 먼저 보내기].
 DM_HELD = 'held'            # 기다리는 중(아직 아무 DM 도 안 감)
 DM_COMBINED = 'combined'    # 차와 함께 보냄 — 뒤에 일정·차가 바뀌면 바뀐 사람에게 한 통
-DM_PLAIN = 'plain'          # 일정만 보냄(자동·[일정만 먼저 보내기]·이 기능 전에 확정한 날) — 차는 차량 DM 으로 따로
-AUTO_SEND_AT = (16, 30)     # 다음 근무일 일정 DM 자동 발송(월~토). sync_scheduler 'visit_plan_dm_auto'
+DM_PLAIN = 'plain'          # 일정만 보냄([일정만 먼저 보내기]·차량 DM 을 끈 때·이 기능 전에 확정한 날) — 차는 차량 DM 으로 따로
+REMIND_AT = (16, 30)        # 차량 배정을 기다리는 다음 근무일이 있으면 관리자에게 알림(월~토). sync_scheduler 'visit_plan_dm_auto'
 
 
 @contextmanager
@@ -805,7 +806,7 @@ def _confirm_steps(day: str, plan: Dict, by: str, fresh_leads: Callable[[], List
     summary['dm_mode'] = mode
     try:
         _set_dm_mode(day, mode, '' if mode == DM_HELD else 'confirm')
-    except Exception as e:      # 못 쓰면 차량 배정 확정 때 한 통으로 못 감 — 16:30 자동 발송도 못 찾음
+    except Exception as e:      # 못 쓰면 차량 배정 확정 때 한 통으로 못 감 — 16:30 관리자 알림도 못 찾음
         summary['dm_mode_failed'] = True
         logger.error(f'[방문일정] {day} DM 대기 상태 저장 실패: {e}', exc_info=True, extra={'force_alert': True})
     try:        # 일정만 바로 보낸 확정에서 못 받은 사람 — 차량 배정 화면 [못 받은 사람에게 다시 보내기]로(11-29 점검)
@@ -1047,29 +1048,9 @@ def _next_dm_mode(day: str) -> str:
         return DM_PLAIN             # 차량 DM 을 꺼 두면 기다릴 까닭이 없다
     if (va._day_info(day) or {}).get('confirmed_at'):
         return DM_COMBINED
-    if _past_auto_send(day):
-        return DM_PLAIN             # 16:30 자동 발송이 이미 지나 기다리면 아무도 못 받는다(11-25 JW 16:51 모바일 확정) → 일정 먼저
+    # 몇 시에 확정하든 차량 배정을 기다린다(12-01 부장님) — 전엔 16:30 이 지나면 일정만 바로 보냈는데,
+    #   일정 확정 자체가 늦는 날이 있어 맞지 않았음. 급하면 차량 배정 화면 [일정만 먼저 보내기]
     return DM_HELD
-
-
-def _auto_send_time(target: date) -> datetime:
-    """그날 일정의 자동 발송 시각 — 전 근무일(월~토) 16:30. 월요일 일정은 토요일 16:30(일요일엔 자동 발송이 없음)."""
-    d = target - timedelta(days=1)
-    while d.weekday() == 6:
-        d -= timedelta(days=1)
-    return datetime(d.year, d.month, d.day, *AUTO_SEND_AT)
-
-
-def _past_auto_send(day: str, now: Optional[datetime] = None) -> bool:
-    """그날 일정의 자동 발송(전 근무일 16:30)이 이미 지났나.
-    예전엔 '지금이 전날이고 16:30 뒤'만 봐서, 일요일 16:30 전에 월요일 일정을 확정하면 토요일 16:30 발송이 이미 지났는데도
-    'DM 대기'로 남아 아무도 못 받았음(11-29 조용한 실패 점검)."""
-    now = now or datetime.now()
-    try:
-        target = date.fromisoformat(day)
-    except (TypeError, ValueError):
-        return False
-    return now >= _auto_send_time(target)
 
 
 def _course_codes(plan: Optional[Dict]) -> List[str]:
@@ -1100,7 +1081,7 @@ def _dm_leads() -> List[dict]:
 
 def send_plan_dms(day: str, by: str = '', with_cars: bool = True, only_held: bool = False) -> Dict:
     """확정한 방문 일정의 담당자·당번 DM 을 보낸다 — with_cars 면 차량 줄을 붙여 한 통(차량 배정 확정 때),
-    아니면 일정만(16:30 자동·[일정만 먼저 보내기]). 같은 날 앞서 보낸 DM 과 비교해 바뀐 사람만 다시 보낸다.
+    아니면 일정만([일정만 먼저 보내기]). 같은 날 앞서 보낸 DM 과 비교해 바뀐 사람만 다시 보낸다.
     only_held = 아직 기다리는 날만(이미 보냈으면 건너뜀). 막는 문제는 ValueError.
     돌려주는 값: {'ok', 'dm', 'dm_failed', 'duty', 'duty_failed', 'deassign', 'bot_missing', 'covered': [이니셜]}"""
     from dashboard.services import visit_assignment_sync as vas
@@ -1136,7 +1117,7 @@ def send_plan_dms(day: str, by: str = '', with_cars: bool = True, only_held: boo
 
 
 def _admin_targets(day: str) -> List[str]:
-    """자동 발송을 알릴 관리자 — 배정 담당(관리자인 사람) + 방문 일정을 확정한 사람."""
+    """차량 배정을 기다린다고 알릴 관리자 — 배정 담당(관리자인 사람) + 방문 일정을 확정한 사람."""
     from dashboard.services import hr
     out = [e for e in va.assigners() if hr.is_admin_email(e)]
     by = ((_row(day) or {}).get('confirmed_by') or '').strip().lower()
@@ -1145,37 +1126,26 @@ def _admin_targets(day: str) -> List[str]:
     return out
 
 
-def auto_send_held(today: Optional[date] = None) -> Optional[Dict]:
-    """16:30(월~토) — 다음 근무일 방문 일정 DM 이 아직 기다리는 중이면(차량 배정을 확정하지 않음) 일정만 먼저 보내고
-    관리자에게 알린다. 그 뒤 차량 배정을 확정하면 차는 차량 DM 으로 따로 간다."""
+def remind_held(today: Optional[date] = None) -> Optional[Dict]:
+    """16:30(월~토) — 다음 근무일 방문 일정 DM 이 아직 차량 배정을 기다리면 관리자에게 알림만 보낸다.
+    직원 DM 은 차량 배정을 확정할 때 방문 일정과 차를 한 번에(12-01 부장님). 전엔 이때 일정만 먼저 보냈는데,
+    일정 확정 자체가 늦는 날이 있어 맞지 않았음(12-01: 16:29 확정 → 16:30 자동 발송과 엇갈림)."""
     from dashboard.services import hr
     day = va.next_workday(today)
     if dm_mode(day) != DM_HELD:
         return None
-    try:
-        res = send_plan_dms(day, by='auto', with_cars=False, only_held=True)
-    except Exception as e:
-        logger.error(f'[방문일정] {day} 일정 DM 자동 발송 실패: {e}', exc_info=True, extra={'force_alert': True})
-        res = {'ok': False, 'message': str(e) if isinstance(e, ValueError) else '보내지 못했어요.'}
-    if res.get('skipped'):
-        return res
-    label = va.day_label(day)
-    if res.get('ok') and not res.get('fail_text'):
-        text = (f':alarm_clock: {label} 차량 배정이 아직 확정되지 않아 방문 일정 DM 만 먼저 보냈어요(담당자 {res["dm"]}명).\n'
-                f'차량 배정을 확정하면 차를 탄 사람에게 차량 DM 이 따로 가요. <{va._page_url(day)}|차량 배정 열기>')
-    else:
-        text = (f':warning: {label} 방문 일정 DM 을 자동으로 보내지 못했어요'
-                f"({res.get('message') or ('못 받은 사람: ' + (res.get('fail_text') or '-'))}). "
-                f'직접 알리거나 차량 배정 화면에서 다시 보내 주세요. <{va._page_url(day)}|차량 배정 열기>')
+    text = (f':alarm_clock: {va.day_label(day)} 방문 일정은 확정했는데 차량 배정을 아직 확정하지 않아 담당자 DM 이 나가지 않았어요.\n'
+            f'차량 배정을 확정하면 방문 일정과 차가 한 번에 가요. 급하면 차량 배정 화면의 [일정만 먼저 보내기]로 일정만 보낼 수 있어요. '
+            f'<{va._page_url(day)}|차량 배정 열기>')
     sent = 0
     for email in _admin_targets(day):
         sid = ((hr.find_by_email(email) or {}).get('slack_id')) or ''
         if va._dm(sid, text):
             sent += 1
     if not sent:
-        logger.error(f'[방문일정] {day} 일정 DM 자동 발송 알림을 관리자에게 못 보냈어요', extra={'force_alert': True})
-    res['admin_notified'] = sent
-    return res
+        logger.error(f'[방문일정] {day} 차량 배정 기다림 알림을 관리자에게 못 보냈어요 — 담당자 DM 이 아직 안 나갔어요',
+                     extra={'force_alert': True})
+    return {'day': day, 'admin_notified': sent}
 
 
 # ── 당일 배정(11-23 부장님) ──────────────────────────────────────────────

@@ -915,7 +915,7 @@
     var d = P.data, m = d.dm_mode || '';
     if (m === 'combined' || m === 'plain' || (!m && d.confirmed_at)) return '바뀐 사람에게만 바로 DM 이 가요.';
     if (d.cars_confirmed) return '차량 배정을 이미 확정한 날이라 방문 일정과 차를 한 번에 바로 보내요.';
-    return 'DM 은 차량 배정을 확정할 때 방문 일정과 차를 한 번에 보내요(16:30까지 확정하지 않으면 일정만 먼저 가요).';
+    return 'DM 은 차량 배정을 확정할 때 방문 일정과 차를 한 번에 보내요.';
   }
   function resultText(r) {
     // 담당자·당번 DM 은 차량 배정을 확정할 때 차와 함께 한 통(11-25 부장님) — 그때까지 'DM 대기'

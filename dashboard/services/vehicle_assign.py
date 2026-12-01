@@ -466,7 +466,7 @@ def save_day(day: str, rows: Iterable[Dict], by: str, confirm: bool = False, not
 def _plan_dm_with_cars(day: str, by: str) -> Optional[Dict]:
     """방문 일정 DM 을 차와 함께 보낼 날이면 보내고 결과(+ 'covered' = 받은 이니셜), 아니면 None.
     실패해도 차량 배정 저장은 그대로 — 결과에 ok=False 와 까닭(화면이 보여 줌). 방문 일정 DM 은 계속 기다린다
-    (16:30 자동 발송·[일정만 먼저 보내기])."""
+    ([일정만 먼저 보내기])."""
     if not CAR_DM_ON:
         return None
     try:
