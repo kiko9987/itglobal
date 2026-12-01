@@ -1757,13 +1757,25 @@
   // ── 외주 팀장님 휴무·개인일정 등록(11-30 부장님) ─────────────────────────
   //   제목은 지금 쓰는 모양 그대로 '이경택 휴무' · '김경국·남진열 개인일정(오전)'(담당 이니셜 없이 이름부터).
   //   휴무 = 하루 못 나옴(진한 회색), 개인일정 = 사정이 있는 날(옅은 점선) — 둘 다 그날 '대기'에서 빠짐.
-  //   아이티는 휴가로 자동 반영, 일당은 해당 없어서 외주 팀장님만(watch_crews). 서버 재시작 전(명단 없음)엔 전환 버튼을 안 보임
+  //   우리 시공팀(아이티)도 넣을 수 있게(12-01 부장님 — 대체 근무 휴무를 넣을 곳이 없어 구글에서 직접 올렸음).
+  //   아이티는 성까지 쓴 이름('김태현 휴무') — 옛 일정 제목과 같은 모양, 서버는 이름으로 아이티 일정으로 알아봄.
+  //   명단이 둘 다 없으면(서버 재시작 전) 전환 버튼을 안 보임
   var OFF_KINDS = ['휴무', '개인일정'];
   function offWatch() {
     return ((data && data.watch_crews) || []).slice().sort(function (a, b) { return a.localeCompare(b, 'ko'); });
   }
+  function offOurs() {
+    return ((data && data.our_crew) || []).map(function (m) { return m.full; }).filter(Boolean).sort(function (a, b) { return a.localeCompare(b, 'ko'); });
+  }
+  function offPeople() { return offWatch().concat(offOurs()); }       // 제목 순서 = 팀장님(가나다) 다음 아이티(가나다)
+  function ourMember(name) { return ((data && data.our_crew) || []).filter(function (m) { return m.full === name; })[0] || null; }
+  function offChips(list) {
+    return list.map(function (n) {
+      return '<button type="button" class="gw-sc-chip" data-off-who="' + esc(n) + '" aria-pressed="' + (form.who.indexOf(n) >= 0) + '">' + esc(n) + '</button>';
+    }).join('');
+  }
   function kindSwitch(off) {
-    if (!offWatch().length) return '';
+    if (!offPeople().length) return '';
     return '<div class="gw-seg gw-sc-kind" role="group" aria-label="일정 종류">' +
       '<button type="button" class="gw-seg-btn" data-form-kind="work" aria-pressed="' + !off + '">현장 일정</button>' +
       '<button type="button" class="gw-seg-btn" data-form-kind="off" aria-pressed="' + off + '">휴무·개인일정</button></div>';
@@ -1771,7 +1783,7 @@
   function offTitle() {
     if (!form || form.kind !== 'off' || !form.who.length) return '';
     var note = ($('scfOffNote') ? $('scfOffNote').value : '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
-    var who = offWatch().filter(function (n) { return form.who.indexOf(n) >= 0; });      // 가나다순
+    var who = offPeople().filter(function (n) { return form.who.indexOf(n) >= 0; });     // 팀장님 → 아이티, 각각 가나다순
     return who.join('·') + ' ' + form.offKind + (note ? '(' + note + ')' : '');
   }
   // 프로젝트 화면에서 [일정 만들기]로 들어옴 — 공사를 받아 고른 만들기 창(날짜는 공사 시작일이 오늘 뒤면 그날, 아니면 기본)
@@ -1796,10 +1808,11 @@
              parts: false, proj: null, fill: { title: '', place: '', desc: '', crew: '' }, cid: newClientId() };
     var s = day || defaultDay();
     var h = '<form class="gw-sc-form" id="scForm" novalidate>' + kindSwitch(true) +
-      '<div class="gw-sc-f"><span class="form-label d-block" id="scoWhoLabel">팀장님</span>' +
-        '<div class="gw-sc-stage" role="group" aria-labelledby="scoWhoLabel">' + offWatch().map(function (n) {
-          return '<button type="button" class="gw-sc-chip" data-off-who="' + esc(n) + '" aria-pressed="' + (form.who.indexOf(n) >= 0) + '">' + esc(n) + '</button>';
-        }).join('') + '</div><p class="gw-sc-f-help">여러 분이 같은 날 쉬면 함께 골라요.</p></div>' +
+      (offWatch().length ? '<div class="gw-sc-f"><span class="form-label d-block" id="scoWhoLabel">팀장님</span>' +
+        '<div class="gw-sc-stage" role="group" aria-labelledby="scoWhoLabel">' + offChips(offWatch()) + '</div></div>' : '') +
+      (offOurs().length ? '<div class="gw-sc-f"><span class="form-label d-block" id="scoOurLabel">아이티</span>' +
+        '<div class="gw-sc-stage" role="group" aria-labelledby="scoOurLabel">' + offChips(offOurs()) + '</div></div>' : '') +
+      '<p class="gw-sc-f-help gw-sc-off-many">여러 분이 같은 날 쉬면 함께 골라요.</p>' +
       '<div class="gw-sc-f"><span class="form-label d-block" id="scoKindLabel">종류</span>' +
         '<div class="gw-sc-stage" role="group" aria-labelledby="scoKindLabel">' + OFF_KINDS.map(function (k) {
           return '<button type="button" class="gw-sc-chip" data-off-kind="' + k + '" aria-pressed="' + (k === form.offKind) + '">' + k + '</button>';
@@ -1834,15 +1847,24 @@
     checkPast();
     var t = offTitle(), p = $('scfPreview'), n = $('scfCrewNote');
     if (p) p.innerHTML = t ? '달력에는 ' + qt(t) + ' 제목으로 보여요.' +
-        (WORK_RE.test(t) ? ' 사유에 공사 낱말(설치·교체·세척 등)이 있으면 휴무가 아니라 현장 일정으로 보여요.' : '') : '팀장님을 고르면 제목이 돼요.';
+        (WORK_RE.test(t) ? ' 사유에 공사 낱말(설치·교체·세척 등)이 있으면 휴무가 아니라 현장 일정으로 보여요.' : '') : '쉬는 분을 고르면 제목이 돼요.';
     if (!n) return;
     var s = $('scfStart').value, en = $('scfEnd').value || s, msgs = [];
     if (s && data && data.events) {
       form.who.forEach(function (c) {
-        var hits = data.events.filter(function (x) { return (x.crew || []).indexOf(c) >= 0 && x.start <= en && x.end >= s; });
+        // 아이티는 일정 시공팀이 '아이티' 하나로 잡혀서 제목에 이름(성 뺀 이름 포함)이 있는지로 봄, 휴가(연차 등)도 함께
+        var m = ourMember(c), who = m ? c + ' 님' : c + ' 팀장님';
+        var hits = data.events.filter(function (x) {
+          return x.start <= en && x.end >= s && (m ? (x.crew || []).indexOf('아이티') >= 0 && (x.title.indexOf(m.full) >= 0 || x.title.indexOf(m.short) >= 0)
+                                                   : (x.crew || []).indexOf(c) >= 0);
+        });
+        if (m) {
+          var lv = (data.leave || []).filter(function (l) { return l.name === m.full && l.start <= en && l.end >= s; });
+          if (lv.length) msgs.push(who + ' ' + shortMd(lv[0].start) + '에 이미 ' + (lv[0].what || '휴가') + '가 있어요.');
+        }
         var off = hits.filter(function (x) { return offKind(x.title); }), work = hits.filter(function (x) { return !offKind(x.title); });
-        if (off.length) msgs.push(c + ' 팀장님 ' + shortMd(off[0].start) + '에 이미 휴무·개인일정이 있어요(' + off[0].title + ').');
-        if (work.length) msgs.push(c + ' 팀장님 ' + shortMd(work[0].start) + '에 현장 일정이 있어요(' + work[0].title + ').' + (work.length > 1 ? ' 외 ' + (work.length - 1) + '개' : ''));
+        if (off.length) msgs.push(who + ' ' + shortMd(off[0].start) + '에 이미 휴무·개인일정이 있어요(' + off[0].title + ').');
+        if (work.length) msgs.push(who + ' ' + shortMd(work[0].start) + '에 현장 일정이 있어요(' + work[0].title + ').' + (work.length > 1 ? ' 외 ' + (work.length - 1) + '개' : ''));
       });
     }
     n.hidden = !msgs.length;
@@ -1851,7 +1873,7 @@
   function submitOff(f) {
     var err = $('scfErr'), btn = $('scfSave');
     var body = { title: offTitle(), owner: '', start: f.start.value, end: f.end.value || f.start.value, all_day: true, place: '', desc: '' };
-    var bad = !form.who.length ? ['휴무·개인일정을 등록할 팀장님을 골라 주세요.', drawer.querySelector('[data-off-who]')]
+    var bad = !form.who.length ? ['휴무·개인일정을 등록할 분을 골라 주세요.', drawer.querySelector('[data-off-who]')]
       : !body.start ? ['시작 날짜를 골라 주세요.', f.start]
       : body.end < body.start ? ['종료 날짜가 시작 날짜보다 빨라요.', f.end]
       : null;
