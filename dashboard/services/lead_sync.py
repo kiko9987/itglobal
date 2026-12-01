@@ -1983,6 +1983,7 @@ def retry_pending_slack_notifications() -> Dict[str, Any]:
 # 재발송된다 (2026-07-08 L-03167 사고). 전화(수동 입력)도 제외.
 _AUTO_SYNC_PLATFORMS = {
     '홈페이지', '당근', '숨고', '큐플레이스', '메일', '모바일',
+    '구글',   # 구글 Ads 리드 양식 웹훅 (2026-12-01) — build_inquiry_blocks 카드, lead_card_msg 저장
 }
 
 

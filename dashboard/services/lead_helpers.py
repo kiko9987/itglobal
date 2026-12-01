@@ -1049,6 +1049,8 @@ def format_inflow_detail(inflow: str):
     True
     >>> format_inflow_detail('구글/냉난방기설치')
     ('검색 키워드', '냉난방기설치')
+    >>> format_inflow_detail('구글/리드폼')
+    ('광고 소재', '검색 광고 리드 양식')
     >>> format_inflow_detail('ChatGPT 광고/cmpn_7ad5b17f5904819187a476d19/ad_ec5f6668cd5c819081ec96d8389')
     ('광고 소재', '수도권 상업용 냉난방기 · 시스템에어컨 설치')
     """
@@ -1060,6 +1062,9 @@ def format_inflow_detail(inflow: str):
     if src == '네이버':
         kw = cnt or cmp
         return ('검색 키워드', kw) if kw else None
+    if src == '구글' and cmp == '리드폼':
+        # 구글 Ads 리드 양식 웹훅(google_leadform, 2026-12-01) — 검색 키워드가 아니라 양식으로 들어온 문의
+        return ('광고 소재', '검색 광고 리드 양식')
     if src == '구글':
         # 구글 최종 URL 접미사 utm_term={keyword} → 'google/<등록 키워드>' (2026-10-06)
         return ('검색 키워드', cmp) if cmp else None
