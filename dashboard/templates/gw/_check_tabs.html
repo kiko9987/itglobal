@@ -21,7 +21,7 @@
       .then(function (j) {
         if (!j || !j.success || !j.ready || !j.me) return;          // 숫자는 덤 — 못 받으면 숫자 없이 둔다
         var n = (j.items || []).filter(function (x) {
-          return x.owner === j.me && (other === 'checks' || x.state === 'ask');
+          return (x.owner === j.me || x.watch) && (other === 'checks' || x.state === 'ask');
         }).length;
         setN(other, n);
       })

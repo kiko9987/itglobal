@@ -5,7 +5,7 @@
   'use strict';
 
   var LABEL = { code: '코드', cancel: '취소', noconf: '확정 전', sheet: '시트', link: '이어 옴', dup: '겹침', brand: '제품',
-                est: '견적', margin: '원가', vendor: '거래처' };
+                est: '견적', margin: '원가', vendor: '거래처', missing: '매입 없음' };
   var LOG = { done: '넣었어요', queued: '넣는 중이에요', skipped: '안 넣었어요', failed: '넣지 못했어요' };
   var FIELDS = ['제품대', '도급비', '자재비', '기타비'];
   var MODE = { auto: '이상 없어 바로', confirm: '확인 뒤', unconfirmed: '45일 지나 미확인' };
@@ -41,7 +41,8 @@
                 items: [], ready: false, writeOn: false, open: null, opener: null, writes: null };
 
   function say(t) { $('pcLive').textContent = ''; setTimeout(function () { $('pcLive').textContent = t; }, 30); }
-  function mine(x) { return state.who === 'all' ? (!state.owner || x.owner === state.owner) : x.owner === state.me; }
+  // 내 공사 = 코드 담당이거나, 시트에 없는 코드로 들어온 매입의 비슷한 공사 담당(x.watch, 12-01)
+  function mine(x) { return state.who === 'all' ? (!state.owner || x.owner === state.owner) : (x.owner === state.me || x.watch); }
   function visible(x) {
     if (!mine(x)) return false;
     if (state.vendor && !x.vend.some(function (v) { return v[0] === state.vendor; })) return false;
@@ -74,7 +75,7 @@
   }
   function drawStats() {
     if (window.gwCkTabCount && state.ready && state.me) {            // 위 탭 숫자 — 내 공사에서 확인할 것(12-01)
-      window.gwCkTabCount('purchases', state.items.filter(function (x) { return x.owner === state.me && x.state === 'ask'; }).length);
+      window.gwCkTabCount('purchases', state.items.filter(function (x) { return (x.owner === state.me || x.watch) && x.state === 'ask'; }).length);
     }
     var n = counts();
     var focusV = document.activeElement && document.activeElement.closest && document.activeElement.closest('#pcStats [data-view]');
@@ -107,10 +108,14 @@
   }
   function empty(cols, text) { return '<tr><td colspan="' + cols + '" class="gw-empty">' + text + '</td></tr>'; }
   function firstFlag(x) {
-    var fl = x.flags.filter(function (f) { return state.view === 'admin' ? f.kind === 'vendor' : f.kind !== 'vendor'; });
+    var fl = x.flags.filter(function (f) {
+      if (state.view === 'admin') return f.kind === 'vendor';
+      return f.kind !== 'vendor' && !(f.kind === 'missing' && x.miss);      // 답한 '매입 없음'은 건너뜀
+    });
     return fl[0] || null;
   }
   function vendCell(x) {
+    if (!x.vend.length) return '<td class="gw-pc-amt gw-pc-none">없음</td>';
     var sum = x.vend.reduce(function (a, v) { return a + v[1]; }, 0);
     return '<td class="gw-pc-amt">' + won(sum) + '<small>' + esc(x.vend.map(function (v) { return v[0]; }).slice(0, 3).join(' · ')) + '</small></td>';
   }
@@ -183,6 +188,19 @@
           '</td><td class="gw-pc-lsite">' + esc(l.site) + '</td><td class="gw-pc-amt' + (l.s < 0 ? ' neg' : '') + '">' + won(l.s) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
+  function candTable(x) {
+    if (!x.cands || !x.cands.length) return '<p class="gw-ck-note">다른 데로 갔을 만한 매입을 찾지 못했어요.</p>';
+    return '<h3 class="gw-pc-h">이 공사 것일 수 있는 매입</h3><div class="gw-pc-lines-wrap"><table class="gw-pc-lines gw-pc-cands"><thead><tr>' +
+      '<th><span class="visually-hidden">고르기</span></th><th>날짜·거래처</th><th>들어온 코드</th><th>공급가</th></tr></thead><tbody>' +
+      x.cands.map(function (c, i) {
+        var lab = c.date + ' ' + c.partner + ' ' + won(c.s) + '원';
+        return '<tr><td class="gw-pc-pick"><label class="gw-pc-pickbox"><input type="checkbox" id="pcCand' + i + '" value="' + esc(c.id) +
+          '" aria-label="' + esc(lab) + '"></label></td>' +
+          '<td class="gw-pc-c">' + esc(c.date) + '<small class="gw-pc-small">' + esc(c.partner) + '</small></td>' +
+          '<td class="gw-pc-c"><span class="gw-pc-nowrap" translate="no">' + esc(c.code) + '</span><small class="gw-pc-small">' + esc(c.why) + '</small></td>' +
+          '<td class="gw-pc-amt">' + won(c.s) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
   function estBlock(x) {
     var e = x.est || {};
     if (!e['제품대'] && !e['도급비']) return '';
@@ -221,24 +239,48 @@
   }
   function choices(x, f) {
     var h = '<div class="gw-ck-choices">';
+    if (x.watch && x.state !== 'ask') {
+      return '<p class="gw-ck-note">코드 담당(' + esc(x.owner) + ')이 답한 매입이에요. 바꿀 것이 있으면 코드 담당에게 알려 주세요.</p>';
+    }
     if (x.state === 'sent') {
-      if ((x.mark || {}).sent) return '<p class="gw-ck-note">경영지원에 이미 전했어요. 바꾸려면 경영지원에 알려 주세요.</p>';
-      return h + '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="unmark">되돌리기</button></div>';
+      var mm = missSent(x);
+      if ((mm ? x.miss : (x.mark || {})).sent) return '<p class="gw-ck-note">경영지원에 이미 전했어요. 바꾸려면 경영지원에 알려 주세요.</p>';
+      return h + '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="' + (mm ? 'munmark' : 'unmark') + '">되돌리기</button></div>';
     }
     if (f && f.kind === 'vendor') {
       return '<div class="gw-ck-choices gw-pc-fields">' + FIELDS.map(function (k) {
         return '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="vendor" data-field="' + k + '">' + k + '</button>';
       }).join('') + '</div>';
     }
+    if (x.state === 'ok' && x.miss && !x.lines.length) {      // 매입이 하나도 없는 공사 — 답만 되돌릴 수 있음
+      return h + '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="munmark">되돌리기</button></div>';
+    }
     if (x.state === 'ok') {
-      return h + '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="no-open">이상한 점이 있어요</button></div>' + noBox();
+      return h + '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="no-open">이상한 점이 있어요</button>' +
+        (x.miss && !x.miss.sent ? '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="munmark">제품 매입 답 되돌리기</button>' : '') +
+        '</div>' + noBox();
+    }
+    if (f.kind === 'missing') {
+      var hasC = x.cands && x.cands.length;
+      return h + (hasC ? '<button type="button" class="btn btn-primary gw-ck-big" data-do="claim">고른 매입을 이 공사로 잇기</button>' : '') +
+        '<button type="button" class="btn ' + (hasC ? 'btn-outline-secondary' : 'btn-primary') + ' gw-ck-big" data-do="mnone">제품 매입이 따로 없는 공사예요</button>' +
+        '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="no-open">모르겠어요</button></div>' +
+        '<p class="gw-ck-note">고객이 제품을 직접 준비했거나 재고로 썼다면 [제품 매입이 따로 없는 공사예요]를 눌러 주세요.</p>' + noBox(true);
     }
     if (f.kind === 'code' || f.kind === 'cancel') {
-      if (x.cand) h += '<button type="button" class="btn btn-primary gw-ck-big" data-do="link" data-link="' + esc(x.cand) + '">' + esc(x.cand) + ' 공사 것이 맞아요</button>';
-      h += '<div class="gw-ck-field"><label for="pcLink">' + (x.cand ? '다른 공사라면' : '어느 공사 것인가요') + '</label>' +
+      var cs = (x.cands_code && x.cands_code.length ? x.cands_code : (x.cand ? [x.cand] : []));
+      if (x.watch) {      // 비슷한 공사 담당 — 내 코드를 앞으로
+        cs = cs.filter(function (c) { return c.split('-')[1] === state.me; })
+          .concat(cs.filter(function (c) { return c.split('-')[1] !== state.me; }));
+      }
+      cs.forEach(function (c, i) {
+        h += '<button type="button" class="btn ' + (i === 0 ? 'btn-primary' : 'btn-outline-secondary') + ' gw-ck-big" data-do="link" data-link="' + esc(c) + '">' + esc(c) + ' 공사 것이에요</button>';
+      });
+      h += '<div class="gw-ck-field"><label for="pcLink">' + (cs.length ? '다른 공사라면' : '어느 공사 것인가요') + '</label>' +
         '<input id="pcLink" name="code" class="form-control" placeholder="예: G4083-YG" autocomplete="off" spellcheck="false" translate="no"></div>' +
-        '<button type="button" class="btn ' + (x.cand ? 'btn-outline-secondary' : 'btn-primary') + ' gw-ck-big" data-do="link">이 공사로 잇기</button>' +
-        '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="no-open">모르겠어요</button></div>';
+        '<button type="button" class="btn ' + (cs.length ? 'btn-outline-secondary' : 'btn-primary') + ' gw-ck-big" data-do="link">이 공사로 잇기</button>' +
+        (x.watch ? '</div>' : '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="no-open">모르겠어요</button></div>');
+      if (x.watch) return h + '<p class="gw-ck-note">코드 담당(' + esc(x.owner) + ')에게도 같이 보여요. 내 공사 것이면 잇기만 해 주세요.</p>';
       return h + noBox();
     }
     if (f.kind === 'sheet') {
@@ -254,10 +296,14 @@
     return h + '<button type="button" class="btn btn-primary gw-ck-big" data-do="yes">맞아요, 원가에 넣기</button>' +
       '<button type="button" class="btn btn-outline-secondary gw-ck-big" data-do="no-open">아니에요</button></div>' + noBox();
   }
-  function noBox() {
-    return '<div id="pcNoBox" hidden><div class="gw-ck-field"><label for="pcMemo">무엇이 다른지 한 줄 남겨 주세요(안 써도 돼요)</label>' +
-      '<textarea id="pcMemo" class="form-control" rows="2" maxlength="300" placeholder="예: 실내기 1대는 다른 현장 것"></textarea></div>' +
-      '<button type="button" class="btn btn-primary gw-ck-big" data-do="no">경영지원에 보내기</button></div>';
+  function missSent(x) { return !!(x.miss && x.miss.choice === 'ask' && !(x.mark && x.mark.choice === 'no')); }
+  var MISS_DONE = { claim: '고른 매입을 이 공사로 이었어요', none: '제품 매입이 따로 없는 공사로 답했어요' };
+  function noBox(missing) {
+    return '<div id="pcNoBox" hidden><div class="gw-ck-field"><label for="pcMemo">' +
+      (missing ? '아는 것을 한 줄 남겨 주세요(안 써도 돼요)' : '무엇이 다른지 한 줄 남겨 주세요(안 써도 돼요)') + '</label>' +
+      '<textarea id="pcMemo" class="form-control" rows="2" maxlength="300" placeholder="' +
+      (missing ? '예: 삼한에서 11월 말에 출고' : '예: 실내기 1대는 다른 현장 것') + '"></textarea></div>' +
+      '<button type="button" class="btn btn-primary gw-ck-big" data-do="' + (missing ? 'mask' : 'no') + '">경영지원에 보내기</button></div>';
   }
   function openDrawer(code, opener) {
     var x = state.items.filter(function (i) { return i.code === code; })[0];
@@ -267,14 +313,20 @@
     $('pcDrawerTitle').innerHTML = esc(x.code) + '<small class="gw-pc-title-site">' + esc(x.site) + '</small>';
     var h = '';
     if (x.state === 'sent') {
-      h += '<p class="gw-ck-ask">경영지원에 보냈어요</p><p class="gw-ck-why">' + esc((x.mark || {}).by || '') + ' · ' + esc(((x.mark || {}).at || '').slice(5, 16)) + '. 경영지원이 확인할 때까지 원가 칸은 더 바꾸지 않아요.</p>';
+      var who = missSent(x) ? x.miss : (x.mark || {});
+      h += '<p class="gw-ck-ask">경영지원에 보냈어요</p><p class="gw-ck-why">' + esc(who.by || '') + ' · ' + esc((who.at || '').slice(5, 16)) + '. 경영지원이 확인할 때까지 원가 칸은 더 바꾸지 않아요.</p>';
+    } else if (x.state === 'ok' && x.miss && MISS_DONE[x.miss.choice] && state.view !== 'admin') {
+      h += '<p class="gw-ck-ask">' + MISS_DONE[x.miss.choice] + '</p><p class="gw-ck-why">' + esc(x.miss.by || '') +
+        '. 다음 맞춰 보기 때(화~토 새벽) 다시 맞춰 봐요. 잘못 눌렀으면 되돌려 주세요.</p>';
     } else if (x.state === 'ok' && !(f && state.view === 'admin')) {
       h += '<p class="gw-ck-ask">이상한 점을 찾지 못했어요</p><p class="gw-ck-why">겹친 매입·반품·두 회사 제품·원가와 매출을 맞춰 봤어요.' +
         (x.has_est ? ' 확정 견적의 원가 칸과도 맞춰 봤어요.' : ' 확정 견적에 원가 칸이 없어 견적과는 맞춰 보지 못했어요.') + '</p>';
     } else if (f) {
       h += '<p class="gw-ck-ask">' + esc(f.ask) + '</p><p class="gw-ck-why">' + esc(f.why) + '</p>';
     }
-    h += linesTable(x) + estBlock(x) + costBox(x, f) + choices(x, state.view === 'admin' ? f : (x.state === 'ok' ? null : f));
+    if (f && f.kind === 'missing' && x.state === 'ask') h += candTable(x);
+    if (x.lines.length) h += linesTable(x);
+    h += estBlock(x) + costBox(x, f) + choices(x, state.view === 'admin' ? f : (x.state === 'ok' ? null : f));
     h += '<p class="gw-ck-err" id="pcErr" role="alert" hidden></p>';
     h += '<p class="gw-ck-meta">이카운트 ' + esc(state.basis || '') + ' 기준 · 전표 ' + x.lines.length + '건 · 공급가(부가세 뺀 값)</p>';
     $('pcDrawerBody').innerHTML = h;
@@ -311,6 +363,29 @@
   ['mouseenter', 'focusin'].forEach(function (ev) { $('pcToast').addEventListener(ev, function () { toastHold = true; clearTimeout(toastTimer); }); });
   ['mouseleave', 'focusout'].forEach(function (ev) { $('pcToast').addEventListener(ev, function () { toastHold = false; hideLater(); }); });
 
+  // '제품 매입이 안 보여요' 답 — 다른 질문 답과 따로 저장(서버 purchase_missing)
+  function answerMissing(x, choice, extra) {
+    var body = { code: x.code, choice: choice, missing: true };
+    Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
+    busy(true);
+    return api('/api/purchases/mark', { method: 'POST', body: body }).then(function () {
+      var prev = { state: x.state, miss: x.miss };
+      x.miss = { choice: choice, by: '나', at: '', sent: 0 };
+      var others = !x.mark && x.flags.some(function (g) { return g.kind !== 'missing' && g.kind !== 'vendor'; });
+      x.state = others ? 'ask' : (choice === 'ask' ? 'sent' : 'ok');
+      closeDrawer(false);
+      drawAll();
+      var next = $('pcRows').querySelector('[data-open]');
+      if (next) next.focus();
+      var msg = choice === 'claim' ? '고른 매입을 이 공사로 이었어요. 다음 맞춰 보기 때 다시 맞춰 봐요' :
+        (choice === 'none' ? '제품 매입이 없는 공사로 둘게요' : '경영지원에 보냈어요');
+      toast(msg, function () {
+        return api('/api/purchases/unmark', { method: 'POST', body: { code: x.code, missing: true } }).then(function () {
+          x.state = prev.state; x.miss = prev.miss; drawAll(); toast('되돌렸어요');
+        });
+      });
+    }).catch(function (e) { busy(false); showErr(e.message); });
+  }
   function answer(x, choice, extra) {
     var body = { code: x.code, fp: x.fp, choice: choice };
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
@@ -326,7 +401,7 @@
       var later = !state.writeOn ? '답을 받아 뒀어요' : (!x.conf ? '공사가 확정되면 원가 칸에 넣을게요' : '다음 맞춰 보기 때 원가 칸에 넣을게요');
       var msg = choice === 'no' ? '경영지원에 보냈어요' : (choice === 'link' ? '그 공사로 이었어요. 다음 맞춰 보기 때 다시 맞춰 봐요' :
         (choice === 'keep' ? '시트 값은 그대로 둘게요' : later));
-      toast(msg, function () {
+      toast(msg, x.watch ? null : function () {      // 비슷한 공사 담당은 되돌리지 않음 — 코드 담당이 함
         return api('/api/purchases/unmark', { method: 'POST', body: { code: x.code } }).then(function () {
           x.state = prev.state; x.mark = prev.mark; drawAll(); toast('되돌렸어요');
         });
@@ -362,6 +437,20 @@
     var x = state.open, what = b.getAttribute('data-do');
     if (what === 'no-open') { $('pcNoBox').hidden = false; $('pcMemo').focus(); return; }
     if (what === 'no') { answer(x, 'no', { memo: ($('pcMemo') || {}).value || '' }); return; }
+    if (what === 'mask') { answerMissing(x, 'ask', { memo: ($('pcMemo') || {}).value || '' }); return; }
+    if (what === 'mnone') { answerMissing(x, 'none'); return; }
+    if (what === 'munmark') {
+      busy(true);
+      api('/api/purchases/unmark', { method: 'POST', body: { code: x.code, missing: true } }).then(function () {
+        x.miss = null; x.state = 'ask'; closeDrawer(false); drawAll(); toast('되돌렸어요. 다시 확인해 주세요');
+      }).catch(function (err) { busy(false); showErr(err.message); });
+      return;
+    }
+    if (what === 'claim') {
+      var ids = Array.prototype.map.call($('pcDrawerBody').querySelectorAll('.gw-pc-cands input:checked'), function (i) { return i.value; });
+      if (!ids.length) { showErr('이 공사 것인 매입을 하나 이상 골라 주세요.'); var c0 = $('pcCand0'); if (c0) c0.focus(); return; }
+      answerMissing(x, 'claim', { lines: ids }); return;
+    }
     if (what === 'link') {
       var code = b.getAttribute('data-link') || (($('pcLink') || {}).value || '').trim().toUpperCase();
       if (!CODE_RE.test(code)) { showErr('공사 코드를 G1234-AB 모양으로 넣어 주세요.', 'pcLink'); return; }

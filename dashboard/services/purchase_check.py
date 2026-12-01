@@ -59,8 +59,13 @@ DEFAULT_VENDOR_FIELDS = (
 )
 PRODUCT_BRANDS = (('삼한공조', '삼성'), ('엘림공조', 'LG'), ('주원씨앤아이', 'LG'), ('일산캐리어', '캐리어'))
 
-KIND_ORDER = ('code', 'cancel', 'noconf', 'sheet', 'link', 'dup', 'brand', 'est', 'margin', 'vendor')
+KIND_ORDER = ('code', 'missing', 'cancel', 'noconf', 'sheet', 'link', 'dup', 'brand', 'est', 'margin', 'vendor')
 ADMIN_ONLY = ('vendor',)
+# 제품 매입이 안 보이는 공사(12-01 부장님 — 거래처·이카운트가 코드를 잘못 적으면 진짜 담당은 '내 공사'에서 못 봄).
+#   삼한은 경영지원이 월말에 몰아 넣으므로 공사 시작 다음 달 10일이 지나서 묻는다. 후보 매입은 공사 시작 앞뒤 기간에서.
+MISSING_GRACE_DAY = 10
+CAND_BEFORE_DAYS, CAND_AFTER_DAYS = 60, 45
+MAX_CANDS = 8
 
 _DDL = [
     '''CREATE TABLE IF NOT EXISTS purchase_kv (
@@ -108,6 +113,17 @@ _DDL = [
         field TEXT NOT NULL,
         by_name TEXT NOT NULL DEFAULT '',
         at TEXT NOT NULL DEFAULT ''
+    )''',
+    # '제품 매입이 안 보여요' 답(12-01) — 같은 공사의 다른 질문 답(purchase_marks)과 섞이지 않게 따로.
+    #   choice: claim(후보 매입을 이 공사로 이음, seen=줄 id) · none(제품 매입이 따로 없는 공사) · ask(모르겠어요 → 경영지원)
+    '''CREATE TABLE IF NOT EXISTS purchase_missing (
+        code TEXT PRIMARY KEY,
+        choice TEXT NOT NULL,
+        memo TEXT NOT NULL DEFAULT '',
+        seen TEXT NOT NULL DEFAULT '',
+        by_name TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL DEFAULT '',
+        sent INTEGER NOT NULL DEFAULT 0
     )''',
 ]
 _table_ready = False
@@ -307,6 +323,16 @@ def _canceled(r: dict) -> bool:
 
 def owner_of(code: str) -> str:
     return code.split('-', 1)[1] if '-' in code else ''
+
+
+def missing_due(start: str, today: date) -> bool:
+    """공사 시작 다음 달 10일이 지났나 — 삼한 매입은 월말에 몰아 들어온다."""
+    try:
+        d = date.fromisoformat(start)
+    except ValueError:
+        return False
+    y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    return today >= date(y, m, MISSING_GRACE_DAY)
 
 
 def sheet_costs(r: dict) -> Dict[str, Optional[int]]:
@@ -556,6 +582,135 @@ def _alert_stuck_queue() -> None:
                      extra={'force_alert': True})
 
 
+def _cand_pool(items: List[dict], bad_lines: List[dict], marks: Dict[str, dict], vmap) -> List[dict]:
+    """다른 데로 갔을 수 있는 제품 매입 — 시트에 없는 코드·담당이 [아니에요]라고 한 공사·취소/확정 전 공사·
+    코드 모양이 틀린 매입. 이미 다른 코드에서 이어 온 줄은 뺀다(고르면 늘 '그사이 이어졌어요'로 막힘, 12-01 점검)."""
+    pool: List[dict] = []
+
+    def add(ln: dict, why: str) -> None:
+        if ln.get('linked'):
+            return
+        if ln['s'] > 0 and field_of(ln['partner'], vmap) == '제품대':
+            pool.append({'id': ln['id'], 'date': ln['date'], 'partner': short_partner(ln['partner']), 's': ln['s'],
+                         'code': ln['code'], 'eco': ln.get('eco') or ln['code'], 'why': why})
+    for it in items:
+        m = marks.get(it['code'])
+        if it.get('orphan'):
+            for ln in it['lines']:
+                add(ln, '시트에 없는 코드')
+        elif m and m['choice'] == 'no' and m['fp'] == it['fp']:
+            for ln in it['lines']:
+                add(ln, '담당이 아니라고 한 매입')
+        elif any(f['kind'] == 'cancel' for f in it['flags']):
+            for ln in it['lines']:
+                add(ln, '취소된 공사')
+        elif any(f['kind'] == 'noconf' for f in it['flags']):
+            for ln in it['lines']:
+                add(ln, '확정 전 공사')
+    for ln in bad_lines:
+        add(ln, '코드 모양이 틀림')
+    return pool
+
+
+def _claim_alive(ma: Optional[dict], code: str, links: Dict[str, Tuple[str, str]]) -> bool:
+    """'고른 매입을 이 공사로 이음' 답이 아직 살아 있나 — 이은 줄이 지워졌거나 다른 공사로 바뀌었으면 답이 없는 것으로 본다."""
+    if not ma or ma['choice'] != 'claim':
+        return bool(ma)
+    try:
+        ids = [str(x) for x in json.loads(ma.get('seen') or '[]')]
+    except ValueError:
+        return False
+    return bool(ids) and all((links.get(i) or (None,))[0] == code for i in ids)
+
+
+def _add_missing(items: List[dict], by_code: Dict[str, dict], dup_rows: set, groups: Dict[str, List[dict]],
+                 bad_lines: List[dict], marks: Dict[str, dict], vmap, ests: Dict[str, dict], since: str, today: date,
+                 links: Optional[Dict[str, Tuple[str, str]]] = None) -> Dict[str, int]:
+    """제품 매입이 안 보이는 공사 — 확정됐고 공사 시작 다음 달 10일이 지났는데 이 코드로 들어온 제품 매입이 없고,
+    확정 견적에 제품대가 있으며 시트 제품대도 비어 있는 공사. 진짜 담당이 다른 데로 간 매입을 찾게 한다(12-01 부장님)."""
+    pool = _cand_pool(items, bad_lines, marks, vmap)
+    by_item = {it['code']: it for it in items}
+    answered = _missing_marks()
+    links = links or {}
+    skip = {'시작일 없음': 0, '견적 원가 칸 없음': 0, '시트 제품대 있음': 0}   # 빠진 이유(결과·로그에 남김, 12-01 점검)
+    for code, r in by_code.items():
+        if code in dup_rows or not CODE_RE.match(code) or not _confirm(r) or _canceled(r):
+            continue
+        ma = answered.get(code)
+        if ma and not _claim_alive(ma, code, links):
+            ma = None                                             # 이은 줄이 풀림 — 다시 묻는다
+        if ma and ma['choice'] == 'none':
+            continue                                              # 제품 매입이 따로 없는 공사라고 답함
+        start = str(r.get('공사 시작') or '').strip()[:10]
+        if not re.match(r'^\d{4}-\d{2}-\d{2}$', start):
+            start = _confirm(r)                                   # 시작일이 비면 확정일로
+            if not re.match(r'^\d{4}-\d{2}-\d{2}$', start):
+                if _confirm(r) >= since:
+                    skip['시작일 없음'] += 1
+                continue
+        if start < since or not missing_due(start, today):
+            continue
+        est = int(((ests.get(code) or {}).get('cost') or {}).get('제품대') or 0)
+        try:
+            sheet_prod = num(r.get('제품대'))
+        except ValueError:
+            sheet_prod = 1                                        # 수식·글자 칸 — 판단하지 않음(사람이 다룸)
+        if sum(ln['s'] for ln in groups.get(code, []) if field_of(ln['partner'], vmap) == '제품대') > 0:
+            continue
+        if sheet_prod > 0:
+            skip['시트 제품대 있음'] += 1                          # 사람이 넣은 제품대가 있음 — 묻지 않음
+            continue
+        if est <= 0:
+            skip['견적 원가 칸 없음'] += 1
+            continue
+        if sum(ln['s'] for ln in groups.get(code, []) if field_of(ln['partner'], vmap) == '제품대') > 0:
+            continue
+        lo = (date.fromisoformat(start) - timedelta(days=CAND_BEFORE_DAYS)).isoformat()
+        hi = (date.fromisoformat(start) + timedelta(days=CAND_AFTER_DAYS)).isoformat()
+        cands = sorted((c for c in pool if lo <= c['date'] <= hi and c['code'] != code),
+                       key=lambda c: abs(c['s'] - est))[:MAX_CANDS]
+        flag = {'kind': 'missing', 'q': '제품 매입이 아직 안 보여요',
+                'qs': f'견적 제품대 {est:,}원 · 공사 시작 {start[5:].replace("-", "/")}',
+                'ask': '이 공사 제품은 어디서 매입했나요?',
+                'why': ('공사 시작 다음 달 10일이 지났는데 이카운트에 이 공사 코드로 들어온 제품 매입이 없어요. '
+                        '다른 코드로 들어갔을 수 있어요.' + (' 아래 매입 가운데 이 공사 것이 있으면 골라 주세요.' if cands else ''))}
+        it = by_item.get(code)
+        if it is not None:                                        # 도급비만 들어온 공사 — 같은 줄에 질문을 더함
+            it['flags'] = sorted(it['flags'] + [flag], key=lambda x: KIND_ORDER.index(x['kind']))
+            it['cands'] = cands
+            if not ma and it.get('state') == 'ok':
+                it['state'] = 'ask'
+            continue
+        items.append({'code': code, 'owner': owner_of(code), 'orphan': False, 'missing': True,
+                      'site': str(r.get('현장 주소') or '')[:40], 'work': str(r.get('공사 내용') or '')[:40],
+                      'conf': _confirm(r), 'lines': [], 'fp': _fp('missing', code), 'put': {}, 'sheet': sheet_costs(r),
+                      'writes': {}, 'differ': {}, 'est': (ests.get(code) or {}).get('cost') or {}, 'has_est': True,
+                      'cands': cands, 'flags': [flag], 'mode': '',
+                      'state': ('sent' if ma['choice'] == 'ask' else 'ok') if ma else 'ask'})
+    return skip
+
+
+def _missing_marks() -> Dict[str, dict]:
+    with _conn() as conn:
+        cur = conn.execute('SELECT code, choice, memo, seen, by_name, at, sent FROM purchase_missing')
+        return {r[0]: {'choice': r[1], 'memo': r[2], 'seen': r[3], 'by': r[4], 'at': r[5], 'sent': r[6]}
+                for r in cur.fetchall()}
+
+
+def _open_flags(it: dict, mark_: Optional[dict], miss: Optional[dict]) -> List[dict]:
+    """아직 답을 기다리는 질문 — 다른 질문은 purchase_marks 답(fp 같을 때), 제품 매입 질문은 purchase_missing 답."""
+    out = []
+    for f in it['flags']:
+        if f['kind'] in ADMIN_ONLY:
+            continue
+        if f['kind'] == 'missing':
+            if not miss:
+                out.append(f)
+        elif not (mark_ and mark_['fp'] == it['fp']):
+            out.append(f)
+    return out
+
+
 def _run(today: date, apply: bool) -> dict:
     data, basis = latest_read()
     if data is None:
@@ -572,10 +727,12 @@ def _run(today: date, apply: bool) -> dict:
             dup_rows.add(c)
         by_code[c] = r
     by_addr: Dict[tuple, List[str]] = {}
+    by_num: Dict[str, List[str]] = {}
     for c, r in by_code.items():
         k = _addr_key(str(r.get('현장 주소') or ''))
         if k:
             by_addr.setdefault(k, []).append(c)
+        by_num.setdefault(c.split('-', 1)[0], []).append(c)
     vmap = vendor_map()
     links = _links()
     marks = _marks()
@@ -601,6 +758,7 @@ def _run(today: date, apply: bool) -> dict:
     since = from_date()
     groups: Dict[str, List[dict]] = {}
     bad_codes: Dict[str, int] = {}
+    bad_lines: List[dict] = []
     for ln in lines:
         to, frm = links.get(ln['id']) or (None, None)
         code = to or ln['code']
@@ -609,6 +767,7 @@ def _run(today: date, apply: bool) -> dict:
         if not code or not CODE_RE.match(code):
             if code and not INTERNAL_CODE_RE.match(code) and ln['date'] >= since:
                 bad_codes[code] = bad_codes.get(code, 0) + 1      # 오타 코드 — 관리자에게 보여 줌
+                bad_lines.append(ln)                              # 제품 매입이 없는 공사의 후보로도 씀
             continue
         groups.setdefault(code, []).append(ln)
     targets = {c for c, ls in groups.items() if any(ln['date'] >= since for ln in ls)}
@@ -620,13 +779,20 @@ def _run(today: date, apply: bool) -> dict:
         r = by_code.get(code)
         fp = _fp([(ln['id'], ln['s'], ln['code']) for ln in ls])
         if r is None:
+            # 후보 = 같은 번호(R4296-JSH → R4296-JK) + 같은 주소 공사. 후보 공사 담당에게도 보인다(12-01 부장님)
             k = next((_addr_key(ln['site']) for ln in ls if _addr_key(ln['site'])), None)
-            cand = [c for c in ((by_addr.get(k) or []) if k else []) if c != code]
+            cand = []
+            for c in (by_num.get(code.split('-', 1)[0]) or []) + ((by_addr.get(k) or []) if k else []):
+                if c != code and c not in cand:
+                    cand.append(c)
+            watchers = sorted({owner_of(c) for c in cand} - {owner_of(code), ''})
             item = {'code': code, 'owner': owner_of(code), 'orphan': True, 'site': ls[0]['site'][:40] if ls else '',
-                    'work': '', 'conf': '', 'cand': cand[0] if len(cand) == 1 else '', 'lines': ls, 'fp': fp,
+                    'work': '', 'conf': '', 'cand': cand[0] if len(cand) == 1 else '', 'cands_code': cand[:3],
+                    'watchers': watchers, 'lines': ls, 'fp': fp,
                     'put': {}, 'sheet': {}, 'writes': {}, 'differ': {}, 'est': {},
                     'flags': [{'kind': 'code', 'q': '시트에 없는 코드로 들어온 매입이에요',
-                               'qs': (f'같은 주소 공사 {cand[0]}' if len(cand) == 1 else '같은 주소 공사를 찾지 못했어요'),
+                               'qs': (f'비슷한 공사 {cand[0]}' if len(cand) == 1 else
+                                      (f'비슷한 공사 {", ".join(cand[:3])}' if cand else '비슷한 공사를 찾지 못했어요')),
                                'ask': (f'이 매입이 {cand[0]} 공사 것인가요?' if len(cand) == 1 else '이 매입은 어느 공사 것인가요?'),
                                'why': f'이카운트에 {code}(으)로 들어왔는데 공사 현황에 그 코드가 없어요.'}]}
         else:
@@ -641,6 +807,10 @@ def _run(today: date, apply: bool) -> dict:
                     'site': str(r.get('현장 주소') or '')[:40], 'work': str(r.get('공사 내용') or '')[:40],
                     'lines': ls, 'fp': fp, **j, 'est': (ests.get(code) or {}).get('cost') or {},
                     'has_est': code in ests}
+            if any(f['kind'] == 'cancel' for f in j['flags']):      # 코드를 다시 매기며 옛 코드를 취소로 남긴 경우(12-01 점검)
+                cand = [c for c in (by_num.get(code.split('-', 1)[0]) or []) if c != code and not _canceled(by_code[c])]
+                item['cands_code'] = cand[:3]
+                item['watchers'] = sorted({owner_of(c) for c in cand} - {owner_of(code), ''})
         m = marks.get(code)
         answered = bool(m and m['fp'] == fp)
         open_flags = [f for f in item['flags'] if f['kind'] not in ADMIN_ONLY]
@@ -658,12 +828,20 @@ def _run(today: date, apply: bool) -> dict:
         item['writes'] = w if mode else {}
         items.append(item)
 
+    if est_ok:
+        miss_skip = _add_missing(items, by_code, dup_rows, groups, bad_lines, marks, vmap, ests, since, today, links)
+    else:
+        miss_skip = {'견적을 못 읽은 밤': 1}
+        logger.warning('[매입 확인] 견적 원가를 못 읽어 오늘 밤은 제품 매입이 안 보이는 공사를 찾지 않음')
+    if any(miss_skip.values()):
+        logger.info('[매입 확인] 제품 매입 확인에서 빠진 공사: ' + ', '.join(f'{k} {v}' for k, v in miss_skip.items() if v))
+
     applied, why = 0, ''
     if apply and writes_all:
         applied, why = _enqueue_writes(writes_all)
     out = {'at': _now(), 'basis': basis, 'since': since, 'items': items, 'writes': len(writes_all), 'applied': applied,
            'why_not': why, 'write_enabled': write_enabled(), 'est_ok': est_ok,
-           'bad_codes': sorted(bad_codes.items(), key=lambda x: -x[1])[:20]}
+           'bad_codes': sorted(bad_codes.items(), key=lambda x: -x[1])[:20], 'missing_skip': miss_skip}
     _kv_set('result', json.dumps(out, ensure_ascii=False, default=str))
     _kv_set('last_error', '')
     logger.info(f'[매입 확인] 공사 {len(items)}개 · 물어볼 것 {sum(1 for i in items if i["state"] == "ask")} · '
@@ -833,19 +1011,27 @@ def view(me: str, see_all: bool, admin: bool) -> dict:
     if res is None:
         return {'ready': False, 'items': [], 'basis': '', 'error': last_error()}
     marks = _marks()
+    misses = _missing_marks()
+    links = _links()
     logs = _log_states()
     out = []
     for it in res['items']:
-        if not see_all and it['owner'] != me:
+        watch = bool(me) and it['owner'] != me and me in (it.get('watchers') or [])
+        if not see_all and it['owner'] != me and not watch:
             continue
         m = marks.get(it['code'])
+        mi = misses.get(it['code']) if any(f['kind'] == 'missing' for f in it['flags']) else None
+        if mi and not _claim_alive(mi, it['code'], links):
+            mi = None                                    # 이은 줄이 그사이 풀렸으면 다시 묻는다
         answered = bool(m and m['fp'] == it['fp'])        # 밤 뒤에 누른 답·되돌리기도 바로 보이게
         flags = [f for f in it['flags'] if admin or f['kind'] not in ADMIN_ONLY]
-        open_flags = [f for f in it['flags'] if f['kind'] not in ADMIN_ONLY]
-        if answered:
-            state = 'sent' if m['choice'] == 'no' else 'ok'
+        open_flags = _open_flags(it, m, mi)
+        if open_flags:
+            state = 'ask'
+        elif (answered and m['choice'] == 'no') or (mi and mi['choice'] == 'ask'):
+            state = 'sent'
         else:
-            state = 'ask' if open_flags else 'ok'
+            state = 'ok'
         lines = [{'date': ln['date'][5:].replace('-', '/'), 'partner': short_partner(ln['partner']),
                   'site': ln['site'][:30], 's': ln['s'], 'hl': bool(ln.get('linked'))} for ln in it['lines']]
         vend: Dict[str, int] = {}
@@ -855,16 +1041,81 @@ def view(me: str, see_all: bool, admin: bool) -> dict:
         cells = {f: logs[(it['code'], f)] for f in COST_FIELDS if (it['code'], f) in logs}
         out.append({'code': it['code'], 'owner': it['owner'], 'site': it['site'], 'work': it.get('work') or '',
                     'conf': it.get('conf') or '', 'orphan': it.get('orphan', False), 'cand': it.get('cand') or '',
+                    'cands_code': it.get('cands_code') or [], 'watch': watch, 'missing': bool(it.get('missing')),
+                    'cands': [dict(c, date=c['date'][5:].replace('-', '/')) for c in it.get('cands') or []],
                     'fp': it['fp'], 'flags': flags, 'lines': lines,
                     'vend': sorted(vend.items(), key=lambda x: -abs(x[1])),
                     'put': it.get('put') or {}, 'sheet': it.get('sheet') or {}, 'est': it.get('est') or {},
                     'has_est': bool(it.get('has_est')), 'mode': it.get('mode') or '', 'writes': it.get('writes') or {},
                     'log': cells, 'state': state,
-                    'mark': {'choice': m['choice'], 'by': m['by'], 'at': m['at'], 'sent': m['sent']} if answered else None})
+                    'mark': {'choice': m['choice'], 'by': m['by'], 'at': m['at'], 'sent': m['sent']} if answered else None,
+                    'miss': {'choice': mi['choice'], 'by': mi['by'], 'at': mi['at'], 'sent': mi['sent']} if mi else None})
     return {'ready': True, 'items': out, 'basis': res.get('basis') or '', 'at': res.get('at') or '',
             'since': res.get('since') or '', 'write_enabled': res.get('write_enabled', False),
             'why_not': res.get('why_not') or '', 'est_ok': res.get('est_ok', True),
             'bad_codes': (res.get('bad_codes') or []) if admin else [], 'error': last_error()}
+
+
+def can_answer(code: str, me: str) -> str:
+    """'owner'(코드 담당) · 'watch'(시트에 없는 코드의 비슷한 공사 담당 — 잇기만) · ''."""
+    if not me:
+        return ''
+    if owner_of(code) == me:
+        return 'owner'
+    it = next((x for x in (result() or {}).get('items') or [] if x['code'] == code), None)
+    return 'watch' if it and me in (it.get('watchers') or []) else ''
+
+
+def mark_missing(code: str, choice: str, by: str, memo: str = '', line_ids: Optional[List[str]] = None) -> None:
+    """'제품 매입이 안 보여요' 답 — claim(고른 후보 매입을 이 공사로 이음) · none(제품 매입이 따로 없음) · ask(모르겠어요)."""
+    if choice not in ('claim', 'none', 'ask'):
+        raise ValueError('잘못된 선택이에요.')
+    if running():
+        raise ValueError('지금 매입을 다시 맞춰 보는 중이에요. 1분쯤 뒤 다시 해 주세요.')
+    it = next((x for x in (result() or {}).get('items') or [] if x['code'] == code), None)
+    if it is None or not any(f['kind'] == 'missing' for f in it['flags']):
+        raise ValueError('이 공사를 찾지 못했어요. 새로 고친 뒤 다시 해 주세요.')
+    picked: List[dict] = []
+    if choice == 'claim':
+        ids = list(dict.fromkeys(str(x) for x in (line_ids or [])))
+        by_id = {c['id']: c for c in it.get('cands') or []}
+        picked = [by_id[i] for i in ids if i in by_id]
+        if not picked or len(picked) != len(ids) or len(ids) > MAX_CANDS:
+            raise ValueError('고른 매입을 찾지 못했어요. 새로 고친 뒤 다시 골라 주세요.')
+    with _conn() as conn:
+        old = conn.execute('SELECT sent, choice FROM purchase_missing WHERE code=?', (code,)).fetchone()
+        if old and old[0]:
+            raise AlreadySent('경영지원에 이미 보낸 공사예요. 바꾸려면 경영지원에 알려 주세요.')
+        if old:
+            raise ValueError('이미 답한 공사예요. 바꾸려면 되돌린 뒤 다시 해 주세요.')
+        for c in picked:
+            other = conn.execute('SELECT code FROM purchase_links WHERE line_id=?', (c['id'],)).fetchone()
+            if other and other[0] != code:
+                raise ValueError(f"{c['date'][5:].replace('-', '/')} {c['partner']} 매입은 그사이 {other[0]} 공사로 이어졌어요. "
+                                 '새로 고쳐 주세요.')
+            conn.execute('INSERT OR REPLACE INTO purchase_links (line_id, eco_code, code, from_code, by_name, at, sent) '
+                         'VALUES (?, ?, ?, ?, ?, ?, 0)', (c['id'], c['eco'], code, c['code'], by, _now()))
+        conn.execute('INSERT OR REPLACE INTO purchase_missing (code, choice, memo, seen, by_name, at, sent) '
+                     'VALUES (?, ?, ?, ?, ?, ?, 0)',
+                     (code, choice, (memo or '').strip()[:300], json.dumps([c['id'] for c in picked]), by, _now()))
+
+
+def unmark_missing(code: str) -> None:
+    with _conn() as conn:
+        m = conn.execute('SELECT sent, choice, seen FROM purchase_missing WHERE code=?', (code,)).fetchone()
+        if not m:
+            return
+        try:
+            ids = [str(x) for x in json.loads(m[2] or '[]')]
+        except ValueError:
+            ids = []
+        sent = bool(m[0]) or any((conn.execute('SELECT sent FROM purchase_links WHERE line_id=? AND code=?', (i, code))
+                                  .fetchone() or (0,))[0] for i in ids)
+        if sent:
+            raise AlreadySent('경영지원에 이미 보낸 것이라 되돌릴 수 없어요. 경영지원에 알려 주세요.')
+        for i in ids:
+            conn.execute('DELETE FROM purchase_links WHERE line_id=? AND code=? AND sent=0', (i, code))
+        conn.execute('DELETE FROM purchase_missing WHERE code=?', (code,))
 
 
 def mark(code: str, fp: str, choice: str, by: str, memo: str = '', link_code: str = '',
@@ -891,9 +1142,11 @@ def mark(code: str, fp: str, choice: str, by: str, memo: str = '', link_code: st
             raise ValueError('바꿀 칸이 없어요. 새로 고쳐 주세요.')
         seen = json.dumps(sf['differ'], ensure_ascii=False)
     with _conn() as conn:
-        old = conn.execute('SELECT sent, choice FROM purchase_marks WHERE code=?', (code,)).fetchone()
+        old = conn.execute('SELECT sent, choice, fp FROM purchase_marks WHERE code=?', (code,)).fetchone()
         if old and old[0] and old[1] == 'no':
             raise AlreadySent('경영지원에 이미 보낸 공사예요. 바꾸려면 경영지원에 알려 주세요.')
+        if old and old[2] == fp:      # 코드 담당·비슷한 공사 담당이 같이 볼 수 있어 나중 답이 앞 답을 덮지 않게(12-01 점검)
+            raise ValueError('이미 답한 공사예요. 바꾸려면 되돌린 뒤 다시 해 주세요.')
         if choice == 'link':
             link_code = (link_code or '').strip().upper()
             if not CODE_RE.match(link_code):
@@ -902,9 +1155,16 @@ def mark(code: str, fp: str, choice: str, by: str, memo: str = '', link_code: st
                 raise ValueError('지금 공사와 같은 코드예요.')
             if known_codes is not None and link_code not in known_codes:
                 raise ValueError(f'{link_code} 공사를 찾지 못했어요. 코드를 다시 확인해 주세요.')
+            moved = 0
             for ln in it['lines']:
+                other = conn.execute('SELECT code FROM purchase_links WHERE line_id=?', (ln['id'],)).fetchone()
+                if other and other[0] not in (code, link_code):
+                    continue                              # 다른 사람이 이미 다른 공사로 이은 줄 — 덮지 않음
                 conn.execute('INSERT OR REPLACE INTO purchase_links (line_id, eco_code, code, from_code, by_name, at, sent) '
                              'VALUES (?, ?, ?, ?, ?, ?, 0)', (ln['id'], ln.get('eco') or ln['code'], link_code, code, by, _now()))
+                moved += 1
+            if not moved:
+                raise ValueError('이 매입은 그사이 다른 공사로 이어졌어요. 새로 고쳐 주세요.')
         conn.execute('INSERT OR REPLACE INTO purchase_marks (code, fp, choice, memo, seen, by_name, at, sent) '
                      'VALUES (?, ?, ?, ?, ?, ?, ?, 0)', (code, fp, choice, memo, seen, by, _now()))
 
@@ -916,8 +1176,16 @@ def unmark(code: str) -> None:
         sent_links = conn.execute('SELECT COUNT(*) FROM purchase_links WHERE from_code=? AND sent=1', (code,)).fetchone()[0]
         if (m and m[0] and m[1] in ('no', 'link')) or sent_links:
             raise AlreadySent('경영지원에 이미 보낸 것이라 되돌릴 수 없어요. 경영지원에 알려 주세요.')
+        claimed = set()
+        for (seen,) in conn.execute("SELECT seen FROM purchase_missing WHERE choice='claim'").fetchall():
+            try:
+                claimed.update(str(x) for x in json.loads(seen or '[]'))
+            except ValueError:
+                pass
         conn.execute('DELETE FROM purchase_marks WHERE code=?', (code,))
-        conn.execute('DELETE FROM purchase_links WHERE from_code=? AND sent=0', (code,))
+        for (lid,) in conn.execute('SELECT line_id FROM purchase_links WHERE from_code=? AND sent=0', (code,)).fetchall():
+            if lid not in claimed:          # 진짜 담당이 '제품 매입' 답으로 이은 줄은 그대로(12-01 점검)
+                conn.execute('DELETE FROM purchase_links WHERE line_id=? AND sent=0', (lid,))
 
 
 def recent_writes(days: int = 31) -> List[dict]:
@@ -965,11 +1233,12 @@ def send_monthly_dm(today: Optional[date] = None) -> dict:
     if not res:
         return {'ok': False, 'why': 'no_result'}
     marks = _marks()
+    misses = _missing_marks()
     per: Dict[str, int] = {}
     for it in res['items']:
-        m = marks.get(it['code'])
-        if [f for f in it['flags'] if f['kind'] not in ADMIN_ONLY] and not (m and m['fp'] == it['fp']):
-            per[it['owner']] = per.get(it['owner'], 0) + 1
+        if _open_flags(it, marks.get(it['code']), misses.get(it['code'])):
+            for who in {it['owner'], *(it.get('watchers') or [])}:
+                per[who] = per.get(who, 0) + 1
     if not per:
         _kv_set('monthly_dm', month)
         return {'ok': True, 'sent': 0}
@@ -987,7 +1256,7 @@ def send_monthly_dm(today: Optional[date] = None) -> dict:
         if not uid:
             miss.append(ini)
             continue
-        text = f'확인할 매입이 {n}건 있어요. 내 공사로 들어온 매입 중 겹치거나 견적과 다른 것만 골랐어요.'
+        text = f'확인할 매입이 {n}건 있어요. 겹치거나 견적과 다른 매입, 제품 매입이 안 보이는 공사만 골랐어요.'
         try:
             ch = ((c.conversations_open(users=uid).get('channel') or {}) or {}).get('id', '')
             c.chat_postMessage(channel=ch, text=text, unfurl_links=False,
@@ -1007,6 +1276,7 @@ def send_sb_digest() -> dict:
     경영지원(SB)에게 한 번에. 블록 글자 한도에 맞춰 나눠 보내고, 보낸 줄만 '보냄'으로 표시한다."""
     with _conn() as conn:
         nos = conn.execute("SELECT code, memo, by_name FROM purchase_marks WHERE choice='no' AND sent=0").fetchall()
+        miss_asks = conn.execute("SELECT code, memo, by_name FROM purchase_missing WHERE choice='ask' AND sent=0").fetchall()
         lks = conn.execute('SELECT eco_code, code, by_name, COUNT(*) FROM purchase_links WHERE sent=0 '
                            'GROUP BY eco_code, code, by_name').fetchall()
     res = result() or {}
@@ -1022,6 +1292,9 @@ def send_sb_digest() -> dict:
     entries = []      # (글, 보냄 표시할 것)
     for code, memo, by in nos:
         entries.append((f'• {code} — {_mrkdwn_esc(by)}: {_mrkdwn_esc(memo) or "(메모 없음)"}', ('no', code)))
+    for code, memo, by in miss_asks:
+        entries.append((f'• {code} 제품 매입이 이카운트에 안 보여요 — {_mrkdwn_esc(by)}: {_mrkdwn_esc(memo) or "(메모 없음)"}',
+                        ('miss', code)))
     for eco, code, by, n in lks:
         entries.append((f'• 이카운트 {_mrkdwn_esc(eco)} 매입 {n}건 → {code} 공사 것({_mrkdwn_esc(by)}). 이카운트 코드를 고쳐 주세요.',
                         ('link', eco, code)))
@@ -1057,6 +1330,8 @@ def send_sb_digest() -> dict:
             for _t, key in chunk:
                 if key[0] == 'no':
                     conn.execute("UPDATE purchase_marks SET sent=1 WHERE code=? AND choice='no'", (key[1],))
+                elif key[0] == 'miss':
+                    conn.execute("UPDATE purchase_missing SET sent=1 WHERE code=? AND choice='ask'", (key[1],))
                 elif key[0] == 'link':
                     conn.execute('UPDATE purchase_links SET sent=1 WHERE eco_code=? AND code=? AND sent=0', (key[1], key[2]))
                 else:

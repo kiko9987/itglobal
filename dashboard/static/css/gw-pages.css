@@ -5287,6 +5287,13 @@ html body .gw-ck .gw-stats .gw-ck-stat { text-align: left; font: inherit; color:
 }
 
 /* ── 매입 확인(11-30) — 확인할 공사(gw-ck) 틀 위에 금액 칸·매입 줄 표만 보탠다 ── */
+/* 매입 확인 — 제품 매입이 안 보이는 공사의 후보 매입 고르기(12-01). 고르기 칸 전체가 누를 자리(44px) */
+.gw-pc-cands .gw-pc-pick { width: 48px; padding: 0 !important; text-align: center; }
+.gw-pc-pickbox { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; cursor: pointer; }
+.gw-pc-pickbox input { width: 20px; height: 20px; margin: 0; cursor: pointer; accent-color: var(--s-accent, #c2410c); }
+.gw-pc-cands tr:has(input:checked) td { background: #fff7ed; }
+html body .gw-pc-table td.gw-pc-none { color: var(--s-ink-3, #8b95a1); }
+.gw-pc-cands .gw-pc-nowrap { white-space: nowrap; }
 .gw-pc-basis { margin: 2px 0 0; color: var(--s-ink-3, #6b7684); font-size: 0.75rem; }
 .gw-pc-table th { text-align: center; }
 html body .gw-pc-table td.gw-pc-code, html body .gw-pc-table td.gw-pc-c, html body .gw-pc-lines td.gw-pc-c { text-align: center; }

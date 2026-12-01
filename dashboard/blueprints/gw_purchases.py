@@ -77,8 +77,24 @@ def api_mark():
     code = str(b.get('code') or '').strip().upper()
     choice = str(b.get('choice') or '')
     me, all_ = _me(), _see_all()
-    if not all_ and purchase_check.owner_of(code) != me:
+    role = 'owner' if all_ else purchase_check.can_answer(code, me)
+    if not role:
         return jsonify({'success': False, 'message': '내 공사만 답할 수 있어요.'}), 403
+    if role == 'watch' and choice != 'link':      # 비슷한 공사 담당은 '내 공사 것'으로 잇기만(12-01)
+        return jsonify({'success': False, 'message': '코드 담당만 답할 수 있어요. 내 공사 것이면 잇기만 해 주세요.'}), 403
+    if b.get('missing'):                          # '제품 매입이 안 보여요' 답 — 다른 질문 답과 따로 저장(12-01)
+        if role != 'owner':
+            return jsonify({'success': False, 'message': '내 공사만 답할 수 있어요.'}), 403
+        lines = b.get('lines')
+        try:
+            purchase_check.mark_missing(code, choice, _name(), memo=str(b.get('memo') or ''),
+                                        line_ids=[str(x) for x in lines][:20] if isinstance(lines, list) else None)
+        except ValueError as e:
+            return jsonify({'success': False, 'message': str(e)}), 400
+        except Exception as e:
+            logger.error(f'[매입 확인] 제품 매입 답 저장 실패: {e}', exc_info=True)
+            return jsonify({'success': False, 'message': '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
+        return jsonify({'success': True})
     known = None
     if choice == 'link':
         try:
@@ -107,10 +123,13 @@ def api_unmark():
     code = str(b.get('code') or '').strip().upper()
     if not code or len(code) > 30:
         return jsonify({'success': False, 'message': '잘못된 요청이에요.'}), 400
-    if not _see_all() and purchase_check.owner_of(code) != _me():
-        return jsonify({'success': False, 'message': '내 공사만 되돌릴 수 있어요.'}), 403
+    if not _see_all() and purchase_check.can_answer(code, _me()) != 'owner':     # 비슷한 공사 담당은 되돌리지 않음(12-01 점검)
+        return jsonify({'success': False, 'message': '코드 담당만 되돌릴 수 있어요. 코드 담당에게 알려 주세요.'}), 403
     try:
-        purchase_check.unmark(code)
+        if b.get('missing'):
+            purchase_check.unmark_missing(code)
+        else:
+            purchase_check.unmark(code)
     except ValueError as e:          # 경영지원에 이미 보낸 것
         return jsonify({'success': False, 'message': str(e)}), 409
     except Exception as e:

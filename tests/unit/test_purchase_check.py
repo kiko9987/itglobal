@@ -436,3 +436,151 @@ def test_today_and_future_dated_lines_wait(db, monkeypatch):
     res = pc.run(today=TODAY)
     assert res['ok'] and res['items'] == 1
     assert sent[0][1]['items'] == [{'code': 'G4000-YG', 'fields': {'제품대': 3000000}, 'expect': {'제품대': 0}}]
+
+
+# ── 잘못 적은 코드(12-01 부장님 — 거래처·이카운트가 코드를 잘못 적으면 진짜 담당은 '내 공사'에서 못 봄) ──
+def test_orphan_code_shown_to_similar_project_owner(db, monkeypatch):
+    """시트에 없는 R4296-JSH → 같은 번호 R4296-JK 담당(JK)에게도 보이고, JK 는 잇기만 할 수 있다."""
+    recs = [rec(**{'프로젝트 코드': 'R4296-JK', '현장 주소': '용인 보니타스퀘어'})]
+    _setup(monkeypatch, recs, [{'d': '2026/11/10 -1', 'code': 'R4296-JSH', 'partner': '엘림공조', 's': 2000000}])
+    assert pc.run(today=TODAY)['ok']
+    it = pc.view('JK', False, False)['items']
+    assert [(i['code'], i['watch'], i['cands_code']) for i in it] == [('R4296-JSH', True, ['R4296-JK'])]
+    assert pc.view('JSH', False, False)['items'][0]['watch'] is False
+    assert pc.view('ZZ', False, False)['items'] == []
+    assert pc.can_answer('R4296-JSH', 'JK') == 'watch' and pc.can_answer('R4296-JSH', 'JSH') == 'owner'
+    assert pc.can_answer('R4296-JSH', 'ZZ') == ''
+
+
+def _missing_setup(monkeypatch, rows, est=3000000, start='2026-11-05', **kw):
+    import dashboard.services.project_checks as pchk
+    monkeypatch.setattr(pchk, 'est_costs', lambda: {'G4100-YG': {'cost': {'제품대': est}}})
+    recs = [rec(**dict({'프로젝트 코드': 'G4100-YG', '공사 시작': start}, **kw)),
+            rec(**{'프로젝트 코드': 'G4200-MJ', '현장 주소': '마포구 독막로 3'})]
+    return _setup(monkeypatch, recs, rows)
+
+
+def test_missing_product_purchase_asked_after_next_month_10th(db, monkeypatch):
+    rows = [{'d': '2026/11/03 -1', 'code': 'G4101-ZZ', 'partner': '엘림공조', 's': 2900000},     # 시트에 없는 코드
+            {'d': '2026/11/04 -2', 'code': 'G4100-YG', 'partner': '아이티(시공)', 's': 800000}]   # 도급만 들어옴
+    _missing_setup(monkeypatch, rows)
+    pc.run(today=date(2026, 12, 9))                    # 다음 달 10일 전 — 묻지 않음
+    assert not [i for i in pc.view('YG', False, False)['items'] if any(f['kind'] == 'missing' for f in i['flags'])]
+    pc.run(today=date(2026, 12, 11))
+    it = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    assert 'missing' in [f['kind'] for f in it['flags']] and it['state'] == 'ask'
+    assert [(c['code'], c['s'], c['why']) for c in it['cands']] == [('G4101-ZZ', 2900000, '시트에 없는 코드')]
+
+
+def test_missing_not_asked_when_sheet_has_product_cost_or_no_estimate(db, monkeypatch):
+    _missing_setup(monkeypatch, [], **{'제품대': '2,500,000'})
+    pc.run(today=date(2026, 12, 11))
+    assert pc.view('YG', False, False)['items'] == []
+    _missing_setup(monkeypatch, [], est=0)
+    pc.run(today=date(2026, 12, 11))
+    assert pc.view('YG', False, False)['items'] == []
+    _missing_setup(monkeypatch, [], start='2026-10-20')      # 처음 범위(11-01) 전에 시작한 공사는 묻지 않음
+    pc.run(today=date(2026, 12, 11))
+    assert pc.view('YG', False, False)['items'] == []
+
+
+def test_claim_moves_line_and_answers_stay_separate(db, monkeypatch):
+    rows = [{'d': '2026/11/03 -1', 'code': 'G4101-ZZ', 'partner': '엘림공조', 's': 2900000},
+            {'d': '2026/11/04 -2', 'code': 'G4100-YG', 'partner': '아이티(시공)', 's': 800000}]
+    _missing_setup(monkeypatch, rows)
+    pc.run(today=date(2026, 12, 11))
+    it = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    pc.mark('G4100-YG', it['fp'], 'yes', '영규')                      # 도급 질문 답(다른 표)
+    with pytest.raises(ValueError):
+        pc.mark_missing('G4100-YG', 'claim', '영규', line_ids=['없는 줄'])
+    pc.mark_missing('G4100-YG', 'claim', '영규', line_ids=[it['cands'][0]['id']])
+    v = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    assert v['state'] == 'ok' and v['miss']['choice'] == 'claim' and v['mark']['choice'] == 'yes'   # 두 답이 서로 안 덮음
+    pc.run(today=date(2026, 12, 12))                                   # 밤 — 고른 줄이 이 공사로 옮겨 옴
+    codes = {i['code']: i for i in pc.view('YG', False, False)['items']}
+    assert 'G4101-ZZ' not in {i['code'] for i in pc.view('ZZ', False, False)['items']}
+    assert codes['G4100-YG']['put'].get('제품대') == 2900000
+    assert 'missing' not in [f['kind'] for f in codes['G4100-YG']['flags']]
+
+
+def test_missing_none_and_unmark(db, monkeypatch):
+    _missing_setup(monkeypatch, [{'d': '2026/11/03 -1', 'code': 'G4101-ZZ', 'partner': '엘림공조', 's': 2900000}])
+    pc.run(today=date(2026, 12, 11))
+    it = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    pc.mark_missing('G4100-YG', 'claim', '영규', line_ids=[it['cands'][0]['id']])
+    assert len(pc._links()) == 1
+    pc.unmark_missing('G4100-YG')                                      # 되돌리면 이은 줄도 풀림
+    assert pc._links() == {}
+    pc.mark_missing('G4100-YG', 'none', '영규')
+    pc.run(today=date(2026, 12, 12))
+    assert 'G4100-YG' not in {i['code'] for i in pc.view('YG', False, False)['items']}
+
+
+def test_rejected_purchase_becomes_candidate(db, monkeypatch):
+    """남의 공사(G4200-MJ)로 잘못 들어간 매입 — MJ 가 [아니에요] 하면 진짜 담당(YG)의 후보로 보인다."""
+    rows = [{'d': '2026/11/03 -1', 'code': 'G4200-MJ', 'partner': '삼한공조', 's': 3100000}]
+    _missing_setup(monkeypatch, rows)
+    pc.run(today=date(2026, 12, 11))
+    mj = next(i for i in pc.view('MJ', False, False)['items'] if i['code'] == 'G4200-MJ')
+    pc.mark('G4200-MJ', mj['fp'], 'no', '민정', memo='우리 현장 것 아님')
+    pc.run(today=date(2026, 12, 12))
+    yg = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    assert [(c['code'], c['why']) for c in yg['cands']] == [('G4200-MJ', '담당이 아니라고 한 매입')]
+
+
+def test_missing_due():
+    assert not pc.missing_due('2026-11-05', date(2026, 12, 9)) and pc.missing_due('2026-11-05', date(2026, 12, 10))
+    assert pc.missing_due('2026-12-20', date(2027, 1, 10)) and not pc.missing_due('x', date(2027, 1, 10))
+
+
+# ── 조용한 실패 점검 반영(12-01) ──
+def test_claim_is_reasked_when_its_link_is_gone(db, monkeypatch):
+    """[아니에요] 한 담당이 되돌려도, 진짜 담당이 '제품 매입' 답으로 이은 줄은 남는다. 이은 줄이 풀리면 다시 묻는다."""
+    rows = [{'d': '2026/11/03 -1', 'code': 'G4200-MJ', 'partner': '삼한공조', 's': 3100000}]
+    _missing_setup(monkeypatch, rows)
+    pc.run(today=date(2026, 12, 11))
+    mj = next(i for i in pc.view('MJ', False, False)['items'] if i['code'] == 'G4200-MJ')
+    pc.mark('G4200-MJ', mj['fp'], 'no', '민정')
+    pc.run(today=date(2026, 12, 12))
+    yg = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    pc.mark_missing('G4100-YG', 'claim', '영규', line_ids=[yg['cands'][0]['id']])
+    with pytest.raises(ValueError):                                     # 안 보낸 답이 있으면 덮지 않음
+        pc.mark_missing('G4100-YG', 'none', '샛별')
+    pc.unmark('G4200-MJ')                                              # MJ 가 자기 답을 되돌려도
+    assert list(pc._links().values()) == [('G4100-YG', 'G4200-MJ')]     # YG 가 이은 줄은 그대로
+    with pc._conn() as conn:                                           # 누가 줄을 지우면
+        conn.execute('DELETE FROM purchase_links')
+    v = next(i for i in pc.view('YG', False, False)['items'] if i['code'] == 'G4100-YG')
+    assert v['state'] == 'ask' and v['miss'] is None                   # '이었어요'로 남지 않고 다시 묻는다
+
+
+def test_canceled_project_lines_are_candidates_and_watched(db, monkeypatch):
+    """코드를 다시 매기며 옛 코드를 취소로 남긴 경우 — 옛 코드 매입이 새 공사의 후보, 새 공사 담당에게도 보임."""
+    import dashboard.services.project_checks as pchk
+    monkeypatch.setattr(pchk, 'est_costs', lambda: {'R4296-JK': {'cost': {'제품대': 4000000}}})
+    recs = [rec(**{'프로젝트 코드': 'R4296-JSH', '공사 확정': '', '수금 관련 특이사항': '취소'}),
+            rec(**{'프로젝트 코드': 'R4296-JK', '공사 시작': '2026-11-05'})]
+    _setup(monkeypatch, recs, [{'d': '2026/11/04 -1', 'code': 'R4296-JSH', 'partner': '엘림공조', 's': 3900000}])
+    pc.run(today=date(2026, 12, 11))
+    jk = {i['code']: i for i in pc.view('JK', False, False)['items']}
+    assert jk['R4296-JSH']['watch'] and jk['R4296-JSH']['cands_code'] == ['R4296-JK']
+    assert [(c['code'], c['why']) for c in jk['R4296-JK']['cands']] == [('R4296-JSH', '취소된 공사')]
+
+
+def test_watcher_cannot_overwrite_owner_answer(db, monkeypatch):
+    recs = [rec(**{'프로젝트 코드': 'R4296-JK'})]
+    _setup(monkeypatch, recs, [{'d': '2026/11/10 -1', 'code': 'R4296-JSH', 'partner': '엘림공조', 's': 2000000}])
+    pc.run(today=TODAY)
+    it = pc.view('JSH', False, False)['items'][0]
+    pc.mark('R4296-JSH', it['fp'], 'no', '정수')
+    with pytest.raises(ValueError):
+        pc.mark('R4296-JSH', it['fp'], 'link', '재경', link_code='R4296-JK')
+
+
+def test_missing_uses_confirm_date_when_start_blank_and_counts_skips(db, monkeypatch):
+    _missing_setup(monkeypatch, [], start='', **{'공사 확정': '2026-11-03'})
+    pc.run(today=date(2026, 12, 11))
+    assert [i['code'] for i in pc.view('YG', False, False)['items']] == ['G4100-YG']
+    _missing_setup(monkeypatch, [], est=0)
+    pc.run(today=date(2026, 12, 11))
+    assert pc.result()['missing_skip']['견적 원가 칸 없음'] == 2      # G4100(견적 0)·G4200(견적 없음, 시작일 대신 확정일)
