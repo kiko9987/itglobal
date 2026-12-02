@@ -403,6 +403,48 @@
       //   칸이 좁으면(공휴일·생일과 같은 날) 이름만 줄임표로 줄고 '외 n명'은 남음. 전체 명단은 마우스·그날 창에서
   }
 
+  // ── 대기 중인 아이티(12-02 영업 건의 '아이티는 보기가 힘드네요 — 한 명만 들어가 있어도 대기 인원이 아니니') ──
+  //   우리 시공팀 사람마다 본다. 그날 걸친 아이티 일정 제목에 이름(성 뺀 이름)이 있거나, 아무 일정 제목에 성까지 쓴 이름이
+  //   있거나(휴무·개인일정), 그룹웨어 휴가가 있으면 일이 있는 날. 이름 없는 아이티 일정('아이티 2(미정)')은 누가 가는지 몰라
+  //   따로 센다(건수·인원). 날짜·평일·못 받은 달 규칙은 idleMap 과 같음. 외주 팀장님 '대기'와 칩을 따로 둠(부장님 B안)
+  function itIdleMap() {
+    var m = {};
+    var crew = (data && data.our_crew) || [];
+    if (!crew.length || data.off || !data.events || (data.error && !data.events.length)) return m;
+    var miss = data.missing || [];
+    var hol = holidayMap();
+    var from = todayIso > data.start ? todayIso : data.start;
+    for (var d = parse(from), di = from; di <= data.end; d = addDays(d, 1), di = iso(d)) {
+      if (d.getDay() === 0 || d.getDay() === 6 || hol[di] || miss.indexOf(di.slice(0, 7)) >= 0) continue;
+      var busy = {}, unnamed = 0, unnamedN = 0;
+      data.events.forEach(function (e) {
+        if (!(e.start <= di && di <= e.end)) return;
+        var t = e.title || '', it = (e.crew || []).indexOf('아이티') >= 0, hit = false;
+        crew.forEach(function (p) {
+          if (t.indexOf(p.full) >= 0 || (it && t.indexOf(p.short) >= 0)) { busy[p.short] = 1; hit = true; }
+        });
+        if (it && !hit) {
+          unnamed++;
+          var k = t.match(/아이티\s*\(?(\d+)\s*(?:\)|\(|인|명|\s|$)/);    // '아이티(2)'·'아이티 3인'·'아이티 2(미정)' — 작업량 0.5 는 아님
+          unnamedN += k ? +k[1] : 0;
+        }
+      });
+      (data.leave || []).forEach(function (l) {
+        if (l.start <= di && di <= l.end) crew.forEach(function (p) { if (l.name === p.full) busy[p.short] = 1; });
+      });
+      var free = crew.filter(function (p) { return !busy[p.short]; });
+      if (free.length) m[di] = { free: free, unnamed: unnamed, unnamedN: unnamedN };
+    }
+    return m;
+  }
+  function itIdleTag(di, x, solo) {
+    if (!x || !x.free.length || isPhone()) return '';
+    var names = x.free.map(function (p) { return p.full; });
+    return '<button type="button" tabindex="-1" class="gw-sc-idle it' + (solo ? ' solo' : '') + '" data-day="' + di + '" title="' +
+      esc('대기 중인 아이티: ' + names.join(', ') + (x.unnamed ? ' (이름 없는 아이티 일정 ' + x.unnamed + '건)' : '')) + '"' +
+      ' aria-label="' + esc(mdw(di) + ' 대기 중인 아이티 ' + names.length + '명 보기') + '"><b>아이티 ' + names.length + '</b></button>';
+  }
+
   // 찾기 칸 안내 — 템플릿은 재시작 뒤에 바뀌어서 화면이 바로 맞춤(11-30 부장님 '현장 이름으로만 찾는 거 맞아?')
   (function () {
     var s = $('scSearch');
@@ -732,7 +774,7 @@
     var cal = $('scCal');
     var r = range();
     var list = items();
-    var hol = holidayMap(), bdays = bdayMap(), idle = idleMap();
+    var hol = holidayMap(), bdays = bdayMap(), idle = idleMap(), itIdle = itIdleMap();
     var weeks = [];
     for (var w = r.start; w <= r.end; w = addDays(w, 7)) weeks.push(w);
     var L = lanesFor(weeks.length);
@@ -774,9 +816,9 @@
         var cnt = onDay(list, di).length;
         h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + (i >= 5 ? ' we' : '') + (d.getMonth() !== month ? ' out' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') +
           '" style="grid-column:' + (i + 1) + '">' +
-          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '')) + '"' +
+          '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '') + (itIdle[di] ? ', 대기 중인 아이티 ' + itIdle[di].free.length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
-          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di]) + '</div>';
+          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di]) + itIdleTag(di, itIdle[di], !idleTag(di, idle[di])) + '</div>';
       }
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
@@ -1619,6 +1661,18 @@
             '<i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</button>' +
             '<button type="button" class="btn btn-outline-secondary btn-sm" data-idle-off="' + esc(n) + '" aria-label="' + esc(n + ' 팀장님 휴무·개인일정 등록') + '">휴무</button></span>' : '') + '</li>';
       }).join('') + '</ul>';
+    }
+    var itx = itIdleMap()[di];
+    if (itx && itx.free.length) {
+      h += '<h3 class="gw-sc-d-sec">대기 중인 아이티 <span>' + itx.free.length + '</span></h3>' +
+        (itx.unnamed ? '<p class="gw-sc-it-note">이름 없는 아이티 일정이 ' + itx.unnamed + '건' + (itx.unnamedN ? '(' + itx.unnamedN + '명)' : '') +
+          ' 있어요. 이 중 누가 가는지 정해지면 일정 제목에 이름을 적어 주세요.</p>' : '') +
+        '<ul class="gw-sc-idle-list">' + itx.free.map(function (p) {
+          return '<li><span>' + esc(p.full) + '</span>' + (data && !data.off
+            ? '<span class="gw-sc-idle-acts"><button type="button" class="btn btn-outline-secondary btn-sm" data-idle-new="' + esc('아이티(1) ' + p.short) + '" aria-label="' + esc(p.full + ' 일정 만들기') + '">' +
+              '<i class="fas fa-plus me-1" aria-hidden="true"></i>일정 만들기</button>' +
+              '<button type="button" class="btn btn-outline-secondary btn-sm" data-idle-off="' + esc(p.full) + '" aria-label="' + esc(p.full + ' 휴무·개인일정 등록') + '">휴무</button></span>' : '') + '</li>';
+        }).join('') + '</ul>';
     }
     if (data && !data.off) {
       h += '<button type="button" class="btn btn-outline-secondary w-100 mt-3" data-new="' + esc(di) + '"><i class="fas fa-plus me-1" aria-hidden="true"></i>이날 일정 만들기</button>';
