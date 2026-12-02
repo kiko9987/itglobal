@@ -353,13 +353,9 @@
 .gw-sc-idle .more { flex: none; color: var(--sc-ink-3); font-weight: 600; }
 .gw-sc-idle:hover { background: #f2f4f6; }
 .gw-sc-idle:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 1px; }
-/* 대기 중인 아이티(12-02, 부장님 B안) — 외주 '대기' 칩 오른쪽에 따로. 팀장님 칩(노랑)과 다른 색 */
-.gw-sc-idle.it { flex: none; max-width: none; margin-left: 4px; padding: 0; }
-.gw-sc-idle.it.solo { margin-left: auto; }
-.gw-sc-idle.it b { background: #dbeafe; color: #1e40af; }
+/* 대기 칩의 '아이티(n)'(12-02) — 아이티가 있는 날은 좁은 화면에서 셋째를 접고 '외 n명' */
 .gw-sc-idle .m2 { display: none; }
-.gw-sc-idle.tight { flex: none; max-width: none; padding: 0; }     /* 생일 있는 날 '대기 n' — 생일 이름이 남은 자리를 씀 */
-@media (max-width: 2199px) {         /* 1920 폭 — 칸 226px 이라 셋째 이름이 잘렸음 → 두 명 + '외 n명' */
+@media (max-width: 2199px) {         /* 1920 폭 — 칸 226px 이라 셋째가 잘림 → 둘 + '외 n명' */
   .gw-sc-idle.has-it .n3, .gw-sc-idle.has-it .m3 { display: none; }
   .gw-sc-idle.has-it .m2 { display: inline; }
 }

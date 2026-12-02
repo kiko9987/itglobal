@@ -393,29 +393,40 @@
     }
     return m;
   }
-  function idleTag(di, names, withIt, tight) {
-    if (!names || !names.length || isPhone()) return '';
-    if (tight) {      // 생일 이름이 같은 줄에 있는 날 — 이름까지 넣으면 생일·이름이 둘 다 잘림(12-02 부장님) → '대기 n' 숫자만, 이름은 마우스·그날 창
-      return '<button type="button" tabindex="-1" class="gw-sc-idle tight" data-day="' + di + '" title="' + esc('대기 중인 팀장님: ' + names.join(', ')) + '"' +
-        ' aria-label="' + esc(mdw(di) + ' 대기 중인 팀장님 ' + names.length + '명 보기') + '"><b>대기 ' + names.length + '</b></button>';
+  function idleTag(di, names, it, bd) {
+    // 대기 칩 하나에 아이티(인원)를 맨 앞에, 그다음 외주 팀장님 — '대기 아이티(3)·김경국·김재광 외 4명'(12-02 부장님:
+    //   아이티 칩을 따로 두니 칸이 좁아 생일·이름이 잘림). 세 개까지, 나머지는 '외 n명'. 생일 있는 날은 하나만.
+    //   아이티가 있고 칸이 좁은 화면(1920 등)은 CSS 가 둘 + '외 n명'으로(n3·m2). 전체 명단은 마우스·그날 창에서
+    names = names || [];
+    var itN = it && it.free.length ? it.free.length : 0;
+    if ((!names.length && !itN) || isPhone()) return '';
+    var list = (itN ? ['아이티(' + itN + ')'] : []).concat(names);
+    var shown = bd ? 1 : 3;
+    var nm = esc(list.slice(0, Math.min(shown, 2)).join('·'));
+    var more = '';
+    if (shown === 3 && list.length >= 3) {
+      nm += itN ? '<span class="n3">' + esc('·' + list[2]) + '</span>' : esc('·' + list[2]);
+      if (list.length > 3) more += '<span class="more m3">외 ' + (list.length - 3) + '명</span>';
+      if (itN) more += '<span class="more m2">외 ' + (list.length - 2) + '명</span>';
+    } else if (list.length > shown) {
+      more = '<span class="more">외 ' + (list.length - shown) + '명</span>';
     }
-    // 옆에 '아이티 n' 칩이 붙는 날(withIt)은 셋째 이름을 따로 싸 둠 — 칸이 좁은 화면(1920 등)에선 CSS 가 두 명 + '외 n명'으로(12-02)
-    var nm = withIt && names.length >= 3
-      ? esc(names.slice(0, 2).join('·')) + '<span class="n3">' + esc('·' + names[2]) + '</span>'
-      : esc(names.slice(0, 3).join('·'));
-    var more = (names.length > 3 ? '<span class="more m3">외 ' + (names.length - 3) + '명</span>' : '') +
-      (withIt && names.length >= 3 ? '<span class="more m2">외 ' + (names.length - 2) + '명</span>' : '');
-    return '<button type="button" tabindex="-1" class="gw-sc-idle' + (withIt ? ' has-it' : '') + '" data-day="' + di + '" title="' + esc('대기 중인 팀장님: ' + names.join(', ')) + '"' +
-      ' aria-label="' + esc(mdw(di) + ' 대기 중인 팀장님 ' + names.length + '명 보기') + '">' +
+    var tip = [];
+    if (itN) tip.push('대기 중인 아이티: ' + it.free.map(function (p) { return p.full; }).join(', ') +
+      (it.unnamed ? ' (이름 없는 아이티 일정 ' + it.unnamed + '건)' : ''));
+    if (names.length) tip.push('대기 중인 팀장님: ' + names.join(', '));
+    var say = [];
+    if (itN) say.push('아이티 ' + itN + '명');
+    if (names.length) say.push('팀장님 ' + names.length + '명');
+    return '<button type="button" tabindex="-1" class="gw-sc-idle' + (itN ? ' has-it' : '') + '" data-day="' + di + '" title="' + esc(tip.join('\n')) + '"' +
+      ' aria-label="' + esc(mdw(di) + ' 대기 중인 ' + say.join(', ') + ' 보기') + '">' +
       '<b>대기</b><span class="nm">' + nm + '</span>' + more + '</button>';
-      // 세 명까지 이름, 나머지는 '외 n명'(11-30 부장님 — 숫자만이면 누가 비는지 안 보이고, 다 늘어놓으면 늘 잘림).
-      //   칸이 좁으면(공휴일·생일과 같은 날) 이름만 줄임표로 줄고 '외 n명'은 남음. 전체 명단은 마우스·그날 창에서
   }
 
   // ── 대기 중인 아이티(12-02 영업 건의 '아이티는 보기가 힘드네요 — 한 명만 들어가 있어도 대기 인원이 아니니') ──
   //   우리 시공팀 사람마다 본다. 그날 걸친 아이티 일정 제목에 이름(성 뺀 이름)이 있거나, 아무 일정 제목에 성까지 쓴 이름이
   //   있거나(휴무·개인일정), 그룹웨어 휴가가 있으면 일이 있는 날. 이름 없는 아이티 일정('아이티 2(미정)')은 누가 가는지 몰라
-  //   따로 센다(건수·인원). 날짜·평일·못 받은 달 규칙은 idleMap 과 같음. 외주 팀장님 '대기'와 칩을 따로 둠(부장님 B안)
+  //   따로 센다(건수·인원). 날짜·평일·못 받은 달 규칙은 idleMap 과 같음. 대기 칩에 '아이티(n)'으로 함께(부장님)
   function itIdleMap() {
     var m = {};
     var crew = (data && data.our_crew) || [];
@@ -446,14 +457,6 @@
     }
     return m;
   }
-  function itIdleTag(di, x, solo) {
-    if (!x || !x.free.length || isPhone()) return '';
-    var names = x.free.map(function (p) { return p.full; });
-    return '<button type="button" tabindex="-1" class="gw-sc-idle it' + (solo ? ' solo' : '') + '" data-day="' + di + '" title="' +
-      esc('대기 중인 아이티: ' + names.join(', ') + (x.unnamed ? ' (이름 없는 아이티 일정 ' + x.unnamed + '건)' : '')) + '"' +
-      ' aria-label="' + esc(mdw(di) + ' 대기 중인 아이티 ' + names.length + '명 보기') + '"><b>아이티 ' + names.length + '</b></button>';
-  }
-
   // 찾기 칸 안내 — 템플릿은 재시작 뒤에 바뀌어서 화면이 바로 맞춤(11-30 부장님 '현장 이름으로만 찾는 거 맞아?')
   (function () {
     var s = $('scSearch');
@@ -827,7 +830,7 @@
           '" style="grid-column:' + (i + 1) + '">' +
           '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '') + (itIdle[di] ? ', 대기 중인 아이티 ' + itIdle[di].free.length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
-          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di], !!itIdleTag(di, itIdle[di]), !!bd) + itIdleTag(di, itIdle[di], !idleTag(di, idle[di])) + '</div>';
+          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di], itIdle[di], !!bd) + '</div>';
       }
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
