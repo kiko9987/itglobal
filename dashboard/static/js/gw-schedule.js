@@ -430,7 +430,7 @@
   // ── 대기 중인 아이티(12-02 영업 건의 '아이티는 보기가 힘드네요 — 한 명만 들어가 있어도 대기 인원이 아니니') ──
   //   우리 시공팀 사람마다 본다. 그날 걸친 아이티 일정 제목에 이름(성 뺀 이름)이 있거나, 아무 일정 제목에 성까지 쓴 이름이
   //   있거나(휴무·개인일정), 그룹웨어 휴가가 있으면 일이 있는 날. 이름 없는 아이티 일정('아이티 2(미정)')은 누가 가는지 몰라
-  //   따로 센다(건수·인원). 아이티는 평일(월~금)만, 쉬는 날·못 받은 달 규칙은 idleMap 과 같음. 대기 칩에 '아이티(n)'으로 함께(부장님)
+  //   따로 센다(건수·인원). 시공은 월~토 6일제라 아이티도 토요일까지(12-02 부장님), 쉬는 날·못 받은 달 규칙은 idleMap 과 같음. 대기 칩에 '아이티(n)'으로 함께(부장님)
   function itIdleMap() {
     var m = {};
     var crew = (data && data.our_crew) || [];
@@ -439,7 +439,7 @@
     var hol = holidayMap();
     var from = todayIso > data.start ? todayIso : data.start;
     for (var d = parse(from), di = from; di <= data.end; d = addDays(d, 1), di = iso(d)) {
-      if (d.getDay() === 0 || d.getDay() === 6 || hol[di] || miss.indexOf(di.slice(0, 7)) >= 0) continue;
+      if (d.getDay() === 0 || hol[di] || miss.indexOf(di.slice(0, 7)) >= 0) continue;
       var busy = {}, unnamed = 0, unnamedN = 0;
       data.events.forEach(function (e) {
         if (!(e.start <= di && di <= e.end)) return;
