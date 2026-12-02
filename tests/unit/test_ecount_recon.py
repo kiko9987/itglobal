@@ -308,9 +308,13 @@ def test_build_dm_variants():
     text, blocks = er.build_dm(ok, {'projects': 1, 'sales': 2}, sales_open, buy)
     flat = json.dumps(blocks, ensure_ascii=False)
     assert text == '이카운트 대조 — 고칠 것 7건'
-    assert '① 프로젝트 등록 1건 · ② 매출전표 2건' in flat and '`G3` 이카운트 110원 · 공사 현황 220원' in flat
-    assert '`G4` 이카운트 매입 700원 · 공사 현황 원가 0원' in flat and '`G5` 취소된 공사에 이카운트 매입 980원 남음' in flat
-    assert '`G6` 이카운트 매입 없음 · 공사 현황 원가 300원' in flat
+    # 건수만(12-03 부장님) — 공사 코드·금액은 DM 에 나열하지 않음
+    assert '① 프로젝트 등록 1건' in flat and '② 매출전표 2건' in flat
+    assert '③ 이카운트 대조 매출 1건(새로 생긴 것 1건)' in flat and '③ 이카운트 대조 매입 3건' in flat
+    assert 'G3' not in flat and 'G4' not in flat and '980' not in flat and '/finance/ecount' in flat
+    _, blocks = er.build_dm(ok, {'projects': 0, 'sales': 0}, [], buy)
+    flat = json.dumps(blocks, ensure_ascii=False)
+    assert '①' not in flat and '②' not in flat and '매출 0건' not in flat and '매입 3건' in flat
     text, _ = er.build_dm({'status': 'failed'}, {}, [], [])
     assert '읽지 못해 쉬어요' in text
 

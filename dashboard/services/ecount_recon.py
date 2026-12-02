@@ -836,30 +836,6 @@ def resume_after_restart(now: Optional[datetime] = None, wait_timeout: int = 45 
 
 # ── 아침 DM(경영지원) ───────────────────────────────────────────────────
 
-DM_LIST_MAX = 12
-
-
-def _won(n) -> str:
-    return f'{int(n or 0):,}원'
-
-
-def _dm_line(r: dict) -> str:
-    """한 줄 요약 — 코드 · 무엇이 다른지."""
-    side = r.get('side') or 'sales'
-    es_, ev, ss, sv = (int(r.get(k) or 0) for k in ('eco_supply', 'eco_vat', 'sheet_supply', 'sheet_vat'))
-    if r.get('ecount_code') and r['ecount_code'] != r['code']:
-        what = f"이카운트 코드 {r['ecount_code']}"
-    elif r.get('category') == 'buy_cancel':
-        what = f'취소된 공사에 이카운트 매입 {_won(es_)} 남음'
-    elif r.get('category') == 'buy_noeco':
-        what = f'이카운트 매입 없음 · 공사 현황 원가 {_won(ss)}'
-    elif side != 'sales':
-        what = f'이카운트 매입 {_won(es_)} · 공사 현황 원가 {_won(ss)}'
-    else:
-        what = f'이카운트 {_won(es_ + ev)} · 공사 현황 {_won(ss + sv)}'
-    return f"• `{r['code']}` {what}"
-
-
 def _fail_reason(run: Optional[dict]) -> str:
     """아침 DM 의 '왜 쉬는지' — 예전엔 원인과 상관없이 늘 '이카운트를 읽지 못해'(11-29 점검)."""
     if not run:
@@ -908,21 +884,19 @@ def build_dm(run: Optional[dict], upload: Optional[Dict[str, int]], sales_open: 
         text = '수정할 것 없음 — 이카운트·공사 현황·장부가 모두 맞아요.'
         return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': f'{head}\n{text}'}},
                       {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]}]
+    # 건수만 알리고 내용은 그룹웨어에서(12-03 부장님 — 공사마다 한 줄씩 나열하니 DM 이 너무 길었음)
     lines = [head, f'고칠 것이 {total}건 있어요.']
-    if up.get('projects') or up.get('sales'):
-        lines.append(f"• 이카운트 업로드 — ① 프로젝트 등록 {up.get('projects', 0)}건 · ② 매출전표 {up.get('sales', 0)}건")
-    blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': '\n'.join(lines)}}]
+    if up.get('projects'):
+        lines.append(f"• ① 프로젝트 등록 {up['projects']}건")
+    if up.get('sales'):
+        lines.append(f"• ② 매출전표 {up['sales']}건")
     for label, rows in (('매출', sales_open), ('매입', buy_open)):
-        if not rows:
-            continue
-        fresh = [r for r in rows if r.get('_fresh')]
-        show = (fresh + [r for r in rows if not r.get('_fresh')])[:DM_LIST_MAX]
-        t = [f'*③ 이카운트 대조 · {label} {len(rows)}건*' + (f' (새로 생긴 것 {len(fresh)}건)' if fresh else '')]
-        t += [_dm_line(r) for r in show]
-        if len(rows) > len(show):
-            t.append(f'그 밖에 {len(rows) - len(show)}건은 그룹웨어에서 볼 수 있어요.')
-        blocks.append({'type': 'section', 'text': {'type': 'mrkdwn', 'text': '\n'.join(t)[:2900]}})
-    blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]})
+        if rows:
+            fresh = sum(1 for r in rows if r.get('_fresh'))
+            lines.append(f'• ③ 이카운트 대조 {label} {len(rows)}건' + (f'(새로 생긴 것 {fresh}건)' if fresh else ''))
+    lines.append('자세한 내용은 그룹웨어 이카운트 업로드 화면에서 확인해 주세요.')
+    blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': '\n'.join(lines)}},
+              {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]}]
     return f'이카운트 대조 — 고칠 것 {total}건', blocks
 
 
