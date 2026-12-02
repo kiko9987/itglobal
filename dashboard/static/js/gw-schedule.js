@@ -1106,6 +1106,10 @@
       syncPreview();
       return;
     }
+    var ecp = e.target.closest('[data-ec-pick]');
+    if (ecp && form) { ecToggle(ecp.getAttribute('data-ec-pick'), ''); return; }
+    var ecm = e.target.closest('[data-ec-member]');
+    if (ecm && form) { ecToggle('', ecm.getAttribute('data-ec-member')); return; }
     var cpk = e.target.closest('[data-crew-pick]');
     if (cpk && form) { toggleCrew(cpk.getAttribute('data-crew-pick')); return; }
     var mb = e.target.closest('[data-member]');
@@ -1783,6 +1787,7 @@
             '<p class="gw-sc-f-help" id="scfPreview" aria-live="polite"></p></div>'
         : '<div class="gw-sc-f"><label class="form-label" for="scfTitle">' + (ev ? '제목' : '현장·할 일') + '</label>' +
             '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
+          (mode === 'edit' && canLink() ? ecField() : '') +
           ownerF + (canLink() ? formWl(ev ? titleWl(ev.title) : '') : '')) +
       '<div class="gw-sc-f-row" id="scfDateRow">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
@@ -1821,6 +1826,7 @@
         : '내 구글 캘린더에 만들고 일정공유에도 함께 올려요. 반복 일정은 <a href="' + esc(createUrl(s)) + '" target="_blank" rel="noopener">구글 캘린더<span class="visually-hidden"> (새 창)</span></a>에서 만들어 주세요.') + '</p>' +
       '</form>';
     openDrawer(mode === 'edit' ? '일정 고치기' : '일정 만들기', h);
+    if (mode === 'edit') ecRender();
     form.el = $('scfErr');      // 답이 왔을 때 창이 아직 이 입력 창인지 보는 표시(11-30 점검)
     syncPreview();
     if (ev && canLink()) loadFormProject(ev);
@@ -2008,6 +2014,95 @@
     if (/(시|군)$/.test(x) && x.length > 2) return x.slice(0, -1);
     return x;
   }
+  // ── 고치기 창 시공팀 버튼(12-02 영업 제보 '고치기 수정 시 작업자 수정이 안 되네요') ─────────────
+  //   고치기는 옛 제목 한 칸이라 시공팀을 글자로 고쳐야 했음. 제목 앞쪽의 시공팀 부분(팀장님 이름·'아이티(n) 이름,이름'·
+  //   작업량 괄호)만 찾아 버튼으로 바꾼다 — 나머지(지역·할 일)는 그대로. 바뀐 제목은 칸과 '달력에는 …' 미리 보기로 바로 보임
+  function ecShorts() { return ((data && data.our_crew) || []).map(function (m) { return m.short; }); }
+  function ecSplit(t) {
+    var names = ['아이티'].concat(crewPickList()).sort(function (a, b) { return b.length - a.length; });
+    var sh = ecShorts();
+    var words = String(t || '').trim().split(/\s+/), seg = [], it = false;
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      var lead = names.filter(function (n) { return w.indexOf(n) === 0; })[0];
+      var core = w.replace(/^[(]+|[),]+$/g, '');
+      var parts = core.split(/[,+·]/);
+      var mem = it && parts.length && parts.every(function (x) { return sh.indexOf(x) >= 0; });
+      var cnt = it && /^\(?\d+(\.\d+)?(인|명)?(\([^()]*\))?\)?,?$/.test(w);
+      if (!(lead || mem || cnt)) break;
+      if (lead === '아이티') it = true;
+      seg.push(w);
+    }
+    var segT = seg.join(' ');
+    return { seg: segT, rest: words.slice(seg.length).join(' '), it: /아이티/.test(segT),
+             outs: crewPickList().filter(function (n) { return segT.indexOf(n) >= 0; })
+               .sort(function (a, b) { return segT.indexOf(a) - segT.indexOf(b); }),
+             mem: it ? sh.filter(function (x) { return new RegExp('(^|[\\s,(+·])' + x + '($|[\\s,)+·])').test(segT); }) : [] };
+  }
+  function ecField() {
+    return '<div class="gw-sc-f"><span class="form-label d-block" id="scfEcLabel">시공팀 <span class="gw-sc-opt">누르면 제목의 시공팀이 바뀌어요</span></span>' +
+      '<div class="gw-sc-stage gw-sc-crewpick" role="group" aria-labelledby="scfEcLabel">' + ['아이티'].concat(crewPickList()).map(function (c) {
+        return '<button type="button" class="gw-sc-chip" data-ec-pick="' + esc(c) + '" aria-pressed="false">' + esc(c) + '</button>';
+      }).join('') + '</div><div class="gw-sc-members" id="scfEcMembers" role="group" aria-label="아이티 시공 인원" hidden></div></div>';
+  }
+  function ecRender() {
+    var tEl = $('scfTitle');
+    if (!tEl || !$('scfEcMembers')) return;
+    var x = ecSplit(tEl.value);
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-ec-pick]'), function (b) {
+      var n = b.getAttribute('data-ec-pick');
+      b.setAttribute('aria-pressed', String(n === '아이티' ? x.it : x.outs.indexOf(n) >= 0));
+    });
+    var box = $('scfEcMembers'), list = (data && data.our_crew) || [];
+    box.hidden = !x.it || !list.length;
+    if (box.hidden) return;
+    box.innerHTML = '<span class="gw-sc-members-k">누가 가나요</span>' + list.map(function (m) {
+      return '<button type="button" class="gw-sc-chip" data-ec-member="' + esc(m.short) + '" aria-pressed="' + (x.mem.indexOf(m.short) >= 0) + '">' + esc(m.short) + '</button>';
+    }).join('');
+  }
+  // 작업량은 첫 시공팀 바로 뒤('이경택(0.5), 아이티(1) 태현' · '아이티(2)(0.5) 정일,준연') — 서버 with_workload 와 같은 자리.
+  //   맨 끝에 붙이면 아이티 인원 이름 뒤('태현(0.5)')가 되어 다음 누름에서 시공팀으로 못 읽었음
+  function ecWl(seg, wlL) {
+    var om = /^(아이티\(\d+\))\s+(.+)$/.exec(seg);
+    if (om) return om[1] + wlL + ' ' + om[2];
+    var m = /^[^,\s]+/.exec(seg);
+    return m ? m[0] + wlL + seg.slice(m[0].length) : seg + wlL;
+  }
+  // 버튼 하나 누름 → 시공팀 부분만 다시 써서 제목 칸에. 아이티 인원을 안 건드렸으면 옛 아이티 글자('아이티 2(미정)')를 그대로 둠
+  function ecToggle(name, member) {
+    var tEl = $('scfTitle');
+    if (!tEl) return;
+    var x = ecSplit(tEl.value);
+    var outs = x.outs.slice(), it = x.it, mem = x.mem.slice(), itTouched = false;
+    if (member) {
+      var k = mem.indexOf(member);
+      if (k >= 0) mem.splice(k, 1); else mem.push(member);
+      mem = ecShorts().filter(function (s) { return mem.indexOf(s) >= 0; });      // 명단 순서대로
+      itTouched = true;
+    } else if (name === '아이티') {
+      it = !it; mem = []; itTouched = true;
+    } else {
+      var i = outs.indexOf(name);
+      if (i >= 0) outs.splice(i, 1); else outs.push(name);
+    }
+    var wl = titleWl(x.seg);
+    var itOld = '';
+    if (x.it && !itTouched) {          // 옛 아이티 부분 그대로 — 팀장님 이름·작업량 괄호만 뺀 글자
+      itOld = x.seg;
+      x.outs.forEach(function (n) { itOld = itOld.replace(n, ''); });
+      itOld = withWl(itOld, '').replace(/^[\s,·+/]+|[\s,·+/]+$/g, '').replace(/\s+/g, ' ');
+    }
+    var itStr = !it ? '' : itTouched ? (mem.length ? '아이티(' + mem.length + ') ' + mem.join(',') : '아이티') : (itOld || '아이티');
+    // 작업량은 시공팀 바로 뒤(서버 with_workload 와 같게) — 시공팀을 다 빼면 끝으로, 끝에 있던 작업량은 다시 시공팀 뒤로
+    if (!wl) wl = titleWl(x.rest);
+    var rest = titleWl(x.rest) ? withWl(x.rest, '') : x.rest;
+    var wlL = wl ? '(' + (wl === 'day' ? '1일' : wl) + ')' : '';
+    var seg = composeCrew({ outs: outs, extras: [], it: itStr });
+    tEl.value = seg ? [wlL ? ecWl(seg, wlL) : seg, rest].filter(Boolean).join(' ') : [rest, wlL].filter(Boolean).join(' ');
+    ecRender();
+    syncPreview();
+  }
+
   function crewWl(crew, wl) {               // 작업량은 시공팀 바로 뒤 — 아이티는 '아이티(2)(0.5) 태현,상흔'
     var om = /^(아이티\(\d+\))\s+(.+)$/.exec(crew);
     return om ? om[1] + wl + ' ' + om[2] : crew + wl;
@@ -2517,6 +2612,7 @@
 
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
+    if (e.target.id === 'scfTitle' && form && form.mode === 'edit') ecRender();
     if (e.target.hasAttribute && e.target.hasAttribute('data-utodo') && form) {
       form.utodo = form.utodo || {};
       form.utodo[e.target.getAttribute('data-utodo')] = e.target.value;
