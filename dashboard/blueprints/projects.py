@@ -1482,7 +1482,7 @@ def update_project(project_code):
             if auto_calendar.enabled() and updated_project and not _cal_rekey_failed:
                 _cal_before = dict(updated_project)
                 for _ch in field_changes or []:
-                    if _ch.get('field_name') in ('공사 시작', '공사 종료', '수금 관련 특이사항'):
+                    if _ch.get('field_name') in ('공사 시작', '공사 종료', '수금 관련 특이사항', '시공자'):
                         _cal_before[_ch['field_name']] = _ch.get('old_value', '')
                 auto_calendar.mark_pending(_cal_before, updated_project, _cal_decision)
         except Exception as exc:

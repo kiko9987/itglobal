@@ -254,6 +254,36 @@ def with_workload(title: str, workload: str) -> str:
     return re.sub(r'\s+', ' ', out).strip()
 
 
+def swap_crew(title: str, old_crew: str, new_crew: str) -> Optional[str]:
+    """제목의 시공팀 자리만 시트 '시공자' 변경대로 바꾼다(12-02 부장님 G4344-JW '아이티 → 노성현이 캘린더엔 안 바뀜').
+    작업량 '(0.5)'·지역·공사 내용은 그대로. 바꿀 자리를 못 찾으면 None(그대로 두고 '확인할 공사'가 묻는다)."""
+    t = title or ''
+    o, n = crew_title(old_crew), crew_title(new_crew)
+    if o == n:
+        return t
+    tidy = lambda x: re.sub(r'\s+', ' ', x).strip()
+    if o and not n:                                      # 시공자를 비움 — 붙어 있던 작업량은 떼었다가 끝에 다시
+        wl = parse_workload(t)
+        base = with_workload(t, '') if wl else t
+        if o not in base:
+            return None
+        out = tidy(base.replace(o, '', 1))
+        if re.search(r'(^|\s)\(', out):                   # 괄호만 남는 모양('YG (0.05) …')이면 손대지 않음
+            return None
+        return tidy(with_workload(out, wl)) if wl else out
+    if o and o in t:                                     # '아이티(0.5) …'·'노성현 …' — 붙은 작업량 괄호는 남음
+        return tidy(t.replace(o, n, 1))
+    if o:
+        # 우리 팀 '아이티(2) 태현,준연' 사이에 작업량이 낀 제목('아이티(2)(0.5) 태현,준연') — 작업량을 떼고 바꾼 뒤 다시 붙임
+        wl = parse_workload(t)
+        base = with_workload(t, '') if wl else ''
+        if wl and o in base:
+            return tidy(with_workload(base.replace(o, n, 1), wl))
+        return None
+    m = re.match(r'^([A-Za-z]{2,3})\s+', t)              # 시공팀이 비어 있던 제목 — 이니셜 바로 뒤에 넣음
+    return tidy(f'{m.group(1)} {n} {t[m.end():]}') if m else None
+
+
 def _crew_re():
     """제목 속 시공팀 자리 — '아이티'·협력 팀장 이름(+숫자) 뒤 바로 붙은 괄호들까지('아이티1(종연)', '아이티(2)(태현+상흔)')."""
     from dashboard.services.project_checks import OUTSIDE_CREW
@@ -1091,6 +1121,36 @@ def set_workload(code: str, event_id: str, workload: str, actor: str, factory=No
 
 
 # ── 저장 뒤 처리(프로젝트 등록·PM 수정에서 부름) ────────────────────────
+def retitle_crew(code: str, old_crew: str, new_crew: str, actor: str, factory=None) -> dict:
+    """시공자를 바꿨을 때 — 사람이 손대지 않은 자동 일정만 제목의 시공팀을 바꾼다. 사람이 구글에서 고친 일정·직접 올린 일정은
+    그대로(그 사람이 쓴 제목을 덮지 않음) — '확인할 공사'의 시공팀 질문이 묻는다. 반환 {'done': [...], 'kept': [...]}"""
+    done, kept = [], []
+    for ln in links(code):
+        if ln['origin'] != 'auto':
+            kept.append(ln['event_id'])
+            continue
+        ev = _get(ln['event_id'], factory)
+        if ev is None:
+            _update_link(ln['event_id'], state='gone', reason='구글에서 지워짐')
+            continue
+        if _touched(ln, ev):
+            kept.append(ev['id'])
+            continue
+        title = swap_crew(ev.get('title', ''), old_crew, new_crew)
+        if title is None:
+            logger.info(f"[자동 일정] {code} 시공팀 자리를 못 찾아 제목 그대로: {ev.get('title', '')}")
+            kept.append(ev['id'])
+            continue
+        if title == ev.get('title'):
+            continue
+        after = _patch(ev, {'summary': title}, factory)
+        _update_link(ev['id'], written_title=title, written_updated=after.get('updated', ''))
+        _audit(actor, 'GW_AUTO_CALENDAR_CREW', code, ev, after)
+        logger.info(f"[자동 일정] {code} 시공팀 바꿈: {ev.get('title', '')} → {title}")
+        done.append(ev['id'])
+    return {'done': done, 'kept': kept}
+
+
 def after_save(rec_before: Optional[dict], rec_after: dict, actor: str, decision: Optional[dict]) -> dict:
     """프로젝트가 저장된 뒤. decision = PM 확인 창 결과 {'move': [...], 'delete': [...], 'workload': ''} 또는 None(화면 밖).
       · 날짜가 처음 생기면 만들기(이어받기)
@@ -1112,6 +1172,8 @@ def after_save(rec_before: Optional[dict], rec_after: dict, actor: str, decision
                 out['deleted'] = remove(code, decision['delete'], actor, reason='날짜 지움')
             elif step == 'workload':
                 out['workload'] = set_workload(code, decision['workload_event'], decision['workload'], actor)
+            elif step == 'crew':
+                out['crew'] = retitle_crew(code, _s((rec_before or {}).get('시공자')), _s(rec_after.get('시공자')), actor)
     except Exception as e:
         # 만들기에서 실패 = 아직 일정이 없음 → [다시 넣기]. 옮기기·지우기·작업량 실패 = 일정은 있는데 날짜가 다를 수 있음
         #   → '확인할 공사'가 다른 말로 묻는다(11-30 점검)
@@ -1159,6 +1221,10 @@ def _plan(rec_before: Optional[dict], rec_after: dict, decision: Optional[dict])
         steps.append('delete')
     if decision and decision.get('workload') is not None and decision.get('workload_event'):
         steps.append('workload')
+    # 시공자가 바뀜 — 이미 있는 자동 일정 제목의 시공팀을 따라 바꿈(새로 만드는 일정은 새 시공자로 만들어짐, 12-02)
+    if (rec_before is not None and 'ensure' not in steps and crew_title(_s(rec_before.get('시공자')))
+            != crew_title(_s(rec_after.get('시공자'))) and links(code)):
+        steps.append('crew')
     return steps
 
 

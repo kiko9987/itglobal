@@ -947,3 +947,34 @@ def test_pending_with_event_is_not_weekly(g, monkeypatch):
     monkeypatch.setattr(ac, 'date', D)
     b = [i for i in ac.check_items([rec()])[0] if i.get('keep') == '확인했어요']
     assert a and b and a[0]['fp'] == b[0]['fp']
+
+
+# ── 시공자 바뀜 → 자동 일정 제목의 시공팀(12-02 부장님 G4344-JW '아이티 → 노성현이 캘린더엔 안 바뀜') ──
+def test_swap_crew_forms():
+    assert ac.swap_crew('JW 아이티 김포 LG 싱글 천2 설치', '아이티', '노성현') == 'JW 노성현 김포 LG 싱글 천2 설치'
+    assert ac.swap_crew('JW 아이티(0.5) 김포 설치', '아이티', '노성현') == 'JW 노성현(0.5) 김포 설치'
+    assert ac.swap_crew('MW 아이티(2)(0.5) 태현,준연 수원 설치', '김태현,김준연', '노성현') == 'MW 노성현(0.5) 수원 설치'
+    assert ac.swap_crew('YG 성북 설치', '', '노성현') == 'YG 노성현 성북 설치'          # 비어 있던 시공팀
+    assert ac.swap_crew('YG 노성현(0.3) 성북 설치', '노성현', '') == 'YG 성북 설치 (0.3)'
+    assert ac.swap_crew('YG 바뀐 제목', '노성현', '아이티') is None                    # 자리를 못 찾으면 그대로
+    assert ac.swap_crew('YG 노성현 성북', '노성현', '노성현') == 'YG 노성현 성북'
+
+
+def test_after_save_retitles_untouched_auto_event_only(g):
+    eid = ac.ensure(rec(crew='아이티'), 'x')['event']
+    assert ' 아이티 ' in g.store[eid]['summary']
+    out = ac.after_save(rec(crew='아이티'), rec(crew='노성현'), 'x', None)          # 화면 밖 저장도
+    assert out['crew']['done'] == [eid] and g.store[eid]['summary'].startswith('MW 노성현 용인')
+    assert not ac.view_links('G4178-MW')[0]['touched']                               # 우리가 고친 것 — '사람이 고침' 아님
+    # 사람이 구글에서 제목을 고친 일정은 덮지 않음
+    g.store[eid]['summary'] = 'MW 노성현 용인 사람이 고친 제목'
+    out = ac.after_save(rec(crew='노성현'), rec(crew='이경택'), 'x', None)
+    assert out['crew'] == {'done': [], 'kept': [eid]} and g.store[eid]['summary'] == 'MW 노성현 용인 사람이 고친 제목'
+
+
+def test_plan_crew_step_only_when_crew_changes_and_linked(g):
+    assert 'crew' not in ac._plan(rec(crew='아이티'), rec(crew='노성현'), None)        # 이어진 일정 없음
+    ac.ensure(rec(crew='아이티'), 'x')
+    assert ac._plan(rec(crew='아이티'), rec(crew='노성현'), None) == ['crew']
+    assert ac._plan(rec(crew='노성현'), rec(crew='노성현'), None) == []
+    assert ac._plan(rec(crew='아이티'), rec(crew=' 아이티 '), None) == []              # 제목 모양이 같으면 안 고침
