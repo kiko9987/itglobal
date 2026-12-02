@@ -405,11 +405,11 @@
     if (parse(di).getDay() === 0 || holidayMap()[di] || (data.missing || []).indexOf(di.slice(0, 7)) >= 0) return false;
     return true;
   }
-  // 외주 팀장님·아이티가 모두 일정이 있는 날 — 연한 초록 '대기 없음'(12-02 부장님)
+  // 외주 팀장님·아이티가 모두 일정이 있는 날 — 초록 원 체크 + 초록 글자 '대기 없음'(12-02 부장님)
   function noIdleTag(di) {
     if (isPhone() || !idleCounted(di)) return '';
     return '<button type="button" tabindex="-1" class="gw-sc-idle none" data-day="' + di + '" title="외주 팀장님·아이티 모두 일정이 있어요"' +
-      ' aria-label="' + esc(mdw(di) + ' 대기 인원 없음, 그날 보기') + '"><b>대기 없음</b></button>';
+      ' aria-label="' + esc(mdw(di) + ' 대기 인원 없음, 그날 보기') + '"><i class="fas fa-circle-check" aria-hidden="true"></i>대기 없음</button>';
   }
   function idleTag(di, names, it, bd) {
     // 대기 칩 하나에 아이티(인원)를 맨 앞에, 그다음 외주 팀장님 — '대기 아이티(3)·김경국·김재광 외 4명'(12-02 부장님:
