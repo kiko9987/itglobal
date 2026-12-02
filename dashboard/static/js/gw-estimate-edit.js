@@ -627,16 +627,26 @@
     }
     var src = w.from_line_key ? lineByKey(w.from_line_key) : null;
     var link = src ? '<small class="gw-eq-link">' + esc(src.name) + ' 몫' + (w.rule === 'pipe' ? ' · 배관 m − 15m × 설치 대수' : '') + '</small>' : '';
-    var priceIn = w.labor_item_id && laborById[w.labor_item_id] && laborById[w.labor_item_id].price != null
-      ? won(w.unit_price)
-      : '<input class="gw-eq-in num" data-f="unit_price" inputmode="numeric" value="' + esc(w.unit_price == null ? '' : won(w.unit_price)) + '" placeholder="단가" aria-label="도급 단가">';
+    // 도급 단가는 기준 단가로 들어가고, 더(또는 덜) 줘야 하면 고친다 — 이 견적에만(도급비 기준표는 그대로, 12-03 부장님)
+    var base = laborBase(w);
+    var priceIn = !S.laborManualOk && base != null ? won(w.unit_price)       // 재시작 전 서버는 고친 단가를 버리므로 칸을 열지 않음
+      : '<input class="gw-eq-in num' + (w.price_manual ? ' gw-eq-own' : '') + '" data-f="unit_price" inputmode="numeric" value="' +
+      esc(w.unit_price == null ? '' : won(w.unit_price)) + '" placeholder="단가" aria-label="' + esc((w.name || '도급') + ' 도급 단가') + '"' +
+      (w.price_manual && base != null ? ' title="직접 고친 단가 — 기준 ' + won(base) + '원"' : '') + '>';
+    var own = w.price_manual && base != null
+      ? '<small class="gw-eq-lown">직접 고침 · 기준 ' + won(base) + '원 <button type="button" class="btn btn-link btn-sm p-0" data-act="base-price">기준 단가로</button></small>'
+      : '';
     return '<li data-k="' + esc(w.key) + '"><div class="gw-eq-lname">' + nm + link +
         (w.labor_remark ? '<small class="text-muted">' + esc(w.labor_remark) + '</small>' : '') +
-        (w.note ? '<small class="gw-eq-note">' + esc(w.note) + '</small>' : '') + '</div>' +
+        (w.note ? '<small class="gw-eq-note">' + esc(w.note) + '</small>' : '') + own + '</div>' +
       '<div class="gw-eq-lnums"><label>수량<input class="gw-eq-in num' + (w.qty_manual ? ' gw-eq-own' : '') + '" data-f="qty" inputmode="decimal" value="' + esc(w.qty) + '"' +
         (w.qty_manual ? ' title="손으로 바꾼 수량 — 판매 줄을 따라가지 않아요"' : '') + '></label>' +
         '<span class="gw-eq-lp">× ' + priceIn + '</span><b data-amt>' + (w.amount == null ? '모름' : won(w.amount)) + '</b>' +
         '<button type="button" class="gw-eq-del" data-act="del" aria-label="' + esc((w.name || '도급 줄') + ' 빼기') + '">×</button></div></li>';
+  }
+  function laborBase(w) {                 // 도급비 기준표의 단가(항목이 없거나 단가가 빈 항목은 null)
+    var it = w.labor_item_id ? laborById[w.labor_item_id] : null;
+    return it && it.price != null ? it.price : null;
   }
   function renderLabor() {
     var o = opt();
@@ -663,7 +673,10 @@
   }
   function patchLabor() {
     var box = $('eqLabor');
-    if (!box.contains(document.activeElement)) { renderLabor(); return; }
+    var re = opt().laborRepicked;
+    delete opt().laborRepicked;
+    if (re) msg('설치 대수가 바뀌어 표준설치 도급을 ' + re + '(으)로 바꿨어요.', 'ok');
+    if (re || !box.contains(document.activeElement)) { renderLabor(); return; }
     opt().labor.forEach(function (w) {
       var li = box.querySelector('li[data-k="' + CSS.escape(w.key) + '"]');
       if (!li) return;
@@ -671,6 +684,8 @@
       if (a) a.textContent = w.amount == null ? '모름' : won(w.amount);
       var q = li.querySelector('[data-f="qty"]');
       if (q && document.activeElement !== q) q.value = w.qty;
+      var pi = li.querySelector('[data-f="unit_price"]');
+      if (pi && document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') pi.value = w.unit_price == null ? '' : won(w.unit_price);
     });
   }
   $('eqLabor').addEventListener('input', function (ev) {
@@ -685,18 +700,44 @@
       ev.target.classList.add('gw-eq-own');
     } else if (f === 'unit_price') {
       var p = num(ev.target.value);
-      if (p != null && isNaN(p)) { msg('도급 단가를 숫자로 적어 주세요.', 'err'); return; }
+      var b = laborBase(w);
+      // 틀린 칸은 빨간 테두리(aria-invalid) — 저장 버튼이 막고, 이전 단가가 말없이 저장되지 않게
+      var bad = p != null && isNaN(p) ? '도급 단가를 숫자로 적어 주세요.'
+        : b != null && p == null ? '도급 단가를 넣어 주세요. 기준 단가로 되돌리려면 [기준 단가로]를 눌러 주세요.'
+        : b != null && p <= 0 ? '도급 단가는 0원보다 커야 해요. 이 도급을 빼려면 줄을 지워 주세요.' : '';
+      if (bad) { ev.target.setAttribute('aria-invalid', 'true'); msg(bad, 'err'); return; }
+      ev.target.removeAttribute('aria-invalid');
       w.unit_price = p;
+      var was = !!w.price_manual;
+      w.price_manual = b != null && p !== b;
+      ev.target.classList.toggle('gw-eq-own', w.price_manual);
+      if (was !== w.price_manual) { afterChange(false); patchLaborOwn(w); return; }
     } else return;
     afterChange(false);
   });
+  function patchLaborOwn(w) {             // '직접 고침' 줄만 다시 그린다(입력 칸 초점은 그대로)
+    var li = $('eqLabor').querySelector('li[data-k="' + CSS.escape(w.key) + '"]');
+    if (!li) return;
+    var old = li.querySelector('.gw-eq-lown');
+    if (old) old.remove();
+    var base = laborBase(w);
+    if (w.price_manual && base != null) {
+      var s = document.createElement('small');
+      s.className = 'gw-eq-lown';
+      s.innerHTML = '직접 고침 · 기준 ' + won(base) + '원 <button type="button" class="btn btn-link btn-sm p-0" data-act="base-price">기준 단가로</button>';
+      li.querySelector('.gw-eq-lname').appendChild(s);
+    }
+  }
   $('eqLabor').addEventListener('change', function (ev) {
     if (ev.target.getAttribute('data-f') !== 'alt') return;
     var w = laborByKey(ev.target.closest('li').getAttribute('data-k'));
     var it = laborById[Number(ev.target.value)];
     if (!it) return;
     w.labor_item_id = Number(ev.target.value);
+    var hadOwn = w.price_manual && w.unit_price != null ? w.unit_price : null;
     w.name = it.name; w.spec = it.spec || ''; w.unit = it.unit || ''; w.labor_remark = it.remark || ''; w.unit_price = it.price;
+    w.item_manual = true; w.price_manual = false;
+    if (hadOwn != null) msg('항목을 바꿔 직접 고친 단가 ' + won(hadOwn) + '원 대신 ' + (it.price == null ? '새 항목 단가' : '기준 ' + won(it.price) + '원') + '을 넣었어요.', 'ok');
     w.rule = /15m/.test((it.remark || '').replace(/\s/g, '')) && w.rule !== 'pipe' ? 'install15' : (w.rule === 'pipe' ? 'pipe' : 'per_line');
     afterChange(true);
   });
@@ -704,6 +745,15 @@
     var a = ev.target.closest('[data-act]');
     if (!a) return;
     var o = opt(), act = a.getAttribute('data-act');
+    if (act === 'base-price') {
+      var bw = laborByKey(a.closest('li').getAttribute('data-k'));
+      var bp = laborBase(bw);
+      if (bp == null) return;
+      bw.unit_price = bp; bw.price_manual = false;
+      afterChange(true);
+      msg((bw.name || '도급') + ' 단가를 기준 ' + won(bp) + '원으로 되돌렸어요.', 'ok');
+      return;
+    }
     if (act === 'del') {
       var k = a.closest('li').getAttribute('data-k');
       o.labor = o.labor.filter(function (w) { return w.key !== k; });
@@ -715,16 +765,27 @@
       var lk = ($('eqLaborLink') || {}).value || '';
       o.labor.push({ id: null, key: key('w'), labor_item_id: id, name: it.name, spec: it.spec || '', unit: it.unit || '',
         labor_remark: it.remark || '', qty: 1, unit_price: it.price, amount: null, from_line_key: lk, rule: '', qty_manual: true,
-        alt_ids: [], note: '' });
+        alt_ids: [], note: '', price_manual: false, item_manual: true });
       afterChange(true);
     } else if (act === 'suggest') {
-      var auto = o.labor.filter(function (w) { return w.rule; });
-      if (auto.length && !window.confirm('판매 줄을 따르는 도급 줄 ' + auto.length + '개를 새 제안으로 바꿀까요? 직접 넣은 도급 줄은 그대로 둬요.')) return;
+      // 단가를 직접 고쳤거나 항목을 직접 고른 줄은 그대로 둔다 — 같은 판매 줄·같은 몫(설치/배관)의 새 제안은 넣지 않음
+      var mine = function (w) { return w.rule && (w.price_manual || w.item_manual); };
+      var slot = function (w) { return w.from_line_key + '|' + (w.rule === 'pipe' ? 'pipe' : 'inst'); };
+      var auto = o.labor.filter(function (w) { return w.rule && !mine(w); });
+      var kept = o.labor.filter(mine);
+      if (auto.length && !window.confirm('판매 줄을 따르는 도급 줄 ' + auto.length + '개를 새 제안으로 바꿀까요?' +
+          (kept.length ? ' 직접 고친 도급 줄 ' + kept.length + '개와' : '') + ' 직접 넣은 도급 줄은 그대로 둬요.')) return;
       a.disabled = true;
       post('/api/estimates/' + encodeURIComponent(EST_NO) + '/suggest-labor', { option: payload(o) }).then(function (j) {
-        o.labor = o.labor.filter(function (w) { return !w.rule; }).concat(j.result);
+        // 기다리는 동안 단가를 고치거나 되돌렸을 수 있다 — 남길 줄·막을 자리는 응답이 온 지금 다시 센다(같은 자리 두 줄 방지)
+        kept = o.labor.filter(mine);
+        var taken = {};
+        kept.forEach(function (w) { taken[slot(w)] = 1; });
+        o.labor = o.labor.filter(function (w) { return !w.rule || mine(w); })
+          .concat((j.result || []).filter(function (w) { return !taken[slot(w)]; }));
         afterChange(true);
-        msg('도급 줄을 제안대로 넣었어요. 당일·2일 설치와 추가 항목을 골라 주세요.', 'ok');
+        msg('도급 줄을 다시 넣었어요' + (kept.length ? '(직접 고친 ' + kept.length + '줄은 그대로)' : '') +
+          '. 철거·도비·앵글·타공 같은 추가 항목은 현장에 맞게 넣어 주세요.', 'ok');
       }).catch(function (e) { msg(e.message, 'err'); a.disabled = false; });
     }
   });
@@ -844,8 +905,16 @@
     o.labor.forEach(function (w) {
       var x = byW[w.key];
       if (!x) return;
-      w.amount = x.amount; w.unit_price = x.unit_price;
+      w.amount = x.amount;
+      if (!w.price_manual) w.unit_price = x.unit_price;     // 담당자가 고치는 중인 단가를 늦게 온 응답이 덮지 않게
+      else if (x.price_manual === false && x.unit_price === w.unit_price) w.price_manual = false;   // 기준과 같아져 서버가 풀었음
       if (!w.qty_manual) w.qty = x.qty;
+      // 설치 대수가 바뀌어 서버가 표준설치 항목을 바꿨으면((1대) 당일 ↔ (3대)) 그대로 받고 알린다
+      if (!w.item_manual && !w.price_manual && x.labor_item_id !== w.labor_item_id) {
+        ['labor_item_id', 'name', 'spec', 'unit', 'labor_remark', 'alt_ids', 'rule'].forEach(function (k) { w[k] = x[k]; });
+        w.unit_price = x.unit_price;
+        o.laborRepicked = (o.laborRepicked ? o.laborRepicked + ', ' : '') + (w.name || '도급') + (w.spec ? ' ' + w.spec : '');
+      }
     });
     o.totals = r.totals;
     o.discount_pct = r.discount_pct;
@@ -912,6 +981,7 @@
     S.opts = j.options;
     S.events = j.events || [];
     S.deleteBlock = 'delete_block' in j ? (j.delete_block || '') : null;   // null = 재시작 전 서버(지우기 없음)
+    S.laborManualOk = !!j.labor_manual;    // false = 재시작 전 서버(도급 단가 직접 고침을 저장하지 못함)
     if (S.cur >= S.opts.length) S.cur = 0;
   }
   function renderAll() {

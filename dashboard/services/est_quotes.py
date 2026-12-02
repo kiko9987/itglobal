@@ -185,7 +185,9 @@ _DDL = [
         rule TEXT NOT NULL DEFAULT '',
         qty_manual INTEGER NOT NULL DEFAULT 0,
         alt_ids TEXT NOT NULL DEFAULT '[]',
-        note TEXT NOT NULL DEFAULT ''
+        note TEXT NOT NULL DEFAULT '',
+        price_manual INTEGER NOT NULL DEFAULT 0,
+        item_manual INTEGER NOT NULL DEFAULT 0
     )''',
     'CREATE INDEX IF NOT EXISTS ix_estimate_labor_opt ON estimate_labor_line (option_id, seq)',
     '''CREATE TABLE IF NOT EXISTS estimate_event (
@@ -206,6 +208,8 @@ _ADD_COLUMNS = {
                  ('deleted_by', "TEXT NOT NULL DEFAULT ''"), ('deleted_at', "TEXT NOT NULL DEFAULT ''")],
     'estimate_line': [('follow_key', "TEXT NOT NULL DEFAULT ''"), ('qty_rule', "TEXT NOT NULL DEFAULT ''"),
                       ('qty_manual', 'INTEGER NOT NULL DEFAULT 0')],
+    # 도급 단가 직접 고침(기준보다 더 줄 때)·도급 항목 직접 고름(12-03 부장님) — 둘 다 그 견적에만, 도급비 기준표는 그대로
+    'estimate_labor_line': [('price_manual', 'INTEGER NOT NULL DEFAULT 0'), ('item_manual', 'INTEGER NOT NULL DEFAULT 0')],
 }
 _table_ready = False
 
@@ -722,7 +726,8 @@ def _labor_line(item: Optional[dict], qty, from_key='', rule='', alts=None, note
             'name': item['name'] if item else '', 'spec': (item['spec'] or '') if item else '',
             'unit': (item['unit'] or '') if item else '', 'labor_remark': (item['remark'] or '') if item else '',
             'qty': qty, 'unit_price': item['price'] if item else None, 'amount': None, 'from_line_key': from_key,
-            'rule': rule, 'qty_manual': False, 'alt_ids': [a['id'] for a in (alts or [])], 'note': note}
+            'rule': rule, 'qty_manual': False, 'alt_ids': [a['id'] for a in (alts or [])], 'note': note,
+            'price_manual': False, 'item_manual': False}
 
 
 def suggest_labor_for(items: List[dict], lines: List[dict]) -> List[dict]:
@@ -773,6 +778,51 @@ def suggest_labor_for(items: List[dict], lines: List[dict]) -> List[dict]:
         out.append(_labor_line(item, ag['qty'], ag['key'], 'per_line',
                                note='' if item else '맞는 에어가이드 도급 항목이 없어요 — 목록에서 골라 주세요'))
     return out
+
+
+def repick_install_labor(items: List[dict], lines: List[dict], labor: List[dict]) -> bool:
+    """설치 줄 대수가 바뀌면 그 줄 몫 표준설치 도급 항목을 다시 고른다(1대 '(1대) 당일설치' ↔ 여러 대 '(3대)').
+    담당자가 항목을 직접 골랐거나(item_manual) 단가를 직접 고친(price_manual) 줄은 건드리지 않는다. 바꾼 게 있으면 True."""
+    if not items:
+        return False
+    by_key = {l.get('key'): l for l in lines if l.get('key')}
+    by_id = {i['id']: i for i in items}
+    changed = False
+    for w in labor:
+        if w.get('rule') not in ('install15', 'per_line') or w.get('item_manual') or w.get('price_manual'):
+            continue
+        inst = by_key.get(w.get('from_line_key') or '')
+        if inst is None or inst.get('item_code') != 'install' or not w.get('labor_item_id'):
+            continue
+        cur = by_id.get(w['labor_item_id'])
+        if cur is None or not str(cur['name']).startswith('천장형'):      # 대수별 단가는 천장형만 있다(도급비 표)
+            continue
+        p = by_key.get(inst.get('follow_key') or '')
+        pk = (p or {}).get('product_key') or {}
+        if not pk.get('group'):
+            continue
+        units = float(inst.get('qty') or 0)
+        item, alts = install_labor(items, pk['group'], pk.get('direction') or '', pk.get('pyeong'), units)
+        if item is None or item['id'] == w['labor_item_id']:
+            continue
+        # 지금 항목이 '반대쪽 대수'의 기본 항목일 때만 바꾼다(1대 기본 ↔ 여러 대 기본). 그 밖의 항목은 담당자가 고른 것으로 본다 —
+        # item_manual 칸이 생기기 전에 고른 옛 줄('(1대) 2일설치' 등)과 도급비 표가 바뀐 뒤의 저장 줄을 조용히 바꾸지 않게.
+        other, _ = install_labor(items, pk['group'], pk.get('direction') or '', pk.get('pyeong'), 1 if units >= 2 else 2)
+        if other is None or other['id'] != w['labor_item_id']:
+            continue
+        w.update(labor_item_id=item['id'], name=item['name'], spec=item['spec'] or '', unit=item['unit'] or '',
+                 labor_remark=item['remark'] or '', unit_price=item['price'], alt_ids=[a['id'] for a in alts],
+                 rule='install15' if '15m' in (item['remark'] or '').replace(' ', '') else 'per_line')
+        changed = True
+    return changed
+
+
+def calc_with_labor(o: dict, items: List[dict]) -> dict:
+    """calc_option + 대수에 맞춘 표준설치 도급 다시 고르기(설치 줄 수량은 calc 가 제품 대수를 따라 맞춘 뒤라 두 번 계산)."""
+    r = calc_option(o)
+    if repick_install_labor(items, r['lines'], r['labor']):
+        r = calc_option(r)
+    return r
 
 
 def air_guide_size(prod: List[dict]) -> str:
@@ -1176,16 +1226,29 @@ def _clean_labor(raw: dict, labor_by_id: Dict[int, dict], stored: Optional[dict]
             raise QuoteError('도급비 목록에 없는 항목이에요. 다시 골라 주세요.')
         same = stored is not None and stored['labor_item_id'] == lid
         w.update(labor_item_id=lid, name=it['name'], spec=it['spec'] or '', unit=it['unit'] or '',
-                 labor_remark=it['remark'] or '',
+                 labor_remark=it['remark'] or '', item_manual=_bool(raw.get('item_manual')), price_manual=False,
                  # 단가도 그때 값으로 굳힌다 — 이미 저장한 같은 항목은 저장 때 값 그대로
-                 unit_price=stored['unit_price'] if same else it['price'])
+                 unit_price=stored['unit_price'] if same and not stored.get('price_manual') else it['price'])
         if it['price'] is None and raw.get('unit_price') not in (None, ''):
             w['unit_price'] = est.parse_won(raw.get('unit_price'), '도급 단가', allow_negative=True)
+        elif it['price'] is not None:
+            # 기준보다 더(또는 덜) 줘야 할 때 담당자가 고친 단가 — 이 견적에만. 도급비 기준표(est_labor_item)는 그대로.
+            # 표시가 없어도 저장 때 굳힌 값과 다른 단가가 오면 받는다(굳힌 값이 옛 기준가일 때 지금 기준가를 넣는 경우).
+            up = raw.get('unit_price')
+            sent = None if up in (None, '') else est.parse_won(up, '도급 단가', allow_negative=True)
+            if _bool(raw.get('price_manual')) and sent is None:
+                raise QuoteError(f'도급 {it["name"]}: 고친 단가를 넣어 주세요(기준 단가로 되돌리려면 [기준 단가로]).')
+            if sent is not None and (_bool(raw.get('price_manual')) or (same and sent != w['unit_price'])):
+                if sent <= 0:
+                    raise QuoteError(f'도급 {it["name"]}: 단가는 0원보다 커야 해요. 이 도급을 빼려면 줄을 지워 주세요.')
+                w['unit_price'] = sent
+                w['price_manual'] = sent != it['price']
     else:
         w.update(labor_item_id=None, name=_text(raw.get('name'), '도급 품명'), spec=_text(raw.get('spec'), '도급 규격'),
                  unit=_text(raw.get('unit'), '단위', 20), labor_remark='')
         up = raw.get('unit_price')
         w['unit_price'] = None if up in (None, '') else est.parse_won(up, '도급 단가', allow_negative=True)
+        w.update(price_manual=False, item_manual=False)
     return w
 
 
@@ -1300,7 +1363,8 @@ def _labor_view(w: dict) -> dict:
     return {'id': w['id'], 'key': w['line_key'] or f'dbw{w["id"]}', 'labor_item_id': w['labor_item_id'], 'name': w['name'],
             'spec': w['spec'], 'unit': w['unit'], 'labor_remark': w['labor_remark'], 'qty': w['qty'],
             'unit_price': w['unit_price'], 'amount': w['amount'], 'from_line_key': w['from_line_key'], 'rule': w['rule'],
-            'qty_manual': bool(w['qty_manual']), 'alt_ids': json.loads(w['alt_ids'] or '[]'), 'note': w['note']}
+            'qty_manual': bool(w['qty_manual']), 'alt_ids': json.loads(w['alt_ids'] or '[]'), 'note': w['note'],
+            'price_manual': bool(w.get('price_manual')), 'item_manual': bool(w.get('item_manual'))}
 
 
 def _option_view(o: dict, lines: List[dict], labor: List[dict]) -> dict:
@@ -1359,7 +1423,8 @@ def get(est_no: str) -> dict:
     views = [_option_view(o, lines, labor) for o in opts]
     miss = form_missing(e) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
     return {'estimate': e, 'options': views, 'basis': basis(books), 'events': events, 'form_missing': miss,
-            'delete_block': delete_block_reason(e, opts)}
+            'delete_block': delete_block_reason(e, opts),
+            'labor_manual': True}       # 도급 단가 직접 고침을 받는 서버(재시작 전 서버면 JS 가 단가 칸을 잠근다)
 
 
 def form_missing(e: dict) -> List[str]:
@@ -1424,6 +1489,8 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
         now = _now()
         rates_by_id = {r['id']: r for r in _rows(conn.execute('SELECT * FROM est_sale_rate'))}
         labor_by_id = {r['id']: r for r in _rows(conn.execute('SELECT * FROM est_labor_item'))}
+        active_labor = [r for r in labor_by_id.values() if r['active']]
+        active_labor.sort(key=lambda r: (r['sort'], r['id']))
         old_opts = {o['id']: o for o in opts}
         old_lines = {l['id']: l for l in lines}
         old_labor = {w['id']: w for w in labor}
@@ -1478,9 +1545,9 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                 if wid is not None and (st is None or st['option_id'] != oid):
                     raise QuoteError('이 안의 도급 줄이 아니에요. 새로 고친 뒤 다시 해 주세요.')
                 clean_labor.append(_clean_labor(x, labor_by_id, st))
-            o = calc_option({'discount_pct': ro.get('discount_pct'), 'discount_amount': ro.get('discount_amount') or 0,
-                             'title': _text(ro.get('title'), '견적명'), 'title_manual': _bool(ro.get('title_manual')),
-                             'lines': clean_lines, 'labor': clean_labor})
+            o = calc_with_labor({'discount_pct': ro.get('discount_pct'), 'discount_amount': ro.get('discount_amount') or 0,
+                                 'title': _text(ro.get('title'), '견적명'), 'title_manual': _bool(ro.get('title_manual')),
+                                 'lines': clean_lines, 'labor': clean_labor}, active_labor)
             t = dict(o['totals'])
             if t['unknown'] or t['incomplete']:
                 # 원가를 다 모르면 일부만 더한 원가·마진을 남기지 않는다 — 비워 두고 까닭은 cost_unknown 에.
@@ -1558,16 +1625,17 @@ def _write_lines(conn, oid: int, lines: List[dict], labor: List[dict], old_lines
     for seq, w in enumerate(labor, start=1):
         vals = (seq, w['key'], w.get('labor_item_id'), w['name'], w['spec'], w['unit'], w.get('labor_remark') or '',
                 w['qty'], w.get('unit_price'), w.get('amount'), w.get('from_line_key') or '', w.get('rule') or '',
-                int(bool(w.get('qty_manual'))), json.dumps(w.get('alt_ids') or []), w.get('note') or '')
+                int(bool(w.get('qty_manual'))), json.dumps(w.get('alt_ids') or []), w.get('note') or '',
+                int(bool(w.get('price_manual'))), int(bool(w.get('item_manual'))))
         if w.get('id'):
             conn.execute('UPDATE estimate_labor_line SET seq=?, line_key=?, labor_item_id=?, name=?, spec=?, unit=?, '
                          'labor_remark=?, qty=?, unit_price=?, amount=?, from_line_key=?, rule=?, qty_manual=?, alt_ids=?, '
-                         'note=? WHERE id=? AND option_id=?', vals + (w['id'], oid))
+                         'note=?, price_manual=?, item_manual=? WHERE id=? AND option_id=?', vals + (w['id'], oid))
             keepw.add(w['id'])
         else:
             cur = conn.execute('INSERT INTO estimate_labor_line (seq, line_key, labor_item_id, name, spec, unit, labor_remark, '
-                               'qty, unit_price, amount, from_line_key, rule, qty_manual, alt_ids, note, option_id) '
-                               'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', vals + (oid,))
+                               'qty, unit_price, amount, from_line_key, rule, qty_manual, alt_ids, note, price_manual, '
+                               'item_manual, option_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', vals + (oid,))
             keepw.add(cur.lastrowid)
     for wid, st in old_labor.items():
         if st['option_id'] == oid and wid not in keepw:
@@ -1600,9 +1668,10 @@ def preview(est_no: str, ro: dict) -> dict:
             if st is not None and st['option_id'] != oid:
                 st = None
             cw.append(_clean_labor(x, labor_by_id, st))
+        items = labor_items(conn)
     o = dict(ro)
     o.update(lines=cl, labor=cw)
-    return calc_option(o)
+    return calc_with_labor(o, items)
 
 
 def _item_id(v) -> int:

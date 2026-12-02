@@ -5519,11 +5519,14 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 .gw-eq-lname small { display: block; }
 .gw-eq-link { color: #1b64da; }
 .gw-eq-note { color: #92400e; }
+/* 도급 단가 직접 고침(12-03) — 기준 단가와 함께, [기준 단가로] 버튼 */
+.gw-eq-lown { color: #92400e; }
+.gw-eq-lown .btn-link { font-size: inherit; vertical-align: baseline; }
 .gw-eq-lnums { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .gw-eq-lnums label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: #4e5968; }
 .gw-eq-lnums .gw-eq-in { width: 60px; }
 .gw-eq-lp { color: #4e5968; white-space: nowrap; }
-.gw-eq-lp .gw-eq-in { width: 84px; }
+.gw-eq-lp .gw-eq-in { width: 92px; }                    /* 도급 단가(650,000) 칸 */
 .gw-eq-lnums b { margin-left: auto; white-space: nowrap; }
 .gw-eq-lempty { font-size: 0.8125rem; }
 .gw-eq-ladd { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
