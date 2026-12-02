@@ -513,3 +513,138 @@ def test_ledger_fix_break_alerts_with_count(db, monkeypatch):
     with pytest.raises(RuntimeError):
         er.apply_ledger_fixes(fixes, '20261129')
     assert '2건 중 1건' in seen[0][0] and seen[0][1]['extra']['force_alert']
+
+
+# ── 재시작 뒤 이어서(12-03) ─────────────────────────────────────────────
+
+from datetime import datetime as _dt  # noqa: E402
+
+_THU_0020 = _dt(2026, 12, 3, 0, 20)          # 목요일 00:20(한국) = 12-02 15:20 UTC
+
+
+def _run_row(d, status, started='2026-12-02 15:10:00'):
+    with d._get_connection() as conn:
+        er._ensure(conn)
+        cur = conn.execute('INSERT INTO ecount_recon_runs (status, started_at) VALUES (?, ?)', (status, started))
+        conn.commit()
+        return cur.lastrowid
+
+
+@pytest.fixture
+def resume(db, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(er, 'run_nightly', lambda read_path=None, today=None, **kw: calls.append((read_path, today)) or {'ok': True})
+    monkeypatch.setenv('ECOUNT_READ_TASK', 'ITG_ecount_read')
+    monkeypatch.setattr(er, '_task_running', lambda task: False)
+    monkeypatch.setattr(er.time, 'sleep', lambda s: None)
+    (tmp_path / 'recon').mkdir()
+    return calls
+
+
+def test_resume_uses_tonights_read_file_after_interrupted_run(db, resume, tmp_path, monkeypatch):
+    rid = _run_row(db, 'running')
+    (tmp_path / 'recon' / 'recon.lock').write_text('99999999', encoding='utf-8')       # 재시작 전 서버 PID
+    monkeypatch.setattr(er, '_pid_alive', lambda pid, since=None: False)
+    (tmp_path / 'recon' / 'ecount_read_20261202_001000.json').write_text('{}', encoding='utf-8')   # 어제 것은 안 씀
+    f = tmp_path / 'recon' / 'ecount_read_20261203_001000.json'
+    f.write_text('{}', encoding='utf-8')
+    res = er.resume_after_restart(now=_THU_0020)
+    assert res['resumed'] and resume == [(str(f), date(2026, 12, 3))]
+    old = [r for r in [er.last_run()] if r][0]
+    assert old['id'] == rid and old['status'] == 'failed' and '재시작' in old['error']
+
+
+def test_resume_waits_for_reader_task_then_uses_its_file(db, resume, tmp_path, monkeypatch):
+    _run_row(db, 'running')
+    monkeypatch.setattr(er, '_pid_alive', lambda pid, since=None: False)
+    f = tmp_path / 'recon' / 'ecount_read_20261203_001000.json'
+    states = iter([True, True, False, False])
+
+    def running(task):
+        r = next(states)
+        if not r:
+            f.write_text('{}', encoding='utf-8')      # 기다리는 동안 읽기가 끝남
+        return r
+    monkeypatch.setattr(er, '_task_running', running)
+    er.resume_after_restart(now=_THU_0020)
+    assert resume == [(str(f), date(2026, 12, 3))]
+
+
+def test_resume_reads_fresh_when_nothing_ran_tonight(db, resume):
+    er.resume_after_restart(now=_THU_0020)          # 00:10 전에 꺼져 있다 00:10 이 지나 켜짐 — 오늘 실행 없음
+    assert resume == [(None, date(2026, 12, 3))]
+
+
+@pytest.mark.parametrize('status', ['ok', 'failed'])
+def test_resume_leaves_finished_runs_alone(db, resume, status):
+    _run_row(db, status)
+    assert er.resume_after_restart(now=_THU_0020)['skip'] == 'done_today' and resume == []
+
+
+def test_resume_skips_while_a_live_process_holds_the_lock(db, resume, tmp_path, monkeypatch):
+    _run_row(db, 'running')
+    (tmp_path / 'recon' / 'recon.lock').write_text('1234', encoding='utf-8')
+    monkeypatch.setattr(er, '_pid_alive', lambda pid, since=None: True)
+    assert er.resume_after_restart(now=_THU_0020)['skip'] == 'running' and resume == []
+    assert er.last_run()['status'] == 'running'
+
+
+@pytest.mark.parametrize('now,why', [
+    (_dt(2026, 12, 3, 7, 45), 'outside_window'),       # 아침 DM 직전엔 안 함
+    (_dt(2026, 12, 3, 0, 5), 'outside_window'),        # 00:10 전 — 스케줄러가 제때 돌림
+    (_dt(2026, 12, 6, 0, 20), 'not_run_day'),          # 일요일
+    (_dt(2026, 12, 7, 0, 20), 'not_run_day'),          # 월요일(일요일 밤은 안 돌림)
+])
+def test_resume_only_in_nightly_window(db, resume, now, why):
+    assert er.resume_after_restart(now=now)['skip'] == why and resume == []
+
+
+def test_resume_gives_up_when_reader_never_finishes(db, resume, monkeypatch):
+    monkeypatch.setattr(er, '_task_running', lambda task: True)
+    clock = iter(range(0, 10 ** 6, 100))
+    monkeypatch.setattr(er.time, 'time', lambda: next(clock))
+    res = er.resume_after_restart(now=_THU_0020, wait_timeout=300)
+    assert res['skip'] == 'reader_stuck' and resume == []
+
+
+def test_lock_drops_stale_lock_of_dead_process(db, tmp_path, monkeypatch):
+    lock = tmp_path / 'recon' / 'recon.lock'
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text('99999999', encoding='utf-8')
+    monkeypatch.setattr(er, '_pid_alive', lambda pid, since=None: False)
+    with er._Lock():
+        assert lock.read_text(encoding='utf-8') == str(er.os.getpid())
+    lock.write_text('1234', encoding='utf-8')
+    monkeypatch.setattr(er, '_pid_alive', lambda pid, since=None: True)
+    with pytest.raises(RuntimeError):
+        er._Lock().__enter__()
+
+
+def test_scheduler_registers_resume_job():
+    import inspect as _i
+    from dashboard.services import sync_scheduler as ss
+    src = _i.getsource(ss)
+    assert "_safe_ecount_recon_resume, 'date'" in src and 'def _safe_ecount_recon_resume' in src
+
+
+def test_resume_too_late_to_read_fresh_alerts(db, resume, caplog):
+    import logging
+    with caplog.at_level(logging.ERROR):
+        res = er.resume_after_restart(now=_dt(2026, 12, 3, 7, 30))     # 읽은 파일 없음 — 07:50 전에 못 끝남
+    assert res['skip'] == 'too_late' and resume == [] and '쉬어요' in caplog.text
+
+
+def test_resume_yields_when_on_time_run_holds_lock(db, resume, monkeypatch):
+    def busy(**kw):
+        raise RuntimeError('이카운트 대조가 이미 돌고 있어요.')
+    monkeypatch.setattr(er, 'run_nightly', busy)
+    assert er.resume_after_restart(now=_THU_0020)['skip'] == 'running'
+
+
+def test_pid_alive_treats_reused_pid_as_gone():
+    import os as _os
+    import psutil
+    born = psutil.Process(_os.getpid()).create_time()
+    assert er._pid_alive(_os.getpid(), since=born + 10)          # 이 프로세스가 잠금을 잡음 → 살아 있음
+    assert not er._pid_alive(_os.getpid(), since=born - 10)      # 잠금 뒤에 뜬 프로세스 = PID 를 다시 받은 남
+    assert not er._pid_alive(99999999)

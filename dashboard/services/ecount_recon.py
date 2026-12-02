@@ -603,16 +603,44 @@ def _cleanup_files() -> None:
             pass
 
 
+def _pid_alive(pid: int, since: Optional[float] = None) -> bool:
+    """그 프로세스가 아직 있는지. 모르면 있다고 봄(겹쳐 돌지 않게). os.kill(pid, 0)은 윈도에서 프로세스를 끝내 버려 쓰지 않음.
+    since(잠금 파일 시각)보다 뒤에 뜬 프로세스는 윈도가 PID 를 다시 준 다른 프로세스라 없는 것으로 봄."""
+    try:
+        import psutil
+    except ImportError:
+        logger.error('[ECOUNT_RECON] psutil 이 없어 대조 잠금을 잡은 프로세스가 살아 있는지 알 수 없어요 — 재시작 뒤 이어서 하기가 쉬어요',
+                     extra={'force_alert': True})
+        return True
+    try:
+        p = psutil.Process(pid)
+        return not (since and p.create_time() > since + 1)
+    except psutil.NoSuchProcess:
+        return False
+    except Exception:
+        return True
+
+
+def _lock_pid() -> Optional[int]:
+    try:
+        return int((OUT_DIR / 'recon.lock').read_text(encoding='utf-8').strip())
+    except (OSError, ValueError):
+        return None
+
+
 class _Lock:
-    """두 번 겹쳐 돌지 않게(스케줄러 + 손 실행). 2시간 넘은 잠금은 버림."""
+    """두 번 겹쳐 돌지 않게(스케줄러 + 손 실행). 2시간 넘었거나 잡은 프로세스가 없어진 잠금은 버림
+    (서버 재시작으로 끊기면 잠금이 남음 — 12-03 00:14)."""
     def __init__(self):
         self.path = OUT_DIR / 'recon.lock'
 
     def __enter__(self):
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         try:
-            if self.path.exists() and time.time() - self.path.stat().st_mtime > 7200:
-                self.path.unlink()
+            if self.path.exists():
+                pid, mtime = _lock_pid(), self.path.stat().st_mtime
+                if time.time() - mtime > 7200 or (pid and pid != os.getpid() and not _pid_alive(pid, mtime)):
+                    self.path.unlink()
             fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.write(fd, str(os.getpid()).encode())
             os.close(fd)
@@ -744,6 +772,66 @@ def run_nightly(read_path: Optional[str] = None, apply: bool = True, today: Opti
                 _finish_run(run_id, 'failed', error=str(exc)[:500])
             logger.error(f'[ECOUNT_RECON] 이카운트 밤 대조 실패: {exc}', exc_info=True, extra={'force_alert': True})
             return {'ok': False, 'error': str(exc)}
+
+
+# ── 재시작 뒤 이어서(12-03) ─────────────────────────────────────────────
+
+RESUME_UNTIL = (7, 40)      # 아침 DM(07:50) 전까지만 — 그 뒤엔 다음 밤 대조에 맡김
+RESUME_FRESH_UNTIL = (7, 25)  # 처음부터 읽어야 하면(읽기 7분 + 대조) 이보다 일러야 07:50 DM 전에 끝남
+
+
+def _kst_date(ts) -> Optional[date]:
+    try:
+        return (datetime.strptime(str(ts)[:19], '%Y-%m-%d %H:%M:%S') + timedelta(hours=9)).date()
+    except (TypeError, ValueError):
+        return None
+
+
+def resume_after_restart(now: Optional[datetime] = None, wait_timeout: int = 45 * 60, poll: float = 10.0) -> dict:
+    """밤 대조 도중 서버가 재시작되면 이어서 함(12-03 부장님). 12-03 00:14 재시작에 대조가 끊기고 읽기 예약 작업만
+    00:16 에 끝나, 장부·③ 에 반영되지 않은 채 07:50 DM 이 '쉬어요'로 나갔음.
+
+    스케줄러가 켜질 때 한 번. 화~토 00:10~07:40 이고 오늘 대조가 없거나 '돌던 중'으로 끊겼을 때만(끝까지 돌아 실패한 날은
+    이미 알림이 갔으니 그대로). 읽기 예약 작업이 아직 돌면 끝나기를 기다렸다가, 오늘 읽은 결과 파일이 있으면 그것으로,
+    없으면 처음부터 대조."""
+    now = now or datetime.now()
+    if now.weekday() not in (1, 2, 3, 4, 5):
+        return {'ok': True, 'skip': 'not_run_day'}
+    if not ((0, 10) <= (now.hour, now.minute) < RESUME_UNTIL):
+        return {'ok': True, 'skip': 'outside_window'}
+    run = last_run()
+    if run and _kst_date(run.get('started_at')) == now.date():
+        if run.get('status') != 'running':
+            return {'ok': True, 'skip': 'done_today'}
+        pid = _lock_pid()
+        lock = OUT_DIR / 'recon.lock'
+        if pid and _pid_alive(pid, lock.stat().st_mtime if lock.exists() else None):
+            logger.warning(f'[ECOUNT_RECON] 재시작 뒤 이어서 대조: 잠금을 잡은 프로세스(PID {pid})가 살아 있어 그쪽에 맡겨요')
+            return {'ok': True, 'skip': 'running'}           # 손 실행이나 이 서버가 지금 돌리는 중
+        _finish_run(run['id'], 'failed', error='서버 재시작으로 끊김 — 켜진 뒤 이어서 대조')
+    task = os.getenv('ECOUNT_READ_TASK', '').strip()
+    if task:
+        start = time.time()
+        while _task_running(task) and time.time() - start < wait_timeout:
+            time.sleep(poll)
+        if _task_running(task):
+            logger.error(f'[ECOUNT_RECON] 재시작 뒤 이어서 대조: 읽기 예약 작업({task})이 {wait_timeout // 60}분 넘게 안 끝나 쉬어요',
+                         extra={'force_alert': True})
+            return {'ok': False, 'skip': 'reader_stuck'}
+    files = sorted(OUT_DIR.glob(f'ecount_read_{now:%Y%m%d}_*.json')) if OUT_DIR.exists() else []
+    read_path = str(files[-1]) if files else None
+    if not read_path and (now.hour, now.minute) >= RESUME_FRESH_UNTIL:
+        logger.error('[ECOUNT_RECON] 재시작 뒤 이어서 대조: 오늘 읽은 파일이 없고 아침 DM 전에 새로 읽을 시간이 없어 쉬어요',
+                     extra={'force_alert': True})
+        return {'ok': False, 'skip': 'too_late'}
+    logger.warning(f"[ECOUNT_RECON] 서버 재시작으로 오늘 밤 대조가 끊겨 이어서 해요 — "
+                   f"{'읽어 둔 ' + Path(read_path).name + ' 로' if read_path else '처음부터'}")
+    try:
+        res = run_nightly(read_path=read_path, today=now.date())
+    except RuntimeError as exc:      # 켜진 시각이 00:10 정각 대조와 겹침 — 그쪽이 잠금을 잡고 돌고 있음
+        logger.warning(f'[ECOUNT_RECON] 재시작 뒤 이어서 대조: {exc} — 그쪽에 맡겨요')
+        return {'ok': True, 'skip': 'running'}
+    return {**res, 'resumed': True, 'read_file': read_path}
 
 
 # ── 아침 DM(경영지원) ───────────────────────────────────────────────────

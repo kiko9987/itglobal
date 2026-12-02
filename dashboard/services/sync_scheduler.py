@@ -618,6 +618,9 @@ def start_scheduler():
         _scheduler.add_job(_safe_ecount_recon, 'cron', day_of_week='tue-sat', hour=0, minute=10, id='ecount_recon_nightly',
                            misfire_grace_time=3600, replace_existing=True)
         jobs.append('이카운트 밤 대조 화~토 00:10')
+        # 대조 도중 재시작되면 끊긴 채 07:50 DM 이 '쉬어요'로 나갔음(12-03 00:14) — 켜지고 2분 뒤 한 번 이어서(조건은 안에서)
+        _scheduler.add_job(_safe_ecount_recon_resume, 'date', run_date=datetime.now() + timedelta(minutes=2),
+                           id='ecount_recon_resume', misfire_grace_time=600, replace_existing=True)
         if os.getenv('ECOUNT_RECON_DM_ENABLED', '').strip().lower() in ('1', 'true', 'yes'):
             _scheduler.add_job(_safe_ecount_recon_dm, 'cron', day_of_week='mon-fri', hour=7, minute=50,
                                id='ecount_recon_dm', replace_existing=True)
@@ -1342,6 +1345,16 @@ def _safe_ecount_recon():
         ecount_recon.run_nightly()          # 실패는 안에서 force_alert 로 알림
     except Exception as exc:
         logger.error(f'[SCHED] 이카운트 밤 대조 실패: {exc}', exc_info=True, extra={'force_alert': True})
+
+
+def _safe_ecount_recon_resume():
+    try:
+        from dashboard.services import ecount_recon
+        res = ecount_recon.resume_after_restart()
+        if res.get('resumed'):
+            logger.info(f"[SCHED] 이카운트 밤 대조 이어서: {'성공' if res.get('ok') else '실패'} ({res.get('read_file') or '새로 읽음'})")
+    except Exception as exc:
+        logger.error(f'[SCHED] 이카운트 밤 대조 이어서 하기 실패: {exc}', exc_info=True, extra={'force_alert': True})
 
 
 def _safe_purchase_check():
