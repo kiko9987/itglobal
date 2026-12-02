@@ -564,6 +564,9 @@
       '<div class="gw-eq-total"><dt>합계</dt><dd>' + won(t.total) + '원</dd></div>' +
       (t.amount_text ? '<div class="gw-eq-amttext"><dt>견적서 금액 칸</dt><dd>' +
         (inc.length ? '덜 된 줄이 있어 아직 쓸 수 없어요' : esc(t.amount_text)) + '</dd></div>' : '') +
+      // 견적서 꼬리 문구는 전기공사 줄을 따른다(서버 form_notes) — 인테리어에서 전기를 하면 줄을 지우면 '미포함'
+      (t.notes && t.notes[1] ? '<div class="gw-eq-amttext"><dt>견적서 안내 문구</dt><dd>' + esc(t.notes[1]) +
+        (t.notes[1] === '전기 공사 포함' ? ' (전기공사 줄을 지우면 미포함)' : '') + '</dd></div>' : '') +
       (inc.length ? '<div class="gw-eq-inc"><dt>덜 된 줄</dt><dd><ul>' + inc.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></dd></div>' : '');
   }
   $('eqSum').addEventListener('input', function (ev) {

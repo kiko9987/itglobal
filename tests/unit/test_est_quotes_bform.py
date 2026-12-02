@@ -259,11 +259,15 @@ def test_form_head_values_and_missing(db, monkeypatch):
 
 
 def test_one_unit_uses_current_base_prices_and_electric(db):
-    """12-03 부장님: 배관·받침대·전기는 지금 기준가(B 양식 값 아님), 1대에도 전기공사 줄. 꼬리에 '전기 공사 미포함'은 없다."""
+    """12-03 부장님: 배관·받침대·전기는 지금 기준가(B 양식 값 아님), 1대에도 전기공사 줄. 꼬리 문구는 줄을 따른다."""
     o = _build([('AC110BS4PHH7SY', 1)])
     price = {l['item_code']: (l['qty'], l['unit_price']) for l in o['lines'] if l['item_code'] in ('pipe', 'base', 'electric')}
     assert price == {'pipe': (15, 35000), 'base': (1, 30000), 'electric': (1, 100000)}
-    assert not any('전기' in n and '미포함' in n for n in eq.FORM['notes'])
+    # 꼬리 문구는 전기공사 줄을 따른다 — 있으면 '포함', 지우거나 0이면 '미포함'(인테리어에서 전기를 하는 현장)
+    assert o['totals']['notes'][:2] == ['VAT 별도', '전기 공사 포함']
+    o['lines'] = [l for l in o['lines'] if l['item_code'] != 'electric']
+    assert eq.calc_option(o)['totals']['notes'][1] == '전기 공사 미포함'
+    assert eq.form_notes([{'item_code': 'electric', 'qty': 0}])[1] == '전기 공사 미포함'
 
 
 def test_old_tables_get_new_columns(tmp_path, monkeypatch):

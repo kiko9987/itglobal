@@ -57,7 +57,7 @@ FORM = {
                  'tel': '031) 904-1374', 'fax': '031) 904-1384'},
     'attn_suffix': '님', 'delivery_place': '귀사 지정장소', 'due': '협의', 'valid_days': 15,
     'main_phone': '1899-1377',
-    # 양식 꼬리의 '전기 공사 미포함'은 뺐다 — 전기공사 줄이 늘 들어가므로 줄과 어긋남(12-03 부장님: 1대에도 전기공사 필요)
+    # 둘째 줄(전기 공사 포함/미포함)은 form_notes 가 전기공사 줄이 있는지 보고 넣는다 — 인테리어에서 전기를 하면 줄을 지움(12-03 부장님)
     'notes': ['VAT 별도', '견적 유효기간 - 견적일로부터 15일', '견적 외 작업 시 추가 비용이 발생할 수 있습니다.'],
 }
 MAX_OPTIONS = 10
@@ -941,7 +941,7 @@ def calc_option(opt: dict) -> dict:
               'cost_product': _won(sums['product']), 'cost_material': _won(sums['material']),
               'cost_labor': _won(cost_labor), 'cost_other': _won(sums['other']),
               'unknown': list(dict.fromkeys(unknown)), 'incomplete': list(dict.fromkeys(incomplete)),
-              'amount_text': amount_text(supply)}
+              'amount_text': amount_text(supply), 'notes': form_notes(lines)}
     cost_total = totals['cost_product'] + totals['cost_material'] + totals['cost_labor'] + totals['cost_other']
     totals['cost_total'] = cost_total
     if unknown or incomplete or supply <= 0:
@@ -1018,6 +1018,13 @@ def form_lines(o: dict) -> List[dict]:
     out.append({'no': len(out) + 1, 'name': o.get('discount_label') or '할인', 'spec': 'NEGO', 'qty': 1, 'unit': '식',
                 'unit_price': -disc, 'amount': -disc, 'remark': '현장 확인 후 협의'})
     return out
+
+
+def form_notes(lines: List[dict]) -> List[str]:
+    """견적서 꼬리 문구. 전기공사 줄(수량 > 0)이 있으면 '전기 공사 포함', 지웠거나 0이면 '전기 공사 미포함'."""
+    has_elec = any(l.get('item_code') == 'electric' and float(l.get('qty') or 0) > 0 for l in lines or [])
+    n = list(FORM['notes'])
+    return n[:1] + ['전기 공사 포함' if has_elec else '전기 공사 미포함'] + n[1:]
 
 
 # ── 브랜드 바꾸기(안 복사 뒤 같은 구성으로) ─────────────────────────
