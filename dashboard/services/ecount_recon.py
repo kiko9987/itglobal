@@ -885,7 +885,7 @@ def build_dm(run: Optional[dict], upload: Optional[Dict[str, int]], sales_open: 
         return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': f'{head}\n{text}'}},
                       {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]}]
     # 건수만 알리고 내용은 그룹웨어에서(12-03 부장님 — 공사마다 한 줄씩 나열하니 DM 이 너무 길었음)
-    lines = [head, f'고칠 것이 {total}건 있어요.']
+    lines = [head, f'신규 등록 및 수정이 필요한 것이 {total}건 있어요.']
     if up.get('projects'):
         lines.append(f"• ① 프로젝트 등록 {up['projects']}건")
     if up.get('sales'):
@@ -893,11 +893,11 @@ def build_dm(run: Optional[dict], upload: Optional[Dict[str, int]], sales_open: 
     for label, rows in (('매출', sales_open), ('매입', buy_open)):
         if rows:
             fresh = sum(1 for r in rows if r.get('_fresh'))
-            lines.append(f'• ③ 이카운트 대조 {label} {len(rows)}건' + (f'(새로 생긴 것 {fresh}건)' if fresh else ''))
+            lines.append(f'• ③ 이카운트 대조 {label} {len(rows)}건' + (f'(신규 {fresh}건)' if fresh else ''))
     lines.append('자세한 내용은 그룹웨어 이카운트 업로드 화면에서 확인해 주세요.')
     blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': '\n'.join(lines)}},
               {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': ' '.join(tail)}]}]
-    return f'이카운트 대조 — 고칠 것 {total}건', blocks
+    return f'이카운트 대조 — 신규 등록·수정 {total}건', blocks
 
 
 def upload_counts() -> Dict[str, int]:

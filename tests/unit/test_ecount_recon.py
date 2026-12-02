@@ -307,10 +307,10 @@ def test_build_dm_variants():
            {'code': 'G6', 'side': 'buy', 'category': 'buy_noeco', 'eco_supply': 0, 'sheet_supply': 300, 'ecount_code': 'G6'}]
     text, blocks = er.build_dm(ok, {'projects': 1, 'sales': 2}, sales_open, buy)
     flat = json.dumps(blocks, ensure_ascii=False)
-    assert text == '이카운트 대조 — 고칠 것 7건'
+    assert text == '이카운트 대조 — 신규 등록·수정 7건'
     # 건수만(12-03 부장님) — 공사 코드·금액은 DM 에 나열하지 않음
     assert '① 프로젝트 등록 1건' in flat and '② 매출전표 2건' in flat
-    assert '③ 이카운트 대조 매출 1건(새로 생긴 것 1건)' in flat and '③ 이카운트 대조 매입 3건' in flat
+    assert '③ 이카운트 대조 매출 1건(신규 1건)' in flat and '③ 이카운트 대조 매입 3건' in flat
     assert 'G3' not in flat and 'G4' not in flat and '980' not in flat and '/finance/ecount' in flat
     _, blocks = er.build_dm(ok, {'projects': 0, 'sales': 0}, [], buy)
     flat = json.dumps(blocks, ensure_ascii=False)
