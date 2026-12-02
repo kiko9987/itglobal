@@ -140,7 +140,8 @@
 .gw-sc-mini-head .gw-sc-icon { width: 28px; height: 28px; font-size: 0.75rem; }
 .gw-sc-mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; }
 .gw-sc-mini-wd { text-align: center; font-size: 0.75rem; color: var(--sc-ink-3); padding: 2px 0 4px; }
-.gw-sc-mini-wd.we { color: #b91c1c; }
+.gw-sc-mini-wd.sun { color: #b91c1c; }
+.gw-sc-mini-wd.sat { color: #1d4ed8; }       /* 토요일 파랑(12-02) */
 .gw-sc-mini-d {
   height: 26px;           /* 28→26(11-30) — 담당자·시공팀 탭이 들어가 왼쪽 칸이 1920×1080 에서 17px 넘쳐서 */
   border: 0;
@@ -153,6 +154,7 @@
 }
 .gw-sc-mini-d.inview { background: #f2f4f6; border-radius: 0; }
 .gw-sc-mini-d.red { color: #b91c1c; }
+.gw-sc-mini-d.blue { color: #1d4ed8; }
 .gw-sc-mini-d.out { color: #6b7684; }
 .gw-sc-mini-d:hover { background: #e9ecef; border-radius: 999px; }
 .gw-sc-mini-d.today { background: var(--sc-accent); color: #ffffff; font-weight: 700; border-radius: 999px; }
@@ -277,7 +279,8 @@
   border-bottom: 1px solid var(--sc-weekline, var(--sc-line));
 }
 .gw-sc-wd { text-align: center; font-size: 0.75rem; font-weight: 600; color: var(--sc-ink-3); padding: 7px 0; }
-.gw-sc-wd.we { color: #b91c1c; }
+.gw-sc-wd.sun { color: #b91c1c; }
+.gw-sc-wd.sat { color: #1d4ed8; }
 .gw-sc-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -315,9 +318,11 @@
 }
 .gw-sc-dnum:hover { background: #e9ecef; }
 .gw-sc-day.out .gw-sc-dnum { color: #6b7684; font-weight: 400; }
-.gw-sc-day.we .gw-sc-dnum,
-.gw-sc-day.hol .gw-sc-dnum { color: #b91c1c; }
-.gw-sc-day.out.we .gw-sc-dnum,
+.gw-sc-day.sat .gw-sc-dnum { color: #1d4ed8; }
+.gw-sc-day.out.sat .gw-sc-dnum { color: #5b7fd6; }
+.gw-sc-day.sun .gw-sc-dnum,
+.gw-sc-day.hol .gw-sc-dnum { color: #b91c1c; }      /* 토요일이 공휴일이면 빨강(hol 이 뒤에 와서 이김) */
+.gw-sc-day.out.sun .gw-sc-dnum,
 .gw-sc-day.out.hol .gw-sc-dnum { color: #c24141; }
 .gw-sc-day.today .gw-sc-dnum { background: var(--sc-accent); color: #ffffff; }
 .gw-sc-hol {
@@ -467,8 +472,10 @@
 .gw-sc-whead:hover { background: var(--sc-hover); }
 .gw-sc-wwd { font-size: 0.8125rem; font-weight: 600; color: var(--sc-ink-2); }
 .gw-sc-wnum { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.gw-sc-wcol.we .gw-sc-wwd,
-.gw-sc-wcol.we .gw-sc-wnum,
+.gw-sc-wcol.sat .gw-sc-wwd,
+.gw-sc-wcol.sat .gw-sc-wnum { color: #1d4ed8; }
+.gw-sc-wcol.sun .gw-sc-wwd,
+.gw-sc-wcol.sun .gw-sc-wnum,
 .gw-sc-wcol.hol .gw-sc-wwd,
 .gw-sc-wcol.hol .gw-sc-wnum { color: #b91c1c; }
 .gw-sc-wcol.today .gw-sc-wnum {

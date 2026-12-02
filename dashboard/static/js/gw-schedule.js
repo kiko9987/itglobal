@@ -8,8 +8,9 @@
   var page = document.getElementById('scPage');
   if (!page) return;
 
-  var WD = ['월', '화', '수', '목', '금', '토', '일'];
-  var WD_SUN = ['일', '월', '화', '수', '목', '금', '토'];
+  // 주는 일요일부터(12-02 박용구 대표님 '기존 구글 캘린더가 익숙해서') — 칸 번호 i 가 곧 요일(0=일 … 6=토)
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+  var WD_SUN = WD;
   var PREF_KEY = 'gw.schedule.v1';
 
   function $(id) { return document.getElementById(id); }
@@ -22,7 +23,9 @@
   function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function parse(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
-  function monday(d) { return addDays(d, -((d.getDay() + 6) % 7)); }
+  function weekStart(d) { return addDays(d, -d.getDay()); }
+  // 주말 칸 — 일요일 빨강·토요일 파랑(12-02 박정우 대표님), 배경은 둘 다 옅게(we)
+  function weCls(dow) { return dow === 0 ? ' we sun' : dow === 6 ? ' we sat' : ''; }
   function diffDays(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
   function md(s) { var d = parse(s); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일'; }
   function mdw(s) { var d = parse(s); return md(s) + '(' + WD_SUN[d.getDay()] + ')'; }
@@ -65,13 +68,13 @@
 
   function range() {
     if (state.view === 'week') {
-      var a = monday(state.cur);
+      var a = weekStart(state.cur);
       return { start: a, end: addDays(a, 6) };
     }
     var first = new Date(state.cur.getFullYear(), state.cur.getMonth(), 1);
     var last = new Date(state.cur.getFullYear(), state.cur.getMonth() + 1, 0);
-    var s = monday(first);
-    var e = addDays(monday(last), 6);
+    var s = weekStart(first);
+    var e = addDays(weekStart(last), 6);
     return { start: s, end: e };
   }
 
@@ -372,7 +375,7 @@
       esc(names[0] + (names.length > 1 ? ' 외 ' + (names.length - 1) : '')) + '</span>';
   }
   // ── 일정이 빈 외주 팀장님(11-30 영업 건의 — 외주 팀은 일정이 끊기지 않게 계속 채워 줘야 하는 관계) ──
-  //   오늘부터 보이는 기간 끝까지, 평일(월~금)·쉬는 날 아닌 날만. 그날 걸친 일정 제목에 이름이 있으면(휴무·개인일정 포함) 빈 날 아님.
+  //   오늘부터 보이는 기간 끝까지, 월~토(12-02부터 토요일 포함)·쉬는 날 아닌 날만. 그날 걸친 일정 제목에 이름이 있으면(휴무·개인일정 포함) 빈 날 아님.
   //   거르기(담당자·시공팀 체크)와 상관없이 전체 일정으로 셈. 서버 재시작 전(watch_crews 없음)·일정을 못 받은 달은 안 셈
   //   (못 받았는데 셈하면 모두 '빈 팀'으로 보임)
   function idleMap() {
@@ -383,7 +386,8 @@
     var hol = holidayMap();
     var from = todayIso > data.start ? todayIso : data.start;
     for (var d = parse(from), di = from; di <= data.end; d = addDays(d, 1), di = iso(d)) {
-      if (d.getDay() === 0 || d.getDay() === 6 || hol[di] || miss.indexOf(di.slice(0, 7)) >= 0) continue;
+      // 외주 팀장님은 토요일도 셈(12-02 박정우 대표님 '외주팀 토요일도 적용') — 일요일·쉬는 날만 뺌
+      if (d.getDay() === 0 || hol[di] || miss.indexOf(di.slice(0, 7)) >= 0) continue;
       var busy = {};
       data.events.forEach(function (e) {
         if (e.start <= di && di <= e.end) (e.crew || []).forEach(function (c) { busy[c] = 1; });
@@ -426,7 +430,7 @@
   // ── 대기 중인 아이티(12-02 영업 건의 '아이티는 보기가 힘드네요 — 한 명만 들어가 있어도 대기 인원이 아니니') ──
   //   우리 시공팀 사람마다 본다. 그날 걸친 아이티 일정 제목에 이름(성 뺀 이름)이 있거나, 아무 일정 제목에 성까지 쓴 이름이
   //   있거나(휴무·개인일정), 그룹웨어 휴가가 있으면 일이 있는 날. 이름 없는 아이티 일정('아이티 2(미정)')은 누가 가는지 몰라
-  //   따로 센다(건수·인원). 날짜·평일·못 받은 달 규칙은 idleMap 과 같음. 대기 칩에 '아이티(n)'으로 함께(부장님)
+  //   따로 센다(건수·인원). 아이티는 평일(월~금)만, 쉬는 날·못 받은 달 규칙은 idleMap 과 같음. 대기 칩에 '아이티(n)'으로 함께(부장님)
   function itIdleMap() {
     var m = {};
     var crew = (data && data.our_crew) || [];
@@ -738,17 +742,17 @@
     var r = range();
     var rs = iso(r.start), re = iso(r.end);
     var first = mini, last = new Date(mini.getFullYear(), mini.getMonth() + 1, 0);
-    var s = monday(first), e = addDays(monday(last), 6);
+    var s = weekStart(first), e = addDays(weekStart(last), 6);
     var hol = holidayMap();
     var h = '<div class="gw-sc-mini-head"><span class="gw-sc-mini-t">' + mini.getFullYear() + '년 ' + (mini.getMonth() + 1) + '월</span>' +
       '<button type="button" class="btn btn-sm gw-sc-icon" data-mini="-1" aria-label="작은 달력 이전 달"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>' +
       '<button type="button" class="btn btn-sm gw-sc-icon" data-mini="1" aria-label="작은 달력 다음 달"><i class="fas fa-chevron-right" aria-hidden="true"></i></button></div>' +
       '<div class="gw-sc-mini-grid" role="group" aria-label="날짜 고르기">';
-    WD.forEach(function (w, i) { h += '<span class="gw-sc-mini-wd' + (i >= 5 ? ' we' : '') + '" aria-hidden="true">' + w + '</span>'; });
+    WD.forEach(function (w, i) { h += '<span class="gw-sc-mini-wd' + weCls(i) + '" aria-hidden="true">' + w + '</span>'; });
     for (var d = s; d <= e; d = addDays(d, 1)) {
       var di = iso(d);
       var cls = 'gw-sc-mini-d' + (d.getMonth() !== mini.getMonth() ? ' out' : '') + (di === todayIso ? ' today' : '') +
-        (state.view === 'week' && di >= rs && di <= re ? ' inview' : '') + (hol[di] || d.getDay() === 0 ? ' red' : '');
+        (state.view === 'week' && di >= rs && di <= re ? ' inview' : '') + (hol[di] || d.getDay() === 0 ? ' red' : d.getDay() === 6 ? ' blue' : '');
       h += '<button type="button" class="' + cls + '" data-go="' + di + '" aria-label="' + esc(mdw(di)) + '로 가기"' +
         (di === todayIso ? ' aria-current="date"' : '') + '>' + d.getDate() + '</button>';
     }
@@ -792,7 +796,7 @@
     var L = lanesFor(weeks.length);
     var month = state.cur.getMonth();
     var h = '<div class="gw-sc-month" style="' + monthStyle(weeks.length) + '">';
-    h += '<div class="gw-sc-wdrow" aria-hidden="true">' + WD.map(function (x, i) { return '<div class="gw-sc-wd' + (i >= 5 ? ' we' : '') + '">' + x + '</div>'; }).join('') + '</div>';
+    h += '<div class="gw-sc-wdrow" aria-hidden="true">' + WD.map(function (x, i) { return '<div class="gw-sc-wd' + weCls(i) + '">' + x + '</div>'; }).join('') + '</div>';
     weeks.forEach(function (ws) {
       var we = addDays(ws, 6);
       var a = iso(ws), b = iso(we);
@@ -826,7 +830,7 @@
         var d = addDays(ws, i), di = iso(d);
         var hn = hol[di], bd = bdays[di];
         var cnt = onDay(list, di).length;
-        h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + (i >= 5 ? ' we' : '') + (d.getMonth() !== month ? ' out' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') +
+        h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + weCls(d.getDay()) + (d.getMonth() !== month ? ' out' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') +
           '" style="grid-column:' + (i + 1) + '">' +
           '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '') + (itIdle[di] ? ', 대기 중인 아이티 ' + itIdle[di].free.length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
@@ -862,7 +866,7 @@
       return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko');
     });
     if (!crews.length) { box.innerHTML = ''; return; }
-    // 이 기간에 일정이 하나도 없는 외주 팀장님도 0건으로(가장 먼저 채워야 할 팀, 11-30 건의) + 오늘부터 빈 평일 수
+    // 이 기간에 일정이 하나도 없는 외주 팀장님도 0건으로(가장 먼저 채워야 할 팀, 11-30 건의) + 오늘부터 빈 날 수(월~토)
     var idleN = {}, idle = idleMap();
     Object.keys(idle).forEach(function (d) { idle[d].forEach(function (n) { idleN[n] = (idleN[n] || 0) + 1; }); });
     if (!(data.missing || []).length) {      // 못 받은 달이 있으면 0건 팀장님을 더하지 않음(그 달에 일정이 있을 수 있음)
@@ -880,7 +884,7 @@
       var nIdle = idleN[c.name] || 0;
       return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
         '<span class="gw-sc-oname">' + esc(c.name || '기타') + '</span>' +
-        (nIdle ? '<span class="gw-sc-idle-n" title="오늘부터 이 기간 끝까지 일정이 없는 평일">대기 ' + nIdle + '일</span>' : '') +
+        (nIdle ? '<span class="gw-sc-idle-n" title="오늘부터 이 기간 끝까지 일정이 없는 날(일요일·쉬는 날 빼고)">대기 ' + nIdle + '일</span>' : '') +
         '<span class="gw-sc-n">' + c.count + '</span></label>';
     }).join('');
     var all = $('scCrewsAll');
@@ -977,7 +981,7 @@
       var lv = todays.filter(function (x) { return x.kind === 'leave'; });
       var sat = todays.filter(function (x) { return x.kind === 'sat'; });
       var evs = todays.filter(function (x) { return x.ev; });
-      h += '<div role="group" class="gw-sc-wcol' + (i >= 5 ? ' we' : '') + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') + (todays.length ? '' : ' empty') + '" aria-label="' + esc(mdw(di)) + '">' +
+      h += '<div role="group" class="gw-sc-wcol' + weCls(d.getDay()) + (di === todayIso ? ' today' : '') + (hn ? ' hol' : '') + (todays.length ? '' : ' empty') + '" aria-label="' + esc(mdw(di)) + '">' +
         '<button type="button" class="gw-sc-whead" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + ' 일정 ' + todays.length + '개 보기') + '"' + (di === todayIso ? ' aria-current="date"' : '') + '>' +
         '<span class="gw-sc-wwd">' + WD[i] + '</span><span class="gw-sc-wnum">' + d.getDate() + '</span>' +
         (hn ? '<span class="gw-sc-hol">' + esc(hn) + '</span>' : '') + bdayTag(bd) +
