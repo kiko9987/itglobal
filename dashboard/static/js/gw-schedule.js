@@ -397,6 +397,20 @@
     }
     return m;
   }
+  // 대기를 세는 날인가 — idleMap·itIdleMap 과 같은 조건(오늘부터·일요일·쉬는 날·못 받은 달 뺌, 명단·일정을 받았을 때만)
+  function idleCounted(di) {
+    if (!data || data.off || !data.events || (data.error && !data.events.length)) return false;
+    if (!((data.watch_crews || []).length || (data.our_crew || []).length)) return false;
+    if (di < todayIso || di < data.start || di > data.end) return false;
+    if (parse(di).getDay() === 0 || holidayMap()[di] || (data.missing || []).indexOf(di.slice(0, 7)) >= 0) return false;
+    return true;
+  }
+  // 외주 팀장님·아이티가 모두 일정이 있는 날 — 연한 초록 '대기 없음'(12-02 부장님)
+  function noIdleTag(di) {
+    if (isPhone() || !idleCounted(di)) return '';
+    return '<button type="button" tabindex="-1" class="gw-sc-idle none" data-day="' + di + '" title="외주 팀장님·아이티 모두 일정이 있어요"' +
+      ' aria-label="' + esc(mdw(di) + ' 대기 인원 없음, 그날 보기') + '"><b>대기 없음</b></button>';
+  }
   function idleTag(di, names, it, bd) {
     // 대기 칩 하나에 아이티(인원)를 맨 앞에, 그다음 외주 팀장님 — '대기 아이티(3)·김경국·김재광 외 4명'(12-02 부장님:
     //   아이티 칩을 따로 두니 칸이 좁아 생일·이름이 잘림). 세 개까지, 나머지는 '외 n명'. 생일 있는 날은 하나만.
@@ -834,7 +848,7 @@
           '" style="grid-column:' + (i + 1) + '">' +
           '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '') + (itIdle[di] ? ', 대기 중인 아이티 ' + itIdle[di].free.length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
-          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di], itIdle[di], !!bd) + '</div>';
+          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + (idleTag(di, idle[di], itIdle[di], !!bd) || noIdleTag(di)) + '</div>';
       }
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
@@ -1701,6 +1715,9 @@
     }
     if (!todays.length) h += '<p class="gw-sc-none">' + (filtered() ? '조건에 맞는 일정이 없어요.' : '잡힌 일정이 없어요.') + '</p>';
     var idleNames = idleMap()[di];
+    if (!(idleNames && idleNames.length) && !itIdleMap()[di] && idleCounted(di)) {
+      h += '<p class="gw-sc-noidle"><i class="fas fa-circle-check" aria-hidden="true"></i>대기 인원 없음 — 외주 팀장님·아이티 모두 일정이 있어요.</p>';
+    }
     if (idleNames && idleNames.length) {
       h += '<h3 class="gw-sc-d-sec">대기 중인 팀장님 <span>' + idleNames.length + '</span></h3><ul class="gw-sc-idle-list">' + idleNames.map(function (n) {
         return '<li><span>' + esc(n) + '</span>' + (data && !data.off
