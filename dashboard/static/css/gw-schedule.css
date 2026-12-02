@@ -357,6 +357,11 @@
 .gw-sc-idle.it { flex: none; max-width: none; margin-left: 4px; padding: 0; }
 .gw-sc-idle.it.solo { margin-left: auto; }
 .gw-sc-idle.it b { background: #dbeafe; color: #1e40af; }
+.gw-sc-idle .m2 { display: none; }
+@media (max-width: 2199px) {         /* 1920 폭 — 칸 226px 이라 셋째 이름이 잘렸음 → 두 명 + '외 n명' */
+  .gw-sc-idle.has-it .n3, .gw-sc-idle.has-it .m3 { display: none; }
+  .gw-sc-idle.has-it .m2 { display: inline; }
+}
 .gw-sc-it-note { margin: 0 0 6px; font-size: 0.8125rem; color: var(--sc-ink-2); }
 .gw-sc-idle-n { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.6875rem; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .gw-sc-idle-n + .gw-sc-n { margin-left: 6px; }
