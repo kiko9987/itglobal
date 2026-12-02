@@ -312,6 +312,16 @@ def _sat_off_menu(email: str) -> bool:
         return False
 
 
+def _est_menu(user: dict) -> bool:
+    """영업 > 견적서 메뉴 — 시범 운영(관리자 + .env EST_USERS). 실패하면 숨김."""
+    try:
+        from dashboard.services.est_quotes import can_use
+        return can_use(user)
+    except Exception as e:
+        logger.error(f'[GW] 견적서 메뉴 판단 실패 → 숨김: {e}', exc_info=True)
+        return False
+
+
 def _planner_menu(email: str, level: str = '') -> bool:
     """영업 > 방문 일정 메뉴 — 시공·미화를 뺀 모두(11-25 부장님, 고치기는 관리자만). 실패하면 숨김."""
     if level in gw.ADMIN_LEVELS:
@@ -341,7 +351,8 @@ def inject_groupware_layout():
             'gw_layout': True,
             'gw_nav': gw.build_nav(request.path, user.get('permission_level', ''), hr.is_hr_admin(email),
                                    leave_all=hr.can_view_all_leave(email), sat_off=_sat_off_menu(email),
-                                   planner=_planner_menu(email, user.get('permission_level', ''))),
+                                   planner=_planner_menu(email, user.get('permission_level', '')),
+                                   est=_est_menu(user)),
         }
     except Exception as e:
         # 모든 화면이 옛 머리글로 돌아가는 일이라 WARNING 이 아니라 ERROR(11-29 점검)

@@ -1,0 +1,69 @@
+{% extends "modern_base.html" %}
+
+{% block title %}견적서 - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 견적서 목록(1단계, 12-03) — 표 화면 틀(1400·gw-stats·gw-ap-filters·gw-table·오른쪽 창)은 매입 확인(purchases.html)과 같다.
+   규칙은 services/est_quotes.py. 줄·숫자 칸은 gw-estimates.js 가 그린다. #}
+<div class="gw-page gw-eqs" id="eqsPage" data-admin="{{ 1 if is_admin else 0 }}">
+  <div class="gw-page-head">
+    <div>
+      <h1 class="gw-page-title">견적서</h1>
+      <p class="gw-eqs-sub">리드를 골라 견적을 쓰고, 안을 여러 개 만들어 비교해요. 지금은 시범 운영 중이에요.</p>
+    </div>
+    <div class="gw-page-actions">
+      <div class="gw-seg" role="group" aria-label="누구 견적" id="eqsWho" {% if not is_admin %}hidden{% endif %}>
+        <button type="button" class="gw-seg-btn" data-who="me" aria-pressed="true">내 견적</button>
+        <button type="button" class="gw-seg-btn" data-who="all" aria-pressed="false">전체</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-primary gw-eqs-new" id="eqsNew">
+        <i class="fas fa-plus me-1" aria-hidden="true"></i>새 견적</button>
+    </div>
+  </div>
+
+  <div class="gw-vh-msg" id="eqsMsg" role="status" aria-live="polite"></div>
+
+  <div class="gw-stats" id="eqsStats" role="group" aria-label="상태로 거르기"></div>
+
+  <div class="gw-ap-filters" id="eqsFilters">
+    <select class="gw-chip-select" id="eqsStatus" aria-label="상태"><option value="">상태 전체</option></select>
+    <label class="gw-eqs-date">고친 날
+      <input type="date" class="gw-chip-select" id="eqsFrom" aria-label="고친 날 시작"> ~
+      <input type="date" class="gw-chip-select" id="eqsTo" aria-label="고친 날 끝"></label>
+    <input type="search" class="gw-chip-search" id="eqsSearch" name="q" autocomplete="off" spellcheck="false"
+           placeholder="번호·고객·현장·리드 찾기…" aria-label="견적 번호, 고객, 현장, 리드 번호로 찾기">
+    <button type="button" class="gw-chip-reset" id="eqsReset">거르기 풀기</button>
+    <span class="gw-ap-count" id="eqsCount" aria-live="polite"></span>
+  </div>
+
+  <div class="gw-panel gw-ap-tablewrap">
+    <table class="gw-table gw-table-click gw-eqs-table">
+      <thead><tr>
+        <th scope="col">상태</th><th scope="col">견적 번호</th><th scope="col">견적명</th><th scope="col">고객</th>
+        <th scope="col">현장</th><th scope="col">안</th><th scope="col" class="num">합계(1안)</th><th scope="col">담당</th>
+        <th scope="col">고친 때</th>
+      </tr></thead>
+      <tbody id="eqsRows"><tr><td colspan="9" class="gw-empty">불러오는 중…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="gw-drawer" id="eqsDrawer" hidden>
+  <div class="gw-drawer-backdrop" data-close></div>
+  <aside class="gw-drawer-panel gw-eqs-panel" role="dialog" aria-modal="true" aria-labelledby="eqsDrawerTitle">
+    <div class="gw-drawer-head">
+      <h2 id="eqsDrawerTitle" tabindex="-1">새 견적</h2>
+      <button type="button" class="btn-close" data-close aria-label="닫기"></button>
+    </div>
+    <div class="gw-drawer-body" id="eqsDrawerBody"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-estimates.js') }}" defer></script>
+{% endblock %}

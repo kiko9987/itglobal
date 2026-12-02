@@ -204,3 +204,197 @@ def api_log():
         logger.error(f'[견적 단가표] 기록 읽기 실패: {e}', exc_info=True)
         return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
     return jsonify({'success': True, 'rows': rows})
+
+
+# ══ 견적서(1단계, 12-03) — 목록 /estimates · 편집 /estimates/<번호>. 규칙은 services/est_quotes.py ══
+# 시범 운영: 관리자 + .env EST_USERS(est_quotes.can_use 한 곳). 견적 한 건은 담당 본인·만든 사람·관리자만(can_open).
+from dashboard.services import est_quotes as eq  # noqa: E402
+
+_NO_EST = '견적서는 아직 시범 운영 중이라 정해진 사람만 쓸 수 있어요.'
+_NOT_MINE = '담당자와 관리자만 볼 수 있는 견적이에요.'
+
+
+def _me() -> str:
+    try:
+        from dashboard.services.gw_schedule import my_initial
+        return my_initial(_user().get('name') or '')
+    except Exception as e:
+        logger.error(f'[견적서] 내 이니셜 찾기 실패: {e}', exc_info=True)
+        return ''
+
+
+def _is_admin() -> bool:
+    return _user().get('permission_level') in ('admin', 'super_admin')
+
+
+def _est_err(e: Exception, what: str):
+    if isinstance(e, BUG_ERRORS):
+        logger.error(f'[견적서] {what} 실패(코드 오류): {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _SAVE_FAIL}), 500
+    if isinstance(e, est.StaleVersion):
+        return jsonify({'success': False, 'message': str(e), 'stale': True}), 409
+    if isinstance(e, LookupError):
+        return jsonify({'success': False, 'message': str(e) or '찾지 못했어요.'}), 404
+    if isinstance(e, est.PriceError):
+        return jsonify({'success': False, 'message': str(e)}), 400
+    logger.error(f'[견적서] {what} 실패: {e}', exc_info=True)
+    return jsonify({'success': False, 'message': _SAVE_FAIL}), 500
+
+
+def _guard(est_no: str):
+    """견적 한 건 접근 — 통과하면 None, 아니면 (응답, 코드)."""
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    try:
+        row = eq.row_access(est_no)
+    except BUG_ERRORS as e:  # KeyError 도 LookupError — 코드 결함을 '없는 견적'(404)으로 숨기지 않게 먼저 잡는다
+        logger.error(f'[견적서] {est_no} 권한 확인 실패(코드): {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
+    except LookupError as e:
+        return jsonify({'success': False, 'message': str(e)}), 404
+    except Exception as e:
+        logger.error(f'[견적서] {est_no} 권한 확인 실패: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
+    if not eq.can_open(_user(), row, _me()):
+        return jsonify({'success': False, 'message': _NOT_MINE}), 403
+    return None
+
+
+@gw_estimates_bp.route('/estimates')
+@gw_page
+def page_estimates():
+    if not eq.can_use(_user()):
+        return redirect('/home')
+    return render_template('gw/estimates.html', is_admin=_is_admin())
+
+
+@gw_estimates_bp.route('/estimates/<est_no>')
+@gw_page
+def page_estimate(est_no: str):
+    if not eq.can_use(_user()) or not eq.EST_NO_RE.match(est_no or ''):
+        return redirect('/estimates')
+    return render_template('gw/estimate_edit.html', est_no=est_no, is_admin=_is_admin())
+
+
+@gw_estimates_bp.route('/api/estimates/list', methods=['GET'])
+@gw_page
+def api_est_list():
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    a = request.args
+    see_all = a.get('who') == 'all' and _is_admin()
+    try:
+        data = eq.list_estimates(None if see_all else _me(), _user().get('email') or '', status=a.get('status', ''),
+                                 date_from=a.get('from', ''), date_to=a.get('to', ''), q=a.get('q', ''))
+    except Exception as e:
+        return _est_err(e, '목록')
+    return jsonify({'success': True, 'me': _me(), 'is_admin': _is_admin(), 'status': eq.STATUS, **data})
+
+
+@gw_estimates_bp.route('/api/estimates/create', methods=['POST'])
+@gw_page
+def api_est_create():
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    b = _body()
+    me = _me()
+    if not me and not _is_admin():
+        return jsonify({'success': False, 'message': '직원 명단에서 내 이름을 찾지 못해 담당을 정할 수 없어요. 관리자에게 말해 주세요.'}), 400
+    try:
+        r = eq.create(_user(), me, b, b.get('client_token'))
+    except Exception as e:
+        return _est_err(e, '새 견적')
+    return jsonify({'success': True, **r})
+
+
+@gw_estimates_bp.route('/api/estimates/meta', methods=['GET'])
+@gw_page
+def api_est_meta():
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    try:
+        m = eq.editor_meta()
+    except Exception as e:
+        return _est_err(e, '편집 기본값')
+    return jsonify({'success': True, **m})
+
+
+@gw_estimates_bp.route('/api/estimates/catalog', methods=['GET'])
+@gw_page
+def api_est_catalog():
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    try:
+        c = eq.catalog_for(request.args.get('brand', ''))
+    except Exception as e:
+        return _est_err(e, '제품 목록')
+    return jsonify({'success': True, **c})
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>', methods=['GET'])
+@gw_page
+def api_est_get(est_no: str):
+    g = _guard(est_no)
+    if g:
+        return g
+    try:
+        d = eq.get(est_no)
+    except Exception as e:
+        return _est_err(e, f'{est_no} 읽기')
+    return jsonify({'success': True, **d})
+
+
+def _opt_call(est_no: str, what: str, fn):
+    g = _guard(est_no)
+    if g:
+        return g
+    b = _body()
+    try:
+        r = fn(b)
+    except Exception as e:
+        return _est_err(e, f'{est_no} {what}')
+    return jsonify({'success': True, 'result': r})
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/calc', methods=['POST'])
+@gw_page
+def api_est_calc(est_no: str):
+    return _opt_call(est_no, '계산', lambda b: eq.preview(est_no, b.get('option')))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/add-product', methods=['POST'])
+@gw_page
+def api_est_add_product(est_no: str):
+    return _opt_call(est_no, '제품 넣기', lambda b: eq.add_product(
+        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), [str(x) for x in (b.get('existing') or [])][:50]))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/pick-model', methods=['POST'])
+@gw_page
+def api_est_pick_model(est_no: str):
+    return _opt_call(est_no, '모델 고르기', lambda b: eq.pick_model(est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct')))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/suggest-labor', methods=['POST'])
+@gw_page
+def api_est_suggest_labor(est_no: str):
+    return _opt_call(est_no, '도급 줄 제안', lambda b: eq.suggest_labor(est_no, b.get('option')))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/switch-brand', methods=['POST'])
+@gw_page
+def api_est_switch_brand(est_no: str):
+    return _opt_call(est_no, '브랜드 바꾸기', lambda b: eq.brand_switch(est_no, b.get('option'), str(b.get('brand') or '')))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/save', methods=['POST'])
+@gw_page
+def api_est_save(est_no: str):
+    g = _guard(est_no)
+    if g:
+        return g
+    try:
+        d = eq.save(est_no, _body(), _user(), _me())
+    except Exception as e:
+        return _est_err(e, f'{est_no} 저장')
+    return jsonify({'success': True, **d})

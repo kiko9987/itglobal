@@ -1,0 +1,59 @@
+{% extends "modern_base.html" %}
+
+{% block title %}견적 {{ est_no }} - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 견적 입력(1단계, 12-03, 설계 4-2) — 왼쪽: 제품 고르기 + 품목 줄 + 할인·합계, 오른쪽: 원가·마진(담당 본인도 봄)과 도급 줄.
+   규칙·계산은 services/est_quotes.py(서버가 다시 계산). 화면은 gw-estimate-edit.js 가 그린다. #}
+<div class="gw-page gw-eq" id="eqPage" data-est-no="{{ est_no }}" data-admin="{{ 1 if is_admin else 0 }}">
+  <div class="gw-page-head gw-eq-head">
+    <div>
+      <p class="gw-eq-crumb"><a href="/estimates">견적서</a> <span aria-hidden="true">›</span> <span id="eqNo">{{ est_no }}</span></p>
+      <h1 class="gw-page-title" id="eqTitle">견적 불러오는 중…</h1>
+      <p class="gw-eq-basis" id="eqBasis"></p>
+    </div>
+    <div class="gw-page-actions gw-eq-actions">
+      <span class="gw-eq-dirty" id="eqDirty" aria-live="polite"></span>
+      <button type="button" class="btn btn-sm btn-primary" id="eqSave" disabled>저장</button>
+    </div>
+  </div>
+
+  <div class="gw-vh-msg" id="eqMsg" role="status" aria-live="polite"></div>
+  <div id="eqHeadForm" class="gw-eq-info"></div>
+  <div id="eqOptTabs" class="gw-eq-opttabs"></div>
+
+  <div class="gw-eq-grid">
+    <section class="gw-eq-main" aria-label="품목">
+      <div class="gw-eq-pick" id="eqPick"></div>
+      <div class="gw-panel gw-ap-tablewrap gw-eq-tablewrap">
+        <table class="gw-table gw-eq-table">
+          <caption class="visually-hidden">견적 품목 줄</caption>
+          <thead><tr>
+            <th scope="col" class="gw-eq-c-kind">구분</th><th scope="col">품명</th><th scope="col">규격</th>
+            <th scope="col" class="gw-eq-c-qty">수량</th><th scope="col" class="gw-eq-c-unit">단위</th>
+            <th scope="col" class="gw-eq-c-price">단가</th><th scope="col" class="gw-eq-c-amt">금액</th>
+            <th scope="col" class="gw-eq-c-cost">원가 단가</th><th scope="col">비고</th>
+            <th scope="col" class="gw-eq-c-del"><span class="visually-hidden">지우기</span></th>
+          </tr></thead>
+          <tbody id="eqLines"><tr><td colspan="10" class="gw-empty">불러오는 중…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="gw-eq-addrow" id="eqAddRow"></div>
+      <div class="gw-eq-sum" id="eqSum"></div>
+    </section>
+    <aside class="gw-eq-side" aria-label="원가와 마진">
+      <div class="gw-panel gw-eq-cost" id="eqCost"></div>
+      <div class="gw-panel gw-eq-labor" id="eqLabor"></div>
+      <div class="gw-panel gw-eq-events" id="eqEvents"></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-estimate-edit.js') }}" defer></script>
+{% endblock %}

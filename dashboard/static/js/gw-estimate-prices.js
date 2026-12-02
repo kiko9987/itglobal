@@ -67,7 +67,7 @@
       buy_price: '거래처 판매가', buy_vat_included: '거래처 판매가 VAT', pipe_spec: '배관', power_cable: '전원선', breaker: '차단기',
       active: '쓰기', note: '비고' },
     est_sale_rate: { status: '상태', price: '판매 단가', name: '항목', unit: '단위', kind_filter: '적용 종류', spec: '규격·조건',
-      valid_from: '적용 시작일', note: '근거·메모' },
+      valid_from: '적용 시작일', note: '근거·메모', cost_vat_incl: '매입 원가(VAT 포함)' },
     est_labor_item: { price: '도급 단가', unit: '단위', name: '품명', spec: '규격', active: '쓰기', remark: '비고' }
   };
   function fieldLabel(x) { return x.field ? ((FIELD_LABEL[x.tbl] || {})[x.field] || x.field) : ''; }
@@ -112,9 +112,17 @@
     if (!books.length) { bar.innerHTML = '<p class="text-muted mb-0">아직 넣은 단가표가 없어요.</p>'; return; }
     var b = S.book;
     var can = S.meta.can_activate && b && b.status !== 'active';
+    // 판 고르기는 버튼 줄(12-03 부장님: 고르기 칸 안에 숨어 있어 멀티 판을 못 찾으심). 싱글·멀티 표시를 앞에 붙인다.
+    var picks = books.map(function (x) {
+      var on = String(x.id) === String(S.bookId);
+      return '<button type="button" class="gw-ep-bookbtn' + (on ? ' on' : '') + '" data-book="' + x.id + '" aria-pressed="' + on + '">' +
+        '<span class="gw-ep-scope gw-ep-scope-' + esc(x.scope) + '">' + esc(x.scope_label) + '</span>' +
+        '<span class="gw-ep-bookbtn-t">' + esc(x.brand + ' ' + (x.base_month ? Number(x.base_month.slice(5, 7)) + '월' : '')) + '</span>' +
+        '<span class="gw-ep-bookbtn-s">' + esc(x.vendor + ' · ' + x.status_label) + '</span></button>';
+    }).join('');
     bar.innerHTML =
       '<div class="gw-ep-book-row">' +
-        '<label class="gw-ep-book-pick">판 ' + sel('epBookSel', '단가표 판 고르기', '판을 골라 주세요', books.map(function (x) { return [x.id, bookLabel(x)]; }), S.bookId) + '</label>' +
+        '<div class="gw-ep-bookbtns" role="group" aria-label="단가표 판 고르기">' + picks + '</div>' +
         '<div class="gw-ep-book-actions">' +
           '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="book-edit"' + (b ? '' : ' disabled') + '>판 정보 고치기</button>' +
           '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="book-copy"' + (b ? '' : ' disabled') + '>판 복사</button>' +
@@ -419,7 +427,8 @@
   var RATE_FIELDS = function () {
     return [['status', '상태', 'choice', Object.keys(S.meta.rate_status).map(function (k) { return [k, S.meta.rate_status[k]]; })],
       ['price', '판매 단가', 'won'], ['name', '항목', 'text'], ['unit', '단위', 'text'], ['kind_filter', '적용 종류', 'text'],
-      ['spec', '규격·조건', 'text'], ['valid_from', '적용 시작일', 'date'], ['note', '근거·메모', 'area']];
+      ['spec', '규격·조건', 'text'], ['valid_from', '적용 시작일', 'date'], ['cost_vat_incl', '매입 원가(VAT 포함, 받침대 같은 자재)', 'won'],
+      ['note', '근거·메모', 'area']];
   };
   var LABOR_FIELDS = [['price', '도급 단가', 'won_signed'], ['unit', '단위', 'text'], ['name', '품명', 'text'], ['spec', '규격', 'text'],
     ['active', '쓰기', 'bool'], ['remark', '비고', 'area']];
@@ -578,6 +587,14 @@
       if (ev.target.id === 'epBookSel') { S.f.items = { cat: '', kind: '', py: '', q: '' }; loadBook(ev.target.value).catch(function (e) { msg(e.message, 'err'); }); }
     });
     bookBar.addEventListener('click', function (ev) {
+      var pk = ev.target.closest('[data-book]');
+      if (pk) {
+        if (String(pk.getAttribute('data-book')) !== String(S.bookId)) {
+          S.f.items = { cat: '', kind: '', py: '', q: '' };
+          loadBook(pk.getAttribute('data-book')).catch(function (e) { msg(e.message, 'err'); });
+        }
+        return;
+      }
       var b = ev.target.closest('[data-act]');
       if (!b || !S.book) return;
       opener = b;

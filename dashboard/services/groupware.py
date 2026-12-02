@@ -195,6 +195,8 @@ AREAS = [
             {'href': '/stats', 'label': '매출 통계', 'icon': 'fas fa-chart-bar'},
             {'href': '/checks', 'label': '공사 대조', 'icon': 'fas fa-list-check',   # 시트↔견적·캘린더(11-29)
              'also': ('/purchases',)},   # 매입 확인(이카운트 매입 → 원가, 11-30)은 공사 대조 탭으로만 들어감(12-01 부장님)
+            # 견적서(1단계, 12-03) — 시범: 관리자 + .env EST_USERS 만(est_quotes.can_use 한 곳)
+            {'href': '/estimates', 'label': '견적서', 'icon': 'fas fa-file-invoice', 'est': True},
             # 견적 단가표(견적서 0단계, 12-02) — 단가표·판매 기준가·도급비. 0단계는 관리자만(견적 입력은 1단계)
             {'href': '/estimates/prices', 'label': '견적 단가표', 'icon': 'fas fa-tags', 'admin': True},
         ],
@@ -260,7 +262,7 @@ def _uplus_on() -> bool:
 
 
 def _visible(it: dict, is_admin: bool, is_hr_admin: bool, field: bool = False, leave_all: bool = False,
-             sat_off: bool = False, planner: bool = False) -> bool:
+             sat_off: bool = False, planner: bool = False, est: bool = False) -> bool:
     if it.get('uplus') and not _uplus_on():   # U+ 키가 들어오기 전엔 빈 화면이라 숨김(11-24)
         return False
     if field:                       # 현장·미화 세션: field=True 메뉴만
@@ -275,20 +277,22 @@ def _visible(it: dict, is_admin: bool, is_hr_admin: bool, field: bool = False, l
         return False
     if it.get('planner') and not planner:      # 방문 일정 — 일정 담당(JW·대표님·부장님)만
         return False
+    if it.get('est') and not est:              # 견적서 — 시범 운영 사람만(12-03)
+        return False
     return True
 
 
 def build_nav(path: str, permission_level: str, is_hr_admin: bool = False, field: bool = False,
-              leave_all: bool = False, sat_off: bool = False, planner: bool = False) -> dict:
+              leave_all: bool = False, sat_off: bool = False, planner: bool = False, est: bool = False) -> dict:
     """현재 주소에 맞춰 왼쪽 줄(영역)과 위쪽 줄(하위 메뉴)을 만든다.
     bottom=True 영역(관리)은 왼쪽 줄 아래쪽에 따로 둔다. field=True 는 현장·미화 세션."""
     is_admin = permission_level in ('admin', 'super_admin')
     areas, active_items = [], []
     owner = next((it['href'] for area in AREAS for it in area['items']
                   if any(_matches(path, x) for x in it.get('also', ()))
-                  and _visible(it, is_admin, is_hr_admin, field, leave_all, sat_off, planner)), None)
+                  and _visible(it, is_admin, is_hr_admin, field, leave_all, sat_off, planner, est)), None)
     for area in AREAS:
-        items = [dict(it) for it in area['items'] if _visible(it, is_admin, is_hr_admin, field, leave_all, sat_off, planner)]
+        items = [dict(it) for it in area['items'] if _visible(it, is_admin, is_hr_admin, field, leave_all, sat_off, planner, est)]
         if not items:
             continue
         # 가장 길게 맞는 메뉴 하나만 켠다(/leave/team 에서 /leave 까지 켜지지 않게)

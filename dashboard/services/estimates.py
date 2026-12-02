@@ -291,6 +291,10 @@ def _db():
 def ensure_tables(conn) -> None:
     for ddl in _DDL:
         conn.execute(ddl)
+    # 1단계(12-03): 자재 기준가의 매입 원가(VAT 포함) — 받침대처럼 판매 줄에 원가가 바로 붙는 자재용. 비면 '원가 모름'.
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(est_sale_rate)')}
+    if 'cost_vat_incl' not in cols:
+        conn.execute('ALTER TABLE est_sale_rate ADD COLUMN cost_vat_incl INTEGER')
 
 
 @contextmanager
@@ -493,7 +497,7 @@ _ITEM_FIELDS = {
 _RATE_FIELDS = {
     'name': ('항목', 'text'), 'spec': ('규격·조건', 'text'), 'unit': ('단위', 'text'), 'kind_filter': ('적용 종류', 'text'),
     'price': ('판매 단가', 'won'), 'status': ('상태', 'rate_status'), 'valid_from': ('적용 시작일', 'date'),
-    'note': ('근거·메모', 'text'),
+    'note': ('근거·메모', 'text'), 'cost_vat_incl': ('매입 원가(VAT 포함)', 'won'),
 }
 _LABOR_FIELDS = {
     'name': ('품명', 'text'), 'spec': ('규격', 'text'), 'unit': ('단위', 'text'), 'price': ('도급 단가', 'won_signed'),

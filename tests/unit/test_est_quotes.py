@@ -1,0 +1,412 @@
+"""그룹웨어 견적서 1단계(싱글 견적 입력, 12-03) — 서비스 규칙과 화면 API. 임시 DB만 쓴다(운영 users.db·Redis 안 건드림).
+
+지키는 것: 시범 운영 권한(관리자 + EST_USERS) · 담당 본인만 · 두 번 눌러도 한 건 · 기본 줄 묶음 · 단가 굳히기 ·
+버전 충돌 409 · 저장 실패면 하나도 안 쓰임 · 원가 모르면 마진 비움(0 아님) · 브랜드 바꾸기 · 기록 남김 · 메뉴."""
+import pytest
+from flask import Flask
+
+from dashboard.services import est_quotes as eq
+from dashboard.services import estimates as est
+from dashboard.services import groupware as gw
+from dashboard.services import hr
+
+ADMIN = {'email': 'gw-admin@itg-aircon.com', 'name': '고광일', 'permission_level': 'super_admin'}
+PILOT = {'email': 'pilot@itg-aircon.com', 'name': '김담당', 'permission_level': 'user'}
+OTHER = {'email': 'other@itg-aircon.com', 'name': '이다른', 'permission_level': 'user'}
+NAMES = {'KK': '고광일', 'PL': '김담당', 'OT': '이다른'}
+
+LG_ITEMS = [
+    {'model': 'TW0721B2HL', 'kind': '싱글 일반', 'subkind': '4WAY 프리미엄+ (듀얼히든) PRO3', 'mode': '냉난방', 'direction': '4Way',
+     'phase': '단상', 'pyeong': 18, 'pyeong_label': '18평', 'buy_price': 1690000, 'buy_vat_included': 1},
+    {'model': 'TW0721A2UL', 'kind': '싱글 일반', 'subkind': '4WAY 프리미엄+ (듀얼일반)', 'mode': '냉난방', 'direction': '4Way',
+     'phase': '단상', 'pyeong': 18, 'pyeong_label': '18평', 'buy_price': 1590000, 'buy_vat_included': 1},
+    {'model': 'TW1101A2HL', 'kind': '싱글 일반', 'subkind': '4WAY 프리미엄+ (듀얼히든) PRO3', 'mode': '냉난방', 'direction': '4Way',
+     'phase': '단상', 'pyeong': 30, 'pyeong_label': '30평', 'buy_price': 2070000, 'buy_vat_included': 1},
+    {'model': 'PQ0830T2SF', 'kind': 'PAC 기획', 'subkind': '포함', 'mode': '냉난방', 'phase': '단상', 'pyeong': 23,
+     'pyeong_label': '23평', 'buy_price': 1500000, 'buy_vat_included': 1},
+    {'model': 'TW0721X9XX', 'kind': '싱글 일반', 'subkind': '4WAY', 'mode': '냉난방', 'direction': '4Way', 'phase': '단상',
+     'pyeong': 18, 'pyeong_label': '18평', 'buy_price': None, 'buy_vat_included': None},
+]
+SS_ITEMS = [
+    {'model': 'AC072BS4PBH7SY', 'kind': '무풍 4way 냉난방 프리미엄 +Wifi내장', 'direction': '4Way', 'phase': '단상', 'pyeong': 18,
+     'pyeong_label': '18', 'buy_price': 1410000, 'buy_vat_included': 1, 'pipe_spec': '6/12'},
+]
+RATES = [
+    {'source_key': 'r-inst', 'item_code': 'install', 'name': '제품 설치비', 'unit': '대', 'kind_filter': '천장형_냉난방기',
+     'spec': '4Way / 18', 'pyeong_from': 18, 'pyeong_to': 18, 'price': 400000},
+    {'source_key': 'r-inst-g', 'item_code': 'install', 'name': '제품 설치비', 'unit': '대', 'kind_filter': '천장형', 'price': 400000},
+    {'source_key': 'r-drain', 'item_code': 'drain', 'name': '드레인공사비', 'unit': '대', 'price': 100000},
+    {'source_key': 'r-base', 'item_code': 'base', 'name': '실외기받침대', 'spec': 'SG430', 'unit': 'EA', 'price': 20000},
+    {'source_key': 'r-base2', 'item_code': 'base', 'name': '실외기받침대', 'spec': 'SG520', 'unit': 'EA', 'price': 30000},
+    {'source_key': 'r-pipe', 'item_code': 'pipe', 'name': '배관', 'unit': 'm', 'price': 35000},
+    {'source_key': 'r-elec', 'item_code': 'electric', 'name': '전기', 'unit': '식', 'price': 100000},
+    {'source_key': 'r-ag', 'item_code': 'air_guide', 'name': '에어가이드', 'spec': '풍향변경', 'unit': 'EA', 'price': 30000},
+]
+LABOR = [
+    {'source_key': 'l1', 'trade': '천싱', 'name': '천장형 4way (1대)', 'spec': '15~18평', 'unit': '대', 'price': 600000, 'remark': '당일설치15m기준'},
+    {'source_key': 'l2', 'trade': '천싱', 'name': '천장형 4way (1대)', 'spec': '15~18평', 'unit': '대', 'price': 650000, 'remark': '2일설치 15m 기준'},
+    {'source_key': 'l3', 'trade': '천싱', 'name': '천장형 4way (3대)', 'spec': '15~18평', 'unit': '대', 'price': 600000, 'remark': '2일설치 15m 기준'},
+    {'source_key': 'l4', 'trade': '천싱', 'name': '배관', 'spec': '12', 'unit': 'm', 'price': 22000},
+    {'source_key': 'l5', 'trade': '천싱', 'name': '배관', 'spec': '15', 'unit': 'm', 'price': 26000},
+    {'source_key': 'l6', 'trade': '천싱', 'name': '철거', 'spec': '천장형', 'unit': '대', 'price': 150000},
+    {'source_key': 'l7', 'trade': '스', 'name': '철거', 'spec': '천장형', 'unit': '대', 'price': 150000},
+    {'source_key': 'l8', 'trade': '천싱', 'name': '장비임대료', 'spec': '', 'unit': '식', 'price': None},
+]
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    from dashboard.utils.user_database import UserDatabase
+    d = UserDatabase(db_path=str(tmp_path / 'users.db'))
+    for mod in (gw, hr, est, eq):
+        monkeypatch.setattr(mod, '_db', lambda: d)
+        if hasattr(mod, '_table_ready'):
+            monkeypatch.setattr(mod, '_table_ready', False)
+    monkeypatch.setenv('EST_USERS', 'pilot@itg-aircon.com,other@itg-aircon.com')
+    import dashboard.services.gw_schedule as gs
+    monkeypatch.setattr(gs, 'owner_names', lambda: dict(NAMES))
+    with est._conn() as conn:
+        est.import_book(conn, {'source_key': 'lg', 'brand': 'LG', 'vendor': '엘림', 'base_month': '2026-12', 'title': 'LG 엘림 12월'},
+                        LG_ITEMS, '시험')
+        est.import_book(conn, {'source_key': 'ss', 'brand': '삼성', 'vendor': '삼한', 'base_month': '2026-11', 'title': '삼성 삼한 11월'},
+                        SS_ITEMS, '시험')
+        est.import_book(conn, {'source_key': 'lgm', 'brand': 'LG', 'vendor': '엘림', 'base_month': '2026-11', 'title': 'LG 멀티',
+                               'scope': 'multi'}, [{'model': 'MULTI1', 'category': 'multi_in', 'buy_price': 1}], '시험')
+        est.import_keyed(conn, 'est_sale_rate', RATES, '시험')
+        est.import_keyed(conn, 'est_labor_item', LABOR, '시험')
+        conn.execute("UPDATE est_price_item SET active=0 WHERE model='PQ0830T2SF'")    # 자재박스 포함 줄은 꺼 둠(0단계 규칙)
+    return d
+
+
+def _item(model):
+    with eq._conn() as conn:
+        return conn.execute('SELECT id FROM est_price_item WHERE model=?', (model,)).fetchone()[0]
+
+
+def _new(user=ADMIN, me='KK', token='tok-aaaaaaaa', **f):
+    return eq.create(user, me, dict({'customer': '시험 고객', 'lead_no': 'L-04321'}, **f), token)['est_no']
+
+
+def _with_product(no, model='TW0721B2HL', qty=1):
+    d = eq.get(no)
+    o = d['options'][0]
+    b = eq.add_product(no, _item(model), qty, o['discount_pct'], [])
+    o['lines'], o['labor'] = b['lines'], b['labor']
+    return d, o
+
+
+# ── 서비스 ────────────────────────────────────────────────────────────
+def test_create_is_idempotent_and_numbered(db):
+    a = eq.create(ADMIN, 'KK', {'customer': 'x'}, 'tok-11111111')
+    b = eq.create(ADMIN, 'KK', {'customer': 'x'}, 'tok-11111111')        # 두 번 누름
+    c = eq.create(ADMIN, 'KK', {'customer': 'y'}, 'tok-22222222')
+    assert a == {'est_no': a['est_no'], 'created': True} and b == {'est_no': a['est_no'], 'created': False}
+    assert a['est_no'].startswith('E-') and c['est_no'][-4:] == '0002'
+    d = eq.get(a['est_no'])
+    assert len(d['options']) == 1 and d['options'][0]['brand'] == 'LG' and d['events'][0]['action'] == 'create'
+    with pytest.raises(eq.QuoteError):
+        eq.create(ADMIN, 'KK', {}, 'x')                                   # 토큰 없음/짧음
+
+
+def test_catalog_single_only_and_draft_basis(db):
+    with eq._conn() as conn:
+        cat = eq.catalog(conn, 'LG')
+        basis = eq.basis(eq.pick_books(conn))
+    models = {i['model'] for i in cat['items']}
+    assert 'PQ0830T2SF' not in models and 'MULTI1' not in models        # 쓰기 꺼진 줄·멀티 판은 안 냄
+    assert cat['book']['draft'] is True                                  # 사용 중 판이 없으면 초안
+    assert [(b['brand'], b['month'], b['draft']) for b in basis] == [('LG', '12월', True), ('삼성', '11월', True)]
+    lines = {i['line'] for i in cat['items']}
+    assert any('듀얼히든' in x for x in lines) and any('듀얼일반' in x for x in lines)   # 듀얼히든/듀얼일반 따로 고름
+
+
+def test_default_bundle_and_labor(db):
+    no = _new()
+    d, o = _with_product(no, qty=3)
+    codes = [l['item_code'] or l['kind'] for l in o['lines']]
+    assert codes == ['product', 'install', 'drain', 'base', 'pipe', 'electric', 'air_guide', 'equip']
+    p = o['lines'][0]
+    assert p['unit_price'] == 1606000 and p['cost_unit'] == 1536364      # 1,690,000 × 0.95 천 원 올림 / ÷ 1.1
+    inst = o['lines'][1]
+    assert inst['qty'] == 3 and inst['unit_price'] == 400000 and inst['rate_candidate'] is True
+    assert o['lines'][3]['spec'] == 'SG430' and o['lines'][4]['qty'] == 0
+    names = [(w['name'], w['rule']) for w in o['labor']]
+    assert names == [('천장형 4way (3대)', 'install15'), ('배관', 'pipe')]   # 여러 대 → (3대)
+    assert o['labor'][1]['note']                                        # LG 는 배관 굵기를 몰라 15로 넣었다고 알림
+    # 이미 배관·전기가 있으면 두 번째 제품은 그 줄을 다시 넣지 않음
+    b2 = eq.add_product(no, _item('TW1101A2HL'), 1, 5, [l['item_code'] for l in o['lines']])
+    assert [l['item_code'] or l['kind'] for l in b2['lines']] == ['product', 'install', 'drain', 'base']
+    assert b2['lines'][3]['spec'] == 'SG520'
+    with pytest.raises(eq.QuoteError):
+        eq.add_product(no, _item('PQ0830T2SF'), 1, 5, [])                # 꺼진 줄은 못 넣음
+    with pytest.raises(eq.QuoteError):
+        eq.add_product(no, _item('TW0721B2HL'), 0, 5, [])
+
+
+def test_calc_pipe_deduction_margin_unknown_reasons(db):
+    no = _new()
+    d, o = _with_product(no, qty=2)
+    o['lines'][4]['qty'] = 50                                           # 배관 50m
+    r = eq.preview(no, o)
+    pipe = [w for w in r['labor'] if w['rule'] == 'pipe'][0]
+    assert pipe['qty'] == 20 and pipe['amount'] == 20 * 26000            # 50 − 15 × 2
+    t = r['totals']
+    assert t['margin_amount'] is None                                   # 받침대 원가를 몰라 마진 비움
+    assert any('실외기받침대' in x for x in t['unknown'])
+    assert t['supply'] == 2 * 1606000 + 2 * 400000 + 2 * 100000 + 2 * 20000 + 50 * 35000
+    # 받침대 원가를 넣으면 마진이 나온다
+    o['lines'][3]['cost_unit'] = 20000
+    o['lines'][3]['cost_manual'] = True
+    t2 = eq.preview(no, o)['totals']
+    assert t2['unknown'] == [] and t2['margin_amount'] == t2['supply'] - t2['cost_total']
+    # 전기 수량을 넣고 도급 줄을 잇지 않으면 다시 '모름'
+    o['lines'][5]['qty'] = 1
+    t3 = eq.preview(no, o)['totals']
+    assert t3['margin_amount'] is None and any('전기' in x for x in t3['unknown'])
+    # 제품 원가(VAT 모름) → 제품대 모름
+    d4, o4 = _with_product(_new(token='tok-cccccccc'), model='TW1101A2HL')
+    o4['lines'][0]['vendor_vat'] = None
+    with eq._conn() as conn:
+        conn.execute("UPDATE est_price_item SET buy_vat_included=NULL WHERE model='TW1101A2HL'")
+    o4['lines'][0]['id'] = None
+    t4 = eq.preview(d4['estimate']['est_no'], o4)['totals']
+    assert t4['margin_amount'] is None and any('제품 원가' in x for x in t4['unknown'])
+
+
+def test_empty_price_is_not_zero(db):
+    no = _new()
+    d = eq.get(no)
+    o = d['options'][0]
+    o['lines'] = [{'key': 'm1', 'kind': 'other', 'name': '직접 줄', 'qty': 2, 'unit': '식', 'unit_price': None,
+                   'cost_kind': 'other', 'source_type': 'manual'}]
+    t = eq.preview(no, o)['totals']
+    assert t['incomplete'] and t['margin_amount'] is None and t['supply'] == 0
+
+
+def test_save_freezes_prices_and_records_event(db):
+    no = _new()
+    d, o = _with_product(no, qty=2)
+    o['lines'][4]['qty'] = 40
+    s = eq.save(no, {'version': d['estimate']['_version'], 'estimate': {'customer': '바뀐 고객'}, 'options': [o]}, ADMIN, 'KK')
+    so = s['options'][0]
+    assert s['estimate']['customer'] == '바뀐 고객' and s['estimate']['_version'] == 2
+    assert so['title'] == 'LG 천장형 냉난방기 설치 공사의 건 (2대)'
+    assert so['totals']['supply'] == 2 * 1606000 + 2 * 400000 + 2 * 100000 + 2 * 20000 + 40 * 35000
+    # 단가표·기준가를 바꿔도 저장된 줄 단가는 그대로(설계 2-2)
+    with eq._conn() as conn:
+        conn.execute("UPDATE est_price_item SET buy_price=9990000 WHERE model='TW0721B2HL'")
+        conn.execute("UPDATE est_sale_rate SET price=999000 WHERE item_code='drain'")
+    again = eq.get(no)['options'][0]
+    assert again['lines'][0]['unit_price'] == 1606000 and again['lines'][2]['unit_price'] == 100000
+    # 화면이 단가표 값을 바꿔 보내도 굳힌 거래처 판매가를 씀
+    again['lines'][0]['vendor_price'] = 1
+    s2 = eq.save(no, {'version': 2, 'estimate': {}, 'options': [again]}, ADMIN, 'KK')
+    assert s2['options'][0]['lines'][0]['unit_price'] == 1606000
+    acts = [e['action'] for e in s2['events']]
+    assert acts == ['save', 'save', 'create'] and s2['events'][1]['detail']['head']['customer'] == ['시험 고객', '바뀐 고객']
+
+
+def test_price_override_marked_and_discount(db):
+    no = _new()
+    d, o = _with_product(no)
+    o['lines'][1]['unit_price'] = 450000
+    o['lines'][1]['price_overridden'] = True
+    o['discount_pct'] = 10
+    o['discount_amount'] = 6000
+    s = eq.save(no, {'version': 1, 'estimate': {}, 'options': [o]}, ADMIN, 'KK')['options'][0]
+    assert s['lines'][1]['price_overridden'] is True and s['lines'][1]['base_price'] == 400000
+    assert s['lines'][0]['unit_price'] == 1521000                       # 1,690,000 × 0.9 천 원 올림
+    assert s['totals']['supply'] == 1521000 + 450000 + 100000 + 20000 - 6000
+    assert s['totals']['vat'] == 208500 and s['totals']['discount_warn'] is False
+    o2 = s
+    o2['lines'][1]['unit_price'] = 400000                                # 기준가로 되돌리면 표시도 풀림
+    s3 = eq.save(no, {'version': 2, 'estimate': {}, 'options': [o2]}, ADMIN, 'KK')['options'][0]
+    assert s3['lines'][1]['price_overridden'] is False
+
+
+def test_stale_version_and_failed_save_writes_nothing(db):
+    no = _new()
+    d, o = _with_product(no)
+    eq.save(no, {'version': 1, 'estimate': {}, 'options': [o]}, ADMIN, 'KK')
+    with pytest.raises(eq.StaleQuote):
+        eq.save(no, {'version': 1, 'estimate': {'customer': '늦은 저장'}, 'options': [o]}, ADMIN, 'KK')
+    cur = eq.get(no)
+    good = cur['options'][0]
+    bad = dict(good, lines=good['lines'] + [{'key': 'x', 'kind': 'other', 'name': '이상한 줄', 'qty': '많이', 'source_type': 'manual'}])
+    with pytest.raises(eq.QuoteError):
+        eq.save(no, {'version': 2, 'estimate': {'customer': '반쯤 저장?'}, 'options': [bad]}, ADMIN, 'KK')
+    after = eq.get(no)
+    assert after['estimate']['customer'] == '시험 고객' and after['estimate']['_version'] == 2   # 머리도 안 바뀜(한 트랜잭션)
+    # 다른 견적의 줄 id 를 끼워 넣으면 거절
+    no2 = _new(token='tok-bbbbbbbb')
+    d2, o2 = _with_product(no2)
+    s2 = eq.save(no2, {'version': 1, 'estimate': {}, 'options': [o2]}, ADMIN, 'KK')
+    foreign = dict(after['options'][0], lines=after['options'][0]['lines'] + [s2['options'][0]['lines'][0]])
+    with pytest.raises(eq.QuoteError):
+        eq.save(no, {'version': 2, 'estimate': {}, 'options': [foreign]}, ADMIN, 'KK')
+    with pytest.raises(eq.QuoteError):
+        eq.save(no, {'version': 2, 'estimate': {'status': 'won'}, 'options': [after['options'][0]]}, ADMIN, 'KK')
+
+
+def test_copy_option_and_brand_switch(db):
+    no = _new()
+    d, o = _with_product(no, qty=2)
+    s = eq.save(no, {'version': 1, 'estimate': {}, 'options': [o]}, ADMIN, 'KK')
+    o1 = s['options'][0]
+    sw = eq.brand_switch(no, dict(o1), '삼성')
+    p = sw['lines'][0]
+    assert sw['brand'] == '삼성' and p['spec'] == 'AC072BS4PBH7SY' and '모델 확인' in p['remark']
+    assert p['unit_price'] == 1340000 and p['qty'] == 2                  # 1,410,000 × 0.95 천 원 올림
+    assert sw['title'].startswith('삼성 천장형')
+    # 맞는 평형이 없으면 '모델 고르기 필요' — 금액 0, 합계 덜 됨
+    with eq._conn() as conn:
+        conn.execute("UPDATE est_price_item SET pyeong=19 WHERE model='AC072BS4PBH7SY'")
+    sw2 = eq.brand_switch(no, dict(o1), '삼성')
+    assert sw2['lines'][0]['needs_pick'] is True and sw2['lines'][0]['amount'] == 0
+    assert sw2['totals']['margin_amount'] is None and sw2['totals']['incomplete']
+    # 두 안으로 저장 → 1안 그대로, 2안 새로
+    sw['label'] = '2안'                                                  # 화면 [이 안 복사]처럼 id 를 비운 새 안
+    sw['id'] = None
+    for x in sw['lines'] + sw['labor']:
+        x['id'] = None
+    s2 = eq.save(no, {'version': 2, 'estimate': {}, 'options': [o1, sw]}, ADMIN, 'KK')
+    assert [x['label'] for x in s2['options']] == ['1안', '2안']
+    assert s2['options'][0]['lines'][0]['spec'] == 'TW0721B2HL' and s2['options'][1]['brand'] == '삼성'
+    # 2안 지우기
+    s3 = eq.save(no, {'version': 3, 'estimate': {}, 'options': [s2['options'][0]]}, ADMIN, 'KK')
+    assert len(s3['options']) == 1 and s3['events'][0]['detail']['removed'] == ['2안']
+
+
+def test_list_filters_and_owner(db):
+    a = _new(token='tok-aaaa1111')
+    _new(user=PILOT, me='PL', token='tok-aaaa2222', customer='담당 고객')
+    mine = eq.list_estimates('PL', PILOT['email'])
+    assert [r['customer'] for r in mine['rows']] == ['담당 고객'] and mine['stats']['draft'] == 1
+    allr = eq.list_estimates(None, '')
+    assert len(allr['rows']) == 2
+    assert [r['est_no'] for r in eq.list_estimates(None, '', q=a[-4:])['rows']] == [a]
+    assert eq.list_estimates(None, '', status='won')['rows'] == []
+    with pytest.raises(eq.QuoteError):
+        eq.list_estimates(None, '', date_from='12/01')
+
+
+def test_permissions_unit(db, monkeypatch):
+    assert eq.can_use(ADMIN) and eq.can_use(PILOT) and not eq.can_use({'email': 'x@y', 'permission_level': 'user'})
+    assert not eq.can_use(dict(ADMIN, gw_field=True))
+    row = {'owner_initial': 'PL', 'created_by_email': 'pilot@itg-aircon.com'}
+    assert eq.can_open(PILOT, row, 'PL') and eq.can_open(ADMIN, row, 'KK') and not eq.can_open(OTHER, row, 'OT')
+    monkeypatch.delenv('EST_USERS')
+    assert not eq.can_use(PILOT)
+
+
+# ── 화면 API ─────────────────────────────────────────────────────────
+@pytest.fixture
+def client(db, monkeypatch):
+    import dashboard.auth as auth
+    from flask import Blueprint
+    monkeypatch.setattr(auth, '_validate_session', lambda require_admin=False: None)
+    from dashboard.blueprints.groupware import groupware_bp
+    from dashboard.blueprints.hr import hr_bp
+    from dashboard.blueprints.gw_estimates import gw_estimates_bp
+    app = Flask('t')
+    app.secret_key = 't'
+    app.register_blueprint(groupware_bp)
+    app.register_blueprint(hr_bp)
+    app.register_blueprint(gw_estimates_bp)
+    a = Blueprint('auth', __name__)
+    a.add_url_rule('/login', 'login_page', lambda: 'login')
+    app.register_blueprint(a)
+    gw.set_open_all(True, 'gw-admin@itg-aircon.com')
+    return app.test_client()
+
+
+def _login(client, user):
+    with client.session_transaction() as s:
+        s.clear()
+        s['user'] = dict(user)
+
+
+def test_api_flow(client):
+    _login(client, PILOT)
+    r = client.post('/api/estimates/create', json={'client_token': 'tok-api00001', 'customer': '고객'}).get_json()
+    no = r['est_no']
+    assert r['success'] and r['created']
+    assert client.post('/api/estimates/create', json={'client_token': 'tok-api00001'}).get_json()['est_no'] == no
+    g = client.get(f'/api/estimates/{no}').get_json()
+    assert g['estimate']['owner_initial'] == 'PL' and 'client_token' not in g['estimate']
+    m = client.get('/api/estimates/meta').get_json()
+    assert m['brands'] == ['LG', '삼성'] and len(m['labor']) == 7     # 철거 두 공종은 하나로(중복 정리)
+    cat = client.get('/api/estimates/catalog?brand=LG').get_json()
+    item = [i for i in cat['items'] if i['model'] == 'TW0721B2HL'][0]
+    o = g['options'][0]
+    b = client.post(f'/api/estimates/{no}/add-product', json={'item_id': item['id'], 'qty': 1, 'discount_pct': 5}).get_json()['result']
+    o['lines'], o['labor'] = b['lines'], b['labor']
+    c = client.post(f'/api/estimates/{no}/calc', json={'option': o}).get_json()['result']
+    assert c['totals']['supply'] == 1606000 + 400000 + 100000 + 20000
+    s = client.post(f'/api/estimates/{no}/save', json={'version': 1, 'estimate': {}, 'options': [o]})
+    assert s.status_code == 200 and s.get_json()['estimate']['_version'] == 2
+    r409 = client.post(f'/api/estimates/{no}/save', json={'version': 1, 'estimate': {}, 'options': [o]})
+    assert r409.status_code == 409 and r409.get_json()['stale']
+    bad = client.post(f'/api/estimates/{no}/save', json={'version': 2, 'estimate': {'lead_no': '없는번호'}, 'options': [o]})
+    assert bad.status_code == 400 and '리드 번호' in bad.get_json()['message']
+    lst = client.get('/api/estimates/list').get_json()
+    assert [x['est_no'] for x in lst['rows']] == [no]
+    # 다른 시범 사용자는 남의 견적을 못 봄, 관리자는 봄
+    _login(client, OTHER)
+    assert client.get(f'/api/estimates/{no}').status_code == 403
+    assert client.post(f'/api/estimates/{no}/save', json={'version': 2, 'estimate': {}, 'options': [o]}).status_code == 403
+    assert client.get('/api/estimates/list').get_json()['rows'] == []
+    assert client.get('/api/estimates/list?who=all').get_json()['rows'] == []    # 관리자가 아니면 '전체'도 내 것만
+    _login(client, ADMIN)
+    assert client.get(f'/api/estimates/{no}').status_code == 200
+    assert len(client.get('/api/estimates/list?who=all').get_json()['rows']) == 1
+    assert client.get('/api/estimates/E-9999-0001').status_code == 404
+
+
+def test_api_blocked_without_pilot(client, monkeypatch):
+    _login(client, {'email': 'staff@itg-aircon.com', 'name': '박직원', 'permission_level': 'user'})
+    assert client.get('/api/estimates/list').status_code == 403
+    assert client.post('/api/estimates/create', json={'client_token': 'tok-xxxxxxxx'}).status_code == 403
+    r = client.get('/estimates')
+    assert r.status_code == 302 and r.headers['Location'].endswith('/home')
+    _login(client, dict(ADMIN, gw_field=True))
+    assert client.get('/api/estimates/list').status_code in (302, 403)
+
+
+def test_menu_shows_estimates_only_for_pilot():
+    def labels(nav):
+        return [i['label'] for a in nav['areas'] for i in a.get('items', [])] if 'areas' in nav else []
+    staff = gw.build_nav('/estimates', 'user')
+    pilot = gw.build_nav('/estimates', 'user', est=True)
+    flat = lambda nav: [i['label'] for i in nav['items']]
+    assert '견적서' not in flat(staff) and '견적서' in flat(pilot)
+    act = [i['label'] for i in gw.build_nav('/estimates/E-2612-0001', 'admin', est=True)['items'] if i['active']]
+    assert act == ['견적서']
+    act2 = [i['label'] for i in gw.build_nav('/estimates/prices', 'admin', est=True)['items'] if i['active']]
+    assert act2 == ['견적 단가표']
+
+
+def test_linked_labor_qty_zero_is_unknown_not_free(db):
+    """설치 도급 수량을 손으로 0으로 두면 원가 0이 아니라 '모름'(12-03 조용한 실패 점검)."""
+    no = _new()
+    d, o = _with_product(no)
+    o['lines'][3]['cost_unit'] = 20000                                  # 받침대 원가는 넣어 '모름' 까닭을 하나로
+    o['lines'][3]['cost_manual'] = True
+    assert eq.preview(no, o)['totals']['unknown'] == []
+    inst = [w for w in o['labor'] if w['rule'] == 'install15'][0]
+    inst['qty'], inst['qty_manual'] = 0, True
+    t = eq.preview(no, o)['totals']
+    assert t['margin_amount'] is None and any('수량이 0' in x for x in t['unknown'])
+
+
+def test_save_with_unknown_cost_stores_no_partial_cost(db):
+    """원가를 다 모르면 일부만 더한 원가·마진을 DB에 남기지 않는다(목록·통계가 그 값을 믿지 않게)."""
+    no = _new()
+    d, o = _with_product(no)
+    s = eq.save(no, {'version': 1, 'estimate': {}, 'options': [o]}, ADMIN, 'KK')
+    assert s['options'][0]['totals']['margin_amount'] is None
+    with eq._conn() as conn:
+        r = conn.execute('SELECT supply, cost_product, cost_labor, margin_amount, margin_pct, cost_unknown '
+                         'FROM estimate_option').fetchone()
+    assert r['supply'] > 0 and r['cost_product'] is None and r['cost_labor'] is None and r['margin_amount'] is None
+    assert '실외기받침대' in r['cost_unknown']
