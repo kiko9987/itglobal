@@ -57,7 +57,8 @@ def test_crew_text_names_and_unnamed_team():
     assert pc.crew_text(['아이티(3) (학현,상흔,태현) 302호']) == '김태현, 남상흔, 김학현'
     assert pc.crew_text(['JW 아이티(6) 306호']) == '아이티'
     assert pc.crew_text(['JW 김경국 301호', 'JW 아이티(준연,학현) 마무리']) == '김경국, 김준연, 김학현'
-    assert pc.crew_text(['MW 김석호 강남 세척']) == '김석홍'            # 오타 별칭
+    assert pc.crew_text(['MW 김석호 강남 세척']) == ''                  # 별칭 없음 — 이름으로만(12-02 부장님)
+    assert pc.crew_set('MW 아이티(남소장님 + 태현)(0.5) 강남') == {'아이티'}    # 예전엔 남진열로 잘못 셌음
 
 
 def test_place_words_drop_product_and_people():
