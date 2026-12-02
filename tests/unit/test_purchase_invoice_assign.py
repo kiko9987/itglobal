@@ -441,7 +441,7 @@ def test_modal_toggle_shows_transfer_fields_with_remembered_account(sb):
     ea.remember_payee('강원포장', '김강원', '신한', '110-511-825643')
     view = sb._pinv_modal_for(dict(META), transfer=True)
     by_id = {b.get('block_id'): b for b in view['blocks']}
-    assert by_id['transfer_toggle']['elements'][0]['initial_options']
+    assert by_id['transfer_toggle']['elements'][0]['initial_option']['value'] == 'yes'
     assert by_id['account']['element']['initial_value'] == '110-511-825643'
     assert by_id['evidence']['element']['initial_option']['value'] == '전자계산서'
 
@@ -467,6 +467,41 @@ def test_submit_before_transfer_fields_load_expands_instead_of_closing(sb):
     assert sb._pinv_expand_if_loading(view) is None
     off = {'project': on['project']}                                               # 체크 안 했으면 그대로 제출
     assert sb._pinv_expand_if_loading({'state': {'values': off}, 'private_metadata': _j.dumps(META)}) is None
+
+
+def test_transfer_choice_required(sb):
+    """12-02 부장님 — 체크 상자 하나라 빠뜨리고 지정만 하는 일이 계속(삼일스카이·일산캐리어·청미래). 둘 중 하나를 꼭 고른다."""
+    import json as _j
+    from dashboard.services import purchase_invoice_assign as pinv
+    view = sb._pinv_modal_for(dict(META), transfer=False)
+    el = {b.get('block_id'): b for b in view['blocks']}['transfer_toggle']['elements'][0]
+    assert el['type'] == 'radio_buttons' and [o['value'] for o in el['options']] == ['yes', 'no']
+    assert 'initial_option' not in el                                            # 미리 골라 두지 않는다
+    proj = {pinv.ACTION_PROJECT: {'selected_option': {'text': {'type': 'plain_text', 'text': 'G4049-JW'},
+                                                      'value': 'G4049-JW'}}}
+    sub = dict(view, state={'values': {'project': proj, 'memo': {'memo': {'value': '크레인'}}}})
+    need = sb._pinv_need_choice(sub)                                             # 안 고르고 [지정]
+    assert need and pinv.TRANSFER_CHOICE_NOTE in _j.dumps(need, ensure_ascii=False)
+    by_id = {b.get('block_id'): b for b in need['blocks']}
+    assert by_id['project']['element']['initial_option']['value'] == 'G4049-JW'  # 고른 값 유지
+    assert by_id['memo']['element']['initial_value'] == '크레인'
+    sub['state']['values']['transfer_toggle'] = {pinv.ACTION_TRANSFER_TOGGLE: {'selected_option': {'value': 'no'}}}
+    assert sb._pinv_need_choice(sub) is None
+    assert pinv.transfer_choice(sub['state']['values']) == 'no' and not pinv.transfer_requested(sub['state']['values'])
+    no_toggle = {'blocks': [{'block_id': 'project'}], 'state': {'values': {}}}  # 이미 올린 결재가 있는 창
+    assert sb._pinv_need_choice(no_toggle) is None
+    m = dict(META, tc='no')                                                     # 고른 값은 다시 그려도 유지
+    el = {b.get('block_id'): b for b in sb._pinv_modal_for(m, transfer=False)['blocks']}['transfer_toggle']['elements'][0]
+    assert el['initial_option']['value'] == 'no'
+
+
+def test_no_transfer_choice_noted_in_result(sb):
+    from dashboard.services import purchase_invoice_assign as pinv
+    body, v = _submit_body()
+    v['state']['values']['transfer_toggle'] = {pinv.ACTION_TRANSFER_TOGGLE: {'selected_option': {'value': 'no'}}}
+    c = _FakeClient()
+    sb._process_pinv_submit(c, body, v)
+    assert pinv.NO_TRANSFER_LINE in c.calls[0][1]['text']
 
 
 def test_modal_shows_existing_approval_instead_of_toggle(sb):

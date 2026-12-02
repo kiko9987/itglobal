@@ -5681,12 +5681,33 @@ def _pinv_expand_if_loading(view) -> Optional[dict]:
         return None
     try:
         meta = json.loads(view.get('private_metadata') or '{}')
+        meta['tc'] = 'yes'
+        meta.pop('tc_need', None)
         new = _pinv_modal_for(meta, transfer=True)
         _carry_state(new, vals)
         new['blocks'].insert(0, {'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': _PINV_EXPAND_NOTE}]})
         return new
     except Exception as exc:
         logger.warning(f'[SLACK/현장지정] 제출 때 이체 칸 펼치기 실패: {exc}')
+        return None
+
+
+def _pinv_need_choice(view) -> Optional[dict]:
+    """「이체 필요 / 이체 안 함」을 안 고르고 [지정]을 눌렀으면 같은 창(입력값 유지 + 고르라는 안내), 아니면 None.
+    12-02 부장님: 체크 상자 하나라 빠뜨리고 지정만 해, 경영지원이 이체를 기다리다 묻는 일이 계속 생겼다."""
+    from dashboard.services import purchase_invoice_assign as pinv
+    vals = (view.get('state') or {}).get('values') or {}
+    if not pinv.view_has_transfer_choice(view) or pinv.transfer_choice(vals):
+        return None
+    try:
+        meta = json.loads(view.get('private_metadata') or '{}')
+        meta['tc_need'] = 1
+        meta.pop('tc', None)
+        new = _pinv_modal_for(meta, transfer=False)
+        _carry_state(new, vals)
+        return new
+    except Exception as exc:
+        logger.warning(f'[SLACK/현장지정] 이체 고르기 안내 창 실패: {exc}')
         return None
 
 
@@ -5788,6 +5809,9 @@ def _process_pinv_submit(client, body, view) -> None:
                          extra={'force_alert': True})
             extra = ('⚠️ 현장은 지정됐지만 자금집행 결재는 올라가지 않았어요. '
                      '[✏️ 다시 지정]에서 「이체 필요」를 다시 체크해 주세요.')
+
+    elif pinv.transfer_choice(vals) == 'no':   # 경영지원이 이체를 기다리지 않게 — 안 한다고 고른 것을 남긴다(12-02)
+        extra = pinv.NO_TRANSFER_LINE
 
     if parsed.get('code') and code and parsed['code'] != code.upper():   # 경영지원이 보고 알 수 있게(11-09)
         extra = (extra + '\n' if extra else '') + f"⚠️ 계산서 글에는 {parsed['code']}로 적혀 있었어요 — 다른 현장으로 지정"
@@ -6067,7 +6091,10 @@ def _register_invoice_handlers(app):
             from dashboard.services import purchase_invoice_assign as pinv
             view = body['view']
             meta = json.loads(view.get('private_metadata') or '{}')
-            on = pinv.transfer_requested(view['state']['values'])
+            choice = pinv.transfer_choice(view['state']['values'])
+            on = choice == 'yes'
+            meta['tc'] = choice
+            meta.pop('tc_need', None)   # 골랐으면 '골라 주세요' 안내는 거둔다
             # hash 를 넘기지 않는다 — 체크를 누르면 슬랙이 창 상태를 먼저 바꿔 body 의 hash 가 이미 옛 값이고,
             #   그러면 hash_conflict 로 거부돼 체크만 되고 이체 칸이 안 펼쳐졌다 (2026-11-17 KiKO).
             #   이 창을 다시 그리는 건 서버뿐이라 마지막 요청이 이기면 된다.
@@ -6096,6 +6123,10 @@ def _register_invoice_handlers(app):
         deny = _pinv_deny(body, view)
         if deny:
             ack(response_action='errors', errors={'project': deny[:150]})
+            return
+        need = _pinv_need_choice(view)
+        if need:       # 「이체 필요 / 이체 안 함」을 안 골랐다 — 창을 닫지 않고 고르라고 알린다(12-02)
+            ack(response_action='update', view=need)
             return
         expanded = _pinv_expand_if_loading(view)
         if expanded:   # 「이체 필요」를 체크했는데 계좌 칸이 펼쳐지기 전에 [지정]을 눌렀다 — 창을 닫지 않고 펼친다
