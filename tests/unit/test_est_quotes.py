@@ -36,11 +36,13 @@ RATES = [
      'spec': '4Way / 18', 'pyeong_from': 18, 'pyeong_to': 18, 'price': 400000},
     {'source_key': 'r-inst-g', 'item_code': 'install', 'name': '제품 설치비', 'unit': '대', 'kind_filter': '천장형', 'price': 400000},
     {'source_key': 'r-drain', 'item_code': 'drain', 'name': '드레인공사비', 'unit': '대', 'price': 100000},
+    {'source_key': 'r-drain-s', 'item_code': 'drain', 'name': '드레인공사비', 'unit': '식', 'price': 100000},
     {'source_key': 'r-base', 'item_code': 'base', 'name': '실외기받침대', 'spec': 'SG430', 'unit': 'EA', 'price': 20000},
     {'source_key': 'r-base2', 'item_code': 'base', 'name': '실외기받침대', 'spec': 'SG520', 'unit': 'EA', 'price': 30000},
     {'source_key': 'r-pipe', 'item_code': 'pipe', 'name': '배관', 'unit': 'm', 'price': 35000},
     {'source_key': 'r-elec', 'item_code': 'electric', 'name': '전기', 'unit': '식', 'price': 100000},
     {'source_key': 'r-ag', 'item_code': 'air_guide', 'name': '에어가이드', 'spec': '풍향변경', 'unit': 'EA', 'price': 30000},
+    {'source_key': 'r-ag2', 'item_code': 'air_guide', 'name': '에어가이드', 'spec': '알루미늄/외', 'unit': 'EA', 'price': 20000},
 ]
 LABOR = [
     {'source_key': 'l1', 'trade': '천싱', 'name': '천장형 4way (1대)', 'spec': '15~18평', 'unit': '대', 'price': 600000, 'remark': '당일설치15m기준'},
@@ -51,6 +53,7 @@ LABOR = [
     {'source_key': 'l6', 'trade': '천싱', 'name': '철거', 'spec': '천장형', 'unit': '대', 'price': 150000},
     {'source_key': 'l7', 'trade': '스', 'name': '철거', 'spec': '천장형', 'unit': '대', 'price': 150000},
     {'source_key': 'l8', 'trade': '천싱', 'name': '장비임대료', 'spec': '', 'unit': '식', 'price': None},
+    {'source_key': 'l9', 'trade': '천싱', 'name': '에어가이드', 'spec': '상부 (소)', 'unit': 'ea', 'price': 20000},
 ]
 
 
@@ -85,6 +88,27 @@ def _item(model):
 
 def _new(user=ADMIN, me='KK', token='tok-aaaaaaaa', **f):
     return eq.create(user, me, dict({'customer': '시험 고객', 'lead_no': 'L-04321'}, **f), token)['est_no']
+
+
+def _ln(o, code):
+    return next(l for l in o['lines'] if (l['item_code'] or l['kind']) == code)
+
+
+def _costs_known(o, base=20000, electric=50000):
+    """받침대·전기 원가를 넣어 '원가 모름' 까닭을 없앤다(기본 줄 중 원가가 단가표에 없는 두 줄)."""
+    b, e = _ln(o, 'base'), _ln(o, 'electric')
+    b['cost_unit'], b['cost_manual'] = base, True
+    e['cost_kind'], e['cost_unit'], e['cost_manual'] = 'other', electric, True
+
+
+# 기본 줄(B 양식) 금액 — 제품 하나 대수 n, 배관 m: 설치 400,000·드레인 100,000·배관 35,000/m·받침대 SG520 30,000,
+# 안에 한 번: 전기 100,000(1)·에어가이드 20,000(1)·장비 0
+def _extra(n, pipe_m=None):
+    pipe_m = 15 * n if pipe_m is None else pipe_m
+    return n * 400000 + n * 100000 + pipe_m * 35000 + n * 30000
+
+
+SHARED = 100000 + 20000
 
 
 def _with_product(no, model='TW0721B2HL', qty=1):
@@ -124,19 +148,25 @@ def test_default_bundle_and_labor(db):
     no = _new()
     d, o = _with_product(no, qty=3)
     codes = [l['item_code'] or l['kind'] for l in o['lines']]
-    assert codes == ['product', 'install', 'drain', 'base', 'pipe', 'electric', 'air_guide', 'equip']
+    assert codes == ['product', 'install', 'drain', 'pipe', 'base', 'electric', 'air_guide', 'equip']   # B 양식 순서
     p = o['lines'][0]
     assert p['unit_price'] == 1606000 and p['cost_unit'] == 1536364      # 1,690,000 × 0.95 천 원 올림 / ÷ 1.1
+    assert p['name'] == '천장형 냉난방기' and p['remark'] == '4Way / 18평형'
     inst = o['lines'][1]
     assert inst['qty'] == 3 and inst['unit_price'] == 400000 and inst['rate_candidate'] is True
-    assert o['lines'][3]['spec'] == 'SG430' and o['lines'][4]['qty'] == 0
+    assert (_ln(o, 'drain')['qty'], _ln(o, 'drain')['unit'], _ln(o, 'drain')['spec']) == (3, '식', 'PVC/보온')
+    assert (_ln(o, 'pipe')['qty'], _ln(o, 'pipe')['remark']) == (45, '45m 기준')
+    assert (_ln(o, 'base')['spec'], _ln(o, 'base')['qty']) == ('SG520*520', 3)
+    assert (_ln(o, 'electric')['qty'], _ln(o, 'electric')['remark']) == (1, '현장 확인 필요')
+    assert (_ln(o, 'air_guide')['qty'], _ln(o, 'air_guide')['unit_price']) == (1, 20000)
+    assert (_ln(o, 'equip')['qty'], _ln(o, 'equip')['remark']) == (0, '사용 시 추가')
     names = [(w['name'], w['rule']) for w in o['labor']]
-    assert names == [('천장형 4way (3대)', 'install15'), ('배관', 'pipe')]   # 여러 대 → (3대)
+    assert names == [('천장형 4way (3대)', 'install15'), ('배관', 'pipe'), ('에어가이드', 'per_line')]   # 여러 대 → (3대)
     assert o['labor'][1]['note']                                        # LG 는 배관 굵기를 몰라 15로 넣었다고 알림
-    # 이미 배관·전기가 있으면 두 번째 제품은 그 줄을 다시 넣지 않음
+    # 전기·에어가이드·장비는 안에 한 번 — 두 번째 제품은 제 묶음만
     b2 = eq.add_product(no, _item('TW1101A2HL'), 1, 5, [l['item_code'] for l in o['lines']])
-    assert [l['item_code'] or l['kind'] for l in b2['lines']] == ['product', 'install', 'drain', 'base']
-    assert b2['lines'][3]['spec'] == 'SG520'
+    assert [l['item_code'] or l['kind'] for l in b2['lines']] == ['product', 'install', 'drain', 'pipe', 'base']
+    assert b2['lines'][4]['spec'] == 'SG520*520' and b2['lines'][3]['qty'] == 15
     with pytest.raises(eq.QuoteError):
         eq.add_product(no, _item('PQ0830T2SF'), 1, 5, [])                # 꺼진 줄은 못 넣음
     with pytest.raises(eq.QuoteError):
@@ -146,23 +176,23 @@ def test_default_bundle_and_labor(db):
 def test_calc_pipe_deduction_margin_unknown_reasons(db):
     no = _new()
     d, o = _with_product(no, qty=2)
-    o['lines'][4]['qty'] = 50                                           # 배관 50m
+    _ln(o, 'pipe')['qty'], _ln(o, 'pipe')['qty_manual'] = 50, True     # 배관 50m(손으로 고침)
     r = eq.preview(no, o)
     pipe = [w for w in r['labor'] if w['rule'] == 'pipe'][0]
     assert pipe['qty'] == 20 and pipe['amount'] == 20 * 26000            # 50 − 15 × 2
+    assert _ln(r, 'pipe')['remark'] == '50m 기준'
     t = r['totals']
-    assert t['margin_amount'] is None                                   # 받침대 원가를 몰라 마진 비움
-    assert any('실외기받침대' in x for x in t['unknown'])
-    assert t['supply'] == 2 * 1606000 + 2 * 400000 + 2 * 100000 + 2 * 20000 + 50 * 35000
-    # 받침대 원가를 넣으면 마진이 나온다
-    o['lines'][3]['cost_unit'] = 20000
-    o['lines'][3]['cost_manual'] = True
+    assert t['margin_amount'] is None                                   # 받침대·전기 원가를 몰라 마진 비움
+    assert any('실외기받침대' in x for x in t['unknown']) and any('전기공사' in x for x in t['unknown'])
+    assert t['supply'] == 2 * 1606000 + _extra(2, 50) + SHARED
+    # 받침대·전기 원가를 넣으면 마진이 나온다
+    _costs_known(o)
     t2 = eq.preview(no, o)['totals']
     assert t2['unknown'] == [] and t2['margin_amount'] == t2['supply'] - t2['cost_total']
-    # 전기 수량을 넣고 도급 줄을 잇지 않으면 다시 '모름'
-    o['lines'][5]['qty'] = 1
+    # 에어가이드 도급 줄을 지우면 다시 '모름'(원가가 도급비인데 이어진 줄이 없음)
+    o['labor'] = [w for w in o['labor'] if w['from_line_key'] != _ln(o, 'air_guide')['key']]
     t3 = eq.preview(no, o)['totals']
-    assert t3['margin_amount'] is None and any('전기' in x for x in t3['unknown'])
+    assert t3['margin_amount'] is None and any('에어가이드' in x for x in t3['unknown'])
     # 제품 원가(VAT 모름) → 제품대 모름
     d4, o4 = _with_product(_new(token='tok-cccccccc'), model='TW1101A2HL')
     o4['lines'][0]['vendor_vat'] = None
@@ -186,12 +216,13 @@ def test_empty_price_is_not_zero(db):
 def test_save_freezes_prices_and_records_event(db):
     no = _new()
     d, o = _with_product(no, qty=2)
-    o['lines'][4]['qty'] = 40
+    _ln(o, 'pipe')['qty'], _ln(o, 'pipe')['qty_manual'] = 40, True
     s = eq.save(no, {'version': d['estimate']['_version'], 'estimate': {'customer': '바뀐 고객'}, 'options': [o]}, ADMIN, 'KK')
     so = s['options'][0]
     assert s['estimate']['customer'] == '바뀐 고객' and s['estimate']['_version'] == 2
     assert so['title'] == 'LG 천장형 냉난방기 설치 공사의 건 (2대)'
-    assert so['totals']['supply'] == 2 * 1606000 + 2 * 400000 + 2 * 100000 + 2 * 20000 + 40 * 35000
+    assert so['totals']['supply'] == 2 * 1606000 + _extra(2, 40) + SHARED
+    assert _ln(so, 'pipe')['qty'] == 40 and _ln(so, 'pipe')['qty_manual'] is True    # 손으로 고친 수량은 저장 뒤에도
     # 단가표·기준가를 바꿔도 저장된 줄 단가는 그대로(설계 2-2)
     with eq._conn() as conn:
         conn.execute("UPDATE est_price_item SET buy_price=9990000 WHERE model='TW0721B2HL'")
@@ -216,8 +247,8 @@ def test_price_override_marked_and_discount(db):
     s = eq.save(no, {'version': 1, 'estimate': {}, 'options': [o]}, ADMIN, 'KK')['options'][0]
     assert s['lines'][1]['price_overridden'] is True and s['lines'][1]['base_price'] == 400000
     assert s['lines'][0]['unit_price'] == 1521000                       # 1,690,000 × 0.9 천 원 올림
-    assert s['totals']['supply'] == 1521000 + 450000 + 100000 + 20000 - 6000
-    assert s['totals']['vat'] == 208500 and s['totals']['discount_warn'] is False
+    assert s['totals']['supply'] == 1521000 + _extra(1) + 50000 + SHARED - 6000      # 설치 50,000 더 받음
+    assert s['totals']['vat'] == 274000 and s['totals']['discount_warn'] is False
     o2 = s
     o2['lines'][1]['unit_price'] = 400000                                # 기준가로 되돌리면 표시도 풀림
     s3 = eq.save(no, {'version': 2, 'estimate': {}, 'options': [o2]}, ADMIN, 'KK')['options'][0]
@@ -335,14 +366,15 @@ def test_api_flow(client):
     g = client.get(f'/api/estimates/{no}').get_json()
     assert g['estimate']['owner_initial'] == 'PL' and 'client_token' not in g['estimate']
     m = client.get('/api/estimates/meta').get_json()
-    assert m['brands'] == ['LG', '삼성'] and len(m['labor']) == 7     # 철거 두 공종은 하나로(중복 정리)
+    assert m['brands'] == ['LG', '삼성'] and len(m['labor']) == 8     # 철거 두 공종은 하나로(중복 정리)
+    assert m['staff'][-1]['name'] == '대표번호'
     cat = client.get('/api/estimates/catalog?brand=LG').get_json()
     item = [i for i in cat['items'] if i['model'] == 'TW0721B2HL'][0]
     o = g['options'][0]
     b = client.post(f'/api/estimates/{no}/add-product', json={'item_id': item['id'], 'qty': 1, 'discount_pct': 5}).get_json()['result']
     o['lines'], o['labor'] = b['lines'], b['labor']
     c = client.post(f'/api/estimates/{no}/calc', json={'option': o}).get_json()['result']
-    assert c['totals']['supply'] == 1606000 + 400000 + 100000 + 20000
+    assert c['totals']['supply'] == 1606000 + _extra(1) + SHARED
     s = client.post(f'/api/estimates/{no}/save', json={'version': 1, 'estimate': {}, 'options': [o]})
     assert s.status_code == 200 and s.get_json()['estimate']['_version'] == 2
     r409 = client.post(f'/api/estimates/{no}/save', json={'version': 1, 'estimate': {}, 'options': [o]})
@@ -390,8 +422,7 @@ def test_linked_labor_qty_zero_is_unknown_not_free(db):
     """설치 도급 수량을 손으로 0으로 두면 원가 0이 아니라 '모름'(12-03 조용한 실패 점검)."""
     no = _new()
     d, o = _with_product(no)
-    o['lines'][3]['cost_unit'] = 20000                                  # 받침대 원가는 넣어 '모름' 까닭을 하나로
-    o['lines'][3]['cost_manual'] = True
+    _costs_known(o)                                                     # 받침대·전기 원가는 넣어 '모름' 까닭을 하나로
     assert eq.preview(no, o)['totals']['unknown'] == []
     inst = [w for w in o['labor'] if w['rule'] == 'install15'][0]
     inst['qty'], inst['qty_manual'] = 0, True
