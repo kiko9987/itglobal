@@ -358,6 +358,7 @@
 .gw-sc-idle.it.solo { margin-left: auto; }
 .gw-sc-idle.it b { background: #dbeafe; color: #1e40af; }
 .gw-sc-idle .m2 { display: none; }
+.gw-sc-idle.tight { flex: none; max-width: none; padding: 0; }     /* 생일 있는 날 '대기 n' — 생일 이름이 남은 자리를 씀 */
 @media (max-width: 2199px) {         /* 1920 폭 — 칸 226px 이라 셋째 이름이 잘렸음 → 두 명 + '외 n명' */
   .gw-sc-idle.has-it .n3, .gw-sc-idle.has-it .m3 { display: none; }
   .gw-sc-idle.has-it .m2 { display: inline; }

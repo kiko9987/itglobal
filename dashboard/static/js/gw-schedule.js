@@ -393,8 +393,12 @@
     }
     return m;
   }
-  function idleTag(di, names, withIt) {
+  function idleTag(di, names, withIt, tight) {
     if (!names || !names.length || isPhone()) return '';
+    if (tight) {      // 생일 이름이 같은 줄에 있는 날 — 이름까지 넣으면 생일·이름이 둘 다 잘림(12-02 부장님) → '대기 n' 숫자만, 이름은 마우스·그날 창
+      return '<button type="button" tabindex="-1" class="gw-sc-idle tight" data-day="' + di + '" title="' + esc('대기 중인 팀장님: ' + names.join(', ')) + '"' +
+        ' aria-label="' + esc(mdw(di) + ' 대기 중인 팀장님 ' + names.length + '명 보기') + '"><b>대기 ' + names.length + '</b></button>';
+    }
     // 옆에 '아이티 n' 칩이 붙는 날(withIt)은 셋째 이름을 따로 싸 둠 — 칸이 좁은 화면(1920 등)에선 CSS 가 두 명 + '외 n명'으로(12-02)
     var nm = withIt && names.length >= 3
       ? esc(names.slice(0, 2).join('·')) + '<span class="n3">' + esc('·' + names[2]) + '</span>'
@@ -823,7 +827,7 @@
           '" style="grid-column:' + (i + 1) + '">' +
           '<button type="button" class="gw-sc-dnum" data-day="' + di + '" aria-label="' + esc(mdw(di) + (hn ? ' ' + hn : '') + (bd ? ', 생일 ' + bd.join(', ') : '') + (cnt ? ', 일정 ' + cnt + '개 보기' : ', 일정 없음') + (idle[di] ? ', 대기 중인 팀장님 ' + idle[di].length + '명' : '') + (itIdle[di] ? ', 대기 중인 아이티 ' + itIdle[di].free.length + '명' : '')) + '"' +
           (di === todayIso ? ' aria-current="date"' : '') + '><span>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span></button>' +
-          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di], !!itIdleTag(di, itIdle[di])) + itIdleTag(di, itIdle[di], !idleTag(di, idle[di])) + '</div>';
+          (hn ? '<span class="gw-sc-hol" title="' + esc(hn) + '">' + esc(hn) + '</span>' : '') + bdayTag(bd) + idleTag(di, idle[di], !!itIdleTag(di, itIdle[di]), !!bd) + itIdleTag(di, itIdle[di], !idleTag(di, idle[di])) + '</div>';
       }
       segs.forEach(function (sg) {
         if (sg.lane >= show) return;
