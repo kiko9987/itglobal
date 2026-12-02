@@ -258,6 +258,14 @@ def test_form_head_values_and_missing(db, monkeypatch):
     assert eq.FORM['supplier']['name'] == '㈜ 아이티글로벌' and eq.FORM['valid_days'] == 15
 
 
+def test_one_unit_uses_current_base_prices_and_electric(db):
+    """12-03 부장님: 배관·받침대·전기는 지금 기준가(B 양식 값 아님), 1대에도 전기공사 줄. 꼬리에 '전기 공사 미포함'은 없다."""
+    o = _build([('AC110BS4PHH7SY', 1)])
+    price = {l['item_code']: (l['qty'], l['unit_price']) for l in o['lines'] if l['item_code'] in ('pipe', 'base', 'electric')}
+    assert price == {'pipe': (15, 35000), 'base': (1, 30000), 'electric': (1, 100000)}
+    assert not any('전기' in n and '미포함' in n for n in eq.FORM['notes'])
+
+
 def test_old_tables_get_new_columns(tmp_path, monkeypatch):
     """1단계로 이미 만든 표(운영)에 새 칸(수신자·담당자 연락처·수량 따라가기)이 ALTER 로 붙는다."""
     import re
