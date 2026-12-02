@@ -387,6 +387,20 @@ def api_est_switch_brand(est_no: str):
     return _opt_call(est_no, '브랜드 바꾸기', lambda b: eq.brand_switch(est_no, b.get('option'), str(b.get('brand') or '')))
 
 
+@gw_estimates_bp.route('/api/estimates/<est_no>/delete', methods=['POST'])
+@gw_page
+def api_est_delete(est_no: str):
+    """견적 지우기 — 견적을 열 수 있는 사람(담당 본인·만든 사람·관리자, _guard)만. 초안만·버전이 맞을 때만(서비스에서)."""
+    g = _guard(est_no)
+    if g:
+        return g
+    try:
+        d = eq.delete(est_no, _body().get('version'), _user())
+    except Exception as e:
+        return _est_err(e, f'{est_no} 지우기')
+    return jsonify({'success': True, **d})
+
+
 @gw_estimates_bp.route('/api/estimates/<est_no>/save', methods=['POST'])
 @gw_page
 def api_est_save(est_no: str):

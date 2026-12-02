@@ -40,6 +40,8 @@ from dashboard.utils.logging_config import get_logger
 logger = get_logger(__name__)
 
 STATUS = {'draft': '작성 중', 'sent': '보냄', 'won': '계약', 'lost': '안 됨', 'void': '취소'}
+# 지운 견적 — 줄은 지우지 않고 이 상태로 숨긴다(번호 결번 유지·기록 보존). STATUS 에 없어 목록·상태 고르기에 안 나온다.
+DELETED = 'deleted'
 # 1단계에서 손으로 바꿀 수 있는 상태 — '보냄'은 내보내기(2단계), '계약'은 확정(3단계)이 바꾼다.
 MANUAL_STATUS = ('draft', 'lost', 'void')
 LINE_KINDS = {'product': '제품', 'material': '자재', 'install': '시공', 'other': '기타'}
@@ -89,6 +91,8 @@ _DDL = [
         attn TEXT NOT NULL DEFAULT '',
         staff_name TEXT NOT NULL DEFAULT '',
         staff_phone TEXT NOT NULL DEFAULT '',
+        deleted_by TEXT NOT NULL DEFAULT '',
+        deleted_at TEXT NOT NULL DEFAULT '',
         created_by TEXT NOT NULL DEFAULT '',
         created_by_email TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT '',
@@ -198,7 +202,8 @@ _DDL = [
 # 1단계 뒤에 더한 칸(12-03 B 양식 대조) — 이미 만든 표에는 ALTER 로 더한다.
 _ADD_COLUMNS = {
     'estimate': [('attn', "TEXT NOT NULL DEFAULT ''"), ('staff_name', "TEXT NOT NULL DEFAULT ''"),
-                 ('staff_phone', "TEXT NOT NULL DEFAULT ''")],
+                 ('staff_phone', "TEXT NOT NULL DEFAULT ''"),
+                 ('deleted_by', "TEXT NOT NULL DEFAULT ''"), ('deleted_at', "TEXT NOT NULL DEFAULT ''")],
     'estimate_line': [('follow_key', "TEXT NOT NULL DEFAULT ''"), ('qty_rule', "TEXT NOT NULL DEFAULT ''"),
                       ('qty_manual', 'INTEGER NOT NULL DEFAULT 0')],
 }
@@ -1203,8 +1208,10 @@ def create(user: dict, me_initial: str, fields: dict, client_token: str) -> dict
         raise QuoteError('잘못된 요청이에요(새로 고친 뒤 다시 해 주세요).')
     actor = (user.get('name') or user.get('email') or '').strip()
     with _wconn() as conn:
-        r = conn.execute('SELECT est_no FROM estimate WHERE client_token=?', (token,)).fetchone()
+        r = conn.execute('SELECT est_no, status FROM estimate WHERE client_token=?', (token,)).fetchone()
         if r:
+            if r[1] == DELETED:                     # 두 번 누름으로 돌아왔는데 그사이 지운 견적 — 지운 번호로 보내지 않는다
+                raise QuoteError('그 견적은 지워졌어요. 새로 고친 뒤 다시 만들어 주세요.')
             return {'est_no': r[0], 'created': False}
         now = datetime.now()
         at = now.strftime('%Y-%m-%d %H:%M:%S')
@@ -1238,6 +1245,7 @@ def _load(conn, est_no: str) -> Tuple[dict, List[dict], List[dict], List[dict]]:
     if not rows:
         raise LookupError('없는 견적이에요.')
     e = rows[0]
+    _not_deleted(e)
     opts = _rows(conn.execute('SELECT * FROM estimate_option WHERE estimate_id=? ORDER BY sort, id', (e['id'],)))
     ids = [o['id'] for o in opts] or [0]
     q = ','.join('?' * len(ids))
@@ -1249,10 +1257,31 @@ def _load(conn, est_no: str) -> Tuple[dict, List[dict], List[dict], List[dict]]:
 def row_access(est_no: str) -> dict:
     """권한 판단용 머리 줄만."""
     with _conn() as conn:
-        rows = _rows(conn.execute('SELECT id, est_no, owner_initial, created_by_email FROM estimate WHERE est_no=?', (est_no,)))
+        rows = _rows(conn.execute('SELECT id, est_no, owner_initial, created_by_email, status, deleted_by, deleted_at '
+                                  'FROM estimate WHERE est_no=?', (est_no,)))
     if not rows:
         raise LookupError('없는 견적이에요.')
+    _not_deleted(rows[0])
     return rows[0]
+
+
+def _not_deleted(e: dict) -> None:
+    if e.get('status') == DELETED:
+        who = ' '.join(x for x in ((e.get('deleted_at') or '')[:16], e.get('deleted_by') or '') if x)
+        raise LookupError(f'지운 견적이에요({who}). 목록에서 다른 견적을 열어 주세요.' if who else
+                          '지운 견적이에요. 목록에서 다른 견적을 열어 주세요.')
+
+
+def delete_block_reason(e: dict, opts: List[dict]) -> str:
+    """견적을 지울 수 없는 까닭(지울 수 있으면 ''). 지울 수 있는 것은 아직 아무 데도 쓰이지 않은 초안뿐.
+    리드 번호는 막지 않는다 — 견적이 리드를 가리킬 뿐 리드 쪽은 견적을 모른다(지워도 리드는 그대로)."""
+    if e.get('status') != 'draft':
+        return f"'{STATUS.get(e.get('status'), e.get('status'))}' 상태인 견적은 지울 수 없어요. 작성 중인 견적만 지울 수 있어요."
+    if e.get('confirmed_option_id') or (e.get('project_code') or '').strip():
+        return '확정했거나 공사에 이어진 견적이라 지울 수 없어요.'
+    if any(o.get('exported_at') or o.get('locked') for o in opts):
+        return '고객에게 내보낸 안이 있어 지울 수 없어요. 상태를 \'취소\'로 바꿔 주세요.'
+    return ''
 
 
 def _line_view(l: dict) -> dict:
@@ -1284,6 +1313,35 @@ def _option_view(o: dict, lines: List[dict], labor: List[dict]) -> dict:
     return calc_option(v)
 
 
+def delete(est_no: str, version, user: dict) -> dict:
+    """견적 한 건 지우기(숨김). 줄·안은 그대로 두고 status='deleted' — 번호는 결번으로 남고 다시 쓰지 않는다
+    (_next_no 가 지운 번호도 센다). 누가·언제·무엇을 지웠는지 estimate_event 'delete' 에 남긴다."""
+    try:
+        ver = int(version)
+    except (TypeError, ValueError):
+        raise QuoteError('잘못된 요청이에요(새로 고친 뒤 다시 해 주세요).')
+    actor = (user.get('name') or user.get('email') or '').strip()
+    with _wconn() as conn:
+        e, opts, _l, _w = _load(conn, est_no)
+        if e['_version'] != ver:
+            raise StaleQuote('다른 곳에서 먼저 저장했어요. 새로 고쳐 바뀐 내용을 본 뒤 다시 지워 주세요.')
+        why = delete_block_reason(e, opts)
+        if why:
+            raise QuoteError(why)
+        at = _now()
+        cur = conn.execute('UPDATE estimate SET status=?, deleted_by=?, deleted_at=?, updated_by=?, updated_at=?, '
+                           '_version=_version+1 WHERE id=? AND _version=?',
+                           (DELETED, actor, at, actor, at, e['id'], ver))
+        if cur.rowcount != 1:
+            raise StaleQuote('다른 곳에서 먼저 저장했어요. 새로 고쳐 바뀐 내용을 본 뒤 다시 지워 주세요.')
+        first = opts[0] if opts else {}
+        _event(conn, e['id'], actor, 'delete',
+               {'est_no': est_no, 'customer': e['customer'], 'lead_no': e['lead_no'], 'owner': e['owner_initial'],
+                'options': len(opts), 'title': first.get('title', ''), 'total': first.get('total', 0)}, at=at)
+    logger.info(f'[견적서] {est_no} 지움 — {actor} ({e["customer"] or "고객 없음"}, 리드 {e["lead_no"] or "-"})')
+    return {'est_no': est_no, 'deleted': True}
+
+
 def get(est_no: str) -> dict:
     with _conn() as conn:
         e, opts, lines, labor = _load(conn, est_no)
@@ -1300,7 +1358,8 @@ def get(est_no: str) -> dict:
             ev['detail'] = {}
     views = [_option_view(o, lines, labor) for o in opts]
     miss = form_missing(e) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
-    return {'estimate': e, 'options': views, 'basis': basis(books), 'events': events, 'form_missing': miss}
+    return {'estimate': e, 'options': views, 'basis': basis(books), 'events': events, 'form_missing': miss,
+            'delete_block': delete_block_reason(e, opts)}
 
 
 def form_missing(e: dict) -> List[str]:
@@ -1620,7 +1679,7 @@ def catalog_for(brand: str) -> dict:
 def list_estimates(owner: Optional[str], email: str, status: str = '', date_from: str = '', date_to: str = '',
                    q: str = '') -> dict:
     """owner=None 이면 전체(관리자). 아니면 담당 이니셜이 owner 이거나 내가 만든 견적."""
-    where, args = [], []
+    where, args = ['e.status<>?'], [DELETED]
     if owner is not None:
         where.append('(e.owner_initial=? OR lower(e.created_by_email)=?)')
         args += [owner or '\x00', (email or '').lower() or '\x00']
@@ -1636,7 +1695,8 @@ def list_estimates(owner: Optional[str], email: str, status: str = '', date_from
             where.append(f'substr(e.updated_at,1,10){op}?')
             args.append(v)
     sql = ('SELECT e.id, e.est_no, e.lead_no, e.customer, e.site_address, e.owner_initial, e.status, e.created_at, '
-           'e.updated_at, e.updated_by, e.created_by, '
+           'e.updated_at, e.updated_by, e.created_by, e.confirmed_option_id, e.project_code, e._version, '
+           "(SELECT COUNT(*) FROM estimate_option o WHERE o.estimate_id=e.id AND (o.exported_at<>'' OR o.locked)) AS n_sent, "
            '(SELECT COUNT(*) FROM estimate_option o WHERE o.estimate_id=e.id) AS n_options, '
            '(SELECT o.title FROM estimate_option o WHERE o.estimate_id=e.id ORDER BY o.sort, o.id LIMIT 1) AS title, '
            '(SELECT o.total FROM estimate_option o WHERE o.estimate_id=e.id ORDER BY o.sort, o.id LIMIT 1) AS total, '
@@ -1657,5 +1717,6 @@ def list_estimates(owner: Optional[str], email: str, status: str = '', date_from
              'all': len(rows)}
     for r in rows:
         r['status_label'] = STATUS.get(r['status'], r['status'])
+        r['delete_block'] = delete_block_reason(r, [{'locked': 1}] * int(r.pop('n_sent') or 0))
         r['brands'] = ' · '.join(dict.fromkeys(x for x in (r['brands'] or '').split(' · ') if x))
     return {'rows': rows, 'stats': stats}

@@ -30,6 +30,7 @@
             ? '불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요. (오류 ' + r.status + ')'
             : '저장하지 못했어요. 잠시 뒤 다시 해 주세요. (오류 ' + r.status + ')'));
           e.stale = !!(j && j.stale);
+          e.gone = r.status === 404;               // 없는 견적·다른 사람이 지운 견적
           throw e;
         }
         return j;
@@ -737,8 +738,47 @@
       if (x.action === 'save' && d.options) extra = d.options.map(function (o) { return o.label + ' ' + won(o.total) + '원'; }).join(' · ');
       return '<li><span>' + esc((x.at || '').slice(5, 16).replace('-', '.')) + '</span> ' + esc(x.actor) + ' · ' + esc(ACTION[x.action] || x.action) +
         (extra ? '<br><small class="text-muted">' + esc(extra) + '</small>' : '') + '</li>';
-    }).join('') + '</ul>' : '<p class="text-muted">기록이 없어요.</p>');
+    }).join('') + '</ul>' : '<p class="text-muted">기록이 없어요.</p>') + deleteBox();
   }
+  // 견적 지우기 — 작성 중이고 아무 데도 쓰이지 않은 견적만(서버 delete_block_reason 이 다시 판단). 지운 번호는 다시 쓰지 않는다.
+  function deleteBox() {
+    if (S.deleteBlock == null) return '';
+    var why = S.deleteBlock;
+    return '<div class="gw-eq-delbox">' + (why
+      ? '<p class="text-muted gw-eq-delwhy">' + esc(why) + '</p>'
+      : '<button type="button" class="btn btn-sm btn-outline-danger" id="eqDelete">견적 지우기</button>' +
+        '<p class="text-muted gw-eq-delwhy">목록에서 사라지고, 지운 번호는 다시 쓰지 않아요.</p>') + '</div>';
+  }
+  function deleteEstimate() {
+    if (S.saving) { msg('저장하는 중이에요. 끝난 뒤 다시 눌러 주세요.', 'info'); return; }
+    if (S.deleting) return;                         // 버튼이 '지우는 중…'으로 잠겨 있음
+    if (S.dirty) {                                  // 저장 안 한 상태(예: '취소'로 바꿈)를 보고 판단하지 않게 — 먼저 저장
+      msg('고친 내용이 있어요. 먼저 저장한 뒤 지워 주세요(저장하지 않으려면 새로 고친 뒤 지워 주세요).', 'err');
+      return;
+    }
+    var e = S.est || {}, n = S.opts.length;
+    var text = e.est_no + ' 견적을 지울까요?\n\n고객: ' + (e.customer || '(없음)') + '\n안 ' + n + '개와 줄이 모두 목록에서 사라져요.' +
+      '\n지운 견적은 되돌릴 수 없어요.';
+    if (!window.confirm(text)) return;
+    S.deleting = true;
+    var b = $('eqDelete');
+    if (b) { b.disabled = true; b.textContent = '지우는 중…'; }
+    post('/api/estimates/' + encodeURIComponent(EST_NO) + '/delete', { version: S.version }).then(function () {
+      S.dirty = false;                              // 떠날 때 '저장 안 함' 경고를 띄우지 않게
+      window.location.href = '/estimates?deleted=' + encodeURIComponent(EST_NO);
+    }).catch(function (err) {
+      S.deleting = false;
+      if (b && document.contains(b)) { b.disabled = false; b.textContent = '견적 지우기'; }
+      if (err.stale) {
+        msg('', 'err', esc(err.message) + ' <button type="button" class="btn btn-link btn-sm p-0" id="eqReload">새로 고치기(지금 고친 내용은 사라져요)</button>');
+      } else {
+        msg(err.message, 'err');
+      }
+    });
+  }
+  $('eqEvents').addEventListener('click', function (ev) {
+    if (ev.target.id === 'eqDelete') deleteEstimate();
+  });
 
   // ── 다시 계산(서버) ──
   function payload(o) {
@@ -851,6 +891,8 @@
       setDirty(true);
       if (err.stale) {
         msg('', 'err', esc(err.message) + ' <button type="button" class="btn btn-link btn-sm p-0" id="eqReload">새로 고치기(지금 고친 내용은 사라져요)</button>');
+      } else if (err.gone) {
+        msg('', 'err', esc(err.message) + ' 저장하지 못했어요. <a href="/estimates">목록으로 가기</a>');
       } else {
         msg(err.message + ' 고친 내용은 화면에 그대로 있어요.', 'err');
       }
@@ -869,6 +911,7 @@
     S.version = j.estimate._version;
     S.opts = j.options;
     S.events = j.events || [];
+    S.deleteBlock = 'delete_block' in j ? (j.delete_block || '') : null;   // null = 재시작 전 서버(지우기 없음)
     if (S.cur >= S.opts.length) S.cur = 0;
   }
   function renderAll() {

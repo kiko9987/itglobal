@@ -47,6 +47,20 @@
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   }
 
+  // 지우기 칸 — 머리 칸은 JS 가 더한다(템플릿은 재시작 전까지 옛것일 수 있음). 서버가 delete_block 을 안 주면(재시작 전) 칸을 안 그린다.
+  var COLS = 9;
+  function ensureDelHead(on) {
+    var tr = document.querySelector('.gw-eqs-table thead tr');
+    var th = tr && tr.querySelector('th[data-col="del"]');
+    if (on && tr && !th) {
+      th = document.createElement('th');
+      th.scope = 'col'; th.setAttribute('data-col', 'del'); th.className = 'gw-eqs-c-del';
+      th.innerHTML = '<span class="visually-hidden">지우기</span>';
+      tr.appendChild(th);
+    }
+    COLS = th ? 10 : 9;                              // 한 번 생긴 칸은 빈 목록에서도 그대로
+  }
+
   var BADGE = { draft: 'gw-badge-wait', sent: 'gw-badge-field', won: 'gw-badge-active', lost: 'gw-badge-flex', void: 'gw-badge-flex' };
   var admin = $('eqsPage').getAttribute('data-admin') === '1';
   var S = { who: admin ? (load('gw.eqs.who') || 'me') : 'me', status: '', from: '', to: '', q: '', rows: [], stats: null, statusNames: null, seq: 0 };
@@ -73,7 +87,7 @@
     $('eqsCount').textContent = S.rows.length + '건';
     if (!S.rows.length) {
       var filtered = S.status || S.from || S.to || S.q;
-      $('eqsRows').innerHTML = '<tr><td colspan="9" class="gw-empty">' +
+      $('eqsRows').innerHTML = '<tr><td colspan="' + COLS + '" class="gw-empty">' +
         (filtered ? '조건에 맞는 견적이 없어요.' : '아직 쓴 견적이 없어요. [새 견적]을 눌러 시작해 주세요.') + '</td></tr>';
       return;
     }
@@ -85,7 +99,11 @@
         '<td>' + esc(r.customer || '-') + '</td><td class="gw-eqs-site">' + esc(r.site_address || '') + '</td>' +
         '<td class="c">' + esc(r.n_options) + '개</td><td class="num">' + (r.total ? won(r.total) + '원' : '-') + '</td>' +
         '<td class="c">' + esc(r.owner_initial || '-') + '</td>' +
-        '<td class="c">' + esc((r.updated_at || '').slice(5, 16).replace('-', '.')) + '</td></tr>';
+        '<td class="c">' + esc((r.updated_at || '').slice(5, 16).replace('-', '.')) + '</td>' +
+        (COLS === 10 ? '<td class="c gw-eqs-c-del">' + (r.delete_block === ''
+          ? '<button type="button" class="btn btn-sm btn-outline-danger gw-eqs-del" data-del="' + esc(r.est_no) + '"' +
+            ' aria-label="' + esc(r.est_no + ' ' + (r.customer || '') + ' 견적 지우기') + '">지우기</button>' : '') + '</td>' : '') +
+        '</tr>';
     }).join('');
   }
   function refresh() {
@@ -94,12 +112,16 @@
     return api('/api/estimates/list?' + qs.toString()).then(function (j) {
       if (seq !== S.seq) return;
       S.rows = j.rows || []; S.stats = j.stats; S.statusNames = j.status;
-      msg('');
+      ensureDelHead(S.rows.some(function (r) { return 'delete_block' in r; }));
+      // 지우기 결과는 목록을 다시 그린 뒤에 보여 준다(바로 지워지지 않게) — 실패 문구가 먼저
+      if (S.flashErr) { msg(S.flashErr, 'err'); S.flashErr = ''; }
+      else if (S.flash) { msg(S.flash, 'ok'); S.flash = ''; }
+      else msg('');
       render();
     }).catch(function (e) {
       if (seq !== S.seq) return;
       msg(e.message, 'err');
-      $('eqsRows').innerHTML = '<tr><td colspan="9" class="gw-empty">' + esc(e.message) + '</td></tr>';
+      $('eqsRows').innerHTML = '<tr><td colspan="' + COLS + '" class="gw-empty">' + esc(e.message) + '</td></tr>';
     });
   }
 
@@ -150,11 +172,34 @@
     refresh();
   });
   function openRow(tr) { window.location.href = '/estimates/' + encodeURIComponent(tr.getAttribute('data-no')); }
+  // 견적 지우기 — 확인 창에 번호·고객을 보여 주고, 버전이 맞을 때만 서버가 지운다(목록을 연 뒤 누가 고쳤으면 409).
+  var deleting = false;
+  function deleteRow(no, btn) {
+    if (deleting) { msg('다른 견적을 지우는 중이에요. 끝난 뒤 다시 눌러 주세요.', 'info'); return; }
+    var r = S.rows.filter(function (x) { return x.est_no === no; })[0];
+    if (!r) return;
+    if (!window.confirm(no + ' 견적을 지울까요?\n\n고객: ' + (r.customer || '(없음)') + '\n견적명: ' + (r.title || '-') +
+        '\n안 ' + r.n_options + '개와 줄이 모두 목록에서 사라져요.\n지운 견적은 되돌릴 수 없어요.')) return;
+    deleting = true;
+    if (btn) { btn.disabled = true; btn.textContent = '지우는 중…'; }
+    post('/api/estimates/' + encodeURIComponent(no) + '/delete', { version: r._version }).then(function () {
+      deleting = false;
+      S.flash = no + ' 견적을 지웠어요.';
+      refresh();
+    }).catch(function (e) {
+      deleting = false;
+      S.flashErr = no + ' 견적을 지우지 못했어요. ' + e.message;
+      refresh();                                    // 지울 수 없게 바뀌었거나 이미 지워졌으면 목록을 지금 모습으로
+    });
+  }
   $('eqsRows').addEventListener('click', function (ev) {
+    var d = ev.target.closest('[data-del]');
+    if (d) { ev.stopPropagation(); deleteRow(d.getAttribute('data-del'), d); return; }
     var tr = ev.target.closest('tr[data-no]');
     if (tr) openRow(tr);
   });
   $('eqsRows').addEventListener('keydown', function (ev) {
+    if (ev.target.closest('[data-del]')) return;     // 지우기 버튼의 Enter·Space 는 버튼 몫
     var tr = ev.target.closest('tr[data-no]');
     if (tr && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openRow(tr); }
   });
@@ -267,5 +312,13 @@
   var newBtn = $('eqsNew');
   if (newBtn) newBtn.addEventListener('click', function () { opener = newBtn; openDrawer(); });
 
+  // 편집 화면에서 지우고 넘어온 때(?deleted=번호) — 알림 한 번, 주소는 깨끗하게
+  try {
+    var gone = new URLSearchParams(window.location.search).get('deleted');
+    if (gone && /^E-\d{4}-\d{4,}$/.test(gone)) {
+      S.flash = gone + ' 견적을 지웠어요.';
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  } catch (e) { /* 알림만 못 보여 줄 뿐 */ }
   refresh();
 })();
