@@ -1124,7 +1124,7 @@
     if (e.target.closest('[data-es-other]') && form) {
       var oi2 = $('scfEsOther');
       if (!oi2) return;
-      if (oi2.hidden) { oi2.hidden = false; oi2.focus(); }
+      if (oi2.hidden) { oi2.hidden = false; oi2.value = (esFind($('scfTitle').value) || {}).s || ''; form.esCustom = oi2.value; oi2.focus(); }
       else {                                             // 다시 누르면 닫고 직접 적은 공정을 뺌
         if (form.esCustom) { var f2 = esFind($('scfTitle').value); if (f2 && f2.s === form.esCustom) esSet(''); }
         oi2.hidden = true; oi2.value = ''; form.esCustom = '';
@@ -1969,6 +1969,7 @@
     if (!form || form.kind !== 'off') return;
     checkPast();
     var t = offTitle(), p = $('scfPreview'), n = $('scfCrewNote');
+    if (t && form.offOwner) t = previewTitle(form.offOwner, t);
     if (p) p.innerHTML = t ? '달력에는 ' + qt(t) + ' 제목으로 보여요.' +
         (WORK_RE.test(t) ? ' 사유에 공사 낱말(설치·교체·세척 등)이 있으면 휴무가 아니라 현장 일정으로 보여요.' : '') : '쉬는 분을 고르면 제목이 돼요.';
     if (!n) return;
@@ -2065,27 +2066,49 @@
   //   고치기는 옛 제목 한 칸이라 시공팀을 글자로 고쳐야 했음. 제목 앞쪽의 시공팀 부분(팀장님 이름·'아이티(n) 이름,이름'·
   //   작업량 괄호)만 찾아 버튼으로 바꾼다 — 나머지(지역·할 일)는 그대로. 바뀐 제목은 칸과 '달력에는 …' 미리 보기로 바로 보임
   function ecShorts() { return ((data && data.our_crew) || []).map(function (m) { return m.short; }); }
-  function ecPool() { return crewPickList().concat((form && form.ecExtras) || []); }     // 버튼 팀장님 + 이 창에서 직접 적은 이름
+  // 시공팀으로 알아볼 이름 — 전체 명단(거래 끝낸 팀장님 포함) + 이 창에서 직접 적은 이름. 버튼은 crew_pick + 제목에 있는 이름(12-02 점검 M4)
+  function ecPool() {
+    var all = ((data && data.crew_names) || []).filter(function (c) { return c !== '아이티'; });
+    crewPickList().forEach(function (c) { if (all.indexOf(c) < 0) all.push(c); });
+    ((form && form.ecExtras) || []).forEach(function (c) { if (all.indexOf(c) < 0) all.push(c); });
+    return all;
+  }
+  // 낱말 나누기 — 괄호 안 띄어쓰기는 한 낱말('이경택(오전 0.5)'), 띄어쓰기 여러 칸·앞뒤 공백은 한 칸으로(12-02 점검 H2·M3)
+  function ecWords(t) {
+    var out = [], cur = '', depth = 0;
+    String(t || '').replace(/\s+/g, ' ').trim().split('').forEach(function (ch) {
+      if (ch === '(') depth++;
+      if (ch === ')' && depth > 0) depth--;
+      if (ch === ' ' && depth === 0) { if (cur) out.push(cur); cur = ''; } else cur += ch;
+    });
+    if (cur) out.push(cur);
+    return out;
+  }
+  function ecMemRe(x) { return new RegExp('(^|[^가-힣])' + x + '($|[^가-힣])'); }
   function ecSplit(t) {
     var names = ['아이티'].concat(ecPool()).sort(function (a, b) { return b.length - a.length; });
-    var sh = ecShorts();
-    var words = String(t || '').trim().split(/\s+/), seg = [], it = false;
+    var list = (data && data.our_crew) || [];
+    var memOk = function (x) { return list.some(function (m) { return m.short === x || m.full === x; }); };
+    var words = ecWords(t), seg = [], it = false;
     for (var i = 0; i < words.length; i++) {
       var w = words[i];
       var lead = names.filter(function (n) { return w.indexOf(n) === 0; })[0];
-      var core = w.replace(/^[(]+|[),]+$/g, '');
-      var parts = core.split(/[,+·]/);
-      var mem = it && parts.length && parts.every(function (x) { return sh.indexOf(x) >= 0; });
+      // 인원 낱말 — '종연,태현'·'(태현+정일)'·'종연/태현'·'태현,상흔(0.5)'·'김태현,박정일'(성까지)
+      var core = /^\(.*\)$/.test(w) ? w.slice(1, -1) : w;            // '(태현+정일)'은 괄호를 벗김
+      core = core.replace(/\([^()]*\)$/, '').replace(/^[(]+|[),:]+$/g, '');   // '상흔(0.5)'의 작업량 괄호는 뗌
+      var parts = core.split(/[,+·\/.]/).filter(Boolean);
+      var mem = it && parts.length && parts.every(memOk);
       var cnt = it && /^\(?\d+(\.\d+)?(인|명)?(\([^()]*\))?\)?,?$/.test(w);
       if (!(lead || mem || cnt)) break;
-      if (lead === '아이티') it = true;
+      if (lead === '아이티' || w.indexOf('아이티') >= 0) it = true;     // '이경택+아이티(1)'도
       seg.push(w);
     }
     var segT = seg.join(' ');
     return { seg: segT, rest: words.slice(seg.length).join(' '), it: /아이티/.test(segT),
              outs: ecPool().filter(function (n) { return segT.indexOf(n) >= 0; })
                .sort(function (a, b) { return segT.indexOf(a) - segT.indexOf(b); }),
-             mem: it ? sh.filter(function (x) { return new RegExp('(^|[\\s,(+·])' + x + '($|[\\s,)+·])').test(segT); }) : [] };
+             mem: it ? list.filter(function (m) { return ecMemRe(m.short).test(segT) || ecMemRe(m.full).test(segT); })
+                        .map(function (m) { return m.short; }) : [] };
   }
   function ecField() {
     return '<div class="gw-sc-f"><span class="form-label d-block" id="scfEcLabel">시공팀 <span class="gw-sc-opt">누르면 제목의 시공팀이 바뀌어요</span></span>' +
@@ -2108,7 +2131,11 @@
     if (!tEl || !$('scfEcMembers')) return;
     var x = ecSplit(tEl.value);
     var chips = $('scfEcChips');
-    if (chips) chips.innerHTML = ['아이티'].concat(ecPool()).map(function (c) {
+    var fa = document.activeElement, fk = fa && fa.getAttribute ? (fa.getAttribute('data-ec-pick') ? 'data-ec-pick' : fa.getAttribute('data-ec-member') ? 'data-ec-member' : '') : '';
+    var fv = fk ? fa.getAttribute(fk) : '';
+    var shown = crewPickList().concat((form && form.ecExtras) || []);
+    x.outs.forEach(function (c) { if (shown.indexOf(c) < 0) shown.push(c); });      // 거래 끝낸 팀장님이 제목에 있으면 켜진 버튼으로
+    if (chips) chips.innerHTML = ['아이티'].concat(shown).map(function (c) {
       var on = c === '아이티' ? x.it : x.outs.indexOf(c) >= 0;
       return '<button type="button" class="gw-sc-chip" data-ec-pick="' + esc(c) + '" aria-pressed="' + on + '">' + esc(c) + '</button>';
     }).join('');
@@ -2116,10 +2143,16 @@
     checkCrew();
     var box = $('scfEcMembers'), list = (data && data.our_crew) || [];
     box.hidden = !x.it || !list.length;
-    if (box.hidden) return;
+    if (box.hidden) { ecRefocus(fk, fv); return; }
     box.innerHTML = '<span class="gw-sc-members-k">누가 가나요</span>' + list.map(function (m) {
       return '<button type="button" class="gw-sc-chip" data-ec-member="' + esc(m.short) + '" aria-pressed="' + (x.mem.indexOf(m.short) >= 0) + '">' + esc(m.short) + '</button>';
     }).join('');
+    ecRefocus(fk, fv);
+  }
+  function ecRefocus(fk, fv) {       // 버튼을 다시 그려도 키보드 포커스는 같은 버튼에(12-02 점검 L3)
+    if (!fk) return;
+    var b = Array.prototype.filter.call(drawer.querySelectorAll('[' + fk + ']'), function (x) { return x.getAttribute(fk) === fv; })[0];
+    if (b) b.focus({ preventScroll: true });
   }
   // 작업량은 첫 시공팀 바로 뒤('이경택(0.5), 아이티(1) 태현' · '아이티(2)(0.5) 정일,준연') — 서버 with_workload 와 같은 자리.
   //   맨 끝에 붙이면 아이티 인원 이름 뒤('태현(0.5)')가 되어 다음 누름에서 시공팀으로 못 읽었음
@@ -2146,47 +2179,64 @@
       var i = outs.indexOf(name);
       if (i >= 0) outs.splice(i, 1); else outs.push(name);
     }
-    var wl = titleWl(x.seg);
+    // 작업량은 원래 글자 그대로 옮김('(오전 0.5)'·'(0.5일)' — 12-02 점검 M3). 시공팀 쪽에 없을 때만 뒤쪽의 괄호 작업량을 가져옴
+    //   (뒤쪽 '냉매 0.3 보충' 같은 괄호 없는 숫자는 건드리지 않음)
+    var wlRaw = '', mw = WLP.exec(x.seg);
+    if (mw) wlRaw = mw[0];
+    else { var mb = WLB.exec(x.seg); if (mb) wlRaw = '(' + mb[2].replace(/\s+/g, '') + ')'; }
+    var rest = x.rest;
+    if (!wlRaw) {
+      var mr = WLP.exec(rest);
+      if (mr) { wlRaw = mr[0]; rest = (rest.slice(0, mr.index) + rest.slice(mr.index + mr[0].length)).replace(/\s+/g, ' ').trim(); }
+    }
     var itOld = '';
     if (x.it && !itTouched) {          // 옛 아이티 부분 그대로 — 팀장님 이름·작업량 괄호만 뺀 글자
       itOld = x.seg;
       x.outs.forEach(function (n) { itOld = itOld.replace(n, ''); });
+      if (wlRaw) itOld = itOld.split(wlRaw).join('');
       itOld = withWl(itOld, '').replace(/^[\s,·+/]+|[\s,·+/]+$/g, '').replace(/\s+/g, ' ');
     }
     var itStr = !it ? '' : itTouched ? (mem.length ? '아이티(' + mem.length + ') ' + mem.join(',') : '아이티') : (itOld || '아이티');
-    // 작업량은 시공팀 바로 뒤(서버 with_workload 와 같게) — 시공팀을 다 빼면 끝으로, 끝에 있던 작업량은 다시 시공팀 뒤로
-    if (!wl) wl = titleWl(x.rest);
-    var rest = titleWl(x.rest) ? withWl(x.rest, '') : x.rest;
-    var wlL = wl ? '(' + (wl === 'day' ? '1일' : wl) + ')' : '';
+    // 작업량은 시공팀 바로 뒤(서버 with_workload 와 같게) — 시공팀을 다 빼면 끝으로
     var seg = composeCrew({ outs: outs, extras: [], it: itStr });
-    tEl.value = seg ? [wlL ? ecWl(seg, wlL) : seg, rest].filter(Boolean).join(' ') : [rest, wlL].filter(Boolean).join(' ');
+    if (!seg) rest = rest.replace(/^[:·,\-\s]+/, '');           // 시공팀을 다 빼면 앞에 남는 ':' 정리(L1)
+    tEl.value = seg ? [wlRaw ? ecWl(seg, wlRaw) : seg, rest].filter(Boolean).join(' ') : [rest, wlRaw].filter(Boolean).join(' ');
     ecRender();
     syncPreview();
   }
   function ecAdd() {
     var inp = $('scfEcCrewIn');
     if (!inp || !form) return;
-    var v = inp.value.replace(/[()·,+\/:]/g, ' ').replace(/\s+/g, ' ').trim();
+    var v = inp.value.replace(/[()·,+\/:\s]/g, '');               // 이름에 띄어쓰기·구분 글자는 뺌('홍 길동' → '홍길동')
     if (!v) { inp.focus(); return; }
-    if (v === '아이티' || ecPool().indexOf(v) >= 0) {             // 이미 있는 이름 — 그 버튼을 누른 것과 같게(켜져 있으면 그대로)
-      if (ecSplit($('scfTitle').value).outs.indexOf(v) < 0 && !(v === '아이티' && ecSplit($('scfTitle').value).it)) ecToggle(v, '');
-    } else {
-      form.ecExtras = (form.ecExtras || []).concat([v]);
-      ecToggle(v, '');
-    }
+    if (v !== '아이티' && ecPool().indexOf(v) < 0) form.ecExtras = (form.ecExtras || []).concat([v]);
+    var x0 = ecSplit($('scfTitle').value);
+    // 이미 제목에 있으면(켜져 있으면) 그대로 — 넣기를 눌렀는데 빠지던 것(12-02 점검 M1)
+    if (v === '아이티' ? !x0.it : x0.outs.indexOf(v) < 0) ecToggle(v, '');
+    else ecRender();
     inp.value = '';
   }
 
   // ── 고치기 창 공정 버튼(12-02 부장님) — 시공팀 뒤쪽 제목에서 공정 낱말(띄어쓰기 무시)을 찾아 바꾸고, 없으면 지역 뒤에 넣음 ──
+  // 버튼마다 제목에서 같은 공정으로 볼 말 — '설치'만 쓴 제목·'A/S 점검'·'철거 이전'(12-02 점검 M5)
+  var STAGE_ALIAS = { '제품 설치': ['설치'], 'A/S·점검': ['A/S', 'AS', '점검'], '철거·이전': ['철거', '이전'] };
   function esRe(x) {
-    return new RegExp(x.replace(/\s+/g, '').split('').map(function (c) { return c.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }).join('\\s*'));
+    var esc1 = function (c) { return c.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); };
+    var groups = x.split(/[\s·]+/).filter(Boolean).map(function (g) { return g.split('').map(esc1).join('\\s*'); });
+    // 낱말 경계 — 지역·현장명 안의 글자('배곧'의 '배')를 공정으로 잡지 않게(12-02 점검 H1)
+    return new RegExp('(^|[\\s:(,])(' + groups.join('[\\s·,/]*') + ')(?=$|[\\s:),])');
   }
   function esFind(t) {
+    t = String(t || '').replace(/\s+/g, ' ').trim();
     var x = ecSplit(t), base = x.seg ? x.seg.length + 1 : 0, best = null;
-    var cands = STAGES.concat(form && form.esCustom ? [form.esCustom] : []);
-    cands.forEach(function (st) {
-      var m = esRe(st).exec(x.rest);
-      if (m && (!best || m.index < best.i - base)) best = { s: st, i: base + m.index, len: m[0].length };
+    var cands = [];
+    STAGES.forEach(function (st) { cands.push([st, st]); (STAGE_ALIAS[st] || []).forEach(function (a) { cands.push([st, a]); }); });
+    if (form && form.esCustom) cands.push([form.esCustom, form.esCustom]);
+    cands.forEach(function (c) {
+      var m = esRe(c[1]).exec(x.rest);
+      if (!m) return;
+      var i = base + m.index + m[1].length, len = m[2].length;
+      if (!best || i < best.i || (i === best.i && len > best.len)) best = { s: c[0], i: i, len: len };
     });
     return best;
   }
@@ -2203,7 +2253,7 @@
   function esSet(stage) {            // '' = 공정 빼기
     var tEl = $('scfTitle');
     if (!tEl || !form) return;
-    var t = tEl.value, f = esFind(t);
+    var t = tEl.value.replace(/\s+/g, ' ').trim(), f = esFind(t);       // 위치를 같은 문자열로 셈(12-02 점검 H2)
     if (f) {
       var before = t.slice(0, f.i), w0 = stage.split(' ')[0];
       // '제품 마무리' → '제품 설치'를 누르면 '제품 제품 설치'가 되지 않게 앞 낱말이 겹치면 하나만
@@ -2215,9 +2265,12 @@
       var x = ecSplit(t), words = x.rest ? x.rest.split(' ') : [];
       var place = ($('scfPlace') && $('scfPlace').value) || '', reg = regionOf(place);
       // 만들기와 같은 순서 — 시공팀 지역 공정 할 일. 첫 낱말이 지역(장소 주소에 든 짧은 낱말: '일산'·'강서')이면 그 뒤에
-      var w1 = words[0] || '';
-      var isReg = !!w1 && (w1 === reg || (w1.length <= 4 && place.replace(/\s+/g, '').indexOf(w1) >= 0));
-      words.splice(isReg ? 1 : 0, 0, stage);
+      var at = /^[:·,\-]$/.test(words[0] || '') ? 1 : 0;           // ': 양천구 …' — 앞의 ':'는 건너뜀
+      // 지역 낱말(장소 주소에 든 짧은 낱말: '일산'·'양천구 목동')은 모두 건너뛰고 그 뒤에
+      var pl = place.replace(/\s+/g, '');
+      var isReg = function (w) { return !!w && (w === reg || (w.length <= 4 && pl.indexOf(w) >= 0)); };
+      while (at < words.length && isReg(words[at])) at++;
+      words.splice(at, 0, stage);
       t = [x.seg, words.join(' ')].filter(Boolean).join(' ');
     }
     tEl.value = t.replace(/\s+/g, ' ').trim();
@@ -2643,7 +2696,21 @@
   drawer.addEventListener('mousedown', function (e) {      // 고르는 동안 입력 칸이 포커스를 잃어 목록이 닫히지 않게
     if (e.target.closest('.gw-sc-popt')) e.preventDefault();
   });
+  // 고치기 창 직접 적기 — 공정은 입력이 끝났을 때(칸을 벗어나거나 Enter) 제목에 넣음. 칠 때마다 넣으면 한글 조합 중 글자
+  //   ('배'·'백')가 제목의 다른 낱말을 덮었음(12-02 점검 H1). 팀장님 이름 칸 Enter = [넣기](L4)
+  function esApplyOther() {
+    var o = $('scfEsOther');
+    if (!o || !form) return;
+    var v2 = o.value.replace(/\s+/g, ' ').trim();
+    if (v2 === (form.esCustom || '')) return;
+    esSet(v2);
+    form.esCustom = v2;
+    esRender();
+  }
+  drawer.addEventListener('change', function (e) { if (e.target.id === 'scfEsOther') esApplyOther(); });
   drawer.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing && e.target.id === 'scfEsOther') { e.preventDefault(); esApplyOther(); return; }
+    if (e.key === 'Enter' && !e.isComposing && e.target.id === 'scfEcCrewIn') { e.preventDefault(); ecAdd(); return; }
     // 시공팀·공정 직접 입력·할 일 칸에서 Enter 가 바로 저장되던 것(11-30 흐름 점검) — 메모 칸은 줄바꿈
     if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.id !== 'scfProj' && e.target.closest('#scForm')
         && !/^(button|submit|checkbox|radio)$/.test(e.target.type)) { e.preventDefault(); return; }
@@ -2735,12 +2802,7 @@
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
     if (e.target.id === 'scfTitle' && form && form.mode === 'edit') ecRender();
-    if (e.target.id === 'scfEsOther' && form) {            // 직접 적는 공정 — 지금 제목의 공정(버튼 것이든 직접 적은 것이든)을 바꿈
-      var v2 = e.target.value.replace(/\s+/g, ' ').trim();
-      esSet(v2);
-      form.esCustom = v2;
-      esRender();
-    }
+
     if (e.target.hasAttribute && e.target.hasAttribute('data-utodo') && form) {
       form.utodo = form.utodo || {};
       form.utodo[e.target.getAttribute('data-utodo')] = e.target.value;
@@ -2800,6 +2862,10 @@
     e.preventDefault();
     if (busy === form) return;              // 답을 기다리는 중 Enter 로 또 보내지 않게(11-30 점검)
     if (form.kind === 'off') { submitOff(e.target); return; }
+    if (form.mode === 'edit') {         // 칸을 벗어나지 않고 바로 저장을 눌러도 적은 공정·팀장님이 빠지지 않게(12-02 점검 L4)
+      esApplyOther();
+      if ($('scfEcCrewIn') && $('scfEcCrewIn').value.trim()) ecAdd();
+    }
     var f = e.target, err = $('scfErr'), btn = $('scfSave');
     var body = {
       title: f.title.value, owner: f.owner.value, start: f.start.value, end: f.end.value || f.start.value,
