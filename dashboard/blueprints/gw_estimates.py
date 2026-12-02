@@ -73,7 +73,7 @@ def api_meta():
         return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
     return jsonify({'success': True, 'books': books, 'can_activate': est.can_activate_books(_user()),
                     'default_discount_pct': est.DEFAULT_DISCOUNT_PCT, 'categories': est.CATEGORIES,
-                    'rate_status': est.RATE_STATUS, 'trades': list(est.LABOR_TRADES)})
+                    'rate_status': est.RATE_STATUS, 'trades': list(est.LABOR_TRADES), 'rate_confirm': True})
 
 
 @gw_estimates_bp.route('/api/estimates/prices/books/<int:book_id>', methods=['GET'])
@@ -165,6 +165,20 @@ def api_rates():
 @gw_page
 def api_rate_edit(rate_id: int):
     return _edit(est.update_sale_rate, rate_id, '판매 기준가')
+
+
+@gw_estimates_bp.route('/api/estimates/prices/rates/confirm', methods=['POST'])
+@gw_page
+def api_rates_confirm():
+    """판매 기준가 종류별 확정 — 줄 고치기와 같은 권한(can_edit_prices). 종류·상태·버전은 서비스가 줄마다 다시 본다."""
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    b = _body()
+    try:
+        r = est.confirm_rates(b.get('item_code'), b.get('rows'), _actor())
+    except Exception as e:
+        return _err(e, '판매 기준가 종류별 확정')
+    return jsonify({'success': True, **r})
 
 
 @gw_estimates_bp.route('/api/estimates/prices/labor', methods=['GET'])

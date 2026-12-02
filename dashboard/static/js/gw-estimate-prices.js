@@ -53,7 +53,7 @@
 
   var S = {
     tab: 'items', meta: null, bookId: null, book: null, items: [], rates: null, labor: null, log: null,
-    f: { items: { cat: '', kind: '', py: '', q: '' }, rates: { st: '', name: '', q: '' }, labor: { trade: '', q: '' }, log: { q: '' } }
+    f: { items: { cat: '', kind: '', py: '', q: '' }, rates: { st: '', code: '', q: '' }, labor: { trade: '', q: '' }, log: { q: '' } }
   };
   var STATUS_BADGE = { draft: 'gw-badge-wait', active: 'gw-badge-active', retired: 'gw-badge-flex' };
   var RATE_BADGE = { candidate: 'gw-badge-wait', confirmed: 'gw-badge-active', retired: 'gw-badge-flex' };
@@ -224,14 +224,15 @@
     all.forEach(function (r) { by[r.status] = (by[r.status] || 0) + 1; });
     $('epStats').innerHTML = stat('후보(미확정)', by.candidate, '개', by.candidate > 0) + stat('확정', by.confirmed, '개') + stat('안 씀', by.retired, '개');
     $('epFilters').innerHTML = moreBtn(f) + sel('epFSt', '상태', '상태 전체', Object.keys(S.meta.rate_status).map(function (k) { return [k, S.meta.rate_status[k]]; }), f.st) +
-      sel('epFName', '항목', '항목 전체', uniq(all.map(function (r) { return r.name; })), f.name) +
+      sel('epFCode', '종류', '종류 전체', rateKinds(all), f.code) +
       search('epFQ', '항목·규격 찾기…', '항목이나 규격으로 찾기', f.q) +
       '<button type="button" class="gw-chip-reset" id="epFReset">거르기 풀기</button><span class="gw-ap-count" id="epCount" aria-live="polite"></span>';
     var rows = all.filter(function (r) {
-      return (!f.st || r.status === f.st) && (!f.name || r.name === f.name) &&
+      return (!f.st || r.status === f.st) && (!f.code || r.item_code === f.code) &&
         (!q || norm([r.name, r.spec, r.kind_filter, r.note].join(' ')).indexOf(q) !== -1);
     });
     count(rows.length, all.length);
+    confirmBar(rows, f.code);
     if (!rows.length) { empty(cols, all.length ? '조건에 맞는 항목이 없어요.' : '아직 넣은 판매 기준가가 없어요.'); return; }
     $('epRows').innerHTML = rows.map(function (r) {
       return '<tr tabindex="0" role="button" data-id="' + r.id + '" aria-label="' + esc(r.name + ' ' + r.spec + ' 고치기') + '">' +
@@ -240,6 +241,92 @@
         priceCell(r.price) + '<td class="gw-ep-why">' + esc(r.note || r.source) + '</td></tr>';
     }).join('');
   }
+
+  // 종류(item_code) 고르기 — 이름은 그 종류 줄의 항목 이름들
+  function rateKinds(all) {
+    var names = {};
+    all.forEach(function (r) { (names[r.item_code] = names[r.item_code] || []).push(r.name); });
+    return Object.keys(names).map(function (k) { return [k, uniq(names[k]).join(' · ')]; });
+  }
+  function kindName(code) {
+    var k = rateKinds(S.rates || []).filter(function (x) { return x[0] === code; })[0];
+    return k ? k[1] : code;
+  }
+  // 종류별 확정(12-03 부장님 "종류별로 확정") — 종류를 고른 뒤에만 눌린다(보지 않은 종류가 한꺼번에 확정되지 않게).
+  // 표에 남은 그 종류 후보 줄만 확정. 거르기 줄 바로 아래에 JS 가 자리를 만든다(템플릿은 재시작 전까지 옛것).
+  // 확정할 줄 = 표에 남은 그 종류 후보 중 판매 단가가 있는 줄(단가가 빈 후보는 서버도 건너뛰므로 처음부터 빼고 따로 센다)
+  function confirmable(rows, code) {
+    var c = rows.filter(function (r) { return r.status === 'candidate' && r.item_code === code; });
+    return { ok: c.filter(function (r) { return r.price != null; }), noPrice: c.filter(function (r) { return r.price == null; }).length };
+  }
+  function confirmBar(rows, code) {
+    var box = $('epConfirm');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'epConfirm'; box.className = 'gw-ep-confirm';
+      var fl = $('epFilters');
+      if (!fl || !fl.parentNode) return;
+      fl.parentNode.insertBefore(box, fl.nextSibling);
+    }
+    if (!S.rateCodeOk) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    var c = code ? confirmable(rows, code) : { ok: [], noPrice: 0 };
+    var searched = !!norm(S.f.rates.q);
+    var can = !!code && c.ok.length > 0 && !S.confirming;
+    var why = !code ? '종류를 먼저 고르면 그 종류 후보를 한 번에 확정할 수 있어요.'
+      : S.confirming ? '확정하는 중이에요…'
+      : !c.ok.length ? '이 종류에는 확정할 후보가 없어요.' + (c.noPrice ? ' 판매 단가가 빈 후보 ' + c.noPrice + '줄은 단가를 넣은 뒤 확정해 주세요.' : '')
+      : (searched ? '찾기에 걸린 줄만 확정해요.' : '') + (c.noPrice ? ' 판매 단가가 빈 ' + c.noPrice + '줄은 빼요.' : '');
+    box.innerHTML = '<button type="button" class="btn btn-sm btn-primary" id="epConfirmBtn"' + (can ? '' : ' disabled') + '>' +
+        (code ? esc(kindName(code)) + (searched ? ' 찾은 후보 확정' : ' 모두 확정') + (c.ok.length ? ' (' + c.ok.length + '줄)' : '') : '이 종류 모두 확정') +
+      '</button>' + (why ? '<span class="gw-ep-confirm-why">' + esc(why.trim()) + '</span>' : '');
+  }
+  function visibleRates() {
+    var f = S.f.rates, q = norm(f.q);
+    return (S.rates || []).filter(function (r) {
+      return (!f.st || r.status === f.st) && (!f.code || r.item_code === f.code) &&
+        (!q || norm([r.name, r.spec, r.kind_filter, r.note].join(' ')).indexOf(q) !== -1);
+    });
+  }
+  function confirmKind() {
+    var code = S.f.rates.code;
+    if (!code || S.confirming) return;
+    var c = confirmable(visibleRates(), code);
+    if (!c.ok.length) return;
+    var name = kindName(code), searched = !!norm(S.f.rates.q);
+    if (!window.confirm(name + (searched ? ' 찾기에 걸린' : '') + ' 후보 ' + c.ok.length + '줄을 확정할까요?\n\n' +
+        '앞으로 넣는 견적 줄부터 \'후보\' 표시가 붙지 않아요. 이미 쓴 견적은 그대로예요.\n' +
+        '이미 확정했거나 안 쓰는 줄' + (c.noPrice ? ', 판매 단가가 빈 줄' : '') + '은 그대로 둬요.')) return;
+    S.confirming = true;
+    render();
+    var done = function (j) {                       // 서버 확정은 끝남 — 아래에서 무엇이 실패해도 '확정 못 함'으로 보이지 않게
+      var n = (j.confirmed || []).length, sk = j.skipped || [];
+      return !sk.length ? name + ' ' + n + '줄을 확정했어요.'
+        : name + ' ' + n + '줄을 확정했고 ' + sk.length + '줄은 못 했어요(' + uniq(sk.map(function (x) { return x.why; })).join(', ') + ').';
+    };
+    post('/api/estimates/prices/rates/confirm', { item_code: code, rows: c.ok.map(function (r) { return { id: r.id, version: r.version }; }) })
+      .then(function (j) {
+        var text = done(j), bad = (j.skipped || []).length > 0;
+        // 새 목록을 다 받은 뒤에 바꾼다 — 받는 동안·실패해도 옛 목록이 그대로 보이게
+        return api('/api/estimates/prices/rates').then(function (r2) {
+          S.rates = r2.rows;
+          S.confirming = false;
+          render();
+          msg(text, bad ? 'err' : 'ok');
+        }, function (e2) {
+          S.confirming = false;
+          render();
+          msg(text + ' 다만 목록을 다시 불러오지 못해 표는 확정 전 모습이에요. 새로 고쳐 주세요. (' + e2.message + ')', 'err');
+        });
+      }, function (e) {
+        S.confirming = false;
+        render();
+        msg(name + ' 확정을 하지 못했어요. ' + e.message, 'err');
+      });
+  }
+  $('epPage').addEventListener('click', function (ev) {
+    if (ev.target.id === 'epConfirmBtn') confirmKind();
+  });
 
   // ── 도급비 ──
   function renderLabor() {
@@ -294,13 +381,18 @@
   function render() {
     $('epTable').classList.toggle('gw-table-click', S.tab !== 'log');
     var foot = $('epFoot'); if (foot) foot.textContent = FOOT[S.tab];
+    var cb = $('epConfirm'); if (cb && S.tab !== 'rates') cb.hidden = true;
     if (S.tab === 'items') renderItems();
     else if (S.tab === 'rates') renderRates();
     else if (S.tab === 'labor') renderLabor();
     else renderLog();
   }
   function ensure(tab) {
-    if (tab === 'rates' && !S.rates) return api('/api/estimates/prices/rates').then(function (j) { S.rates = j.rows; });
+    if (tab === 'rates' && !S.rates) return api('/api/estimates/prices/rates').then(function (j) {
+      S.rates = j.rows;
+      // 재시작 전 서버(확정 경로가 없음)면 확정 버튼을 그리지 않는다 — 새 서버는 meta 에 rate_confirm 을 준다
+      S.rateCodeOk = !!(S.meta && S.meta.rate_confirm) && S.rates.every(function (r) { return r.item_code && r.version != null; });
+    });
     if (tab === 'labor' && !S.labor) return api('/api/estimates/prices/labor').then(function (j) { S.labor = j.rows; });
     if (tab === 'log') return api('/api/estimates/prices/log').then(function (j) { S.log = j.rows; });
     return Promise.resolve();
@@ -554,7 +646,7 @@
     var tr = ev.target.closest('tr[data-id]');
     if (tr && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openRow(tr); }
   });
-  var FMAP = { epFCat: 'cat', epFKind: 'kind', epFPy: 'py', epFSt: 'st', epFName: 'name', epFTrade: 'trade', epFQ: 'q' };
+  var FMAP = { epFCat: 'cat', epFKind: 'kind', epFPy: 'py', epFSt: 'st', epFCode: 'code', epFTrade: 'trade', epFQ: 'q' };
   function onFilter(ev) {
     var key = FMAP[ev.target.id];
     if (!key) return;

@@ -604,6 +604,50 @@ def update_sale_rate(rate_id: int, changes: dict, version, actor: str) -> int:
         return _update_row(conn, 'est_sale_rate', rows[0], _RATE_FIELDS, changes, version, actor)
 
 
+def confirm_rates(item_code: str, rows, actor: str) -> dict:
+    """판매 기준가 종류별 확정(12-03 부장님 "종류별로 확정"). 화면에서 그 종류만 걸러 놓고 남은 후보 줄을 한 번에 확정한다.
+    rows = [{'id', 'version'}] — 화면에 보인 그대로. 서버가 줄마다 종류·상태·버전을 다시 보고, 맞는 줄만 confirmed 로 바꾸고
+    줄마다 est_price_log 에 남긴다. 안 된 줄은 까닭과 함께 돌려준다(조용히 넘기지 않음). 이미 확정·안 씀인 줄은 건드리지 않는다."""
+    code = str(item_code or '').strip()
+    if not code:
+        raise PriceError('확정할 종류를 먼저 골라 주세요.')
+    if not isinstance(rows, list) or not rows:
+        raise PriceError('확정할 후보 줄이 없어요.')
+    if len(rows) > 500:
+        raise PriceError('한 번에 500줄까지 확정할 수 있어요.')
+    want, seen = [], set()
+    for r in rows:
+        try:
+            rid = int(str(r.get('id')))               # '7'·7 만 — 1.7·True 같은 값은 거절
+        except (AttributeError, TypeError, ValueError):
+            raise PriceError('잘못된 요청이에요(줄).')
+        if rid in seen:                               # 같은 줄이 두 번 오면 한 번만
+            continue
+        seen.add(rid)
+        want.append((rid, r.get('version')))
+    done, skipped = [], []
+    with _wconn() as conn:
+        have = {x['id']: x for x in _rows(conn.execute(
+            f'SELECT * FROM est_sale_rate WHERE id IN ({",".join("?" * len(want))})', [i for i, _ in want]))}
+        for rid, ver in want:
+            row = have.get(rid)
+            if row is None:
+                skipped.append({'id': rid, 'why': '없는 줄'})
+            elif row['item_code'] != code:
+                skipped.append({'id': rid, 'why': '다른 종류'})
+            elif row['status'] != 'candidate':
+                skipped.append({'id': rid, 'why': f"이미 '{RATE_STATUS.get(row['status'], row['status'])}'"})
+            elif row['price'] is None:
+                skipped.append({'id': rid, 'why': '판매 단가가 비어 있음'})
+            else:
+                try:
+                    _update_row(conn, 'est_sale_rate', row, _RATE_FIELDS, {'status': 'confirmed'}, ver, actor)
+                    done.append(rid)
+                except StaleVersion:
+                    skipped.append({'id': rid, 'why': '다른 사람이 먼저 고침'})
+    return {'confirmed': done, 'skipped': skipped}
+
+
 def update_labor_item(labor_id: int, changes: dict, version, actor: str) -> int:
     with _wconn() as conn:
         rows = _rows(conn.execute('SELECT * FROM est_labor_item WHERE id=?', (labor_id,)))

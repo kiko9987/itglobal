@@ -5364,6 +5364,9 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 .gw-ep-none { color: #6b7684; font-size: 0.8125rem; }
 .gw-ep-off td { color: #8b95a1; }
 .gw-ep-why { color: #4e5968; font-size: 0.8125rem; max-width: 420px; }
+/* 판매 기준가 종류별 확정(12-03) — 거르기 줄 바로 아래 */
+.gw-ep-confirm { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 12px; }
+.gw-ep-confirm-why { color: #4e5968; font-size: 0.8125rem; }
 .gw-ep-when { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gw-ep-val { max-width: 260px; overflow-wrap: anywhere; }
 .gw-stat.gw-ep-warn .v { color: #b45309; }
