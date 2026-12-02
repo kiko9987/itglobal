@@ -81,7 +81,7 @@ def test_context_processor_picks_layout():
     tpl = "{{ gw_layout }}|{{ gw_can_switch|default(False) }}|{{ (gw_nav['items']|map(attribute='label')|join(',')) if gw_layout else '' }}"
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'admin'}
-        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계,공사 대조'
+        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계,공사 대조,견적 단가표'
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'kiko@itg-aircon.com', 'permission_level': 'super_admin'}
         session['gw_off'] = True                         # 옛 세션에 남은 값은 무시

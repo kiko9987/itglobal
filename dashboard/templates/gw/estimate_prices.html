@@ -1,0 +1,59 @@
+{% extends "modern_base.html" %}
+
+{% block title %}견적 단가표 - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 견적 단가표(견적서 0단계, 12-02) — 제품 단가표·판매 기준가·도급비 항목. 규칙은 services/estimates.py.
+   표 화면 틀(1400·gw-stats·gw-ap-tabs·gw-ap-filters·gw-table·오른쪽 창)을 따른다. 칸 구성은 JS 가 그린다
+   (템플릿은 재시작 뒤에야 바뀌어서 — 새 JS 와 옛 템플릿이 함께 나가도 깨지지 않게). #}
+<div class="gw-page gw-ep" id="epPage">
+  <div class="gw-page-head">
+    <div>
+      <h1 class="gw-page-title">견적 단가표</h1>
+      <p class="gw-ep-sub">견적서에 쓰는 제품 단가·판매 기준가·도급비예요. 지금은 관리자만 봐요.</p>
+    </div>
+  </div>
+
+  <div class="gw-vh-msg" id="epMsg" role="status" aria-live="polite"></div>
+
+  <div class="gw-ap-tabs" role="tablist" id="epTabs" aria-label="보기">
+    <button type="button" role="tab" data-tab="items" class="active" aria-selected="true" aria-controls="epPane" id="epTabItems">제품 단가표</button>
+    <button type="button" role="tab" data-tab="rates" aria-selected="false" tabindex="-1" aria-controls="epPane" id="epTabRates">판매 기준가</button>
+    <button type="button" role="tab" data-tab="labor" aria-selected="false" tabindex="-1" aria-controls="epPane" id="epTabLabor">도급비 항목</button>
+    <button type="button" role="tab" data-tab="log" aria-selected="false" tabindex="-1" aria-controls="epPane" id="epTabLog">고친 기록</button>
+  </div>
+
+  <div id="epPane" role="tabpanel">
+    <div class="gw-ep-book" id="epBook" hidden></div>
+    <div class="gw-stats" id="epStats"></div>
+    <div class="gw-ap-filters" id="epFilters"></div>
+    <div class="gw-panel gw-ap-tablewrap">
+      <table class="gw-table gw-table-click gw-ep-table" id="epTable">
+        <thead id="epHead"></thead>
+        <tbody id="epRows"><tr><td class="gw-empty">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="gw-vh-foot" id="epFoot"></p>
+</div>
+
+<div class="gw-drawer" id="epDrawer" hidden>
+  <div class="gw-drawer-backdrop" data-close></div>
+  <aside class="gw-drawer-panel gw-ep-panel" role="dialog" aria-modal="true" aria-labelledby="epDrawerTitle">
+    <div class="gw-drawer-head">
+      <h2 id="epDrawerTitle" tabindex="-1">고치기</h2>
+      <button type="button" class="btn-close" data-close aria-label="닫기"></button>
+    </div>
+    <div class="gw-drawer-body" id="epDrawerBody"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-estimate-prices.js') }}" defer></script>
+{% endblock %}

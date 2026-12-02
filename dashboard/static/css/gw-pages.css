@@ -5334,3 +5334,34 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 /* 비교 칸 일정 여러 개 — 일정마다 한 덩어리, 사이에 점선(12-01) */
 .gw-ck-cmp-l { display: block; }
 .gw-ck-cmp-l + .gw-ck-cmp-l { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(124, 45, 18, 0.25); }
+
+/* ── 견적 단가표(견적서 0단계, 12-02) — 표 화면 틀(1400·gw-stats·gw-ap-tabs·gw-table·오른쪽 창) 위에 이 화면 것만 ── */
+.gw-page.gw-ep { max-width: 1400px; margin-left: auto; margin-right: auto; }
+.gw-ep-sub { margin: 2px 0 0; color: var(--s-ink-2, #4e5968); font-size: 0.875rem; }
+.gw-ep-book { margin: 0 0 12px; padding: 12px 14px; border: 1px solid #e5e8eb; border-radius: 8px; background: #fff; }
+.gw-ep-book-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.gw-ep-book-pick { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: 0.875rem; color: #1a1c20; min-width: 0; flex: 1 1 420px; }
+.gw-ep-book-pick .gw-chip-select { max-width: 100%; min-width: 0; flex: 1 1 auto; }
+.gw-ep-book-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.gw-ep-book-info { margin: 8px 0 0; font-size: 0.8125rem; line-height: 1.6; color: #333d4b; }
+.gw-ep-table th { text-align: center; white-space: nowrap; }      /* 머리 칸은 모두 가운데(11-25·26 부장님) */
+.gw-ep-table td.c { text-align: center; }
+.gw-ep-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gw-ep-th-sub { display: block; font-weight: 400; font-size: 0.75rem; color: #6b7684; }
+.gw-ep-model { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8125rem; white-space: nowrap; }
+.gw-ep-none { color: #6b7684; font-size: 0.8125rem; }
+.gw-ep-off td { color: #8b95a1; }
+.gw-ep-why { color: #4e5968; font-size: 0.8125rem; max-width: 420px; }
+.gw-ep-when { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gw-ep-val { max-width: 260px; overflow-wrap: anywhere; }
+.gw-stat.gw-ep-warn .v { color: #b45309; }
+.gw-ep-calc { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #f4f6f9; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.gw-ep-form input[data-num] { text-align: right; font-variant-numeric: tabular-nums; }
+.gw-ep-form-actions { grid-column: 1 / -1; display: flex; gap: 6px; margin: 4px 0 20px; }
+.gw-ep-hist { margin: 0; padding-left: 18px; font-size: 0.8125rem; color: #333d4b; }
+.gw-ep-hist li + li { margin-top: 3px; }
+@media (max-width: 767.98px) {
+  .gw-ep-book-pick { flex-basis: 100%; flex-wrap: wrap; }
+  .gw-ep-book-actions .btn { min-height: 44px; }
+  .gw-ep-form-actions .btn { min-height: 44px; flex: 1 1 0; }
+}

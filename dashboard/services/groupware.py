@@ -195,6 +195,8 @@ AREAS = [
             {'href': '/stats', 'label': '매출 통계', 'icon': 'fas fa-chart-bar'},
             {'href': '/checks', 'label': '공사 대조', 'icon': 'fas fa-list-check',   # 시트↔견적·캘린더(11-29)
              'also': ('/purchases',)},   # 매입 확인(이카운트 매입 → 원가, 11-30)은 공사 대조 탭으로만 들어감(12-01 부장님)
+            # 견적 단가표(견적서 0단계, 12-02) — 단가표·판매 기준가·도급비. 0단계는 관리자만(견적 입력은 1단계)
+            {'href': '/estimates/prices', 'label': '견적 단가표', 'icon': 'fas fa-tags', 'admin': True},
         ],
     },
     {
