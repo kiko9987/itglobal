@@ -364,6 +364,8 @@
   .gw-sc-idle.has-it .n3, .gw-sc-idle.has-it .m3 { display: none; }
   .gw-sc-idle.has-it .m2 { display: inline; }
 }
+.gw-sc-ec-add { display: flex; gap: 6px; margin-top: 6px; max-width: 320px; }   /* 고치기 창 — 목록에 없는 팀장님 적기(12-02) */
+.gw-sc-ec-add .btn { flex: none; }
 .gw-sc-it-note { margin: 0 0 6px; font-size: 0.8125rem; color: var(--sc-ink-2); }
 .gw-sc-idle-n { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.6875rem; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .gw-sc-idle-n + .gw-sc-n { margin-left: 6px; }
