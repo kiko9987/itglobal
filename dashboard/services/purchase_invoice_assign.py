@@ -392,9 +392,27 @@ ACTION_TRANSFER_TOGGLE = 'pinv_transfer_toggle'   # 「이체 필요」 체크 �
 ACTION_BRANCH = 'pinv_branch'                     # 지점마다 계좌가 다른 거래처 — 「지점 계좌」 고르기(11-18)
 
 
+def transfer_choice(view_state_values: Dict) -> str:
+    """「이체 필요 / 이체 안 함」 고른 값 — 'yes' | 'no' | ''(아직 안 고름).
+    12-02 부장님: 체크 상자 하나라 빠뜨리고 지정만 하는 일이 계속 생겨(삼일스카이·일산캐리어·청미래) 둘 중 하나를 꼭 고르게.
+    옛 체크 상자 창(재시작 전에 연 창)은 체크했으면 'yes', 안 했으면 ''."""
+    st = (view_state_values.get('transfer_toggle') or {}).get(ACTION_TRANSFER_TOGGLE) or {}
+    if st.get('selected_option'):
+        return (st['selected_option'] or {}).get('value') or ''
+    return 'yes' if st.get('selected_options') else ''
+
+
 def transfer_requested(view_state_values: Dict) -> bool:
-    sel = ((view_state_values.get('transfer_toggle') or {}).get(ACTION_TRANSFER_TOGGLE) or {}).get('selected_options')
-    return bool(sel)
+    return transfer_choice(view_state_values) == 'yes'
+
+
+def view_has_transfer_choice(view: Dict) -> bool:
+    """이 창에 「이체 필요 / 이체 안 함」 고르기가 있는지(이미 올린 결재·먼저 올린 같은 건이 있으면 없다)."""
+    return any(b.get('block_id') == 'transfer_toggle' for b in (view.get('blocks') or []))
+
+
+TRANSFER_CHOICE_NOTE = '⚠️ *이체가 필요한지 골라 주세요.* 「이체 필요」를 고르면 자금집행 결재가 함께 올라가요.'
+NO_TRANSFER_LINE = '🚫 이체 안 함 — 자금집행 결재는 올리지 않았어요.'
 
 
 def modal_view(parsed: Dict, meta: Dict, current: Optional[Dict] = None,
@@ -489,11 +507,16 @@ def _transfer_blocks(transfer: bool, payee: Optional[Dict], approval: Optional[D
         return [{'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': (
             f"💡 {ea.title(candidate)} ({ea.initial(candidate.get('requester_name'))} · {int(candidate.get('amount') or 0):,}원)"
             '과 같은 건으로 보여요. 지정하면 이 계산서를 그 결재에 연결합니다.')}]}]
-    opt = {'text': {'type': 'plain_text', 'text': '이체 필요 — 자금집행 결재 올리기'}, 'value': 'yes'}
-    toggle = {'type': 'checkboxes', 'action_id': ACTION_TRANSFER_TOGGLE, 'options': [opt]}
-    if transfer:
-        toggle['initial_options'] = [opt]
-    blocks = [{'type': 'actions', 'block_id': 'transfer_toggle', 'elements': [toggle]}]
+    yes = {'text': {'type': 'plain_text', 'text': '이체 필요 — 자금집행 결재 올리기'}, 'value': 'yes'}
+    no = {'text': {'type': 'plain_text', 'text': '이체 안 함 — 이미 냈거나 카드·다른 결재로 처리'}, 'value': 'no'}
+    toggle = {'type': 'radio_buttons', 'action_id': ACTION_TRANSFER_TOGGLE, 'options': [yes, no]}
+    tc = 'yes' if transfer else (meta or {}).get('tc')
+    if tc in ('yes', 'no'):
+        toggle['initial_option'] = yes if tc == 'yes' else no
+    blocks = [{'type': 'section', 'block_id': 'transfer_label', 'text': {'type': 'mrkdwn', 'text': '*이체* (꼭 골라 주세요)'}},
+              *([{'type': 'context', 'block_id': 'transfer_need',
+                  'elements': [{'type': 'mrkdwn', 'text': TRANSFER_CHOICE_NOTE}]}] if (meta or {}).get('tc_need') else []),
+              {'type': 'actions', 'block_id': 'transfer_toggle', 'elements': [toggle]}]
     if transfer:
         ev = [{'text': {'type': 'plain_text', 'text': l}, 'value': v} for v, l in ea.EVIDENCE_TYPES]
         blocks.append({'type': 'input', 'block_id': 'evidence', 'label': {'type': 'plain_text', 'text': '증빙'},
