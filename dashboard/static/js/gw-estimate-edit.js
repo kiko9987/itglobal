@@ -57,7 +57,7 @@
 
   var KIND = { product: '제품', install: '시공', material: '자재', other: '기타' };
   var COSTK = { product: '제품대', labor: '도급비', material: '자재비', other: '기타비', none: '원가 없음' };
-  var CODE_ORDER = ['install', 'drain', 'base', 'pipe', 'electric', 'air_guide'];
+  var CODE_ORDER = ['install', 'drain', 'pipe', 'base', 'electric', 'air_guide'];   // B 양식 순서(서버 order_lines 가 최종)
   var MATERIAL_CODES = ['base', 'multi_material', 'branch', 'remote'];
   var S = { est: null, opts: [], cur: 0, version: null, meta: null, cat: {}, dirty: false, saving: false,
     calcSeq: 0, calcTimer: null, events: [],
@@ -103,14 +103,27 @@
     $('eqHeadForm').innerHTML =
       field('eqCust', '고객', e.customer, 'maxlength="200"') + field('eqContact', '연락처', e.contact, 'maxlength="40" inputmode="tel"') +
       field('eqAddr', '현장 주소', e.site_address, 'maxlength="200"') +
+      field('eqAttn', '수신자(견적서에 ○○님)', e.attn, 'maxlength="40" placeholder="예: 김과장"') +
+      staffField(e) +
       field('eqLead', '리드 번호', e.lead_no, 'maxlength="20" placeholder="L-04321" spellcheck="false"') +
       (ADMIN ? field('eqOwner', '담당', e.owner_initial, 'maxlength="8" spellcheck="false"')
         : '<div class="gw-eq-f gw-eq-f-s"><span>담당</span><b>' + esc(e.owner_initial || '-') + '</b></div>') + st +
       '<label class="gw-eq-f gw-eq-f-memo"><span>메모(고객에게 안 보임)</span><input class="form-control form-control-sm" id="eqMemo" value="' +
         esc(e.memo) + '" maxlength="1000" autocomplete="off"></label>';
   }
+  // 견적서 꼬리 '담 당 자 : 이름 / 전화'(B 양식) — 인사카드 재직자 + 대표번호에서 고른다. 목록에 없는 옛 값은 그대로 보여 준다.
+  function staffField(e) {
+    var list = (S.meta.staff || []).slice(), cur = (e.staff_name || '') + '|' + (e.staff_phone || '');
+    if (e.staff_name && !list.some(function (s) { return s.name + '|' + s.phone === cur; })) list.unshift({ name: e.staff_name, phone: e.staff_phone });
+    return '<label class="gw-eq-f"><span>견적서 담당자 연락처</span><select class="form-select form-select-sm" id="eqStaff">' +
+      (e.staff_name ? '' : '<option value="">고르기</option>') +
+      list.map(function (s) {
+        var v = s.name + '|' + s.phone;
+        return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(s.name + ' · ' + s.phone) + '</option>';
+      }).join('') + '</select></label>';
+  }
   var HEAD_FIELDS = { eqCust: 'customer', eqContact: 'contact', eqAddr: 'site_address', eqLead: 'lead_no', eqOwner: 'owner_initial',
-    eqMemo: 'memo', eqStatus: 'status' };
+    eqMemo: 'memo', eqStatus: 'status', eqAttn: 'attn' };
   $('eqHeadForm').addEventListener('input', function (ev) {
     var f = HEAD_FIELDS[ev.target.id];
     if (!f) return;
@@ -119,6 +132,12 @@
   });
   $('eqHeadForm').addEventListener('change', function (ev) {
     if (ev.target.id === 'eqStatus') { S.est.status = ev.target.value; setDirty(true); }
+    if (ev.target.id === 'eqStaff') {
+      var v = ev.target.value, i = v.indexOf('|');
+      S.est.staff_name = i === -1 ? '' : v.slice(0, i);
+      S.est.staff_phone = i === -1 ? '' : v.slice(i + 1);
+      setDirty(true);
+    }
   });
 
   // ── 안 탭 ──
@@ -316,7 +335,7 @@
       o.labor = o.labor.concat(j.result.labor);
       P.qty = '1';
       afterChange(true);
-      msg('제품과 기본 줄을 넣었어요. 배관 m·전기·에어가이드 수량을 현장에 맞게 넣어 주세요.', 'ok');
+      msg('제품과 기본 줄을 넣었어요. 배관(대당 15m)·전기·에어가이드는 현장과 다르면 고쳐 주세요.', 'ok');
     }).catch(function (e) { msg(e.message, 'err'); btn.disabled = false; });
   }
 
@@ -351,11 +370,14 @@
       : (l.needs_pick ? '<button type="button" class="btn btn-sm btn-outline-secondary gw-eq-needpick" data-act="pick">모델 고르기 필요</button>' : esc(l.spec));
     var un = manual ? '<input class="gw-eq-in c" data-f="unit" value="' + esc(l.unit) + '" maxlength="20" aria-label="단위">' : esc(l.unit);
     var hint = l.item_code === 'pipe' && !(l.qty > 0) ? ' gw-eq-need' : '';
+    var follows = !!(l.follow_key && l.qty_rule);
+    var qtip = follows ? (l.qty_manual ? '손으로 고친 수량이에요 — 제품 대수를 따라가지 않아요'
+      : (l.qty_rule === 'pipe15' ? '제품 대수 × 15m 로 따라가요. 고치면 그 값으로 둬요' : '제품 대수를 따라가요. 고치면 그 값으로 둬요')) : '';
     return '<tr data-k="' + esc(l.key) + '"' + (l.needs_pick ? ' class="gw-eq-rowpick"' : '') + '>' +
       '<td class="c"><span class="gw-eq-kind gw-eq-kind-' + esc(l.kind) + '">' + esc(KIND[l.kind] || l.kind) + '</span></td>' +
       '<td>' + nm + '</td><td>' + sp + '</td>' +
-      '<td class="num"><input class="gw-eq-in num' + hint + '" data-f="qty" inputmode="decimal" value="' + esc(l.qty) + '" aria-label="' +
-        esc((l.name || '줄') + ' 수량') + '"' + (l.item_code === 'pipe' ? ' title="배관 길이(m)를 넣어 주세요"' : '') + '></td>' +
+      '<td class="num"><input class="gw-eq-in num' + hint + (follows && l.qty_manual ? ' gw-eq-own' : '') + '" data-f="qty" inputmode="decimal" value="' +
+        esc(l.qty) + '" aria-label="' + esc((l.name || '줄') + ' 수량') + '"' + (qtip ? ' title="' + esc(qtip) + '"' : '') + '></td>' +
       '<td class="c">' + un + '</td>' +
       '<td class="num gw-eq-pricec"><input class="gw-eq-in num' + (l.price_overridden ? ' gw-eq-own' : '') + '" data-f="unit_price" inputmode="numeric" value="' +
         esc(l.unit_price == null ? '' : won(l.unit_price)) + '" placeholder="단가" aria-label="' + esc((l.name || '줄') + ' 단가') + '"' +
@@ -364,6 +386,19 @@
       costCell(l) +
       '<td><input class="gw-eq-in" data-f="remark" value="' + esc(l.remark) + '" title="' + esc(l.remark) + '" maxlength="200" aria-label="비고"></td>' +
       '<td class="c"><button type="button" class="gw-eq-del" data-act="del" aria-label="' + esc((l.name || '줄') + ' 지우기') + '">×</button></td></tr>';
+  }
+  // 서버 순서로 줄을 다시 그릴 때 입력 중이던 칸(줄 키·칸·커서)을 되살린다 — 치던 글자가 사라지지 않게
+  function renderLinesKeepFocus() {
+    var a = document.activeElement, tr = a && a.closest && a.closest('#eqLines tr[data-k]');
+    var k = tr && tr.getAttribute('data-k'), f = a && a.getAttribute && a.getAttribute('data-f');
+    var s = null, e = null;
+    try { s = a.selectionStart; e = a.selectionEnd; } catch (x) { s = null; }
+    renderLines();
+    if (!k || !f) return;
+    var n = $('eqLines').querySelector('tr[data-k="' + CSS.escape(k) + '"] [data-f="' + f + '"]');
+    if (!n) return;
+    n.focus();
+    if (s != null && n.setSelectionRange) { try { n.setSelectionRange(s, e); } catch (x) { /* 숫자 칸 등 선택 불가 */ } }
   }
   function renderLines() {
     var o = opt();
@@ -384,6 +419,10 @@
       if (!tr) return;
       var a = tr.querySelector('[data-amt]');
       if (a) a.textContent = won(l.amount);
+      var qi = tr.querySelector('[data-f="qty"]');
+      if (qi && document.activeElement !== qi && String(l.qty) !== qi.value && num(qi.value) !== l.qty) qi.value = l.qty;
+      var ri = tr.querySelector('[data-f="remark"]');
+      if (ri && document.activeElement !== ri && ri.value !== (l.remark || '')) { ri.value = l.remark || ''; ri.title = l.remark || ''; }
       var pc = tr.querySelector('.gw-eq-pricec');
       var pin = pc && pc.querySelector('input');
       if (pin && document.activeElement !== pin) pin.value = l.unit_price == null ? '' : won(l.unit_price);
@@ -415,6 +454,14 @@
       var q = readNum(ev.target, '수량');
       if (q === undefined) return;
       l.qty = q == null ? 0 : q;
+      if (l.follow_key && l.qty_rule) {
+        // 제품 대수에서 나오는 값과 같게 적으면 다시 '따라가기'로 — 실수로 건드린 칸을 되돌릴 수 있게
+        var src = lineByKey(l.follow_key), auto = src ? (Number(src.qty) || 0) * (l.qty_rule === 'pipe15' ? 15 : 1) : null;
+        l.qty_manual = !(auto != null && l.qty === auto);
+        ev.target.classList.toggle('gw-eq-own', l.qty_manual);
+        ev.target.title = l.qty_manual ? '손으로 고친 수량이에요 — 제품 대수를 따라가지 않아요(따라가게 하려면 ' + auto + ' 로 적어 주세요)'
+          : '제품 대수를 따라가요. 고치면 그 값으로 둬요';
+      }
     } else if (f === 'unit_price') {
       var p = num(ev.target.value);
       if (p != null && isNaN(p)) { ev.target.setAttribute('aria-invalid', 'true'); msg('단가를 숫자로 적어 주세요.', 'err'); return; }
@@ -445,12 +492,21 @@
     if (!a) return;
     var k = a.closest('tr').getAttribute('data-k'), o = opt();
     if (a.getAttribute('data-act') === 'del') {
-      o.lines = o.lines.filter(function (l) { return l.key !== k; });
-      // 이 줄을 따르던 도급 줄(설치·배관)도 함께 뺀다 — 남기면 판매 줄 없이 원가만 남는다
-      var gone = o.labor.filter(function (w) { return w.from_line_key === k && w.rule; }).length;
-      o.labor = o.labor.filter(function (w) { return !(w.from_line_key === k && w.rule); });
+      // 제품 줄을 지우면 그 묶음(설치·드레인·배관·받침대 — 제품 대수를 따르던 줄)도 함께 — B 양식 한 묶음
+      var dk = [k].concat(o.lines.filter(function (l) { return l.follow_key === k; }).map(function (l) { return l.key; }));
+      o.lines = o.lines.filter(function (l) { return dk.indexOf(l.key) === -1; });
+      // 이 줄들을 따르던 도급 줄(설치·배관)도 함께 뺀다 — 남기면 판매 줄 없이 원가만 남는다
+      var gone = o.labor.filter(function (w) { return dk.indexOf(w.from_line_key) !== -1 && w.rule; }).length;
+      o.labor = o.labor.filter(function (w) { return !(dk.indexOf(w.from_line_key) !== -1 && w.rule); });
       afterChange(true);
-      if (gone) msg('이어진 도급 줄 ' + gone + '개도 함께 뺐어요.', 'info');
+      var parts = [];
+      if (dk.length > 1) parts.push('제품 묶음 줄 ' + (dk.length - 1) + '개');
+      if (gone) parts.push('이어진 도급 줄 ' + gone + '개');
+      // 직접 골라 이은 도급 줄은 지우지 않고 알린다(판매 줄 없이 원가만 남음)
+      var left = o.labor.filter(function (w) { return dk.indexOf(w.from_line_key) !== -1; }).length;
+      var t = parts.length ? parts.join('와 ') + '도 함께 뺐어요.' : '';
+      if (left) t += (t ? ' ' : '') + '직접 이은 도급 줄 ' + left + '개는 남겨 뒀어요 — 필요 없으면 오른쪽 도급 줄에서 지워 주세요.';
+      if (t) msg(t, left ? 'warn' : 'info');
     } else if (a.getAttribute('data-act') === 'pick') {
       var l = lineByKey(k), pk = l.product_key || {};
       S.pick.replaceKey = k;
@@ -494,7 +550,7 @@
         '<label class="gw-eq-f gw-eq-f-title"><span>견적명' + (o.title_manual ? ' (직접 적음 · <button type="button" class="btn btn-link btn-sm p-0" data-act="auto-title">자동으로</button>)' : ' (자동)') + '</span>' +
           '<input class="form-control form-control-sm" id="eqOptTitle" value="' + esc(o.title) + '" maxlength="200"></label>' +
         '<label class="gw-eq-f gw-eq-f-s"><span>제품 할인율(%)</span><input class="form-control form-control-sm num" id="eqDisc" inputmode="decimal" value="' + esc(o.discount_pct) + '"></label>' +
-        '<label class="gw-eq-f"><span>합계 할인 이름</span><input class="form-control form-control-sm" id="eqDiscLabel" value="' + esc(o.discount_label || '') + '" maxlength="40" placeholder="특별 할인"></label>' +
+        '<label class="gw-eq-f"><span>합계 할인 이름</span><input class="form-control form-control-sm" id="eqDiscLabel" value="' + esc(o.discount_label || '') + '" maxlength="40" placeholder="할인"></label>' +
         '<label class="gw-eq-f gw-eq-f-s"><span>합계 할인(원)</span><input class="form-control form-control-sm num" id="eqDiscAmt" inputmode="numeric" value="' + esc(o.discount_amount ? won(o.discount_amount) : '') + '" placeholder="0"></label>' +
       '</div>' +
       (t.discount_warn ? '<p class="gw-eq-warn">제품 할인율이 ' + esc(S.meta.discount_warn_pct) + '%보다 커요. 맞는지 봐 주세요.</p>' : '') +
@@ -506,6 +562,8 @@
       (t.discount_amount ? '<div><dt>합계 할인</dt><dd>−' + won(t.discount_amount) + '원</dd></div>' : '') +
       '<div><dt>공급가</dt><dd>' + won(t.supply) + '원</dd></div><div><dt>부가세</dt><dd>' + won(t.vat) + '원</dd></div>' +
       '<div class="gw-eq-total"><dt>합계</dt><dd>' + won(t.total) + '원</dd></div>' +
+      (t.amount_text ? '<div class="gw-eq-amttext"><dt>견적서 금액 칸</dt><dd>' +
+        (inc.length ? '덜 된 줄이 있어 아직 쓸 수 없어요' : esc(t.amount_text)) + '</dd></div>' : '') +
       (inc.length ? '<div class="gw-eq-inc"><dt>덜 된 줄</dt><dd><ul>' + inc.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></dd></div>' : '');
   }
   $('eqSum').addEventListener('input', function (ev) {
@@ -704,7 +762,8 @@
       if (seq !== S.calcSeq || S.opts[idx] !== o) return;
       merge(o, j.result);
       if (idx !== S.cur) return;
-      patchLines(); patchLabor(); renderSum(); renderCost(); renderTabs();
+      if (o.reordered) { delete o.reordered; renderLinesKeepFocus(); } else patchLines();
+      patchLabor(); renderSum(); renderCost(); renderTabs();
       $('eqTitle').textContent = o.title;
       var m = $('eqMsg');
       if (m && m.classList.contains('err') && !document.querySelector('[aria-invalid="true"]')) msg('');
@@ -724,7 +783,21 @@
       l.amount = x.amount; l.base_price = x.base_price; l.price_overridden = x.price_overridden; l.rate_candidate = x.rate_candidate;
       if (!x.price_overridden) l.unit_price = x.unit_price;
       if (l.kind === 'product' || !l.cost_manual) l.cost_unit = x.cost_unit;
+      // 제품 대수를 따르는 묶음 줄 수량·배관 비고('Nm 기준')는 서버 계산 값으로(손으로 고친 줄은 서버도 그대로 돌려줌)
+      if (l.follow_key && l.qty_rule && !l.qty_manual) l.qty = x.qty;
+      // 비고는 비었거나 'Nm 기준' 모양일 때만(담당자가 적는 중인 비고를 늦게 온 응답이 덮지 않게)
+      if (l.item_code === 'pipe' && (!l.remark || /^\s*\d+(\.\d+)?\s*m 기준\s*$/.test(l.remark))) l.remark = x.remark;
     });
+    // 줄 순서는 서버(order_lines, B 양식)를 따른다 — 키가 모두 같을 때만
+    var order = (r.lines || []).map(function (x) { return x.key; });
+    var same = order.length === o.lines.length && o.lines.every(function (l) { return byL[l.key]; });
+    o.reordered = false;
+    if (same && order.join('\u0001') !== o.lines.map(function (l) { return l.key; }).join('\u0001')) {
+      var byKey = {};
+      o.lines.forEach(function (l) { byKey[l.key] = l; });
+      o.lines = order.map(function (k) { return byKey[k]; });
+      o.reordered = true;
+    }
     o.labor.forEach(function (w) {
       var x = byW[w.key];
       if (!x) return;
@@ -758,7 +831,7 @@
     post('/api/estimates/' + encodeURIComponent(EST_NO) + '/save', {
       version: S.version,
       estimate: { customer: e.customer, contact: e.contact, site_address: e.site_address, lead_no: e.lead_no, memo: e.memo,
-        status: e.status, owner_initial: e.owner_initial },
+        status: e.status, owner_initial: e.owner_initial, attn: e.attn, staff_name: e.staff_name, staff_phone: e.staff_phone },
       options: S.opts.map(payload)
     }).then(function (j) {
       S.saving = false;

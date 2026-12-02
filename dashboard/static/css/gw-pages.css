@@ -5485,6 +5485,8 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 .gw-eq-totals dt { font-weight: 500; color: #4e5968; font-size: 0.8125rem; }
 .gw-eq-totals dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
 .gw-eq-totals .gw-eq-total dd { font-size: 1.05rem; color: #1a1c20; }
+.gw-eq-totals .gw-eq-amttext { grid-column: 1 / -1; justify-content: flex-start; }
+.gw-eq-totals .gw-eq-amttext dd { font-weight: 500; color: #333d4b; }
 .gw-eq-totals .gw-eq-inc { grid-column: 1 / -1; display: block; color: #92400e; }
 .gw-eq-totals .gw-eq-inc ul { margin: 2px 0 0; padding-left: 18px; font-weight: 400; font-size: 0.8125rem; }
 .gw-eq-busy dd { opacity: .55; }
