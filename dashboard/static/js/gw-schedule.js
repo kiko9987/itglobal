@@ -398,10 +398,12 @@
     return m;
   }
   // 대기를 세는 날인가 — idleMap·itIdleMap 과 같은 조건(오늘부터·일요일·쉬는 날·못 받은 달 뺌, 명단·일정을 받았을 때만)
+  // 미리 보기(12-02 부장님 '11월 찬 날 하루만 잠깐') — 주소에 ?noidle=YYYY-MM-DD 를 붙인 사람에게만 그날(지난날이어도) 표시. 확인 뒤 지움
+  var NOIDLE_PREVIEW = (function () { try { return new URLSearchParams(location.search).get('noidle') || ''; } catch (e) { return ''; } })();
   function idleCounted(di) {
     if (!data || data.off || !data.events || (data.error && !data.events.length)) return false;
     if (!((data.watch_crews || []).length || (data.our_crew || []).length)) return false;
-    if (di < todayIso || di < data.start || di > data.end) return false;
+    if ((di < todayIso && di !== NOIDLE_PREVIEW) || di < data.start || di > data.end) return false;
     if (parse(di).getDay() === 0 || holidayMap()[di] || (data.missing || []).indexOf(di.slice(0, 7)) >= 0) return false;
     return true;
   }
