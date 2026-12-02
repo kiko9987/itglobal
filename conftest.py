@@ -123,6 +123,21 @@ def sheet_layout_45(monkeypatch):
     monkeypatch.setattr(gs, '_STATIC_COLUMN_MAPPING', {gs.column_letter(i): f for i, f in enumerate(fields)})
 
 
+# ── 그룹웨어 일정: 방금 저장한 일정 기억(_recent)은 시험마다 비움(12-02) ────────
+@pytest.fixture(autouse=True)
+def _gw_schedule_recent_reset():
+    """한 시험에서 만든 일정이 다른 시험의 달력 결과에 덧씌워지지 않게(가짜 시각 now=1000 은 늘 '저장 직후'로 보임)."""
+    import sys
+    m = sys.modules.get('dashboard.services.gw_schedule')
+    if m is not None and hasattr(m, '_recent'):
+        m._recent.clear()
+    yield
+    if m is None:
+        m = sys.modules.get('dashboard.services.gw_schedule')
+    if m is not None and hasattr(m, '_recent'):
+        m._recent.clear()
+
+
 # ── 실제 슬랙 호출 차단 (2026-11-17 가짜 '공사 취소' DM 12건) ─────────
 @pytest.fixture(autouse=True, scope='session')
 def _block_real_slack(request):

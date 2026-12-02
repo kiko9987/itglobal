@@ -216,9 +216,11 @@
   }
 
   var loadingTimer = 0, pendingNormal = 0;
+  var quietBusy = 0;       // 조용히 받는 중(seq) — 20초 물음이 받는 중에 또 받아 앞 받기를 버리지 않게(12-02 점검)
   function load(force, quiet) {
     var r = range();
     var my = ++seq;
+    quietBusy = quiet ? my : 0;
     var cal = $('scCal');
     if (!quiet) { held = null; pendingNormal = my; }
     if (!quiet) {
@@ -231,6 +233,7 @@
     }
     api('/api/schedule?start=' + iso(r.start) + '&end=' + iso(r.end) + (force ? '&force=1' : '')).then(function (j) {
       if (pendingNormal === my) pendingNormal = 0;
+      if (quietBusy === my) quietBusy = 0;
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
       quietFails = 0;
       if (quiet && !refreshOk()) {     // 받는 사이 창을 열었으면 그리지 않고 들고 있다가 창을 닫을 때 그림(11-30 점검)
@@ -255,6 +258,7 @@
       openNewPending();
     }).catch(function (e) {
       if (pendingNormal === my) pendingNormal = 0;
+      if (quietBusy === my) quietBusy = 0;
       if (my !== seq) return;
       if (quiet && data && data.start !== iso(r.start)) quiet = false;   // 보이는 자료가 이 기간 것이 아니면 실패를 그대로 알림(11-30 점검)
       if (quiet) {                     // 저절로 새로 고침이 실패하면 보던 달력을 그대로 둔다(다음 차례에 다시)
@@ -2844,7 +2848,24 @@
     if (Date.now() - loadedAt >= REFRESH_MS && refreshOk()) load(false, true);
   }
   setInterval(autoRefresh, 60 * 1000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) autoRefresh(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { autoRefresh(); checkVer(); } });
+
+  // 저장이 있었나 20초마다 묻기(12-02 부장님 R4345-SJ — 공사 등록으로 만든 자동 일정이 새로 고침을 여러 번 해야 보였음).
+  //   서버 저장 횟수(ver)만 묻는 가벼운 물음(구글은 읽지 않음) — 달라졌으면 조용히 새로 받는다. 서버가 ver 를 안 주면(재시작 전) 묻지 않음
+  var verBusy = false;
+  function checkVer() {
+    if (verBusy || pendingNormal || quietBusy || !data || typeof data.ver !== 'number' || !refreshOk()) return;
+    verBusy = true;
+    fetch('/api/schedule/ver', { credentials: 'same-origin' }).then(function (r) {
+      var ct = r.headers.get('content-type') || '';
+      return (r.ok && !r.redirected && ct.indexOf('application/json') !== -1) ? r.json() : null;
+    }).then(function (j) {
+      verBusy = false;
+      if (j && j.success && typeof j.ver === 'number' && data && typeof data.ver === 'number' &&
+          j.ver !== data.ver && !pendingNormal && !quietBusy && refreshOk()) load(false, true);
+    }).catch(function () { verBusy = false; });     // 못 물으면 다음 차례에(5분 새로 고침은 그대로)
+  }
+  setInterval(checkVer, 20 * 1000);
 
   // 새로 고침·다시 들어올 때 바로 보이게(11-30 부장님 '새로 고침하면 달력에 표시만 먼저 보임') —
   //   ①이 탭에서 30분 안에 받은 같은 기간 자료가 있으면 그걸로 화면 전체를 먼저 그리고 새 자료는 조용히 받아 바꿔 그림

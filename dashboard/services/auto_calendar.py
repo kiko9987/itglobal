@@ -618,6 +618,10 @@ def _get(event_id: str, factory=None) -> Optional[dict]:
         raw = _retry(lambda: factory('').events().get(calendarId=sc.calendar_id(), eventId=event_id).execute(), '일정 읽기')
     except Exception as e:
         if getattr(getattr(e, 'resp', None), 'status', None) in (404, 410):
+            # 방금 만든 일정은 일정공유에 30초~1분 늦게 들어온다 — None('지워짐')으로 보면 부르는 곳이 연결을 '지워짐'으로
+            #   바꾸고 다음에 일정을 하나 더 만듦(12-02 점검: 화면에 바로 보이게 한 뒤 작업량을 곧바로 바꾸는 길)
+            if sc.still_at_owner(event_id, factory):
+                raise LookupError('방금 만든 일정이라 아직 일정공유에 들어오는 중이에요. 1분쯤 뒤 다시 해 주세요.') from e
             return None
         raise
     if (raw or {}).get('status') == 'cancelled':
@@ -697,10 +701,11 @@ def _insert(subject: str, title: str, start: str, end: str, code: str, factory=N
                 return factory(subject).events().get(calendarId='primary', eventId=eid).execute()
             raise
     raw = _retry(go, '일정 만들기')
-    sc.clear_cache()
     names = sc.owner_names()
-    return sc.normalize(raw, set(names) | {'YG'}, names) or {'id': raw.get('id'), 'title': title, 'start': start,
-                                                               'end': end, 'updated': raw.get('updated', '')}
+    ev = sc.normalize(raw, set(names) | {'YG'}, names)
+    sc.remember(raw.get('id') or '', ev, made=True)     # 일정공유 사본이 늦어도 달력에 바로 보이게(12-02 R4345-SJ)
+    sc.clear_cache()
+    return ev or {'id': raw.get('id'), 'title': title, 'start': start, 'end': end, 'updated': raw.get('updated', '')}
 
 
 def _writer(ev: dict) -> Tuple[str, str]:
@@ -717,9 +722,11 @@ def _patch(ev: dict, fields: dict, factory=None) -> dict:
     subject, cal = _writer(ev)
     raw = _retry(lambda: factory(subject).events().patch(calendarId=cal, eventId=ev['id'], body=fields,
                                                          sendUpdates=sc.SEND_UPDATES).execute(), '일정 고치기')
-    sc.clear_cache()
     names = sc.owner_names()
-    return sc.normalize(raw, set(names) | {'YG'}, names) or {}
+    out = sc.normalize(raw, set(names) | {'YG'}, names) or {}
+    sc.remember(ev['id'], out)
+    sc.clear_cache()
+    return out
 
 
 def _delete(ev: dict, factory=None) -> None:
@@ -728,6 +735,7 @@ def _delete(ev: dict, factory=None) -> None:
     subject, cal = _writer(ev)
     _retry(lambda: factory(subject).events().delete(calendarId=cal, eventId=ev['id'],
                                                     sendUpdates=sc.SEND_UPDATES).execute(), '일정 지우기')
+    sc.remember(ev['id'], None)
     sc.clear_cache()
 
 

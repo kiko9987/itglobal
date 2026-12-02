@@ -33,6 +33,7 @@ FORCE_MIN_SEC = 30         # [지금 새로 받기] 연타 막기
 MAX_DAYS = 62              # 한 번에 묻는 범위(달 보기 6주 + 여유)
 
 RECENT_WRITE_SEC = 180     # 저장한 뒤 이 시간 안에 받은 달은 30초만 믿음 — 일정공유 사본이 30초~1분 늦게 바뀜(11-30 점검)
+RECENT_KEEP_SEC = 600      # 방금 저장한 일정을 기억해 두는 시간(_recent) — 그 뒤엔 구글 자료만 믿음
 STREAK_ALERT = 3           # 권한 오류가 아닌 읽기 실패는 이만큼 이어지면 꼭 알림
 AUTH_ALERT_SEC = 3600      # 권한 오류 꼭 알림 간격
 
@@ -43,6 +44,10 @@ _fetch_lock = threading.Lock()
 _cache: Dict[str, dict] = {}       # 'YYYY-MM' → {'at': 시각, 'events': [...], 'partial', 'settling'}
 _gen = 0                           # clear_cache 마다 +1 — 그 전에 시작한 읽기 결과는 캐시에 넣지 않음(11-30 점검)
 _last_write = 0.0                  # 마지막으로 일정을 저장한 시각(clear_cache)
+# 방금 저장한 일정(만들기·고치기·지우기) — 일정공유 사본은 30초~1분 늦게 바뀌고 화면은 받아 둔 달을 먼저 보여 줘서,
+#   공사 등록으로 만든 자동 일정이 새로 고침을 여러 번 해야 보였다(12-02 부장님 R4345-SJ). 저장 뒤 RECENT_WRITE_SEC 안에
+#   받은 자료에는 우리가 아는 모습을 덧씌워 보여 준다. id → {'at': 저장 시각, 'ev': normalize 결과(None = 지움)}
+_recent: Dict[str, dict] = {}
 _failed: Dict[str, float] = {}     # 'YYYY-MM' → 마지막으로 못 받은 시각(받으면 지움) — 뒤에서 받기 실패도 화면에 알리려고
 _fail_streak = 0                   # 이어진 읽기 실패 횟수(받으면 0)
 _streak_alerted = False
@@ -507,6 +512,7 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
             if need:
                 error = _load(cal, need, now, svc=svc, got=got)
     seen, events, oldest, missing = set(), [], None, []
+    month_at: Dict[str, float] = {}      # 달마다 받은 시각 — 방금 저장한 일정 덧씌우기(_overlay)
     behind = None        # 뒤에서 새로 받기에 실패한 채 보여 주는 달 중 가장 오래 받은 시각
     a, b = start.isoformat(), end.isoformat()
     for m in months:
@@ -516,6 +522,7 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
             missing.append(m)                            # '받아 둔 일정'으로 보이지 않게 따로 알림(11-29 점검)
             continue
         oldest = c['at'] if oldest is None else min(oldest, c['at'])
+        month_at[m] = c['at']
         f = _failed.get(m)
         if f is not None and (f >= c['at'] or now - c['at'] > CACHE_SEC * 3):
             # 받아 둔 뒤 새로 받기에 실패함 — 뒤에서 받기 실패도 '오류 없음'으로 보이지 않게(11-30 점검)
@@ -525,6 +532,7 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
                 continue
             seen.add(ev['id'])
             events.append(ev)
+    events = _overlay(events, seen, month_at, a, b)
     if error and not events and oldest is None:
         error = '구글 캘린더를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.'
     elif error and missing:
@@ -544,6 +552,7 @@ def google_events(start: date, end: date, force: bool = False, svc=None, now: Op
 
 def _forget_gone(event_id: str) -> None:
     """구글에 이미 없는 일정 — 받아 둔 달력에서 빼고 공사 연결도 '지워짐'으로(안 하면 이력에 남고 자동 일정이 다시 안 생김)."""
+    remember(event_id, None)
     clear_cache()
     try:
         from dashboard.services import auto_calendar as ac
@@ -565,6 +574,93 @@ def clear_cache() -> None:
             _cache[m] = dict(c, dirty=True)
         _gen += 1
         _last_write = time.time()
+
+
+def write_ver() -> int:
+    """일정 저장 횟수(서버 켠 뒤) — 화면이 짧게 물어보고 바뀌었으면 새로 받는다(구글은 읽지 않음, 12-02)."""
+    with _lock:
+        return _gen
+
+
+def remember(event_id: str, ev: Optional[dict], made: bool = False) -> None:
+    """방금 저장한 일정을 기억 — ev 는 normalize 결과(만들기·고치기), None 은 지움. made = 새로 만든 일정.
+    clear_cache 보다 먼저 부른다 — 그 사이 화면이 새 ver 를 받고 이 일정은 못 받는 틈이 없게(12-02 점검). ver 도 올린다."""
+    global _gen
+    if not event_id:
+        return
+    if ev is not None and (not ev or ev.get('id') != event_id):
+        # 모르는 모습을 '지움'으로 적으면 있는 일정이 화면·짝짓기에서 빠짐 — 기억하지 않음(12-02 점검)
+        logger.warning(f'[일정] 방금 저장한 일정 기억 건너뜀 {event_id}: 저장 결과를 읽지 못함')
+        return
+    now = time.time()
+    with _lock:
+        for k in [k for k, v in _recent.items() if now - v['at'] > RECENT_KEEP_SEC]:
+            del _recent[k]
+        _recent[event_id] = {'at': now, 'ev': dict(ev) if ev else None, 'made': bool(made and ev)}
+        _gen += 1
+
+
+def just_made(event_id: str) -> bool:
+    """방금(RECENT_WRITE_SEC 안) 새로 만든 일정 — 일정공유에서 아직 못 찾을 수 있음(고친 일정은 아님)."""
+    with _lock:
+        r = _recent.get(event_id)
+    return bool(r and r.get('made') and time.time() - r['at'] < RECENT_WRITE_SEC)
+
+
+def still_at_owner(event_id: str, factory) -> bool:
+    """방금 만든 일정이 일정공유에 아직 없을 때 — 만든 사람 캘린더에는 있나(= 사본이 늦는 것). 없으면(404·취소) 그사이
+    사람이 지운 것. 만든 사람 캘린더도 못 읽으면 '있음'으로 본다(지워짐으로 잘못 정리하는 쪽이 더 나쁨)."""
+    if not just_made(event_id):
+        return False
+    with _lock:
+        org = ((_recent.get(event_id) or {}).get('ev') or {}).get('_org', '')
+    if not org:
+        return True
+    try:
+        raw = factory(org).events().get(calendarId='primary', eventId=event_id).execute()
+    except Exception as e:
+        if getattr(getattr(e, 'resp', None), 'status', None) in (404, 410):
+            return False
+        logger.warning(f'[일정] 방금 만든 일정 확인(만든 사람 캘린더) 실패 {event_id}: {type(e).__name__}: {e}')
+        return True
+    return (raw or {}).get('status') != 'cancelled'
+
+
+def _overlay(events: List[dict], seen: set, month_at: Dict[str, float], a: str, b: str) -> List[dict]:
+    """받은 일정에 방금 저장한 것을 덧씌움 — 그 달을 저장 뒤 RECENT_WRITE_SEC 안에(또는 저장 전에) 받았을 때만.
+    그보다 뒤에 받은 달은 구글이 맞다(그사이 사람이 구글에서 고쳤을 수 있음)."""
+    with _lock:
+        recent = {k: dict(v) for k, v in _recent.items()}
+    if not recent or not month_at:
+        return events
+    oldest = min(month_at.values())
+    by_id = {e['id']: i for i, e in enumerate(events)}
+    drop = set()
+    def months_of(e: dict) -> List[str]:
+        return [m for m in month_at if e['start'][:7] <= m <= e['end'][:7]]
+
+    for eid, r in recent.items():
+        ev = r['ev']
+        old = events[by_id[eid]] if eid in by_id else None
+        # 받은 시각 = 새 모습이 놓일 달 + 옛 모습이 든 달(달을 넘겨 옮긴 일정은 두 달 다), 지움은 옛 모습이 든 달
+        ms = set(months_of(old) if old else []) | set(months_of(ev) if ev else [])
+        got_at = min(month_at[m] for m in ms) if ms else oldest
+        if got_at >= r['at'] + RECENT_WRITE_SEC:         # 저장하고 한참 뒤 받은 자료 — 구글이 맞음
+            continue
+        if ev is None:                                   # 지움 — 지우기 전에 받은 달에 남아 있으면 뺌
+            if old is not None:
+                drop.add(eid)
+            continue
+        if ev['end'] < a or ev['start'] > b:             # 고쳐서 이 기간 밖으로 옮겼으면 옛 모습도 뺌
+            if eid in by_id:
+                drop.add(eid)
+            continue
+        if eid in by_id:
+            events[by_id[eid]] = dict(ev)
+        else:
+            events.append(dict(ev))
+            seen.add(eid)
+    return [e for e in events if e['id'] not in drop] if drop else events
 
 
 # ── 그룹웨어 기록 ────────────────────────────────────────────────────
@@ -664,6 +760,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         start, end = end, start
     if (end - start).days > MAX_DAYS:
         raise ValueError(f'한 번에 {MAX_DAYS}일까지만 볼 수 있어요.')
+    ver = write_ver()          # 받기 전에 읽음 — 받는 사이 저장이 있으면 화면이 다음 물음에서 다시 받게
     g = google_events(start, end, force=force, stale_ok=True)
     prefetch(start, end)
     leave, e1 = _safe(leave_items, '휴가', start, end)
@@ -693,7 +790,7 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'watch_crews': watch_crews() if holidays_ok else [],   # 일정이 빈 날을 보여 줄 외주 팀장님(11-30 영업 건의)
         'crew_pick': [c for c in crew_names() if c not in ENDED_CREW],   # 만들기 창 시공팀 고르기(거래 끝낸 팀장님 빼고)
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
-        'missing': g.get('missing', []),
+        'missing': g.get('missing', []), 'ver': ver,
         'notes': [x for x in (e1, e2, e3) if x],
         'create': create_info(),
     }
@@ -921,8 +1018,14 @@ def _load_for_change(event_id: str, my_emails, me: str, admin: bool, codes, name
     """고치기·지우기 전에 일정공유 캘린더에서 지금 모습을 다시 읽어 권한을 본다(화면 캐시를 믿지 않음)."""
     _check_event_id(event_id)
     shared = factory('')
-    raw = _google(lambda: shared.events().get(calendarId=calendar_id(), eventId=event_id).execute(num_retries=2),
-                  '일정 읽기')
+    try:
+        raw = _google(lambda: shared.events().get(calendarId=calendar_id(), eventId=event_id).execute(num_retries=2),
+                      '일정 읽기')
+    except ScheduleError as e:
+        # 방금 만든 일정은 일정공유에 30초~1분 늦게 들어온다 — '없음'으로 보고 공사 연결을 '지워짐'으로 바꾸면 안 됨(12-02)
+        if e.status == 404 and still_at_owner(event_id, factory):
+            raise ScheduleError('방금 만든 일정이라 아직 일정공유에 들어오는 중이에요. 1분쯤 뒤 다시 해 주세요.', 409) from e
+        raise
     ev = normalize(raw, codes, names)
     if not ev:
         raise ScheduleError('구글에서 이 일정을 찾지 못했어요. 이미 지워졌을 수 있어요.', 404)
@@ -1023,8 +1126,9 @@ def create_event(body: dict, actor: str, my_emails, me: str, admin: bool, ip: st
         logger.info(f'[일정] 만들기: 앞선 시도가 이미 저장됨(같은 id {cid}) — 그 일정으로')
         return made
     raw = _google(insert, '일정 만들기')
-    clear_cache()
     ev = normalize(raw, codes, names) or {}
+    remember(raw.get('id') or '', ev, made=True)
+    clear_cache()
     _audit(actor, 'GW_SCHEDULE_CREATE', None, ev, ip)
     logger.info(f"[일정] 만듦 {actor}: {ev.get('title', '')} {ev.get('start', '')}~{ev.get('end', '')}")
     return public_event(ev, my_emails, me, admin) if ev else {}
@@ -1056,8 +1160,9 @@ def update_event(event_id: str, body: dict, expect: str, actor: str, my_emails, 
         cur['location'] = new['location']
     raw = _google(lambda: svc.events().update(calendarId=cal, eventId=event_id, body=cur,
                                               sendUpdates=SEND_UPDATES).execute(), '일정 고치기')
-    clear_cache()
     ev = normalize(raw, codes, names) or {}
+    remember(event_id, ev)
+    clear_cache()
     _audit(actor, 'GW_SCHEDULE_EDIT', before, ev, ip)
     logger.info(f"[일정] 고침 {actor}: {before.get('title', '')} → {ev.get('title', '')}")
     return public_event(ev, my_emails, me, admin) if ev else {}
@@ -1080,6 +1185,7 @@ def delete_event(event_id: str, expect: str, actor: str, my_emails, me: str, adm
         if e.status == 404:     # 이미 없음(다른 사람이 지움·재시도 중 지워짐) — 달력·연결에 남지 않게(11-30 점검)
             _forget_gone(event_id)
         raise
+    remember(event_id, None)
     clear_cache()
     _audit(actor, 'GW_SCHEDULE_DELETE', before, None, ip)
     logger.info(f"[일정] 지움 {actor}: {before.get('title', '')} {before.get('start', '')}")

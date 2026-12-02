@@ -71,6 +71,16 @@ def api_schedule():
     return jsonify({'success': True, **data, 'form': 3})   # 3 = 고른 공사의 일정 알림(/projects/<code>/events)
 
 
+@gw_schedule_bp.route('/api/schedule/ver', methods=['GET'])
+@gw_page
+def api_schedule_ver():
+    """일정이 저장됐나만 묻는 가벼운 물음 — 화면이 20초마다 물어 바뀌었으면 새로 받는다(구글은 읽지 않음).
+    다른 사람의 저장·공사 등록 자동 일정이 5분 기다리지 않고 보이게(12-02 부장님 R4345-SJ)."""
+    if _is_field():
+        return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
+    return jsonify({'success': True, 'ver': sc.write_ver()})
+
+
 @gw_schedule_bp.route('/api/home/schedule', methods=['GET'])
 @gw_page
 def api_home_schedule():
