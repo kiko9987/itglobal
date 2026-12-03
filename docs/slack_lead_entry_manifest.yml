@@ -1,54 +1,50 @@
-# 리드 등록 봇 슬랙 앱 manifest (2026-12-03) — 휴가·전자결재와 따로. 코드: blueprints/slack_lead_entry.py, services/lead_entry.py
-# 설계: docs/designs/lead-entry-modal-design-2026-12-03.md (10. 부장님 설정 순서)
-# api.slack.com/apps → Create New App → From an app manifest → 워크스페이스 선택 → YAML 탭에 아래를 붙여넣기 → Create → Install.
-# 설치 후 .env 에:
-#   SLACK_LEAD_ENTRY_BOT_TOKEN=xoxb-...        (OAuth & Permissions 의 Bot User OAuth Token)
-#   SLACK_LEAD_ENTRY_SIGNING_SECRET=...        (Basic Information 의 Signing Secret)
-# → 서버 재시작 → 워크플로 빌더에서 단계 「전화 문의 등록 열기」·「방문 요청 등록 열기」.
-# 카드는 이 앱이 아니라 지금처럼 메인 봇(#온라인_문의)·방문 봇(#방문_일정)이 올린다. 이 앱은 창과 실패 안내 DM 만.
-display_information:
-  name: 리드 등록
-  description: 전화 문의·방문 요청을 등록하는 창을 엽니다.
-  background_color: "#1d4ed8"
-features:
-  bot_user:
-    display_name: leadentry   # 슬랙이 봇 표시 이름에 한글을 거부(앱 이름 name 은 한글 OK)
-    always_online: true
-oauth_config:
-  scopes:
-    bot:
-      - chat:write   # 시트 저장이 끝내 실패했을 때 등록자에게 적은 내용 DM
-      - im:write
-functions:   # 워크플로 사용자 지정 단계 — 키는 lead_entry.FN_PHONE·FN_VISIT 와 같게
-  lead_entry_phone:
-    title: 전화 문의 등록 열기
-    description: 전화 문의 등록 창을 엽니다
-    input_parameters:       # properties/required 로 감싸지 않는다(감싸면 저장 오류)
-      interactivity:
-        type: slack#/types/interactivity
-        title: 버튼 누른 사람
-        is_required: true
-        name: interactivity
-    output_parameters: {}
-  lead_entry_visit:
-    title: 방문 요청 등록 열기
-    description: 거래처·소개·기타 방문 요청 등록 창을 엽니다
-    input_parameters:
-      interactivity:
-        type: slack#/types/interactivity
-        title: 버튼 누른 사람
-        is_required: true
-        name: interactivity
-    output_parameters: {}
-settings:
-  event_subscriptions:
-    request_url: https://pm.itg-aircon.com/slack/lead-entry-events
-    bot_events:
-      - function_executed
-  function_runtime: remote
-  interactivity:
-    is_enabled: true
-    request_url: https://pm.itg-aircon.com/slack/lead-entry-events
-  org_deploy_enabled: true   # functions(워크플로 단계)에 필요
-  socket_mode_enabled: false
-  token_rotation_enabled: false
+# 리드 등록 창 — 기존 앱 두 개의 manifest 에 넣을 부분 (2026-12-03 부장님 결정 B안: 새 앱 만들지 않음)
+# 코드: blueprints/slack_lead_entry.py, services/lead_entry.py. 설계: docs/designs/lead-entry-modal-design-2026-12-03.md
+#
+# 순서: 코드 병합 → 서버 재시작 → api.slack.com/apps → 해당 앱 → App Manifest(YAML) 에 아래를 더함 → Save Changes
+#   (앱 설정을 먼저 바꾸면 재시작 전까지 단계 요청을 받을 코드가 없다)
+# 각 앱 manifest 에서 바꾸는 것은 세 가지뿐이다. 나머지(이름·권한·주소)는 그대로 둔다.
+#   1) 맨 위 단계에 functions: 블록 추가
+#   2) settings.event_subscriptions.bot_events 에 function_executed 추가 (event_subscriptions 가 없으면 request_url 과 함께 새로)
+#   3) settings 에 org_deploy_enabled: true · function_runtime: remote
+# 새 토큰·.env 변경 없음. 실패 안내 DM 은 각 봇의 기존 토큰(SLACK_BOT_TOKEN·SLACK_VISIT_BOT_TOKEN)으로 나간다.
+
+온라인 문의 알림 봇:          # 메인 봇 (SLACK_BOT_TOKEN) — #온라인_문의 「전화문의 등록하기」
+  functions:                  # 키는 lead_entry.FN_PHONE 와 같게
+    lead_entry_phone:
+      title: 전화 문의 등록 열기
+      description: 전화 문의 등록 창을 엽니다
+      input_parameters:       # properties/required 로 감싸지 않는다(감싸면 저장 오류)
+        interactivity:
+          type: slack#/types/interactivity
+          title: 버튼 누른 사람
+          is_required: true
+          name: interactivity
+      output_parameters: {}
+  settings:
+    event_subscriptions:
+      request_url: https://pm.itg-aircon.com/slack/events
+      bot_events:
+        - function_executed   # 기존 이벤트 목록 끝에 한 줄 추가
+    function_runtime: remote
+    org_deploy_enabled: true
+
+방문 일정 알림 봇:            # 방문 봇 (SLACK_VISIT_BOT_TOKEN) — #방문_일정 「거래처 (기타) 방문요청 등록」
+  functions:                  # 키는 lead_entry.FN_VISIT 와 같게
+    lead_entry_visit:
+      title: 방문 요청 등록 열기
+      description: 거래처·소개·기타 방문 요청 등록 창을 엽니다
+      input_parameters:
+        interactivity:
+          type: slack#/types/interactivity
+          title: 버튼 누른 사람
+          is_required: true
+          name: interactivity
+      output_parameters: {}
+  settings:
+    event_subscriptions:
+      request_url: https://pm.itg-aircon.com/slack/visit-events
+      bot_events:
+        - function_executed
+    function_runtime: remote
+    org_deploy_enabled: true

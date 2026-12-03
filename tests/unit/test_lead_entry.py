@@ -131,16 +131,23 @@ class Acks:
         self.calls.append(k)
 
 
-def _submit(monkeypatch, kind, vals, meta=None, checks=None, rc=None):
+def _submit(monkeypatch, kind, vals, meta=None, checks=None, rc=None, uid='U1'):
     from dashboard.blueprints import slack_lead_entry as sle
     done, started = [], []
     monkeypatch.setattr(sle, '_complete', lambda body: done.append(1))
+    monkeypatch.setattr(sle, '_staff_denied', lambda uid: None if uid == 'U1' else ':lock: 사무실 직원만 쓸 수 있어요.')
     view = _state(le.entry_view(kind, None, meta), vals)
     ack = Acks()
-    r = sle.handle_submit(ack, {'user': {'id': 'U1'}}, view, client=None, rc=rc or FakeRedis(),
+    r = sle.handle_submit(ack, {'user': {'id': uid}}, view, client=None, rc=rc or FakeRedis(),
                           start=lambda *a, **k: started.append((a, k)),
                           checks=checks or (lambda kind, vals, meta: {'addr_level': None, 'candidate': None}))
     return r, ack.calls, done, started
+
+
+def test_submit_requires_staff(monkeypatch):
+    """방문 일정 봇엔 앱 전체 문지기가 없어 제출에서 직원 확인 — 아니면 잠금 창, 행 안 붙임."""
+    r, acks, done, started = _submit(monkeypatch, 'visit', {'kind': '기타', 'name': '알만'}, uid='U_FIELD')
+    assert r == 'denied' and acks[0]['view']['title']['text'] == '사무실 직원 전용' and not started
 
 
 def test_submit_errors_keep_modal_open(monkeypatch):
@@ -276,15 +283,32 @@ def test_open_step(monkeypatch):
 
 
 def test_handlers_and_manifest():
+    """B안(12-03): 전화 단계는 메인 봇, 방문 단계는 방문 일정 봇 — 각 앱엔 자기 단계만."""
     from pathlib import Path
+    import yaml
     from slack_bolt import App
     from dashboard.blueprints import slack_lead_entry as sle
-    app = App(token='xoxb-test', signing_secret='s', token_verification_enabled=False)
-    sle.register_lead_entry_handlers(app)
+    main = App(token='xoxb-test', signing_secret='s', token_verification_enabled=False)
+    visit = App(token='xoxb-test2', signing_secret='s', token_verification_enabled=False)
+    sle.register_lead_entry_handlers(main, kinds=('phone',))
+    sle.register_lead_entry_handlers(visit, kinds=('visit',))
     sle._complete({'no': 'function_data'})                 # 워크플로 창이 아니면 조용히 아무것도 안 함
-    assert len(app._listeners) >= 4
-    man = (Path(__file__).resolve().parents[2] / 'docs' / 'slack_lead_entry_manifest.yml').read_text(encoding='utf-8')
-    assert f'  {le.FN_PHONE}:' in man and f'  {le.FN_VISIT}:' in man and '/slack/lead-entry-events' in man
+    assert len(main._listeners) == 3 and len(visit._listeners) == 3
+    man = yaml.safe_load((Path(__file__).resolve().parents[2] / 'docs' / 'slack_lead_entry_manifest.yml')
+                         .read_text(encoding='utf-8'))
+    assert list(man['온라인 문의 알림 봇']['functions']) == [le.FN_PHONE]
+    assert list(man['방문 일정 알림 봇']['functions']) == [le.FN_VISIT]
+    assert man['온라인 문의 알림 봇']['settings']['event_subscriptions']['request_url'].endswith('/slack/events')
+    assert man['방문 일정 알림 봇']['settings']['event_subscriptions']['request_url'].endswith('/slack/visit-events')
+    assert sle._TOKEN_ENV == {'phone': 'SLACK_BOT_TOKEN', 'visit': 'SLACK_VISIT_BOT_TOKEN'}
+
+
+def test_slack_bot_has_no_separate_lead_entry_app():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / 'dashboard' / 'blueprints' / 'slack_bot.py').read_text(encoding='utf-8')
+    assert 'SLACK_LEAD_ENTRY_BOT_TOKEN' not in src and '/lead-entry-events' not in src
+    assert "register_lead_entry_handlers(_slack_app, kinds=('phone',))" in src
+    assert "register_lead_entry_handlers(_visit_slack_app, kinds=('visit',))" in src
 
 
 # ── 백그라운드: 시트 행·실패 안내·보정 ────────────────────────────────

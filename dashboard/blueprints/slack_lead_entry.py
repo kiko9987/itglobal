@@ -1,7 +1,9 @@
-"""리드 등록 봇 — 워크플로 사용자 지정 단계 「전화 문의 등록 열기」·「방문 요청 등록 열기」 (2026-12-03).
+"""리드 등록 창 — 워크플로 사용자 지정 단계 「전화 문의 등록 열기」·「방문 요청 등록 열기」 (2026-12-03).
 
 창 모양·검사·시트 행은 services/lead_entry.py. 이 파일은 슬랙 쪽(단계 → 창 열기, 제출 검사, 닫힘)만.
-앱: docs/slack_lead_entry_manifest.yml (/slack/lead-entry-events). 토큰이 없으면 통째로 꺼진다.
+12-03 부장님 결정(B안): 새 앱을 만들지 않고 버튼이 있는 채널의 기존 봇에 붙인다 —
+  전화 문의 → 온라인 문의 알림 봇(메인, /slack/events), 방문 요청 → 방문 일정 알림 봇(/slack/visit-events).
+  각 앱 설정에 넣을 부분: docs/slack_lead_entry_manifest.yml
 
 제출 3초 안 순서: 칸 검사(errors) → 주소 변환·같은 번호 조회를 함께 1.8초까지(늦으면 막지 않음)
 → 같은 번호면 묻고, 주소를 못 찾으면 한 번 알림(update) → 같은 제출 두 번 막기 → 창 닫기·단계 끝내기
@@ -88,12 +90,22 @@ def _complete(body) -> None:
         logger.warning(f'{_LOG} 워크플로 단계 끝내기 실패: {exc}')
 
 
-def _dm(to: str, text: str) -> None:
-    """등록자 DM — 앱 자체 봇 토큰으로(창 제출의 client 는 단계 전용 토큰이라 단계가 끝나면 못 씀)."""
+# 단계를 맡은 봇 — 실패 안내 DM 도 그 봇 토큰으로(창 제출의 client 는 단계 전용 토큰이라 단계가 끝나면 못 씀)
+_TOKEN_ENV = {'phone': 'SLACK_BOT_TOKEN', 'visit': 'SLACK_VISIT_BOT_TOKEN'}
+
+
+def _dm_with(token_env: str):
+    def _send(to: str, text: str) -> None:
+        _dm(to, text, token_env)
+    return _send
+
+
+def _dm(to: str, text: str, token_env: str = 'SLACK_BOT_TOKEN') -> None:
+    """등록자 DM — 그 단계를 맡은 봇의 자체 토큰으로."""
     from slack_sdk import WebClient
-    token = os.getenv('SLACK_LEAD_ENTRY_BOT_TOKEN', '').strip()
+    token = os.getenv(token_env, '').strip()
     if not token or not to:
-        raise RuntimeError('리드 등록 봇 토큰 또는 받는 사람 없음')
+        raise RuntimeError(f'{token_env} 또는 받는 사람 없음')
     wc = WebClient(token=token)
     ch = wc.conversations_open(users=to)['channel']['id']
     wc.chat_postMessage(channel=ch, text=text)
@@ -105,7 +117,7 @@ def recover_on_boot(delay: float = 90.0) -> None:
         import time
         time.sleep(delay)
         try:
-            n = le.recover_stale_pending(_redis(), _dm)
+            n = le.recover_stale_pending(_redis(), _dm_with('SLACK_BOT_TOKEN'))
             if n:
                 logger.error(f'{_LOG} 재시작으로 끊긴 등록 {n}건 — 등록자에게 DM')
         except Exception as exc:
@@ -113,12 +125,19 @@ def recover_on_boot(delay: float = 90.0) -> None:
     threading.Thread(target=_bg, daemon=True, name='lead-entry-recover').start()
 
 
-def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None) -> str:
-    """제출 처리. 반환값은 시험용 결과 이름(errors·ask·dup·ok)."""
+def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None, dm=None) -> str:
+    """제출 처리. 반환값은 시험용 결과 이름(denied·errors·ask·dup·ok)."""
     meta = json.loads((view or {}).get('private_metadata') or '{}')
     kind = meta.get('kind') if meta.get('kind') in le.KINDS else 'phone'
     vals = le.read_values(view)
     uid = (body.get('user') or {}).get('id', '')
+
+    # 방문 일정 봇엔 앱 전체 문지기가 없다(방문 카드 버튼은 현장 직원도 누름) — 이 창 제출만 직원 확인
+    deny = _staff_denied(uid)
+    if deny:
+        from dashboard.blueprints.slack_bot import _locked_modal
+        ack(response_action='update', view=_locked_modal(deny))
+        return 'denied'
 
     # 같은 번호를 물은 뒤 연락처를 고쳤으면 옛 후보·선택을 버리고 다시 조회 — 다른 고객 리드에 합치지 않게
     if meta.get('dedup') and meta['dedup'].get('phone') != le.phone_digits(vals.get('phone', '')):
@@ -161,13 +180,19 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
     le.save_pending(rc, view_id, kind, vals, uid)      # 창을 닫기 전에 — 재시작돼도 원본이 남게
     ack()
     # 백그라운드 먼저(단계 끝내기가 실패해도 등록은 진행). 등록자 이름 조회도 백그라운드에서(3초 안 줄이기)
-    (start or le.start_background)(kind, vals, uid, view_id, dm=_dm, rc=rc, registrant_fn=_registrant)
+    (start or le.start_background)(kind, vals, uid, view_id, dm=dm or _dm_with(_TOKEN_ENV[kind]), rc=rc,
+                                   registrant_fn=_registrant)
     _complete(body)
     return 'ok'
 
 
-def register_lead_entry_handlers(app) -> None:
+def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
+    """kinds 의 단계만 이 앱에 붙인다 — 메인 봇은 ('phone',), 방문 일정 봇은 ('visit',)."""
+    cbs = '|'.join(le.KINDS[k] for k in kinds)
     for fn_key, kind in _FN_KIND.items():
+        if kind not in kinds:
+            continue
+
         def _make(k):
             def _step(body, inputs, fail):
                 open_step(k, body, inputs, fail)
@@ -175,7 +200,7 @@ def register_lead_entry_handlers(app) -> None:
             return _step
         app.function(fn_key)(_make(kind))
 
-    @app.view(re.compile(f'^({le.CB_PHONE}|{le.CB_VISIT})$'))
+    @app.view(re.compile(f'^({cbs})$'))
     def handle_lead_entry_submit(ack, body, view, client):
         acked = []
 
@@ -189,7 +214,7 @@ def register_lead_entry_handlers(app) -> None:
             if not acked:   # 아직 답 전이면 창에 남겨 다시 누를 수 있게(입력은 창에 그대로)
                 ack(response_action='errors', errors={le.B_NAME: '등록 중 문제가 생겼어요. 잠시 뒤 다시 눌러 주세요.'})
 
-    @app.view_closed(re.compile(f'^({le.CB_PHONE}|{le.CB_VISIT})$'))
+    @app.view_closed(re.compile(f'^({cbs})$'))
     def handle_lead_entry_closed(ack, body):
         ack()
         _complete(body)
