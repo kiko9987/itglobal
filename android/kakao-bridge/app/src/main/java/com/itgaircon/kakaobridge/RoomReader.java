@@ -37,6 +37,7 @@ final class RoomReader {
     private static final long BIG_FILE = 300_000;        // 사진이 든 줄 파일 — 답장 짝짓기에서 건너뜀
     private static final String REPLY_PREFIX = "답장 메시지 ";
     private static final String PROFILE_SUFFIX = " 님의 프로필 보기";
+    private static final String SOURCE_PREFIX = "원본 메시지 ";
 
     private static final Map<String, PendingIntent> opens = new HashMap<>();
     private static final Map<String, Long> due = new HashMap<>();        // elapsedRealtime 기준(벽시계 바뀌어도 안전)
@@ -136,7 +137,7 @@ final class RoomReader {
     /** 말풍선 {보낸 사람, 글, 답장 대상 이름, 원래 글}. 위에서 아래(오래된 → 새) 순. */
     static List<String[]> parse(List<String[]> nodes) {
         List<String[]> out = new ArrayList<>();
-        String cur = "", qn = null, qt = null;
+        String cur = "", qn = null, qt = null, qFull = null;
         int qTop = -1;
         for (String[] n : nodes) {
             String id = n[1], t = n[2], d = n[3];
@@ -153,6 +154,7 @@ final class RoomReader {
                         if (!who.equals(cur)) {   // 다른 사람 말풍선이 시작됨 — 앞에서 읽은 인용은 버린다
                             qn = null;
                             qt = null;
+                            qFull = null;
                         }
                         cur = who;
                     }
@@ -160,9 +162,14 @@ final class RoomReader {
                 case "nickname":
                     if (!t.isEmpty()) cur = t;
                     break;
+                case "source_layout":
+                    // 설명 칸에 원래 글 전체가 있다('원본 메시지 {이름} {글}') — source_message 칸은 첫 줄만 보이고 '…'로 잘림
+                    if (d.startsWith(SOURCE_PREFIX)) qFull = d.substring(SOURCE_PREFIX.length());
+                    qTop = top;
+                    break;
                 case "source_nickname":
                     qn = t.isEmpty() ? d : t;
-                    qTop = top;
+                    if (qTop < 0) qTop = top;
                     break;
                 case "source_message":
                     qt = t.isEmpty() ? d : t;
@@ -171,15 +178,18 @@ final class RoomReader {
                 case "image":            // 사진 말풍선(사진으로 단 답장 등) — 인용이 다음 글에 잘못 붙지 않게 여기서 끊는다
                     qn = null;
                     qt = null;
+                    qFull = null;
                     qTop = -1;
                     break;
                 case "message": {
                     String m = t.isEmpty() ? d : t;
                     if (m.startsWith(REPLY_PREFIX)) m = m.substring(REPLY_PREFIX.length());
+                    if (qFull != null && qn != null && qFull.startsWith(qn + " ")) qt = qFull.substring(qn.length() + 1);
                     boolean near = qt != null && qTop >= 0 && top >= qTop && top - qTop <= QUOTE_MAX_GAP_PX;
                     out.add(new String[]{cur, m, near ? qn : null, near ? qt : null});
                     qn = null;
                     qt = null;
+                    qFull = null;
                     qTop = -1;
                     break;
                 }

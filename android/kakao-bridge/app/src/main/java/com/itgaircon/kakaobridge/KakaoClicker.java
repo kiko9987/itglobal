@@ -246,8 +246,8 @@ public class KakaoClicker extends AccessibilityService {
             root = s.kakaoRoot();
             res.dump = screenText(root, res.nodes);
             res.ok = true;
-            if (tapFile != null) res.tapDumps.add("== 파일 누름: " + tapFile + "\n" + tapAndDump(s, "message", tapFile));
-            if (tapBundle) res.tapDumps.add("== 묶음 누름\n" + tapAndDump(s, "image", null));
+            if (tapFile != null) res.tapDumps.add("== 파일 누름: " + tapFile + "\n" + tapFileAndDump(s, tapFile));
+            if (tapBundle) res.tapDumps.add("== 묶음 칸(글자 없는 칸 포함)\n" + screenText(s.kakaoRoot(), null));
             return res;
         } catch (Exception e) {
             res.error = "방 읽기 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
@@ -274,15 +274,31 @@ public class KakaoClicker extends AccessibilityService {
         return false;   // 제목 칸이 없으면(채팅 목록 등) 방 화면이 아니다
     }
 
-    /** 조사용: id 가 같은(글자가 같은) 마지막 칸을 눌러 2.5초 뒤 화면을 남기고 뒤로. */
-    private static String tapAndDump(KakaoClicker s, String idTail, String text) {
+    /** 조사용: 파일 말풍선을 누르고, '신뢰할 수 없는 파일' 창이 뜨면 [다운로드]를 눌러 그 뒤 화면을 남긴다. */
+    private static String tapFileAndDump(KakaoClicker s, String name) {
+        StringBuilder out = new StringBuilder(tapAndDumpNoBack(s, "message", name));
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        AccessibilityNodeInfo dl = null;
+        if (root != null) for (AccessibilityNodeInfo n : all(root)) if ("다운로드".equals(txt(n)) && n.isClickable()) dl = n;
+        if (dl != null && dl.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            sleep(4000);
+            AccessibilityNodeInfo after = s.getRootInActiveWindow();
+            String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
+            out.append("\n== 다운로드 누른 뒤 4초 package=").append(pkg).append('\n').append(screenText(after, null));
+        }
+        s.performGlobalAction(GLOBAL_ACTION_BACK);
+        sleep(1200);
+        return out.toString();
+    }
+
+    private static String tapAndDumpNoBack(KakaoClicker s, String idTail, String text) {
         AccessibilityNodeInfo root = s.kakaoRoot();
         if (root == null) return "(카톡 화면 아님)";
         AccessibilityNodeInfo hit = null;
         for (AccessibilityNodeInfo n : all(root)) {
             String id = n.getViewIdResourceName();
             if (id == null || !id.endsWith("/" + idTail)) continue;
-            if (text == null || text.equals(txt(n))) hit = n;   // 마지막(가장 아래) 것
+            if (text == null || text.equals(txt(n))) hit = n;
         }
         if (hit == null) return "(누를 칸 없음)";
         AccessibilityNodeInfo b = clickable(hit);
@@ -290,10 +306,7 @@ public class KakaoClicker extends AccessibilityService {
         sleep(2500);
         AccessibilityNodeInfo after = s.getRootInActiveWindow();
         String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
-        String d = "package=" + pkg + "\n" + screenText(after, null);
-        s.performGlobalAction(GLOBAL_ACTION_BACK);
-        sleep(1200);
-        return d;
+        return "package=" + pkg + "\n" + screenText(after, null);
     }
 
     private static String screenText(AccessibilityNodeInfo root, List<String[]> into) {
@@ -302,7 +315,9 @@ public class KakaoClicker extends AccessibilityService {
         int lines = 0;
         for (AccessibilityNodeInfo n : all(root)) {
             String t = txt(n), d = desc(n);
-            if (t.isEmpty() && d.isEmpty()) continue;
+            String vid = n.getViewIdResourceName();
+            // 글자 없는 칸도 id 가 있으면 남긴다(묶음 사진 말풍선은 글자가 없다 — 12-04 조사)
+            if (t.isEmpty() && d.isEmpty() && (vid == null || into != null)) continue;
             android.graphics.Rect r = new android.graphics.Rect();
             n.getBoundsInScreen(r);
             String cls = n.getClassName() == null ? "" : n.getClassName().toString();
