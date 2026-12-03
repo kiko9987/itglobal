@@ -508,3 +508,20 @@ def test_status_pick_redraws(monkeypatch):
         def views_update(self, **k):
             raise RuntimeError('hash_conflict')
     assert sle.redraw(body, Bad()) is False                          # 실패해도 예외 없이 — 창은 그대로
+
+
+# ── 업그레이드 3: 이어서 적을 때 지난 기록 ─────────────────────────────────────
+def test_merge_candidate_shows_past_record():
+    now = pd.Timestamp.now().strftime('%Y.%m.%d. %H:%M')
+    df = pd.DataFrame([{'리드 No': 'L-00001', '상담 시간': now, '고객 연락처': '010-1111-2222', '상태': '견적 요청',
+                        '고객명': '김씨', '방문 주소': '강남대로 1',
+                        '상담 내용': '12/01 통화\n\n천장형 2대 견적 원함\n-'}])
+    c = le.find_merge_candidate('01011112222', df)
+    assert c['status'] == '견적 요청' and c['last'] == '천장형 2대 견적 원함'
+    s = json.dumps(le.entry_view('phone', {'status': '유선 상담'}, {'dedup': c}), ensure_ascii=False)
+    assert '상태: 견적 요청 · 마지막 상담: 천장형 2대 견적 원함' in s
+    assert le.last_consult_line('가' * 100).endswith('…') and len(le.last_consult_line('가' * 100)) == 80
+    assert le.last_consult_line('') == '' and le.last_consult_line('-') == ''
+    # 옛 후보(지난 기록 없음)로 다시 그려도 깨지지 않음
+    old = {'lead_no': 'L-1', 'name': '', 'address': '', 'phone': '1'}
+    assert '마지막 상담' not in json.dumps(le.entry_view('phone', {}, {'dedup': old}), ensure_ascii=False)

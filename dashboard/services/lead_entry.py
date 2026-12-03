@@ -217,6 +217,12 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
         who = f"{dedup.get('lead_no')}({dedup.get('name') or '이름 없음'}, 방문 주소: {addr})"
         blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
                        f':information_source: {_esc(who)}이 같은 번호로 있어요. 이어서 적을까요?'}]})
+        past = [f"상태: {dedup['status']}" if dedup.get('status') else '',
+                f"마지막 상담: {dedup['last']}" if dedup.get('last') else '']
+        past = [p for p in past if p]
+        if past:      # 업그레이드 3 — 같은 고객인지 판단하게 지난 기록 한 줄
+            blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
+                           _esc(' · '.join(past))}]})
         blocks.append(_input(f"{B_DEDUP}:{dedup.get('lead_no')}", '같은 번호 리드', _radio(
             [(f"{dedup.get('lead_no')}에 이어서 적기", DEDUP_MERGE), ('새 리드로 등록', DEDUP_NEW)],
             vals.get('dedup', ''))))
@@ -317,7 +323,17 @@ def find_merge_candidate(phone: str, main_df=None) -> Optional[dict]:
         return None
     return {'lead_no': lead_no, 'name': str(r.get('고객명', '') or '').strip(),
             'address': str(r.get('방문 주소', '') or '').strip()[:120],
+            'status': status[:20], 'last': last_consult_line(r.get('상담 내용')),   # 업그레이드 3 — 지난 기록
             'phone': phone_digits(phone)}     # 물은 뒤 번호를 고치면 다시 조회하려고
+
+
+def last_consult_line(text, limit: int = 80) -> str:
+    """상담 내용 마지막 줄(빈 줄·'-' 빼고). 길면 자름."""
+    lines = [ln.strip() for ln in str(text or '').splitlines() if ln.strip() and ln.strip() != '-']
+    if not lines:
+        return ''
+    ln = lines[-1]
+    return ln if len(ln) <= limit else ln[:limit - 1] + '…'
 
 
 _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='lead-entry-check')
