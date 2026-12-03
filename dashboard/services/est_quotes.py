@@ -1025,11 +1025,7 @@ def suggest_labor_for(items: List[dict], lines: List[dict]) -> List[dict]:
     # 에어가이드: 도급 '에어가이드 상부(소·중·대)' — 안에서 가장 큰 제품 크기로(벽걸이·1팬 소, 40평까지 중, 그 위 대).
     ag = next((l for l in lines if l.get('item_code') == 'air_guide'), None)
     if ag is not None and prod:
-        size = air_guide_size(prod)
-        bpk = max(prod, key=lambda l: float((l['product_key'] or {}).get('pyeong') or 0))['product_key']
-        trade = _TRADE.get(bpk.get('group'), '천싱')
-        item = next((i for i in items if i['trade'] == trade and i['name'] == '에어가이드' and (i['spec'] or '') == size), None) \
-            or next((i for i in items if i['name'] == '에어가이드' and (i['spec'] or '') == size), None)
+        item = air_guide_item(items, prod)
         out.append(_labor_line(item, ag['qty'], ag['key'], 'per_line',
                                note='' if item else '맞는 에어가이드 도급 항목이 없어요 — 목록에서 골라 주세요'))
     # 멀티 공사비: 도급 '멀티 정산(가지관대당10m)' — 실외기 마력·실내기 대수로 고른다(같은 마력 칸의 다른 대수 칸은 바꿔 고르기로)
@@ -1077,10 +1073,48 @@ def repick_install_labor(items: List[dict], lines: List[dict], labor: List[dict]
     return changed
 
 
+def air_guide_item(items: List[dict], prod: List[dict]) -> Optional[dict]:
+    """안의 가장 큰 제품에 맞는 에어가이드 도급 항목(그 제품 공종 먼저, 없으면 아무 공종)."""
+    size = air_guide_size(prod)
+    if not size:
+        return None
+    bpk = max(prod, key=lambda l: float((l['product_key'] or {}).get('pyeong') or 0))['product_key']
+    trade = _TRADE.get(bpk.get('group'), '천싱')
+    return next((i for i in items if i['trade'] == trade and i['name'] == '에어가이드' and (i['spec'] or '') == size), None) \
+        or next((i for i in items if i['name'] == '에어가이드' and (i['spec'] or '') == size), None)
+
+
+def repick_air_guide_labor(items: List[dict], lines: List[dict], labor: List[dict]) -> bool:
+    """기기를 더하거나 지워 가장 큰 제품이 바뀌면 에어가이드 도급(상부 소·중·대)을 다시 고른다(12-03 '기기와 수량만 넣으면 완성').
+    담당자가 항목을 직접 골랐거나(item_manual) 단가를 직접 고친(price_manual) 줄, '상부' 아닌 항목은 건드리지 않는다. 바꾼 게 있으면 True."""
+    if not items:
+        return False
+    ag = next((l for l in lines if l.get('item_code') == 'air_guide'), None)
+    prod = [l for l in lines if l['kind'] == 'product' and l.get('product_key')]
+    if ag is None or not prod:
+        return False
+    want = air_guide_item(items, prod)
+    if want is None:
+        return False
+    changed = False
+    for w in labor:
+        if w.get('from_line_key') != ag.get('key') or w.get('item_manual') or w.get('price_manual'):
+            continue
+        if w.get('name') != '에어가이드' or not (w.get('spec') or '').startswith('상부') or w.get('labor_item_id') == want['id']:
+            continue
+        w.update(labor_item_id=want['id'], name=want['name'], spec=want['spec'] or '', unit=want['unit'] or '',
+                 labor_remark=want['remark'] or '', unit_price=want['price'], note='')
+        changed = True
+    return changed
+
+
 def calc_with_labor(o: dict, items: List[dict]) -> dict:
-    """calc_option + 대수에 맞춘 표준설치 도급 다시 고르기(설치 줄 수량은 calc 가 제품 대수를 따라 맞춘 뒤라 두 번 계산)."""
+    """calc_option + 대수에 맞춘 표준설치 도급·가장 큰 제품에 맞춘 에어가이드 도급 다시 고르기(설치 줄 수량은 calc 가 제품 대수를
+    따라 맞춘 뒤라 두 번 계산)."""
     r = calc_option(o)
-    if repick_install_labor(items, r['lines'], r['labor']):
+    a = repick_install_labor(items, r['lines'], r['labor'])
+    b = repick_air_guide_labor(items, r['lines'], r['labor'])
+    if a or b:
         r = calc_option(r)
     return r
 

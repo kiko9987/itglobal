@@ -427,18 +427,19 @@
     l.qty = q;
     afterChange(false);
   }
+  // 기기 줄 하나 더하기 — 기기 칸의 [+ 기기 더하기]와, 멀티만 있는 안의 멀티 칸 [+ 싱글 기기 더하기](12-03 총괄: 멀티+싱글 섞기)가 같이 쓴다
+  function addDev(o) {
+    var b = o.brand || multiBrand(o) || (S.meta.brands || [])[0] || '';
+    var d = { dk: key('d'), brand: b, group: '', line: '', py: '', item: '', qty: '1' };
+    o._dev = (o._dev || []).concat([d]);
+    renderDev();
+    loadCat(b).then(function () { if (opt() === o) { renderDev(); focusDev(d.dk, 'group'); } }).catch(function (e) { msg(e.message, 'err'); });
+  }
   $('exDev').addEventListener('click', function (ev) {
     var a = ev.target.closest('[data-act]');
     if (!a) return;
     var act = a.getAttribute('data-act'), o = opt();
-    if (act === 'add-dev') {
-      var b = o.brand || (S.meta.brands || [])[0] || '';
-      var d = { dk: key('d'), brand: b, group: '', line: '', py: '', item: '', qty: '1' };
-      o._dev = (o._dev || []).concat([d]);
-      renderDev();
-      loadCat(b).then(function () { renderDev(); focusDev(d.dk, 'group'); }).catch(function (e) { msg(e.message, 'err'); });
-      return;
-    }
+    if (act === 'add-dev') { addDev(o); return; }
     if (act === 'multi-on') { o._multiOn = true; renderDev(); renderMulti(); var f = $('exMulti').querySelector('input'); if (f) f.focus(); return; }
     var t = devTarget(ev);
     if (!t) return;
@@ -663,6 +664,7 @@
           return '<option value="' + esc(mItemLabel(i)) + '">' + esc([MULTI_ROLE[i.category] || i.name, i.hp_label, i.kind].filter(Boolean).join(' · ')) + '</option>';
         }).join('') : '') + '</datalist>' +
         '<div class="gw-ex-qfoot"><button type="button" class="gw-ex-link" data-act="add-mrow">+ 사진 줄 더하기</button>' +
+          ($('exDev').hidden && S.meta.products_ready !== false ? '<button type="button" class="gw-ex-link" data-act="add-single">+ 싱글 기기 더하기</button>' : '') +
           (o._mrows.length ? '<button type="button" class="btn btn-sm btn-primary" data-act="put-multi">사진 줄 ' + o._mrows.length + '개 넣기</button>' : '') +
           '<span class="r" id="exPhotoCheck">' + photoCheck(o) + '</span></div>' +
         (!c ? '<p class="gw-ex-empty">' + esc(brand) + ' 멀티 모델을 불러오는 중…</p>' : (!c.items.length ? '<p class="gw-ex-empty">' + esc(brand) + ' 멀티 모델이 아직 없어요.</p>' : '')) +
@@ -730,6 +732,7 @@
     var a = ev.target.closest('[data-act]');
     if (!a) return;
     var o = opt(), act = a.getAttribute('data-act');
+    if (act === 'add-single') { addDev(o); renderMulti(); return; }
     if (act === 'add-mrow') {
       var r = { mk: key('r'), text: '', qty: '1', price: '' };
       o._mrows = (o._mrows || []).concat([r]);
