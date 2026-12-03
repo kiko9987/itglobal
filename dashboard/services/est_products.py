@@ -377,6 +377,7 @@ def recent_sources(limit: int = 8) -> List[dict]:
         g['prices'] += r['n_prices']
         g['pending'] += r['n_pending']
         g['vat_unknown'] += r['n_vat_unknown']
+    groups = [g for g in groups if g['prices']]   # 줄이 다 빠진 자료(견적에서 받은 줄을 지움)는 띠에 두지 않는다
     return groups[:max(1, min(int(limit), 30))]
 
 

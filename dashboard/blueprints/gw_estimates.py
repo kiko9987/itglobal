@@ -440,11 +440,17 @@ def api_est_calc(est_no: str):
     return _opt_call(est_no, '계산', lambda b: eq.preview(est_no, b.get('option')))
 
 
+def _codes(raw) -> list:
+    """안에 이미 있는 줄 코드 — 겹친 값을 먼저 빼고 자른다(겹친 코드로 50개가 차면 뒤 코드가 잘려 기본 줄이 두 번 들어감)."""
+    out = list(dict.fromkeys(str(x) for x in (raw if isinstance(raw, list) else [])))
+    return out[:200]
+
+
 @gw_estimates_bp.route('/api/estimates/<est_no>/add-product', methods=['POST'])
 @gw_page
 def api_est_add_product(est_no: str):
     return _opt_call(est_no, '제품 넣기', lambda b: eq.add_product(
-        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), [str(x) for x in (b.get('existing') or [])][:50],
+        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), _codes(b.get('existing')),
         tier=str(b.get('tier') or 'normal')))
 
 
@@ -452,7 +458,7 @@ def api_est_add_product(est_no: str):
 @gw_page
 def api_est_add_multi(est_no: str):
     return _opt_call(est_no, '멀티 넣기', lambda b: eq.add_multi(
-        est_no, b.get('rows'), [str(x) for x in (b.get('existing') or [])][:50],
+        est_no, b.get('rows'), _codes(b.get('existing')),
         b.get('lines') if isinstance(b.get('lines'), list) else []))
 
 

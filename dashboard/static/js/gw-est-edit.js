@@ -466,7 +466,8 @@
   });
   function existingCodes(o, skip) {
     return o.lines.filter(function (l) { return !skip || skip.indexOf(l.key) === -1; })
-      .map(function (l) { return l.item_code; }).filter(Boolean);
+      .map(function (l) { return l.item_code; })
+      .filter(function (c, i, a) { return c && a.indexOf(c) === i; });   // 겹친 코드는 한 번만(서버가 개수를 자름)
   }
   function applySel(t, sel) {
     var o = opt(), idx = S.cur, itemId = Number(sel.item);
@@ -1684,6 +1685,7 @@
       lock(false);
       b.textContent = '저장';
       setDirty(true);
+      scheduleCalc();                   // 저장 시작 때 멈춘 계산을 다시 — 합계가 화면 줄과 어긋난 채 남지 않게
       if (err.stale) msg('', 'err', esc(err.message) + ' <button type="button" class="gw-ex-link" id="exReload">새로 고치기(지금 고친 내용은 사라져요)</button>');
       else if (err.gone) msg('', 'err', esc(err.message) + ' 저장하지 못했어요. <a href="/estimates">목록으로 가기</a>');
       else msg(err.message + ' 고친 내용은 화면에 그대로 있어요.', 'err');

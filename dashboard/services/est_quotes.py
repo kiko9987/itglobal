@@ -2035,8 +2035,10 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
         # 지운 멀티 줄·안이 남긴 받은 단가 이력도 뺀다(견적 줄 id 로 이어진 줄만 — 옮긴 값·단가 화면에서 넣은 값은 그대로)
         live = [r[0] for r in conn.execute('SELECT l.id FROM estimate_line l JOIN estimate_option o ON o.id=l.option_id '
                                            'WHERE o.estimate_id=?', (e['id'],))]
-        conn.execute(f'DELETE FROM est_product_price WHERE estimate_id=? AND estimate_line_id IS NOT NULL '
-                     f'AND estimate_line_id NOT IN ({",".join("?" * len(live)) or "NULL"})', [e['id']] + live)
+        # 줄이 하나도 안 남았으면 NOT IN 조건 없이 지운다('NOT IN (NULL)'은 어느 줄과도 맞지 않아 아무것도 안 지움)
+        keep_sql = f' AND estimate_line_id NOT IN ({",".join("?" * len(live))})' if live else ''
+        conn.execute('DELETE FROM est_product_price WHERE estimate_id=? AND estimate_line_id IS NOT NULL' + keep_sql,
+                     [e['id']] + live)
         _event(conn, e['id'], actor, 'save', {'head': changed, 'options': summary,
                                               'removed': [old_opts[g]['label'] for g in gone]}, at=now)
     return get(est_no)
