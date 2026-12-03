@@ -1618,7 +1618,9 @@
   }
   var PV_SHARED = { electric: 1, air_guide: 1, equip: 1 };   // est_quotes._SHARED_ORDER
   function pvMiss(t) { return '<span class="pp-miss">' + esc(t) + '</span>'; }
-  function pvRow(label, val) { return '<div class="pp-kv"><span class="pp-k">' + esc(label) + '</span><span class="pp-c">:</span><span class="pp-v">' + val + '</span></div>'; }
+  function pvRow(label, val) {   // 두 글자 이름은 견본처럼 가운데를 띄워(납 기·주 소) 세 글자 이름과 콜론 위치를 맞춤 — 한글은 띄어쓰기가 있어야 양쪽 맞춤이 됨
+    if (label.length === 2) label = label.charAt(0) + ' ' + label.charAt(1);
+    return '<div class="pp-kv"><span class="pp-k">' + esc(label) + '</span><span class="pp-c">:</span><span class="pp-v">' + val + '</span></div>'; }
   // 금액 칸 — 견본처럼 ₩ 는 왼쪽, 숫자는 오른쪽. 0원은 회계 서식처럼 '-', 빼는 금액은 '-₩'
   function pvMoney(n) {
     var v = Number(n) || 0;

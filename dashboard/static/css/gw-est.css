@@ -245,16 +245,16 @@
   font-size: 14px; font-weight: 700; letter-spacing: .3em; text-indent: .3em; }
 .gw-ex-paper .pp-plabel { grid-row: 1 / -1; grid-column: 1; }
 .gw-ex-paper .pp-prows { display: contents; }
-.gw-ex-paper .pp-kv { display: grid; grid-template-columns: 66px 12px minmax(0, 1fr); align-items: baseline; }
+/* '이름 : 값' — 이름 칸은 세 글자 폭(두 글자는 양쪽 맞춤으로 펴서 콜론 위치를 맞춤), 콜론 앞뒤 여백은 같게(12-03 부장님). em 이라 견적명·금액 줄도 같은 규칙 */
+.gw-ex-paper .pp-kv { display: grid; grid-template-columns: 3.03em max-content minmax(0, 1fr); align-items: baseline; }
 .gw-ex-paper .pp-prows .pp-kv { grid-column: 2; align-content: end; border-bottom: 1px solid #333; padding: 2px 0 1px; }
-.gw-ex-paper .pp-k { text-align: justify; text-align-last: justify; white-space: nowrap; }
-.gw-ex-paper .pp-c { text-align: center; }
+.gw-ex-paper .pp-k { display: block; text-align: justify; text-align-last: justify; white-space: nowrap; }
+.gw-ex-paper .pp-c { padding: 0 .42em 0 .4em; }   /* 콜론 글자 양옆 빈 폭까지 재서 앞뒤 여백이 같게 */
 .gw-ex-paper .pp-prows .pp-v { word-break: keep-all; overflow-wrap: break-word; }   /* 긴 상호는 낱말 단위로 줄바꿈 */
 .gw-ex-paper .pp-v { overflow-wrap: anywhere; }
 .gw-ex-paper .pp-title { font-size: 26px; font-weight: 700; text-align: center; letter-spacing: .35em; text-indent: .35em; margin: 16px 0 10px;
   text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
 .gw-ex-paper .pp-sum { font-size: 13.5px; display: grid; gap: 4px; margin: 0 0 12px; }
-.gw-ex-paper .pp-sum .pp-kv { grid-template-columns: 50px 14px minmax(0, 1fr); }
 .gw-ex-paper .pp-sub { font-size: 11px; margin: 0 0 3px; }
 .gw-ex-paper table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 /* 칸 폭 비율 = B 양식 엑셀(LibreOffice 로 그려 잰 값: 번호 5.6 · 품명 17.8 · 규격 18.1 · 수량 7.6 · 단위 7.4 · 단가 11.7 · 금액 12.3 · 비고 19.3%)·기존 캡처 견본에 가깝게.
