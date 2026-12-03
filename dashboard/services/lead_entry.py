@@ -36,6 +36,7 @@ KINDS = {'phone': CB_PHONE, 'visit': CB_VISIT}
 B_STATUS, B_KIND, B_NAME, B_PHONE, B_EMAIL = 'le_status', 'le_kind', 'le_name', 'le_phone', 'le_email'
 B_ADDR, B_START, B_END, B_CONSULT, B_KEYWORD = 'le_addr', 'le_start', 'le_end', 'le_consult', 'le_keyword'
 B_SELF, B_ASSIGNEE, B_DEDUP = 'le_self', 'le_assignee', 'le_dedup'
+B_TIME = 'le_time'               # 방문 시각 — 시트 칸 없음, 상담 내용 첫 줄 '방문 시각 14:00' (12-03 부장님)
 B_ADDRPICK = 'le_addrpick'      # 주소 후보 고르기 — block_id 는 le_addrpick:{addr_key} (주소를 고치면 선택이 남지 않게)
 ADDR_RAW = 'raw'
 A = 'v'
@@ -87,7 +88,8 @@ def validate(kind: str, vals: Dict[str, str]) -> Dict[str, str]:
     errs: Dict[str, str] = {}
     name, phone = vals.get('name', ''), vals.get('phone', '')
     if name_has_time(name):
-        errs[B_NAME] = "시각은 '상담 내용'에 적어 주세요."
+        errs[B_NAME] = ("시각은 '방문 시각' 칸에서 골라 주세요." if needs_visit_date(kind, vals)
+                        else "시각은 '상담 내용'에 적어 주세요.")
     perr = phone_error(phone)
     if perr:
         errs[B_PHONE] = perr
@@ -116,11 +118,11 @@ def needs_visit_date(kind: str, vals: Dict[str, str]) -> bool:
 
 
 def shown_fields(kind: str, vals: Dict[str, str]) -> set:
-    """보일 방문 칸 {'addr','start','end','assignee'}.
-    전화 문의: 방문 예약 → 넷 다 / 부재중·문의 드랍 → 없음 / 그 밖(고르기 전 포함) → 주소만.
+    """보일 방문 칸 {'addr','start','end','time','assignee'}.
+    전화 문의: 방문 예약 → 다 / 부재중·문의 드랍 → 없음 / 그 밖(고르기 전 포함) → 주소만.
     값이 들어 있는 칸은 상태를 바꿔도 감추지 않는다 — 감춘 칸의 글은 저장되지 않으므로 말없이 사라지지 않게."""
     vals = vals or {}
-    every = {'addr', 'start', 'end', 'assignee'}
+    every = {'addr', 'start', 'end', 'time', 'assignee'}
     if needs_visit_date(kind, vals):
         out = set(every)
     elif vals.get('status') in NO_VISIT_STATUSES:
@@ -128,6 +130,16 @@ def shown_fields(kind: str, vals: Dict[str, str]) -> set:
     else:
         out = {'addr'}
     return out | {f for f in every if vals.get(f)}
+
+
+def consult_with_time(vals: Dict[str, str]) -> str:
+    """상담 내용 — 방문 시각을 골랐으면 첫 줄에 '방문 시각 14:00'. 시트에 시각 칸이 없어 상담 내용에 둔다
+    (상담 내용에서 시각을 읽는 곳은 없음 — 회차 형식은 합칠 때 보정이 앞에 붙인다)."""
+    consult = (vals.get('consult', '') or '').strip()
+    t = vals.get('time', '') or ''
+    if not re.fullmatch(r'\d{2}:\d{2}', t):
+        return consult
+    return f'방문 시각 {t}' + (chr(10) + consult if consult else '')
 
 
 def addr_key(addr: str) -> str:
@@ -255,8 +267,13 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
     if 'end' in shown:
         blocks.append(_input(B_END, '방문 종료일', _date(vals.get('end', '')), optional=True,
                              hint='하루만 방문하면 비워 두세요.'))
+    if 'time' in shown:
+        tp = {'type': 'timepicker', 'action_id': A, 'placeholder': _plain('시각 고르기')}
+        if re.fullmatch(r'\d{2}:\d{2}', vals.get('time', '') or ''):
+            tp['initial_time'] = vals['time']
+        blocks.append(_input(B_TIME, '방문 시각', tp, optional=True, hint='정해지지 않았으면 비워 두세요.'))
     blocks.append(_input(B_CONSULT, '상담 내용', _text(vals.get('consult', ''), multiline=True, max_len=2000),
-                         optional=True, hint='방문 시각·요청 사항은 여기에 적어 주세요.'))
+                         optional=True, hint='요청 사항은 여기에 적어 주세요.'))
     blocks.append(_input(B_KEYWORD, '키워드', _text(vals.get('keyword', ''), max_len=100), optional=True))
     if kind == 'visit':
         blocks.append(_input(B_SELF, '본인 방문 여부', _radio([(o, o) for o in SELF_VISIT], vals.get('self', '')),
@@ -320,7 +337,7 @@ def read_values(view: dict) -> Dict[str, str]:
     st = ((view or {}).get('state') or {}).get('values') or {}
     keys = {B_STATUS: 'status', B_KIND: 'kind', B_NAME: 'name', B_PHONE: 'phone', B_EMAIL: 'email',
             B_ADDR: 'addr', B_START: 'start', B_END: 'end', B_CONSULT: 'consult', B_KEYWORD: 'keyword',
-            B_SELF: 'self', B_ASSIGNEE: 'assignee', B_DEDUP: 'dedup'}
+            B_SELF: 'self', B_ASSIGNEE: 'assignee', B_DEDUP: 'dedup', B_TIME: 'time'}
     for bid in list(st):          # 같은 번호 칸은 후보마다 block_id 가 다르다(le_dedup:L-xxxxx)
         if bid.startswith(B_DEDUP + ':'):
             keys[bid] = 'dedup'
@@ -336,6 +353,8 @@ def read_values(view: dict) -> Dict[str, str]:
             v = el['selected_option'].get('value')
         if v is None:
             v = el.get('selected_date')
+        if v is None:
+            v = el.get('selected_time')
         if key in ('dedup', 'addrpick') and not v:
             continue
         out[key] = (v or '').strip() if isinstance(v, str) else ''
@@ -560,7 +579,7 @@ def build_row(kind: str, vals: Dict[str, str], registrant: str, now: Optional[da
         '고객명': vals.get('name', ''),
         '방문 주소': vals.get('addr', ''),          # 원본 그대로 — 변환·원본/변환 두 줄은 보정이 한다
         '문의 내용': '-' if kind == 'phone' else '',
-        '상담 내용': vals.get('consult', ''),
+        '상담 내용': consult_with_time(vals),
         '키워드': vals.get('keyword', ''),
         '온라인 상담자': registrant,
         '영업 담당자': vals.get('assignee', ''),
@@ -639,7 +658,7 @@ def failure_dm_text(kind: str, vals: Dict[str, str]) -> str:
     lines = [f':warning: {title} 등록을 저장하지 못했어요. 아래 내용으로 다시 등록해 주세요.', '']
     labels = [('status', '상담 유형'), ('kind', '방문 유형'), ('name', '고객명'), ('phone', '연락처'),
               ('email', '이메일'), ('addr', '방문 주소'), ('start', '방문 시작일'), ('end', '방문 종료일'),
-              ('consult', '상담 내용'), ('keyword', '키워드'), ('self', '본인 방문 여부'), ('assignee', '방문 담당자')]
+              ('time', '방문 시각'), ('consult', '상담 내용'), ('keyword', '키워드'), ('self', '본인 방문 여부'), ('assignee', '방문 담당자')]
     for key, label in labels:
         if vals.get(key):
             lines.append(f'• {label}: {_esc(vals[key])}')

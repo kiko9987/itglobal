@@ -72,7 +72,7 @@ def _state(view, vals):
     keymap = {le.B_STATUS: 'status', le.B_KIND: 'kind', le.B_NAME: 'name', le.B_PHONE: 'phone', le.B_EMAIL: 'email',
               le.B_ADDR: 'addr', le.B_START: 'start', le.B_END: 'end', le.B_CONSULT: 'consult',
               le.B_KEYWORD: 'keyword', le.B_SELF: 'self', le.B_ASSIGNEE: 'assignee', le.B_DEDUP: 'dedup',
-              le.B_ADDRPICK: 'addrpick'}
+              le.B_ADDRPICK: 'addrpick', le.B_TIME: 'time'}
     st = {}
     for b in view['blocks']:
         if b.get('type') != 'input':
@@ -84,6 +84,8 @@ def _state(view, vals):
             st[b['block_id']] = {'v': {'type': t, 'value': v}}
         elif t == 'datepicker':
             st[b['block_id']] = {'v': {'type': t, 'selected_date': v}}
+        elif t == 'timepicker':
+            st[b['block_id']] = {'v': {'type': t, 'selected_time': v}}
         else:
             st[b['block_id']] = {'v': {'type': t, 'selected_option': {'value': v} if v else None}}
     return {**view, 'id': 'V1', 'state': {'values': st}}
@@ -761,3 +763,30 @@ def test_closed_after_submit_does_not_complete_again(monkeypatch):
     assert done == []
     fn(ack=lambda: None, body={'view': le.entry_view('visit')})
     assert done == [1]
+
+
+# ── 방문 시각 칸 (12-03 부장님 "네, 넣어 줘") ─────────────────────────────────
+def test_visit_time_field():
+    ids = lambda v: [b.get('block_id') for b in v['blocks']]           # noqa: E731
+    assert le.B_TIME in ids(le.entry_view('visit'))                      # 방문 요청 창은 늘
+    assert le.B_TIME in ids(le.entry_view('phone', {'status': '방문 예약'}))
+    assert le.B_TIME not in ids(le.entry_view('phone', {'status': '유선 상담'}))
+    tb = next(b for b in le.entry_view('visit', {'time': '14:00'})['blocks'] if b['block_id'] == le.B_TIME)
+    assert tb['optional'] is True and tb['element']['initial_time'] == '14:00'
+    v = _state(le.entry_view('visit'), {'time': '09:30', 'start': '2026-12-05'})
+    assert le.read_values(v)['time'] == '09:30'
+
+
+def test_visit_time_goes_into_consult():
+    row = le.build_row('visit', {'kind': '거래처', 'name': '알만', 'time': '14:00', 'consult': '2층 회의실'}, '고광일')
+    assert row['상담 내용'] == '방문 시각 14:00\n2층 회의실'
+    assert le.build_row('visit', {'kind': '거래처', 'time': '14:00'}, 'a')['상담 내용'] == '방문 시각 14:00'
+    assert le.build_row('visit', {'kind': '거래처', 'consult': '메모'}, 'a')['상담 내용'] == '메모'   # 비우면 안 붙임
+    assert '• 방문 시각: 14:00' in le.failure_dm_text('visit', {'time': '14:00'})
+
+
+def test_name_time_message_points_to_time_field():
+    assert le.validate('visit', {'name': '알만 오후 2시', 'start': '2026-12-05'})[le.B_NAME] == \
+        "시각은 '방문 시각' 칸에서 골라 주세요."
+    assert le.validate('phone', {'name': '홍길동 오후 1시', 'phone': '010-1234-5678', 'status': '유선 상담'})[le.B_NAME] == \
+        "시각은 '상담 내용'에 적어 주세요."
