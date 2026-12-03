@@ -56,9 +56,25 @@ final class RoomReader {
         long now = SystemClock.elapsedRealtime();
         opens.put(room, open);
         // 처음 예약한 시각을 지킨다 — 글이 3초보다 촘촘히 이어져도 읽기가 끝없이 밀리지 않게
-        if (!due.containsKey(room)) due.put(room, now + SETTLE_MS);
+        if (!due.containsKey(room)) {
+            due.put(room, now + SETTLE_MS);
+            firstAt.put(room, now);
+            quiet.remove(room);
+        }
+        // 사진 묶음·파일이 끼면 방이 10초 조용해질 때까지(첫 글부터 최대 40초) 기다렸다 한 번에 꺼낸다 —
+        // 팀장님들처럼 글·묶음·묶음을 잇달아 올릴 때, 꺼내는 사이 새 묶음이 와서 앞 묶음을 놓치지 않게
+        if (isMedia(text)) quiet.add(room);
+        if (quiet.contains(room)) {
+            long cap = firstAt.get(room) + MEDIA_SETTLE_MAX_MS;
+            due.put(room, Math.min(cap, Math.max(due.get(room), now + MEDIA_QUIET_MS)));
+        }
         lastHoldAt = now;
     }
+
+    static final long MEDIA_QUIET_MS = 10_000;
+    static final long MEDIA_SETTLE_MAX_MS = 40_000;   // 글 대기(45초)보다 짧게 — 같이 온 글이 '시간 지남'으로 먼저 나가지 않게
+    private static final Map<String, Long> firstAt = new HashMap<>();
+    private static final Set<String> quiet = new HashSet<>();
 
     /** 앱이 다시 떴을 때 — 줄에 대기 글이 남아 있을 수 있으니 5초 깨우기를 다시 켠다. */
     static void onStart(Context c) {
