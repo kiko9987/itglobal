@@ -339,7 +339,7 @@ def test_staff_phone_text(raw, want):
 def test_staff_phone_hyphenated_in_list_get_and_save(db):
     """인사카드에 붙여 적힌 전화도 고르는 목록·견적 읽기·저장 모두 010-0000-0000 꼴(고객 견적서에 찍히는 값, 12-03 총괄)."""
     with hr._conn() as conn:
-        conn.execute("INSERT INTO hr_people (name, phone, status) VALUES ('고광일', '01099998888', '재직')")
+        conn.execute("INSERT INTO hr_people (name, phone, status, department) VALUES ('고광일', '01099998888', '재직', '기술영업')")
     with eq._conn() as conn:
         lst = eq.staff_contacts(conn)
     assert {'name': '고광일', 'phone': '010-9999-8888'} in lst
@@ -351,3 +351,59 @@ def test_staff_phone_hyphenated_in_list_get_and_save(db):
     assert s['estimate']['staff_phone'] == '010-1111-2222'
     with eq._conn() as conn:
         assert conn.execute('SELECT staff_phone FROM estimate WHERE est_no=?', (no,)).fetchone()[0] == '010-1111-2222'
+
+
+# ── 담당자 연락처 고르기 = 기술영업 + 대표번호(12-03 부장님 "기술영업 과 대표 번호만") ──
+def _people(rows):
+    with hr._conn() as conn:
+        for name, dept, status in rows:
+            conn.execute("INSERT INTO hr_people (name, phone, status, department) VALUES (?, '01012340000', ?, ?)", (name, status, dept))
+
+
+def test_staff_contacts_sales_only(db):
+    _people([('가영업', '기술영업', '재직'), ('나사무', '경영지원', '재직'), ('다대표', 'CEO · 기술영업', '재직'),
+             ('라시공', '기술시공', '재직'), ('마퇴사', '기술영업', '퇴사')])
+    with eq._conn() as conn:
+        names = [s['name'] for s in eq.staff_contacts(conn)]
+        full = [s['name'] for s in eq.staff_contacts(conn, team_only=False)]
+    assert names == ['가영업', '다대표', '대표번호']                  # 겸직(CEO · 기술영업) 포함, 사무·시공·퇴사 빠짐
+    assert full == ['가영업', '나사무', '다대표', '라시공', '대표번호']
+
+
+def test_staff_contacts_main_phone_always(db):
+    with eq._conn() as conn:
+        assert eq.staff_contacts(conn) == [{'name': '대표번호', 'phone': eq.FORM['main_phone']}]
+    _people([('가영업', '기술영업', '재직')])
+    with eq._conn() as conn:
+        assert eq.staff_contacts(conn)[-1] == {'name': '대표번호', 'phone': eq.FORM['main_phone']}
+
+
+def test_staff_default_keeps_non_sales_owner(db):
+    """기술영업이 아닌 담당(고광일 = 경영지원으로 둠)이 만든 견적도 본인 번호로 채워지고, 저장 값이 그대로 남는다
+    (고르는 목록에는 없어도 화면 staffSelect 가 저장된 사람을 맨 위에 둔다)."""
+    _people([('고광일', '경영지원', '재직'), ('가영업', '기술영업', '재직')])
+    with eq._conn() as conn:
+        assert '고광일' not in [s['name'] for s in eq.staff_contacts(conn)]
+    no = eq.create(USER, 'KK', {'customer': '시험'}, 'tok-staff-nonsales')['est_no']
+    g = eq.get(no)
+    assert (g['estimate']['staff_name'], g['estimate']['staff_phone']) == ('고광일', '010-1234-0000')
+    s = eq.save(no, {'version': g['estimate']['_version'], 'estimate': {}, 'options': g['options']}, USER, 'KK')
+    assert s['estimate']['staff_name'] == '고광일'
+
+
+def test_staff_contacts_dept_failure_falls_back_to_all(db, monkeypatch, caplog):
+    _people([('가영업', '기술영업', '재직'), ('나사무', '경영지원', '재직')])
+
+    def boom(_):
+        raise RuntimeError('부서 읽기 실패')
+    monkeypatch.setattr(hr, 'dept_roles', boom)
+    with eq._conn() as conn, caplog.at_level('WARNING'):
+        names = [s['name'] for s in eq.staff_contacts(conn)]
+    assert names == ['가영업', '나사무', '대표번호'] and '부서 판정 실패' in caplog.text
+
+
+def test_staff_contacts_no_sales_falls_back_to_all(db, caplog):
+    _people([('나사무', '경영지원', '재직')])
+    with eq._conn() as conn, caplog.at_level('WARNING'):
+        names = [s['name'] for s in eq.staff_contacts(conn)]
+    assert names == ['나사무', '대표번호'] and '기술영업 중 전화가 있는 사람이 없음' in caplog.text

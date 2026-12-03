@@ -1949,16 +1949,32 @@ def form_missing(e: dict, bank: Optional[dict] = None) -> List[str]:
 
 
 # ── 담당자 연락처(B 양식 꼬리 '담 당 자 : 이름 / 전화') ─────────────────
-def staff_contacts(conn) -> List[dict]:
-    """고를 수 있는 담당자 연락처 — 인사카드 재직자 중 전화가 있는 사람 + 대표번호(B 양식 '미정 / 1899-1377')."""
+def staff_contacts(conn, team_only: bool = True) -> List[dict]:
+    """고를 수 있는 담당자 연락처 — 인사카드 재직자 중 전화가 있는 사람 + 대표번호(B 양식 '미정 / 1899-1377').
+    team_only(기본) = 기술영업 부서만(12-03 부장님 "기술영업 과 대표 번호만"). 부서 판정은 일정 담당자 목록과 같은 것
+    (gw_schedule.TEAM_DEPARTMENTS × hr.dept_roles — 'CEO · 기술영업' 겸직 JW·YG 포함).
+    부서를 못 읽거나 기술영업이 한 명도 안 잡히면 전 직원 목록으로(고를 사람이 사라지지 않게) + 경고 로그.
+    목록 밖 사람이 저장된 옛 견적은 화면(staffSelect)이 그 사람을 목록 맨 위에 그대로 둔다."""
     try:
-        rows = conn.execute("SELECT name, phone FROM hr_people WHERE status='재직' AND IFNULL(phone, '')<>'' "
+        rows = conn.execute("SELECT name, phone, department FROM hr_people WHERE status='재직' AND IFNULL(phone, '')<>'' "
                             "ORDER BY name").fetchall()
     except sqlite3.OperationalError as e:
         if 'no such table' not in str(e):         # 잠김 같은 운영 오류는 숨기지 않는다
             raise
         logger.warning(f'[견적서] 인사 표가 없어 담당자 연락처는 대표번호만: {e}')
         rows = []
+    if team_only and rows:
+        try:
+            from dashboard.services.hr import dept_roles
+            from dashboard.services.gw_schedule import TEAM_DEPARTMENTS
+            team = [r for r in rows if set(dept_roles(r[2] or '')) & set(TEAM_DEPARTMENTS)]
+        except Exception as e:
+            logger.warning(f'[견적서] 부서 판정 실패 — 담당자 연락처는 전 직원으로: {type(e).__name__}: {e}')
+            team = None
+        if team:
+            rows = team
+        elif team is not None:
+            logger.warning('[견적서] 재직 기술영업 중 전화가 있는 사람이 없음 — 담당자 연락처는 전 직원으로')
     out = [{'name': r[0], 'phone': staff_phone_text(r[1])} for r in rows]
     out.append({'name': '대표번호', 'phone': FORM['main_phone']})
     return out
@@ -1977,7 +1993,7 @@ def default_staff(conn, owner_initial: str) -> dict:
     (대표번호로 슬쩍 채우지 않음 — form_missing 이 '담당자 연락처'로 알려 담당자가 고른다)."""
     from dashboard.services.gw_schedule import owner_names
     name = owner_names().get((owner_initial or '').upper(), '')
-    for s in staff_contacts(conn):
+    for s in staff_contacts(conn, team_only=False):      # 기술영업이 아닌 담당(사무직 등)이 만든 견적도 본인 번호로(12-03)
         if name and s['name'] == name:
             return s
     logger.info(f'[견적서] 담당자 연락처 기본값 없음(이니셜 {owner_initial or "-"} → 이름 {name or "-"}) — 비워 둠')
