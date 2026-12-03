@@ -130,7 +130,10 @@ def shown_fields(kind: str, vals: Dict[str, str]) -> set:
         out = set()
     else:
         out = {'addr'}
-    return out | {f for f in every if vals.get(f)}
+    out |= {f for f in every if vals.get(f)}
+    if 'end' in out:
+        out.add('start')      # 종료일만 남고 시작일이 숨으면 '시작일을 골라 주세요' 를 달 칸이 없다
+    return out
 
 
 def consult_with_time(vals: Dict[str, str]) -> str:
@@ -289,6 +292,9 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
         blocks.append(_input(B_SELF, '본인 방문 여부', _radio([(o, o) for o in SELF_VISIT], vals.get('self', '')),
                              optional=True))
     staff = staff_names() if 'assignee' in shown else []
+    if not staff and vals.get('assignee'):
+        logger.warning(f'{_LOG} 직원 목록을 못 읽음 — 고른 담당자({vals["assignee"]})만 남겨 둠')
+        staff = [vals['assignee']]       # 값 있는 칸은 말없이 사라지지 않게
     if staff:
         asg = _input(B_ASSIGNEE, '방문 담당자', _select(staff, vals.get('assignee', ''), '직원 고르기'), optional=True)
         asg['dispatch_action'] = True    # 고르면 그날 일정 알림(업그레이드 4)
@@ -298,7 +304,7 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
     return {
         'type': 'modal', 'callback_id': KINDS[kind], 'notify_on_close': True,
         'title': _plain(title), 'submit': _plain('등록'), 'close': _plain('취소'),
-        'private_metadata': json.dumps(meta, ensure_ascii=False)[:2900],
+        'private_metadata': meta_json(meta),
         'blocks': blocks,
     }
 
@@ -325,7 +331,11 @@ def progress_view(kind: str) -> dict:
 def result_view(kind: str, res: Dict[str, Any], link: str = '') -> dict:
     """제출 뒤 결과 — 번호·카드 바로가기. 번호를 못 찾았으면 카드에서 확인하라고."""
     if not res.get('ok'):
-        text = ':warning: 시트에 저장하지 못했어요. 적은 내용을 DM으로 보냈으니 다시 등록해 주세요.'
+        # DM 이 실패했을 수도 있어 적은 내용을 창에 직접 보여 준다(입력 창은 이미 바뀌어 남아 있지 않음)
+        body = (res.get('vals_text') or '').split(chr(10), 1)
+        text = ':warning: 시트에 저장하지 못했어요. 아래 내용으로 다시 등록해 주세요.'
+        if len(body) > 1 and body[1].strip():
+            text += chr(10) + body[1].strip()[:2500]
     elif res.get('lead_no'):
         ln = _esc(res['lead_no'])
         text = (f':white_check_mark: {ln}에 이어서 적었어요.' if res.get('merged')
@@ -336,6 +346,34 @@ def result_view(kind: str, res: Dict[str, Any], link: str = '') -> dict:
         text = (':white_check_mark: 등록했어요. 리드 번호는 잠시 뒤 '
                 f'{_CARD_CHANNEL[kind]} 카드에서 확인해 주세요.')
     return _note_view(kind, text, True)
+
+
+META_MAX = 2900     # 슬랙 private_metadata 3000자 — 문자열을 자르면 JSON 이 깨져 제출이 영영 막힌다
+
+
+def meta_json(meta: dict) -> str:
+    """길면 덜 중요한 것부터 줄인다(지난 기록·일정 알림 → 후보 수 → 같은 번호 리드 글). 그래도 길면 ERROR."""
+    m = json.loads(json.dumps(meta, ensure_ascii=False))
+    out = json.dumps(m, ensure_ascii=False)
+    steps = (
+        lambda: (m.get('dedup') or {}).pop('last', None),
+        lambda: m.pop('sched', None),
+        lambda: m.__setitem__('addr_cands', (m.get('addr_cands') or [])[:3]) if m.get('addr_cands') else None,
+        lambda: m.__setitem__('partner_sugg', (m.get('partner_sugg') or [])[:2]) if m.get('partner_sugg') else None,
+        lambda: m.get('dedup') and m['dedup'].update(name=str(m['dedup'].get('name', ''))[:40],
+                                                     address=str(m['dedup'].get('address', ''))[:60]),
+    )
+    for step in steps:
+        if len(out) <= META_MAX:
+            break
+        step()
+        out = json.dumps(m, ensure_ascii=False)
+    if len(out) > META_MAX:
+        logger.error(f'{_LOG} 창 메타데이터가 너무 김({len(out)}자) — 같은 번호·후보 안내를 뺌')
+        for k in ('addr_cands', 'partner_sugg', 'dedup', 'sched'):
+            m.pop(k, None)
+        out = json.dumps(m, ensure_ascii=False)
+    return out
 
 
 def _esc(s: str) -> str:
@@ -437,7 +475,14 @@ def address_candidates(addr: str, limit: int = 5) -> List[str]:
     if not m:
         return []
     out: List[str] = []
-    for road, _jibun, _bd in _ar._juso_search(first[:m.end()].strip()[:80]):
+    try:
+        found = _ar._juso_search_cached(first[:m.end()].strip()[:80])
+    except _ar._JusoTransientError:
+        logger.warning(f'{_LOG} 도로명주소 검색 일시 장애 — 후보 묻기 건너뜀')
+        return []
+    if not found and not _ar._juso_key():
+        logger.warning(f'{_LOG} 도로명주소 키(JUSO_CONFM_KEY) 없음 — 후보 묻기 건너뜀')
+    for road, _jibun, _bd in found:
         road = (road or '').strip()
         if road and road not in out:
             out.append(road)
@@ -472,7 +517,11 @@ def apply_addr_pick(vals: Dict[str, str], meta: dict) -> bool:
     tail = first[m.end():].strip() if m else ''
     if '(' in road:                       # 후보에 법정동 괄호가 있으면 적은 쪽 맨 앞 괄호는 겹치므로 뺀다
         tail = re.sub(r'^\([^)]*\)\s*', '', tail)
-    new_first = f'{road} {tail}'.strip()
+    # 도로명 앞에 적은 글 — 시·구·동처럼 후보에 이미 든 낱말은 빼고, 아닌 것('OO상가 1층')은 뒤에 남긴다
+    head = first[:m.start()].strip() if m else ''
+    keep = [t for t in head.split()
+            if re.sub(r'(특별시|광역시|특별자치시|특별자치도|시|도|군|구|읍|면|동)$', '', t) not in road]
+    new_first = ' '.join(x for x in (road, tail, ' '.join(keep)) if x).strip()
     if new_first.replace(' ', '') == first.replace(' ', ''):
         return False
     lines[idx] = new_first
@@ -522,7 +571,7 @@ def assignee_day_note(name: str, day_str: str, timeout: float = CHECK_TIMEOUT) -
     if not name or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day_str or ''):
         return ''
     day = datetime.strptime(day_str, '%Y-%m-%d').date()
-    futs = {'leave': _POOL.submit(leave_on, name, day), 'visits': _POOL.submit(booked_visits, name, day)}
+    futs = {'leave': _SCHED_POOL.submit(leave_on, name, day), 'visits': _SCHED_POOL.submit(booked_visits, name, day)}
     deadline = time.monotonic() + timeout
     got: Dict[str, Any] = {}
     for key, fut in futs.items():
@@ -622,6 +671,8 @@ def similar_partners(name: str, names: Optional[List[str]] = None, limit: int = 
 
 
 _POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix='lead-entry-check')
+# 담당자 일정 알림은 따로 — 빠르게 여러 번 골라도 제출 때 같은 번호 확인이 밀리지 않게
+_SCHED_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='lead-entry-sched')
 
 
 def run_checks(kind: str, vals: Dict[str, str], meta: dict,
@@ -883,14 +934,21 @@ def register_entry(kind: str, vals: Dict[str, str], uid: str, view_id: str,
     on_done: callable({'ok': bool, 'lead_no': str, 'merged': bool}) — 창에 결과 보여 주기(업그레이드 6).
     반환: 시트에 행을 붙였나. 어떤 예외도 밖으로 내보내지 않는다(스레드에서 사라지지 않게 ERROR 로).
     """
-    result = {'ok': False, 'lead_no': '', 'merged': False}
+    result = {'ok': False, 'lead_no': '', 'merged': False, 'appended': False,
+              'vals_text': failure_dm_text(kind, vals)}
     try:
         # 번호 찾기(시트 읽기)는 결과를 보여 줄 곳이 있을 때만
-        ok = _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn,
-                             result if on_done is not None else None)
+        ok = _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn, result,
+                             want_no=on_done is not None)
         result['ok'] = ok
         return ok
     except Exception as exc:
+        if result.get('appended'):
+            # 행은 이미 붙었다 — '저장 실패'로 알리면 직원이 다시 등록해 중복이 생긴다
+            logger.error(f'{_LOG} 행을 붙인 뒤 처리 예외 ({kind}, {view_id}) — 등록은 됨, 보정 10초 주기가 이어 처리: '
+                         f'{exc}', exc_info=True)
+            result['ok'] = True
+            return True
         logger.error(f'{_LOG} 등록 처리 예외 ({kind}, {uid}, {view_id}) — 입력 보관·DM 시도: {exc}', exc_info=True)
         _keep_failed(rc, view_id, {'kind': kind, 'vals': vals, 'uid': uid, 'error': str(exc)})
         if dm is not None:
@@ -907,7 +965,8 @@ def register_entry(kind: str, vals: Dict[str, str], uid: str, view_id: str,
                 logger.warning(f'{_LOG} 등록 결과 창 알림 실패 ({view_id}): {exc}')
 
 
-def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn, result=None) -> bool:
+def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn, result=None, want_no=False) -> bool:
+    result = result if result is not None else {}
     registrant = ''
     if registrant_fn is not None:
         try:
@@ -923,7 +982,8 @@ def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn, resu
         if rc is None:
             logger.error(f'{_LOG} Redis 없음 — 같은 번호 선택({vals["dedup"]})을 넘기지 못함, 보정이 자동으로 정함')
         else:
-            save_intent(rc, vals.get('phone', ''), row['상담 시간'], vals['dedup'], vals.get('dedup_target', ''))
+            result['intent_saved'] = save_intent(rc, vals.get('phone', ''), row['상담 시간'], vals['dedup'],
+                                                 vals.get('dedup_target', ''))
     last_exc = None
     for attempt in range(2):
         try:
@@ -949,16 +1009,22 @@ def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn, resu
             except Exception as exc:
                 logger.error(f'{_LOG} 실패 안내 DM 도 실패 ({uid}, {view_id}): {exc}')
         return False
+    result['appended'] = True
     _drop_pending(rc, view_id)
     logger.info(f"{_LOG} 시트 행 추가 ({row['플랫폼']}/{row['상태']}, 등록자 {registrant or '-'}, {view_id})")
+    synced = False
     try:
         res = run_sync_now()
+        synced = not (res or {}).get('skipped')
         logger.info(f'{_LOG} 보정 바로 실행: {res}')
     except Exception as exc:
         logger.error(f'{_LOG} 보정 바로 실행 실패 — 10초 주기가 처리: {exc}', exc_info=True)
-    if result is not None:
-        result['merged'] = vals.get('dedup') == DEDUP_MERGE and bool(vals.get('dedup_target'))
-        result['lead_no'] = assigned_lead_no(row, vals, sleep=sleep)
+    if want_no:
+        # '이어서 적었어요'는 선택이 저장됐고 보정이 실제로 돌았을 때만 — 아니면 번호를 시트에서 찾는다
+        sure_merge = (vals.get('dedup') == DEDUP_MERGE and bool(vals.get('dedup_target'))
+                      and result.get('intent_saved') and synced)
+        result['merged'] = bool(sure_merge)
+        result['lead_no'] = assigned_lead_no(row, vals if sure_merge else {**vals, 'dedup': ''}, sleep=sleep)
         if not result['lead_no']:
             logger.info(f'{_LOG} 등록 번호를 아직 못 찾음 — 창엔 카드에서 확인하라고 안내 ({view_id})')
     return True

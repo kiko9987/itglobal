@@ -173,11 +173,15 @@ def test_submit_asks_same_number_then_merges(monkeypatch):
     # 다시 그린 창에서 '이어서 적기'를 고르고 제출 → 닫히고 백그라운드 시작, 고른 리드 번호가 넘어감
     r, acks, done, started = _submit(monkeypatch, 'phone', {**vals, 'dedup': le.DEDUP_MERGE}, meta=meta,
                                      checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None})
-    assert r == 'ok' and done == [1] and acks[0]['response_action'] == 'update'
+    assert r == 'ok' and done == [] and acks[0]['response_action'] == 'update'   # 단계는 결과 창 뒤에 끝냄
     assert json.loads(acks[0]['view']['private_metadata'])['done'] == 1     # '등록하는 중' 창(업그레이드 6)
     args, kw = started[0]
     assert args[0] == 'phone' and args[1]['dedup'] == 'merge' and args[1]['dedup_target'] == 'L-04670'
     assert callable(kw['dm']) and callable(kw['registrant_fn'])
+    from dashboard.blueprints import slack_lead_entry as sle
+    monkeypatch.setattr(sle, 'card_link', lambda *a, **k: '')
+    kw['on_done']({'ok': True, 'lead_no': 'L-04670', 'merged': True})   # 결과 창(토큰 없으면 경고) → 단계 끝
+    assert done == [1]
 
 
 def test_phone_changed_after_ask_drops_old_candidate(monkeypatch):
@@ -223,7 +227,7 @@ def test_submit_twice_appends_once(monkeypatch):
     r1, _, _, s1 = _submit(monkeypatch, 'phone', vals, rc=rc)
     assert 'lead_entry_pending:V1' in rc.d                  # 창을 닫기 전에 입력을 남김
     r2, acks2, _, s2 = _submit(monkeypatch, 'phone', vals, rc=rc)
-    assert (r1, r2) == ('ok', 'dup') and len(s1) == 1 and s2 == [] and acks2 == [{}]
+    assert (r1, r2) == ('ok', 'dup') and len(s1) == 1 and s2 == [] and acks2[0]['response_action'] == 'update'
     # Redis 가 안 되면 막지 않고 진행(보정의 같은 번호 중복 방어가 남음)
     r3, _, _, s3 = _submit(monkeypatch, 'phone', vals, rc=FakeRedis(fail=True))
     assert r3 == 'ok' and len(s3) == 1
@@ -541,7 +545,7 @@ def test_address_candidates_query_and_dedup(monkeypatch):
         seen.append(q)
         return (('인천광역시 서구 발산로 5 (불로동)', '', ''), ('인천광역시 서구 발산로 5 (불로동)', '', 'x'),
                 ('인천광역시 서구 발산로5번길 8 (불로동)', '', ''))
-    monkeypatch.setattr(ar, '_juso_search', fake)
+    monkeypatch.setattr(ar, '_juso_search_cached', fake)
     got = le.address_candidates('인천 서구 발산로 5 상가 2층\n방문 전 연락')
     assert seen == ['인천 서구 발산로 5']
     assert got == ['인천광역시 서구 발산로 5 (불로동)', '인천광역시 서구 발산로5번길 8 (불로동)']
@@ -692,8 +696,9 @@ def test_result_view_texts():
     assert 'L-04670에 이어서 적었어요.' in mg and '카드 보기' not in mg
     nn = json.dumps(le.result_view('visit', {'ok': True, 'lead_no': ''}), ensure_ascii=False)
     assert '#방문_일정 카드에서 확인해 주세요' in nn
-    bad = json.dumps(le.result_view('visit', {'ok': False}), ensure_ascii=False)
-    assert 'DM으로 보냈으니' in bad
+    bad = json.dumps(le.result_view('visit', {'ok': False, 'vals_text': le.failure_dm_text('visit', {'name': '알만'})}),
+                     ensure_ascii=False)
+    assert '아래 내용으로 다시 등록해 주세요' in bad and '• 고객명: 알만' in bad      # DM 이 실패해도 창에 내용이 남음
     for v in (le.progress_view('phone'), le.result_view('visit', {'ok': True})):
         assert 'submit' not in v and json.loads(v['private_metadata'])['done'] == 1
 
@@ -705,7 +710,8 @@ def test_register_entry_reports_result(monkeypatch):
     got = []
     assert le.register_entry('visit', {'kind': '거래처', 'name': '알만', 'start': '2026-12-05'}, 'U1', 'V3',
                              rc=FakeRedis(), sleep=lambda s: None, on_done=got.append)
-    assert got == [{'ok': True, 'lead_no': 'L-04901', 'merged': False}]
+    assert {k: got[0][k] for k in ('ok', 'lead_no', 'merged', 'appended')} == \
+        {'ok': True, 'lead_no': 'L-04901', 'merged': False, 'appended': True}
     # 시트 저장 실패도 창에 알림
     monkeypatch.setattr(le, 'append_row', lambda row: (_ for _ in ()).throw(TimeoutError('502')))
     monkeypatch.setattr(le, 'row_already_there', lambda row: False)
@@ -854,3 +860,107 @@ def test_renamed_partner_redraws_with_new_block_id():
     assert f'{le.B_NAME}:ab12' in ids and le.B_NAME not in ids
     st = {'values': {f'{le.B_NAME}:ab12': {'v': {'type': 'plain_text_input', 'value': '리더스디자인그룹 강부장'}}}}
     assert le.read_values({'state': st})['name'] == '리더스디자인그룹 강부장'
+
+
+# ── 조용한 실패 점검 반영 ──────────────────────────────────────────────────
+def test_meta_json_never_cut_into_broken_json():
+    meta = {'kind': 'phone', 'dedup': {'lead_no': 'L-1', 'name': '가' * 2000, 'address': '나' * 500, 'last': '다' * 80,
+                                       'phone': '1'}, 'addr_cands': ['라' * 100] * 5, 'sched': '마' * 100}
+    out = le.meta_json(meta)
+    m = json.loads(out)                                                   # 깨지지 않음
+    assert len(out) <= le.META_MAX and m['kind'] == 'phone' and m['dedup']['lead_no'] == 'L-1'
+    assert json.loads(le.meta_json({'kind': 'visit'})) == {'kind': 'visit'}
+
+
+def test_staff_list_failure_keeps_picked_assignee(monkeypatch):
+    monkeypatch.setattr(le, 'staff_names', lambda: [])
+    v = le.entry_view('visit', {'assignee': '박정우'})
+    b = next(x for x in v['blocks'] if x.get('block_id') == le.B_ASSIGNEE)
+    assert b['element']['initial_option']['value'] == '박정우'
+    assert le.B_ASSIGNEE not in [x.get('block_id') for x in le.entry_view('visit')['blocks']]
+
+
+def test_end_only_keeps_start_visible():
+    ids = [b.get('block_id') for b in le.entry_view('phone', {'status': '유선 상담', 'end': '2026-12-06'})['blocks']]
+    assert le.B_START in ids and le.B_END in ids
+
+
+def test_error_on_hidden_field_redraws_instead(monkeypatch):
+    """상태를 '방문 예약'으로 골랐는데 다시 그리기가 안 돼 방문일 칸이 없는 창 → 칸을 보이게 다시 그림."""
+    from dashboard.blueprints import slack_lead_entry as sle
+    monkeypatch.setattr(sle, '_staff_denied', lambda uid: None)
+    stale = _state(le.entry_view('phone'), {'status': '방문 예약', 'name': '홍길동', 'phone': '010-1234-5678'})
+    ack = Acks()
+    r = sle.handle_submit(ack, {'user': {'id': 'U1'}}, stale, rc=FakeRedis(), start=lambda *a, **k: None,
+                          checks=lambda *a: {})
+    assert r == 'errors' and ack.calls[0]['response_action'] == 'update'
+    assert le.B_START in [b.get('block_id') for b in ack.calls[0]['view']['blocks']]
+
+
+def test_addr_pick_keeps_text_written_before_road():
+    meta = {'addr_cands': ['충청남도 천안시 서북구 불당대로 123 (불당동)']}
+    v = {'addr': 'OO상가 1층 불당대로 123', 'addrpick': 'c0'}
+    assert le.apply_addr_pick(v, meta) and v['addr'] == '충청남도 천안시 서북구 불당대로 123 (불당동) OO상가 1층'
+    v = {'addr': '천안 서북구 불당대로 123 2층', 'addrpick': 'c0'}
+    assert le.apply_addr_pick(v, meta) and v['addr'] == '충청남도 천안시 서북구 불당대로 123 (불당동) 2층'
+
+
+def test_address_candidates_transient_is_logged(monkeypatch, caplog):
+    from dashboard.services import address_resolver as ar
+
+    def boom(q):
+        raise ar._JusoTransientError()
+    monkeypatch.setattr(ar, '_juso_search_cached', boom)
+    import logging
+    with caplog.at_level(logging.WARNING):
+        assert le.address_candidates('강남대로 213') == []
+    assert '일시 장애' in caplog.text
+
+
+def test_merge_text_only_when_sure(monkeypatch):
+    monkeypatch.setattr(le, 'append_row', lambda row: None)
+    monkeypatch.setattr(le, 'run_sync_now', lambda: {'skipped': 'redis_down'})
+    monkeypatch.setattr(le, 'assigned_lead_no', lambda row, vals, sleep=None: vals.get('dedup_target', '') if vals.get('dedup') else '')
+    got = []
+    vals = {'status': '유선 상담', 'name': '홍길동', 'phone': '010-1234-5678', 'dedup': 'merge', 'dedup_target': 'L-4'}
+    le.register_entry('phone', vals, 'U1', 'V6', rc=FakeRedis(), sleep=lambda s: None, on_done=got.append)
+    assert got[0]['merged'] is False and got[0]['lead_no'] == ''            # 보정이 안 돌았으면 '이어서 적었어요' 안 함
+    monkeypatch.setattr(le, 'run_sync_now', lambda: {'processed': 1})
+    got.clear()
+    le.register_entry('phone', vals, 'U1', 'V7', rc=FakeRedis(), sleep=lambda s: None, on_done=got.append)
+    assert got[0]['merged'] is True and got[0]['lead_no'] == 'L-4'
+
+
+def test_exception_after_append_is_not_reported_as_failure(monkeypatch):
+    monkeypatch.setattr(le, 'append_row', lambda row: None)
+    monkeypatch.setattr(le, '_drop_pending', lambda rc, v: 1 / 0)
+    dms, got = [], []
+    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V8', rc=FakeRedis(),
+                             sleep=lambda s: None, dm=lambda u, t: dms.append(t), on_done=got.append)
+    assert dms == [] and got[0]['ok'] is True
+
+
+def test_show_result_falls_back_and_completes(monkeypatch):
+    from dashboard.blueprints import slack_lead_entry as sle
+
+    class E(Exception):
+        def __init__(self, err):
+            self.response = {'error': err}
+    calls, done = [], []
+
+    class StepClient:
+        def views_update(self, **k):
+            raise E('token_expired')
+
+    class BotClient:
+        def __init__(self, token):
+            pass
+
+        def views_update(self, **k):
+            calls.append(k)
+    import slack_sdk
+    monkeypatch.setattr(slack_sdk, 'WebClient', BotClient)
+    monkeypatch.setenv('SLACK_BOT_TOKEN', 'xoxb-x')
+    sle.show_result('phone', 'V1', client=StepClient(), link_fn=lambda *a: '',
+                    complete=lambda: done.append(1))({'ok': True, 'lead_no': 'L-1'})
+    assert len(calls) == 1 and done == [1]

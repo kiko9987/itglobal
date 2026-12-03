@@ -6,8 +6,8 @@
   각 앱 설정에 넣을 부분: docs/slack_lead_entry_manifest.yml
 
 제출 3초 안 순서: 칸 검사(errors) → 주소 변환·같은 번호 조회를 함께 1.8초까지(늦으면 막지 않음)
-→ 같은 번호면 묻고, 주소를 못 찾으면 한 번 알림(update) → 같은 제출 두 번 막기 → 창 닫기·단계 끝내기
-→ 백그라운드로 시트 행·보정.
+→ 같은 번호면 묻고, 주소를 못 찾으면 한 번 알림(update) → 같은 제출 두 번 막기 → '등록하는 중' 창
+→ 백그라운드로 시트 행·보정 → 결과 창(번호·카드) → 단계 끝내기.
 """
 from __future__ import annotations
 
@@ -159,21 +159,55 @@ def card_link(kind: str, lead_no: str, rc=None, wait: float = 8.0, sleep=None) -
     return ''
 
 
-def show_result(kind: str, view_id: str, rc=None, link_fn=None, client=None):
-    """등록이 끝나면 창을 결과로 바꾸는 on_done. 창을 이미 닫았으면 views.update 가 실패 — 정보 로그만."""
+_VIEW_GONE = ('not_found', 'view_not_found', 'invalid_view_id')
+
+
+def _slack_error(exc) -> str:
+    try:
+        return str(exc.response.get('error', '') or '')
+    except Exception:
+        return ''
+
+
+def show_result(kind: str, view_id: str, rc=None, link_fn=None, client=None, complete=None):
+    """등록이 끝나면 창을 결과로 바꾸고 단계를 끝내는 on_done.
+
+    단계를 결과 뒤에 끝내는 까닭: 단계로 연 창은 단계 토큰이 살아 있을 때 확실히 바꿀 수 있다(끝나면 토큰이
+    사라짐). 먼저 단계 토큰(client)으로, 안 되면 그 봇 토큰으로. 창을 닫았으면 정보 로그, 그 밖의 실패는 경고."""
     def _done(res: dict) -> None:
-        link = ''
-        if res.get('ok') and res.get('lead_no'):
-            link = (link_fn or card_link)(kind, res['lead_no'], rc)
-        view = le.result_view(kind, res, link)
         try:
-            wc = client
-            if wc is None:
+            link = ''
+            if res.get('ok') and res.get('lead_no'):
+                try:
+                    link = (link_fn or card_link)(kind, res['lead_no'], rc)
+                except Exception as exc:
+                    logger.warning(f'{_LOG} 카드 바로가기 실패 ({res.get("lead_no")}): {exc}')
+            view = le.result_view(kind, res, link)
+            clients = [c for c in (client,) if c is not None]
+            tok = os.getenv(_TOKEN_ENV[kind], '').strip()
+            if tok:
                 from slack_sdk import WebClient
-                wc = WebClient(token=os.getenv(_TOKEN_ENV[kind], '').strip())
-            wc.views_update(view_id=view_id, view=view)
-        except Exception as exc:
-            logger.info(f'{_LOG} 결과 창 바꾸기 못 함(창을 닫았을 수 있음, {view_id}): {exc}')
+                clients.append(WebClient(token=tok))
+            last = None
+            for wc in clients:
+                try:
+                    wc.views_update(view_id=view_id, view=view)
+                    last = None
+                    break
+                except Exception as exc:
+                    last = exc
+                    if _slack_error(exc) in _VIEW_GONE:
+                        break
+            if last is not None:
+                if _slack_error(last) in _VIEW_GONE:
+                    logger.info(f'{_LOG} 결과 창 바꾸기 못 함 — 창을 닫음 ({view_id})')
+                else:
+                    logger.warning(f'{_LOG} 결과 창 바꾸기 실패 ({view_id}): {last}')
+            elif not clients:
+                logger.warning(f'{_LOG} 결과 창을 바꿀 토큰 없음 ({_TOKEN_ENV[kind]})')
+        finally:
+            if complete is not None:
+                complete()
     return _done
 
 
@@ -213,7 +247,13 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
 
     errs = le.validate(kind, vals)
     if errs:
-        ack(response_action='errors', errors=errs)
+        shown = {str(b.get('block_id', '')).split(':')[0] for b in (view or {}).get('blocks') or []}
+        if all(k in shown for k in errs):
+            ack(response_action='errors', errors=errs)
+        else:
+            # 안내를 달 칸이 창에 없음(다시 그리기가 늦었거나 실패) — 칸을 보이게 다시 그린다. 다시 누르면 안내가 붙음
+            logger.warning(f'{_LOG} 안내할 칸이 창에 없음 {sorted(set(errs) - shown)} — 다시 그림')
+            ack(response_action='update', view=le.entry_view(kind, vals, meta))
         return 'errors'
 
     # 주소 후보를 물은 뒤 — 같은 주소면 고른 것을 적용(안 골랐으면 적은 대로), 주소를 고쳤으면 다시 확인
@@ -276,7 +316,7 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
     view_id = (view or {}).get('id', '')
     if not le.claim_submit(rc, view_id):
         logger.warning(f'{_LOG} 같은 제출 두 번 — 행을 붙이지 않음 ({view_id}, {uid})')
-        ack()
+        ack(response_action='update', view=le.progress_view(kind))   # 첫 제출의 결과 창 바꾸기가 이어지게
         return 'dup'
 
     if meta.get('dedup') and vals.get('dedup'):
@@ -285,8 +325,9 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
     ack(response_action='update', view=le.progress_view(kind))   # '등록하는 중' → 끝나면 번호·카드(업그레이드 6)
     # 백그라운드 먼저(단계 끝내기가 실패해도 등록은 진행). 등록자 이름 조회도 백그라운드에서(3초 안 줄이기)
     (start or le.start_background)(kind, vals, uid, view_id, dm=dm or _dm_with(_TOKEN_ENV[kind]), rc=rc,
-                                   registrant_fn=_registrant, on_done=show_result(kind, view_id, rc=rc))
-    _complete(body)
+                                   registrant_fn=_registrant,
+                                   on_done=show_result(kind, view_id, rc=rc, client=client,
+                                                       complete=lambda: _complete(body)))
     return 'ok'
 
 
