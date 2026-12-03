@@ -101,7 +101,7 @@ def test_rebuild_is_one_transaction(env):
     ps.rebuild_partner_caches()
     assert len(r.executed) == 1                                  # 지우기·쓰기 모두 한 번의 EXEC
     kinds = [op[0] for op in r.executed[0]]
-    assert kinds.count('delete') == 4 and 'sadd' in kinds
+    assert kinds.count('delete') == 5 and 'sadd' in kinds
 
 
 def test_first_build_does_not_clear_all(env):
@@ -130,3 +130,20 @@ def test_no_change_no_clear(env):
     names = {ps._norm_name(x[1]) for x in ROWS}
     use(names=names)
     assert ps.rebuild_partner_caches()['added'] == 0 and cleared == []
+
+
+def test_rebuild_builds_status_map_with_short_name(env, monkeypatch):
+    """리드 등록 창 폐업 확인용 — 탭 J열 상태를 정규화 상호·법인 표기 뺀 상호 두 키로 (12-03)."""
+    import json as _json
+    rows = [ROWS[0] + ['', '', '상태'],
+            ROWS[1] + ['', '', '계속사업자'],
+            ['566-87-02004', '주식회사 디자인애드올', '박', '서울', '', '', 'a@x.com', '', '', '폐업자 (2025-01-01)']]
+    monkeypatch.setattr(ps, '_sheet', lambda: (type('M', (), {'service': type('S', (), {
+        'spreadsheets': lambda self: type('SS', (), {'values': lambda self: type('V', (), {
+            'get': lambda self, **k: type('E', (), {'execute': lambda self: {'values': rows}})()})()})()})()})(), 'SID'))
+    use, _ = env
+    r = use()
+    ps.rebuild_partner_caches()
+    smap = r.data[ps._STATUS_MAP_KEY]
+    for key in (ps._norm_name('주식회사 디자인애드올'), ps._norm_name('디자인애드올')):
+        assert _json.loads(smap[key])[0]['status'].startswith('폐업')

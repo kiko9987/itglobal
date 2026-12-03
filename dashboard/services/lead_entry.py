@@ -674,9 +674,10 @@ def partner_options(query: str, names: Optional[List[str]] = None, limit: int = 
 
 
 def partner_flag(name: str) -> str:
-    """거래처 탭(국세청 상태)에서 폐업·휴업이면 '폐업'·'휴업', 아니면 ''. 알리기만."""
-    from dashboard.services.partner_status_sync import lookup_partner_status_by_name
-    hit = lookup_partner_status_by_name(name)
+    """거래처 탭(국세청 상태)에서 폐업·휴업이면 '폐업'·'휴업', 아니면 ''. 알리기만.
+    10분마다 다시 만드는 Redis 캐시만 본다 — 시트를 통째로 읽으면 제출 시간(1.5초)을 늘 넘었다(12-03)."""
+    from dashboard.services.partner_status_sync import lookup_partner_status_cached
+    hit = lookup_partner_status_cached(name)
     if not hit or hit.get('ambiguous'):
         return ''
     return hit.get('label', '') or ''
@@ -792,6 +793,39 @@ def claim_submit(rc, view_id: str) -> bool:
     except Exception as exc:
         logger.warning(f'{_LOG} 중복 제출 확인 실패 — 진행: {exc}')
         return True
+
+
+# 창에서 이미 주소를 물었으면(후보를 고름·'적은 대로'로 다시 누름) 보정이 카드 뒤에 보내는 '나에게만 표시'
+# 주소 확인 메시지를 한 번 건너뛴다(12-03 운영 시험: 같은 안내가 두 번). 창이 묻지 못했으면(시간 초과·조회 실패)
+# 표시가 없어 지금처럼 나간다. 옛 양식으로 들어온 행도 표시가 없어 그대로.
+ADDR_ASKED_TTL = 30 * 60
+
+
+def _addr_asked_key(addr: str) -> str:
+    return f'lead_entry_addr_asked:{addr_key(addr)}'
+
+
+def mark_addr_asked(rc, addr: str) -> None:
+    if rc is None or not (addr or '').strip():
+        return
+    try:
+        rc.set(_addr_asked_key(addr), '1', ex=ADDR_ASKED_TTL)
+    except Exception as exc:
+        logger.warning(f'{_LOG} 주소 물음 표시 실패 — 주소 확인 메시지가 한 번 더 갈 수 있음: {exc}')
+
+
+def take_addr_asked(addr: str, rc=None) -> bool:
+    """창에서 이 주소를 이미 물었나 — 한 번 쓰면 지운다. Redis 가 안 되면 False(메시지는 지금처럼 나감)."""
+    if not (addr or '').strip():
+        return False
+    try:
+        if rc is None:
+            from dashboard.utils.redis_client import get_redis_client
+            rc = get_redis_client().redis
+        return bool(rc.delete(_addr_asked_key(addr)))
+    except Exception as exc:
+        logger.warning(f'{_LOG} 주소 물음 표시 읽기 실패 — 메시지 보냄: {exc}')
+        return False
 
 
 def append_row(row: Dict[str, str]) -> None:
