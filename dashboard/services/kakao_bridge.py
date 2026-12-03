@@ -47,6 +47,7 @@ K_UNMATCHED = 'kakao:unmatched'       # list(JSON) — 짝 없는 방 글 보관
 K_HEARTBEAT = 'kakao:heartbeat'       # hash — 마지막 살아 있음 신호
 K_LAST_MSG = 'kakao:last_msg'         # hash — 방별 마지막으로 올린 시각(epoch)
 K_CELL_ALERTED = 'kakao:hb_cell_alerted'
+K_PROBE = 'kakao:probe'                 # list(JSON) — 사진·파일 알림 속 모양(3단계 조사용)
 
 # 알림 글자 — 카톡이 사진·파일은 이런 글자만 알림으로 준다(3단계 전까지는 슬랙으로 못 옮김)
 _MEDIA_ONLY_RE = re.compile(r'^(사진(\s*\d+\s*장)?을 보냈습니다\.?|동영상을 보냈습니다\.?|파일:.*|'
@@ -164,6 +165,14 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
     image, image_problem = _decode_image(payload.get('image_b64'))
     rec = {'room': room, 'sender': sender, 'text': text, 'sent_at': sent_at_ms, 'is_group': is_group,
            'had_image': bool(payload.get('image_b64')), 'hint': payload.get('hint')}
+    # 3단계 조사(앱 0.7): 사진·파일 알림의 속 모양을 30건까지 7일 보관 — 원본 사진을 어디서 꺼낼지 정하려고
+    if isinstance(rec['hint'], dict) and rec['hint'].get('probe'):
+        try:
+            r.lpush(K_PROBE, json.dumps(dict(rec, at=int(now)), ensure_ascii=False)[:20000])
+            r.ltrim(K_PROBE, 0, 29)
+            r.expire(K_PROBE, 7 * 86400)
+        except Exception as exc:
+            logger.warning(f'[KAKAO] 사진 알림 조사 기록 실패: {exc}')
 
     def keep(reason, alert_key, alert_text, level='error'):
         _keep(r, dict(rec, reason=reason), now)

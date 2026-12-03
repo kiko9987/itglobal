@@ -106,6 +106,9 @@ public class KakaoListener extends NotificationListenerService {
         hint.put("shortcut", n.getShortcutId() == null ? "" : n.getShortcutId());
         hint.put("label", label);
         hint.put("keys", textExtras(ex));
+        // 3단계 조사(0.7): 사진·파일 알림에 원본 주소(uri)가 실려 오는지, 답장 알림에 원래 글이 실려 오는지
+        // 서버에 남긴다 — 조사 기간에는 모든 알림(서버는 최근 30건만 보관)
+        hint.put("probe", probe(ex));
 
         Bitmap picture = null;
         Object pic = ex.get(Notification.EXTRA_PICTURE);
@@ -211,6 +214,65 @@ public class KakaoListener extends NotificationListenerService {
             }
         }
         return o;
+    }
+
+
+    /** 알림 칸 전부(값의 종류) + 메시지 묶음 칸 + uri 를 실제로 열어 본 결과. 조사용, 60자씩만. */
+    private JSONObject probe(Bundle ex) {
+        JSONObject o = new JSONObject();
+        try {
+            JSONObject all = new JSONObject();
+            for (String k : ex.keySet()) {
+                Object v = ex.get(k);
+                all.put(k, describe(v));
+            }
+            o.put("extras", all);
+            org.json.JSONArray ms = new org.json.JSONArray();
+            Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (msgs != null) {
+                for (Parcelable p : msgs) {
+                    if (!(p instanceof Bundle)) continue;
+                    Bundle m = (Bundle) p;
+                    JSONObject mo = new JSONObject();
+                    for (String k : m.keySet()) mo.put(k, describe(m.get(k)));
+                    Object u = m.get("uri");
+                    if (u instanceof android.net.Uri) mo.put("open", tryOpen((android.net.Uri) u));
+                    ms.put(mo);
+                }
+            }
+            o.put("messages", ms);
+        } catch (Exception e) {
+            try {
+                o.put("error", e.getClass().getSimpleName() + " " + e.getMessage());
+            } catch (Exception ignored) {
+            }
+        }
+        return o;
+    }
+
+    private static String describe(Object v) {
+        if (v == null) return "null";
+        String cls = v.getClass().getSimpleName();
+        String s;
+        if (v instanceof Bitmap) s = ((Bitmap) v).getWidth() + "x" + ((Bitmap) v).getHeight();
+        else if (v instanceof Object[]) s = "len " + ((Object[]) v).length;
+        else s = String.valueOf(v);
+        if (s.length() > 60) s = s.substring(0, 60);
+        return cls + ":" + s;
+    }
+
+    /** uri 를 열어 몇 바이트 읽히는지(최대 20MB까지 세기만). 실패하면 오류 종류. */
+    private String tryOpen(android.net.Uri u) {
+        try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+            if (in == null) return "null stream";
+            byte[] buf = new byte[65536];
+            long n = 0;
+            int r;
+            while ((r = in.read(buf)) > 0 && n < 20_000_000) n += r;
+            return "ok " + n + " bytes, type=" + getContentResolver().getType(u);
+        } catch (Exception e) {
+            return "fail " + e.getClass().getSimpleName() + " " + e.getMessage();
+        }
     }
 
     private static String str(CharSequence cs) {
