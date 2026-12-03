@@ -5478,6 +5478,18 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 .gw-eq-del { min-width: 32px; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: #6b7684; font-size: 1.1rem; line-height: 1; }
 .gw-eq-del:hover { background: #f2f4f6; color: #1a1c20; }
 .gw-eq-del:focus-visible { outline: 2px solid #3182f6; }
+/* 세트 색(엑셀 싱글 양식처럼): 제품 묶음마다 연한 색 + 왼쪽 띠, 전기·에어가이드·장비사용료는 회색 묶음 */
+.gw-eq-set0 td { background: #f3f8ff; }
+.gw-eq-set1 td { background: #f2faf4; }
+.gw-eq-set2 td { background: #fdf7ec; }
+.gw-eq-set3 td { background: #f7f4fd; }
+.gw-eq-setc td { background: #f6f7f9; }
+.gw-eq-set0 td:first-child { box-shadow: inset 4px 0 0 #8bb8f8; }
+.gw-eq-set1 td:first-child { box-shadow: inset 4px 0 0 #86c99b; }
+.gw-eq-set2 td:first-child { box-shadow: inset 4px 0 0 #e6b968; }
+.gw-eq-set3 td:first-child { box-shadow: inset 4px 0 0 #b4a1e6; }
+.gw-eq-setc td:first-child { box-shadow: inset 4px 0 0 #b0b8c1; }
+.gw-eq-sethead td { border-top: 2px solid #d1d6db; }
 .gw-eq-rowpick td { background: #fffbeb; }
 .gw-eq-addrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 10px 0; }
 .gw-eq-sum { padding: 12px 14px; border: 1px solid #e5e8eb; border-radius: 8px; background: #fff; }

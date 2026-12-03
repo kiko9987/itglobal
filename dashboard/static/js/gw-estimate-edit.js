@@ -361,6 +361,25 @@
     if (l.price_overridden) m += '<span class="gw-eq-mark gw-eq-mark-own" title="기준 ' + esc(won(l.base_price)) + '원">직접 고침</span>';
     return m;
   }
+  // 세트 색 — 기존 엑셀 싱글 양식처럼 제품 묶음(제품·설치·드레인·배관·받침대)마다 다른 연한 색, 안에 한 번만 넣는 줄
+  // (전기공사·에어가이드·장비사용료)은 회색 묶음(12-03 부장님 "여기서도 구분이 필요"). 직접 넣은 줄은 색 없음.
+  var setOf = {};
+  function lineSets(o) {
+    setOf = {};
+    var n = 0, prodSet = {};
+    o.lines.forEach(function (l) {
+      if (l.kind === 'product') { prodSet[l.key] = 'gw-eq-set' + (n % 4); n++; }
+    });
+    o.lines.forEach(function (l, i) {
+      var own = prodSet[l.key] || prodSet[l.follow_key];
+      var cls = own || (!l.follow_key && ['electric', 'air_guide', 'equip'].indexOf(l.item_code) !== -1 ? 'gw-eq-setc' : '');
+      if (!cls) return;
+      var prev = i > 0 ? o.lines[i - 1] : null;
+      var prevCls = prev ? (prodSet[prev.key] || prodSet[prev.follow_key] ||
+        (!prev.follow_key && ['electric', 'air_guide', 'equip'].indexOf(prev.item_code) !== -1 ? 'gw-eq-setc' : '')) : '';
+      setOf[l.key] = cls + (prevCls !== cls ? ' gw-eq-sethead' : '');
+    });
+  }
   function lineRow(l) {
     var manual = l.source_type === 'manual' && !l.needs_pick;
     var nm = manual
@@ -374,7 +393,8 @@
     var follows = !!(l.follow_key && l.qty_rule);
     var qtip = follows ? (l.qty_manual ? '손으로 고친 수량이에요 — 제품 대수를 따라가지 않아요'
       : (l.qty_rule === 'pipe15' ? '제품 대수 × 15m 로 따라가요. 고치면 그 값으로 둬요' : '제품 대수를 따라가요. 고치면 그 값으로 둬요')) : '';
-    return '<tr data-k="' + esc(l.key) + '"' + (l.needs_pick ? ' class="gw-eq-rowpick"' : '') + '>' +
+    var rc = ((setOf[l.key] || '') + (l.needs_pick ? ' gw-eq-rowpick' : '')).trim();
+    return '<tr data-k="' + esc(l.key) + '"' + (rc ? ' class="' + rc + '"' : '') + '>' +
       '<td class="c"><span class="gw-eq-kind gw-eq-kind-' + esc(l.kind) + '">' + esc(KIND[l.kind] || l.kind) + '</span></td>' +
       '<td>' + nm + '</td><td>' + sp + '</td>' +
       '<td class="num"><input class="gw-eq-in num' + hint + (follows && l.qty_manual ? ' gw-eq-own' : '') + '" data-f="qty" inputmode="decimal" value="' +
@@ -386,7 +406,9 @@
       '<td class="num gw-eq-amt" data-amt>' + won(l.amount) + '</td>' +
       costCell(l) +
       '<td><input class="gw-eq-in" data-f="remark" value="' + esc(l.remark) + '" title="' + esc(l.remark) + '" maxlength="200" aria-label="비고"></td>' +
-      '<td class="c"><button type="button" class="gw-eq-del" data-act="del" aria-label="' + esc((l.name || '줄') + ' 지우기') + '">×</button></td></tr>';
+      '<td class="c"><button type="button" class="gw-eq-del" data-act="del" aria-label="' +
+        esc((l.name || '줄') + (l.kind === 'product' ? ' 지우기(함께 넣은 줄도)' : ' 지우기')) + '"' +
+        (l.kind === 'product' ? ' title="제품과 함께 넣은 설치·드레인·배관·받침대 줄도 같이 지워요"' : '') + '>×</button></td></tr>';
   }
   // 서버 순서로 줄을 다시 그릴 때 입력 중이던 칸(줄 키·칸·커서)을 되살린다 — 치던 글자가 사라지지 않게
   function renderLinesKeepFocus() {
@@ -403,6 +425,7 @@
   }
   function renderLines() {
     var o = opt();
+    lineSets(o);
     $('eqLines').innerHTML = o.lines.length ? o.lines.map(lineRow).join('')
       : '<tr><td colspan="10" class="gw-empty">위에서 브랜드·종류·평형을 골라 제품을 넣어 주세요.</td></tr>';
     var rates = (S.meta.rates || []).filter(function (r) { return r.price != null; });
@@ -495,6 +518,21 @@
     if (a.getAttribute('data-act') === 'del') {
       // 제품 줄을 지우면 그 묶음(설치·드레인·배관·받침대 — 제품 대수를 따르던 줄)도 함께 — B 양식 한 묶음
       var dk = [k].concat(o.lines.filter(function (l) { return l.follow_key === k; }).map(function (l) { return l.key; }));
+      // 마지막 제품이면 안에 한 번만 넣은 줄(전기공사·에어가이드·장비사용료)도 함께 — 제품 없이 남으면 의미 없는 줄(12-03 부장님 "세트로 지워지게")
+      var me = lineByKey(k);
+      var lastProd = me && me.kind === 'product' &&
+        !o.lines.some(function (l) { return l.kind === 'product' && l.key !== k; });
+      if (lastProd) {
+        o.lines.forEach(function (l) {
+          if (!l.follow_key && ['electric', 'air_guide', 'equip'].indexOf(l.item_code) !== -1) dk.push(l.key);
+        });
+      }
+      if (dk.length > 1) {
+        var names = o.lines.filter(function (l) { return dk.indexOf(l.key) !== -1 && l.key !== k; })
+          .map(function (l) { return l.name || '줄'; });
+        if (!window.confirm((me && me.name ? '‘' + me.name + '’ 줄' : '이 줄') + '과 함께 넣은 줄 ' + names.length + '개(' +
+            names.join('·') + ')도 같이 지울까요? 이어진 도급 줄도 빠져요.')) return;
+      }
       o.lines = o.lines.filter(function (l) { return dk.indexOf(l.key) === -1; });
       // 이 줄들을 따르던 도급 줄(설치·배관)도 함께 뺀다 — 남기면 판매 줄 없이 원가만 남는다
       var gone = o.labor.filter(function (w) { return dk.indexOf(w.from_line_key) !== -1 && w.rule; }).length;
