@@ -274,7 +274,8 @@
 .gw-ex-paper tr.pp-item td { background: var(--pp-item, #fbe5d6); }
 .gw-ex-paper tr.pp-shared td { background: var(--pp-shared, #ededed); }
 .gw-ex-paper .pp-w { float: left; padding-right: 4px; }
-.gw-ex-paper tr.pp-disc td { background: #fff8e5; color: #ff0000; }
+/* 할인 줄 — 양식 원본은 #fff8e5 이나 살구색 머리·합계와 구분되게 조금 더 노랗게 #fff2cc(엑셀 기본 연노랑, 12-03 부장님). 빨간 글자는 원본 그대로 */
+.gw-ex-paper tr.pp-disc td { background: #fff2cc; color: #ff0000; }
 .gw-ex-paper tfoot td.pp-blank { border: 0; background: none; }
 .gw-ex-paper tfoot th { font-size: 12.5px; font-weight: 400; text-align: center; padding: 6px 4px; background: var(--pp-head, #deebf7); white-space: nowrap; }
 .gw-ex-paper tfoot td { padding: 6px 6px; }
