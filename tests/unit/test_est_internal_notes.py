@@ -71,7 +71,7 @@ def test_switch_brand_note_is_internal(db):
         r = eq.switch_brand(conn, o, 'LG')
     p = next(l for l in r['lines'] if l['kind'] == 'product')
     assert '바꿈' not in (p['remark'] or '') and '후보' not in (p['remark'] or '') and '모델이 없어요' not in (p['remark'] or '')
-    assert p['check_note'].startswith('브랜드를 바꿔') and p['check_note'].endswith('맞는지 봐 주세요')
+    assert p['check_note'].startswith('브랜드를 바꿔') and '봐 주세요' not in p['check_note']      # 묶음 제목과 겹치지 않게
     assert any(c.startswith(p['name']) for c in r['totals']['checks'])
 
 

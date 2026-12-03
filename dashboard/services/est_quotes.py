@@ -1196,7 +1196,7 @@ _INTERNAL_REMARKS = (
     (re.compile(r'^종류×평형 기준가가 없어 종류 하나 값$'), '평형별 설치비가 없어 종류 공통 값을 넣었어요'),
     (re.compile(r'^설치비 기준가가 없어요 — 단가를 넣어 주세요$'), ''),
     (re.compile(r'^\S+에 맞는 모델이 없어요 — 모델을 골라 주세요$'), ''),
-    (re.compile(r'^(?:(?P<keep>.+?) · )?브랜드 바꿈 — 모델 확인(?:\(후보 \d+개\))?$'), '브랜드를 바꿔 모델을 새로 골랐어요 — 맞는지 봐 주세요'),
+    (re.compile(r'^(?:(?P<keep>.+?) · )?브랜드 바꿈 — 모델 확인(?:\(후보 \d+개\))?$'), '브랜드를 바꿔 모델을 새로 골랐어요'),
 )
 
 
@@ -1467,8 +1467,7 @@ def switch_brand(conn, opt: dict, brand: str) -> dict:
         price = ep.get_price_row(conn, pick['price_id']) if pick['price_id'] else None
         nl = product_line(prod, _price_view(price), l.get('qty') or 0, o.get('discount_pct'))
         nl['key'] = l['key']
-        nl['check_note'] = '브랜드를 바꿔 모델을 새로 골랐어요' + (f'(같은 조건 모델 {len(cands)}개 중 가장 싼 것)' if len(cands) > 1 else '') \
-            + ' — 맞는지 봐 주세요'
+        nl['check_note'] = '브랜드를 바꿔 모델을 새로 골랐어요' + (f'(같은 조건 모델 {len(cands)}개 중 가장 싼 것)' if len(cands) > 1 else '')
         l.clear()
         l.update(nl)
     for w in o.get('labor') or []:

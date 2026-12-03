@@ -1254,12 +1254,12 @@
     function ck(l) {
       var label = [l.name, l.spec].filter(Boolean).join(' ') || '이름 없는 줄';
       return '<li>' + esc(label + ': ' + l.check_note) + ' <button type="button" class="gw-ex-link" data-line="' + esc(l.key) + '">고치기</button>' +
-        ' <button type="button" class="gw-ex-link" data-ack="' + esc(l.key) + '">맞아요</button></li>';
+        ' <button type="button" class="gw-ex-link" data-ack="' + esc(l.key) + '" aria-label="' + esc(label + ' 맞아요(목록에서 빼기)') + '">맞아요</button></li>';
     }
     function ckW(w) {
       return '<li>' + esc('도급 ' + [w.name, w.spec].filter(Boolean).join(' ') + ': ' + w.note) +
         ' <button type="button" class="gw-ex-link" data-open-cost="1">원가에서 보기</button>' +
-        ' <button type="button" class="gw-ex-link" data-ack-w="' + esc(w.key) + '">맞아요</button></li>';
+        ' <button type="button" class="gw-ex-link" data-ack-w="' + esc(w.key) + '" aria-label="' + esc('도급 ' + (w.name || '') + ' 맞아요(목록에서 빼기)') + '">맞아요</button></li>';
     }
     var hadFocus = box.contains(document.activeElement);     // [맞아요]를 누른 뒤 다시 그려도 포커스가 '확인할 것' 안에 남게
     if (!inc.length && !unk.length && !chk.length && !chkW.length) { box.hidden = true; box.innerHTML = ''; if (hadFocus) $('exSave').focus(); return; }
