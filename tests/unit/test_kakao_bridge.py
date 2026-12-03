@@ -330,8 +330,8 @@ def test_format_text_reply_quote(monkeypatch):
     lines = out.split('\n')
     assert lines[0] == '*윤현국*'
     assert lines[1] == '> ↪ <@U1>에게 답장'
-    assert lines[2:6] == ['> R4271-YM', '> 12월4일 오후1~2시', '> 위현장 실외기만 먼저 출고 부탁드립니다', '> 설치 및 인수자:남진열팀장']
-    assert lines[6:] == ['R4271-YM', '확인했습니다.']
+    assert lines[2:7] == ['> R4271-YM', '> 12월4일 오후1~2시', '> 위현장 실외기만 먼저 출고 부탁드립니다', '> 설치 및 인수자:남진열팀장', '> 발주 및 출고']
+    assert lines[7:] == ['R4271-YM', '확인했습니다.']
     out2 = kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': '아이티글로벌', 'text': '[광일] <테스트>'})
     assert '> ↪ 아이티글로벌에게 답장\n> [광일] &lt;테스트&gt;' in out2
     assert kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': 'x', 'text': ''}) == kb.format_text('윤현국', '네', 0, NOW)

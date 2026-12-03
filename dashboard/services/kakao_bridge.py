@@ -129,8 +129,8 @@ def _kst_hm(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime('%m-%d %H:%M')
 
 
-QUOTE_MAX_LINES = 4
-QUOTE_MAX_CHARS = 300
+QUOTE_MAX_LINES = 12               # 엘림 발주 글(7~8줄)이 다 보이게 — 12-04 부장님
+QUOTE_MAX_CHARS = 600
 
 
 def quote_lines(reply_to) -> list:
