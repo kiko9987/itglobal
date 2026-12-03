@@ -186,6 +186,30 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
     return 'ok'
 
 
+def redraw(body, client, picked: dict | None = None) -> bool:
+    """창 안에서 고른 값에 맞춰 다시 그리기(views.update). 실패해도 창은 그대로 쓸 수 있다 — 칸만 안 바뀜.
+    picked: {값 이름: 값} — 방금 고른 값(상태 값에 아직 안 들어온 경우 대비)."""
+    view = body.get('view') or {}
+    try:
+        meta = json.loads(view.get('private_metadata') or '{}')
+        kind = meta.get('kind') if meta.get('kind') in le.KINDS else 'phone'
+        vals = le.read_values(view)
+        vals.update({k: v for k, v in (picked or {}).items() if v is not None})
+        client.views_update(view_id=view.get('id', ''), hash=view.get('hash'),
+                            view=le.entry_view(kind, vals, meta))
+        return True
+    except Exception as exc:
+        # hash_conflict(두 번 빨리 고름)도 여기 — 다음 고르기에서 다시 맞춰진다
+        logger.warning(f'{_LOG} 창 다시 그리기 실패 ({view.get("id", "")}): {exc}')
+        return False
+
+
+def _picked_value(body) -> str:
+    act = ((body.get('actions') or [{}])[0]) or {}
+    return ((act.get('selected_option') or {}).get('value')
+            or act.get('selected_date') or act.get('value') or '')
+
+
 def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
     """kinds 의 단계만 이 앱에 붙인다 — 메인 봇은 ('phone',), 방문 일정 봇은 ('visit',)."""
     cbs = '|'.join(le.KINDS[k] for k in kinds)
@@ -199,6 +223,13 @@ def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
             _step.__name__ = f'lead_entry_open_{k}'
             return _step
         app.function(fn_key)(_make(kind))
+
+    if 'phone' in kinds:
+        @app.action({'block_id': le.B_STATUS, 'action_id': le.A})
+        def handle_status_pick(ack, body, client):
+            """상담 유형을 고르면 방문 칸을 보이거나 감춤 (업그레이드 1)."""
+            ack()
+            redraw(body, client, {'status': _picked_value(body)})
 
     @app.view(re.compile(f'^({cbs})$'))
     def handle_lead_entry_submit(ack, body, view, client):

@@ -60,7 +60,7 @@ def test_validate_rules():
     assert le.B_PHONE in le.validate('phone', {**ok, 'phone': '12345'})
     assert le.validate('phone', {**ok, 'phone': '1588-1234'}) == {}     # 대표번호
     assert le.validate('phone', {'name': '홍길동', 'phone': ''})[le.B_PHONE] == '연락처를 적어 주세요.'
-    assert le.validate('visit', {'name': '홍길동', 'phone': ''}) == {}  # 기타 방문은 연락처 없을 수 있음
+    assert le.validate('visit', {'name': '홍길동', 'phone': '', 'start': '2026-12-05'}) == {}  # 기타 방문은 연락처 없을 수 있음
     assert le.B_NAME in le.validate('visit', {'name': '', 'phone': ''})  # 둘 다 비면 보정이 영원히 건너뜀
     assert le.B_END in le.validate('visit', {'name': 'a', 'start': '2026-12-05', 'end': '2026-12-04'})
     assert le.B_START in le.validate('visit', {'name': 'a', 'end': '2026-12-04'})
@@ -96,7 +96,7 @@ def test_views_shape_and_roundtrip():
         ids = [b.get('block_id') for b in v['blocks']]
         assert len(ids) == len(set(ids))
         assert le.B_DEDUP not in ids
-    ph = le.entry_view('phone')
+    ph = le.entry_view('phone', {'status': '방문 예약'})
     assert le.B_STATUS in str(ph) and le.B_SELF not in str(ph)
     vi = le.entry_view('visit')
     assert le.B_KIND in str(vi) and le.B_EMAIL not in str(vi)
@@ -136,7 +136,7 @@ def _submit(monkeypatch, kind, vals, meta=None, checks=None, rc=None, uid='U1'):
     done, started = [], []
     monkeypatch.setattr(sle, '_complete', lambda body: done.append(1))
     monkeypatch.setattr(sle, '_staff_denied', lambda uid: None if uid == 'U1' else ':lock: 사무실 직원만 쓸 수 있어요.')
-    view = _state(le.entry_view(kind, None, meta), vals)
+    view = _state(le.entry_view(kind, vals, meta), vals)   # 창에 보인 칸 = 그 값으로 그린 칸(업그레이드 1)
     ack = Acks()
     r = sle.handle_submit(ack, {'user': {'id': uid}}, view, client=None, rc=rc or FakeRedis(),
                           start=lambda *a, **k: started.append((a, k)),
@@ -159,7 +159,8 @@ def test_submit_errors_keep_modal_open(monkeypatch):
 
 def test_submit_asks_same_number_then_merges(monkeypatch):
     cand = {'lead_no': 'L-04670', 'name': '김씨', 'address': '검단 발산로 5', 'phone': '01012345678'}
-    vals = {'status': '방문 예약', 'name': '홍길동', 'phone': '010-1234-5678', 'addr': '인천 서구 발산로 5'}
+    vals = {'status': '방문 예약', 'name': '홍길동', 'phone': '010-1234-5678', 'addr': '인천 서구 발산로 5',
+            'start': '2026-12-05'}
     r, acks, done, started = _submit(monkeypatch, 'phone', vals,
                                      checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': cand})
     assert r == 'ask' and acks[0]['response_action'] == 'update' and not started and not done
@@ -195,7 +196,7 @@ def test_phone_changed_after_ask_drops_old_candidate(monkeypatch):
 
 
 def test_submit_unknown_address_warns_once(monkeypatch):
-    vals = {'kind': '거래처', 'name': '알만', 'addr': '없는로 99999'}
+    vals = {'kind': '거래처', 'name': '알만', 'addr': '없는로 99999', 'start': '2026-12-05'}
     r, acks, _, started = _submit(monkeypatch, 'visit', vals, checks=lambda k, v, m: {'addr_level': 'raw',
                                                                                       'candidate': None})
     assert r == 'ask' and not started
@@ -293,7 +294,7 @@ def test_handlers_and_manifest():
     sle.register_lead_entry_handlers(main, kinds=('phone',))
     sle.register_lead_entry_handlers(visit, kinds=('visit',))
     sle._complete({'no': 'function_data'})                 # 워크플로 창이 아니면 조용히 아무것도 안 함
-    assert len(main._listeners) == 3 and len(visit._listeners) == 3
+    assert len(main._listeners) == 4 and len(visit._listeners) == 3   # 메인 봇엔 상담 유형 고르기(업그레이드 1)
     man = yaml.safe_load((Path(__file__).resolve().parents[2] / 'docs' / 'slack_lead_entry_manifest.yml')
                          .read_text(encoding='utf-8'))
     assert list(man['온라인 문의 알림 봇']['functions']) == [le.FN_PHONE]
@@ -454,3 +455,56 @@ def test_pop_entry_intent_normalizes_time(monkeypatch):
     assert lead_sync._pop_entry_intent('01012345678', '2026.12.03. 14:05') == {'choice': 'merge', 'target': 'L-1'}
     assert lead_sync._pop_entry_intent('01012345678', '') is None
     assert lead_sync._pop_entry_intent('01099999999', '2026.12.03. 14:05') is None
+
+
+# ── 업그레이드 1: 상태에 따라 칸 바뀜 (12-03 부장님, D4 '필수') ─────────────────
+def _block_ids(v):
+    return [b.get('block_id') for b in v['blocks']]
+
+
+def test_fields_follow_status():
+    first = _block_ids(le.entry_view('phone'))                       # 고르기 전: 주소만
+    assert le.B_ADDR in first and le.B_START not in first and le.B_ASSIGNEE not in first
+    st = next(b for b in le.entry_view('phone')['blocks'] if b.get('block_id') == le.B_STATUS)
+    assert st['dispatch_action'] is True
+    visit = le.entry_view('phone', {'status': '방문 예약'})
+    start = next(b for b in visit['blocks'] if b.get('block_id') == le.B_START)
+    assert start['optional'] is False and le.B_END in _block_ids(visit)
+    gone = _block_ids(le.entry_view('phone', {'status': '부재중'}))
+    assert le.B_ADDR not in gone and le.B_START not in gone
+    # 적어 둔 칸은 상태를 바꿔도 남는다(감춘 칸 글은 저장 안 되므로)
+    kept = _block_ids(le.entry_view('phone', {'status': '부재중', 'addr': '강남대로 213'}))
+    assert le.B_ADDR in kept and le.B_START not in kept
+    # 방문 요청 창은 늘 방문 예약 — 방문일 필수
+    vs = next(b for b in le.entry_view('visit')['blocks'] if b.get('block_id') == le.B_START)
+    assert vs['optional'] is False
+
+
+def test_visit_date_blocks_only_for_visit():
+    ok = {'name': '홍길동', 'phone': '010-1234-5678'}
+    assert le.validate('phone', {**ok, 'status': '방문 예약'})[le.B_START] == '방문 예약이면 방문일을 골라 주세요.'
+    assert le.validate('phone', {**ok, 'status': '방문 예약', 'start': '2026-12-05'}) == {}
+    assert le.validate('phone', {**ok, 'status': '견적 요청'}) == {}
+    assert le.B_START in le.validate('visit', {'name': '알만'})
+
+
+def test_status_pick_redraws(monkeypatch):
+    from dashboard.blueprints import slack_lead_entry as sle
+    calls = []
+
+    class C:
+        def views_update(self, **k):
+            calls.append(k)
+    view = _state(le.entry_view('phone'), {'name': '홍길동', 'phone': '010-1234-5678'})
+    view['hash'] = 'h1'
+    body = {'view': view, 'actions': [{'selected_option': {'value': '방문 예약'}}]}
+    assert sle.redraw(body, C(), {'status': sle._picked_value(body)})
+    assert calls[0]['view_id'] == 'V1' and calls[0]['hash'] == 'h1'
+    ids = _block_ids(calls[0]['view'])
+    assert le.B_START in ids and le.B_ASSIGNEE in ids or not le.staff_names()
+    assert le.B_START in ids
+
+    class Bad:
+        def views_update(self, **k):
+            raise RuntimeError('hash_conflict')
+    assert sle.redraw(body, Bad()) is False                          # 실패해도 예외 없이 — 창은 그대로

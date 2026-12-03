@@ -98,7 +98,34 @@ def validate(kind: str, vals: Dict[str, str]) -> Dict[str, str]:
         errs[B_END] = '종료일이 시작일보다 앞이에요.'
     if end and not start:
         errs[B_START] = '시작일을 골라 주세요.'
+    if needs_visit_date(kind, vals) and not start:
+        errs[B_START] = '방문 예약이면 방문일을 골라 주세요.'
     return errs
+
+
+# ── 상태에 따라 보이는 칸 (업그레이드 1, 12-03 부장님 D4 '필수') ──────────────
+VISIT_STATUS = '방문 예약'
+NO_VISIT_STATUSES = ('부재중', '문의 드랍')     # 방문 칸(주소 포함)을 감춘다
+
+
+def needs_visit_date(kind: str, vals: Dict[str, str]) -> bool:
+    """방문일이 꼭 있어야 하나 — 방문 요청 창은 늘 '방문 예약', 전화 문의는 상담 유형이 '방문 예약'일 때."""
+    return kind == 'visit' or (vals or {}).get('status') == VISIT_STATUS
+
+
+def shown_fields(kind: str, vals: Dict[str, str]) -> set:
+    """보일 방문 칸 {'addr','start','end','assignee'}.
+    전화 문의: 방문 예약 → 넷 다 / 부재중·문의 드랍 → 없음 / 그 밖(고르기 전 포함) → 주소만.
+    값이 들어 있는 칸은 상태를 바꿔도 감추지 않는다 — 감춘 칸의 글은 저장되지 않으므로 말없이 사라지지 않게."""
+    vals = vals or {}
+    every = {'addr', 'start', 'end', 'assignee'}
+    if needs_visit_date(kind, vals):
+        out = set(every)
+    elif vals.get('status') in NO_VISIT_STATUSES:
+        out = set()
+    else:
+        out = {'addr'}
+    return out | {f for f in every if vals.get(f)}
 
 
 def addr_key(addr: str) -> str:
@@ -174,7 +201,9 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
     blocks: List[dict] = []
     if kind == 'phone':
         title = '전화 문의 등록'
-        blocks.append(_input(B_STATUS, '상담 유형', _select(PHONE_STATUSES, vals.get('status', ''))))
+        st = _input(B_STATUS, '상담 유형', _select(PHONE_STATUSES, vals.get('status', '')))
+        st['dispatch_action'] = True       # 고르면 바로 칸을 다시 그린다(blueprints/slack_lead_entry.handle_status_pick)
+        blocks.append(st)
     else:
         title = '방문 요청 등록'
         blocks.append(_input(B_KIND, '방문 유형', _select(VISIT_KINDS, vals.get('kind', ''))))
@@ -193,22 +222,27 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
             vals.get('dedup', ''))))
     if kind == 'phone':
         blocks.append(_input(B_EMAIL, '이메일', _text(vals.get('email', ''), max_len=100), optional=True))
-    blocks.append(_input(B_ADDR, '방문 주소', _text(vals.get('addr', ''), multiline=True, max_len=500),
-                         optional=True, hint='둘째 줄부터는 특이사항으로 옮겨 적어요.'))
-    if meta.get('addr_warn'):
-        blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
-                       ':warning: 주소를 지도에서 찾지 못했어요. 맞으면 [등록]을 한 번 더 눌러 주세요. '
-                       '적은 주소는 그대로 저장해요.'}]})
-    blocks.append(_input(B_START, '방문 시작일', _date(vals.get('start', '')), optional=True))
-    blocks.append(_input(B_END, '방문 종료일', _date(vals.get('end', '')), optional=True,
-                         hint='하루만 방문하면 비워 두세요.'))
+    shown = shown_fields(kind, vals)
+    if 'addr' in shown:
+        blocks.append(_input(B_ADDR, '방문 주소', _text(vals.get('addr', ''), multiline=True, max_len=500),
+                             optional=True, hint='둘째 줄부터는 특이사항으로 옮겨 적어요.'))
+        if meta.get('addr_warn'):
+            blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
+                           ':warning: 주소를 지도에서 찾지 못했어요. 맞으면 [등록]을 한 번 더 눌러 주세요. '
+                           '적은 주소는 그대로 저장해요.'}]})
+    if 'start' in shown:
+        blocks.append(_input(B_START, '방문 시작일', _date(vals.get('start', '')),
+                             optional=not needs_visit_date(kind, vals)))
+    if 'end' in shown:
+        blocks.append(_input(B_END, '방문 종료일', _date(vals.get('end', '')), optional=True,
+                             hint='하루만 방문하면 비워 두세요.'))
     blocks.append(_input(B_CONSULT, '상담 내용', _text(vals.get('consult', ''), multiline=True, max_len=2000),
                          optional=True, hint='방문 시각·요청 사항은 여기에 적어 주세요.'))
     blocks.append(_input(B_KEYWORD, '키워드', _text(vals.get('keyword', ''), max_len=100), optional=True))
     if kind == 'visit':
         blocks.append(_input(B_SELF, '본인 방문 여부', _radio([(o, o) for o in SELF_VISIT], vals.get('self', '')),
                              optional=True))
-    staff = staff_names()
+    staff = staff_names() if 'assignee' in shown else []
     if staff:
         blocks.append(_input(B_ASSIGNEE, '방문 담당자', _select(staff, vals.get('assignee', ''), '직원 고르기'),
                              optional=True))
