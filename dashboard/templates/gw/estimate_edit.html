@@ -4,56 +4,84 @@
 
 {% block additional_css %}
 <link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+<link rel="stylesheet" href="{{ gw_asset('css/gw-est.css') }}">
 {% endblock %}
 
 {% block content %}
-{# 견적 입력(1단계, 12-03, 설계 4-2) — 왼쪽: 제품 고르기 + 품목 줄 + 할인·합계, 오른쪽: 원가·마진(담당 본인도 봄)과 도급 줄.
-   규칙·계산은 services/est_quotes.py(서버가 다시 계산). 화면은 gw-estimate-edit.js 가 그린다. #}
-<div class="gw-page gw-eq" id="eqPage" data-est-no="{{ est_no }}" data-admin="{{ 1 if is_admin else 0 }}">
-  <div class="gw-page-head gw-eq-head">
-    <div>
-      <p class="gw-eq-crumb"><a href="/estimates">견적서</a> <span aria-hidden="true">›</span> <span id="eqNo">{{ est_no }}</span></p>
-      <h1 class="gw-page-title" id="eqTitle">견적 불러오는 중…</h1>
-      <p class="gw-eq-basis" id="eqBasis"></p>
+{# 견적 편집(12-03 다시 잡기, 시안 s1~s3) — 위: 기기(브랜드·종류·제품군·평형·대수) → 아래: 견적서 줄(자동), 오른쪽: 합계 →
+   접힌 원가·마진 → 확인할 것. 멀티는 거래처 견적 사진의 모델·수량·받은 단가만 넣는다.
+   규칙·계산은 services/est_quotes.py(서버가 다시 계산). 화면은 gw-est-edit.js 가 그린다(옛 gw-estimate-edit.js 는 재시작 전 화면용). #}
+<div class="gw-page gw-ex" id="exPage" data-est-no="{{ est_no }}" data-admin="{{ 1 if is_admin else 0 }}">
+  <header class="gw-ex-head">
+    <div class="gw-ex-headl">
+      <p class="gw-ex-crumb"><a href="/estimates">견적서</a> <span aria-hidden="true">›</span> <span>{{ est_no }}</span></p>
+      <h1 class="gw-ex-title" id="exTitle">견적 불러오는 중…</h1>
+      <div class="gw-ex-who" id="exWho"></div>
     </div>
-    <div class="gw-page-actions gw-eq-actions">
-      <span class="gw-eq-dirty" id="eqDirty" aria-live="polite"></span>
-      <button type="button" class="btn btn-sm btn-primary" id="eqSave" disabled>저장</button>
+    <div class="gw-ex-act">
+      <span class="gw-ex-saved" id="exDirty" aria-live="polite"></span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="exPreviewBtn" disabled>견적서 미리 보기</button>
+      <button type="button" class="btn btn-sm btn-primary" id="exSave" disabled>저장</button>
+      <div class="gw-ex-menu">
+        <button type="button" class="gw-ex-menubtn" id="exMenuBtn" aria-haspopup="true" aria-expanded="false"
+                aria-controls="exMenu" aria-label="견적 메뉴: 다른 브랜드로 이 안 계산, 이 안 지우기, 고객·견적 정보, 견적 지우기">⋯</button>
+        <div class="gw-ex-menulist" id="exMenu" hidden></div>
+      </div>
     </div>
+  </header>
+
+  <div class="gw-vh-msg" id="exMsg" role="status" aria-live="polite"></div>
+  <div class="gw-ex-opts" id="exOpts"></div>
+
+  <div class="gw-ex-grid">
+    <div class="gw-ex-main">
+      <section class="gw-ex-card gw-ex-sec" id="exDev" aria-labelledby="exDevH">
+        <div class="gw-ex-sh"><h2 id="exDevH">기기</h2><p>불러오는 중…</p></div>
+      </section>
+      <section class="gw-ex-card gw-ex-sec" id="exMulti" aria-labelledby="exMultiH" hidden></section>
+      <section class="gw-ex-card gw-ex-sec" aria-labelledby="exLinesH">
+        <div class="gw-ex-sh" id="exLinesHead"><h2 id="exLinesH">견적서 줄</h2></div>
+        <div class="gw-ex-tablewrap">
+          <table class="gw-ex-q">
+            <caption class="visually-hidden">견적서 줄 — 고객에게 나가는 그대로</caption>
+            <thead><tr>
+              <th scope="col" class="gw-ex-c-name">품명</th><th scope="col">규격</th>
+              <th scope="col" class="gw-ex-c-qty">수량</th><th scope="col" class="gw-ex-c-unit">단위</th>
+              <th scope="col" class="gw-ex-c-price">단가</th><th scope="col" class="gw-ex-c-amt">금액</th>
+              <th scope="col">비고</th>
+            </tr></thead>
+            <tbody id="exLines"><tr><td colspan="7" class="gw-empty">불러오는 중…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="gw-ex-qfoot" id="exLinesFoot"></div>
+        <dl class="gw-ex-notes" id="exFormNotes"></dl>
+      </section>
+    </div>
+
+    <aside class="gw-ex-side" aria-label="합계와 원가">
+      <section class="gw-ex-card gw-ex-sec gw-ex-tot" id="exTot" aria-labelledby="exTotH"></section>
+      <details class="gw-ex-card gw-ex-cost" id="exCost">
+        <summary id="exCostSum"><span class="gw-ex-chev" aria-hidden="true"></span><h2>원가·마진</h2><span class="gw-ex-mg"></span></summary>
+        <div class="gw-ex-costbody" id="exCostBody"></div>
+      </details>
+      <section class="gw-ex-chk" id="exCheck" aria-labelledby="exCheckH" hidden></section>
+      <p class="gw-ex-foot">원가·마진은 담당자도 봐요. 고객 견적서에는 나가지 않아요.</p>
+    </aside>
   </div>
 
-  <div class="gw-vh-msg" id="eqMsg" role="status" aria-live="polite"></div>
-  <div id="eqHeadForm" class="gw-eq-info"></div>
-  <div id="eqOptTabs" class="gw-eq-opttabs"></div>
-
-  <div class="gw-eq-grid">
-    <section class="gw-eq-main" aria-label="품목">
-      <div class="gw-eq-pick" id="eqPick"></div>
-      <div class="gw-panel gw-ap-tablewrap gw-eq-tablewrap">
-        <table class="gw-table gw-eq-table">
-          <caption class="visually-hidden">견적 품목 줄</caption>
-          <thead><tr>
-            <th scope="col" class="gw-eq-c-kind">구분</th><th scope="col">품명</th><th scope="col">규격</th>
-            <th scope="col" class="gw-eq-c-qty">수량</th><th scope="col" class="gw-eq-c-unit">단위</th>
-            <th scope="col" class="gw-eq-c-price">단가</th><th scope="col" class="gw-eq-c-amt">금액</th>
-            <th scope="col" class="gw-eq-c-cost">원가 단가</th><th scope="col">비고</th>
-            <th scope="col" class="gw-eq-c-del"><span class="visually-hidden">지우기</span></th>
-          </tr></thead>
-          <tbody id="eqLines"><tr><td colspan="10" class="gw-empty">불러오는 중…</td></tr></tbody>
-        </table>
+  <div class="gw-drawer" id="exDrawer" hidden>
+    <div class="gw-drawer-backdrop" data-close></div>
+    <div class="gw-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="exDrawerH">
+      <div class="gw-drawer-head">
+        <h2 id="exDrawerH" tabindex="-1"></h2>
+        <button type="button" class="btn-close" data-close aria-label="닫기"></button>
       </div>
-      <div class="gw-eq-addrow" id="eqAddRow"></div>
-      <div class="gw-eq-sum" id="eqSum"></div>
-    </section>
-    <aside class="gw-eq-side" aria-label="원가와 마진">
-      <div class="gw-panel gw-eq-cost" id="eqCost"></div>
-      <div class="gw-panel gw-eq-labor" id="eqLabor"></div>
-      <div class="gw-panel gw-eq-events" id="eqEvents"></div>
-    </aside>
+      <div class="gw-drawer-body" id="exDrawerBody"></div>
+    </div>
   </div>
 </div>
 {% endblock %}
 
 {% block additional_js %}
-<script src="{{ gw_asset('js/gw-estimate-edit.js') }}" defer></script>
+<script src="{{ gw_asset('js/gw-est-edit.js') }}" defer></script>
 {% endblock %}
