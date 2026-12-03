@@ -134,6 +134,8 @@ def test_staff_label_and_prefix():
     assert ks.staff_label({'name': '박정우', 'job_rank': '대표이사', 'job_title': '실장'}) == '박정우 실장'
     assert ks.staff_label({'name': '고광일', 'job_rank': '부장', 'job_title': None}) == '고광일 부장'
     assert ks.staff_label({'name': '김민재'}) == '김민재'
+    assert ks.staff_label({'name': '박용구', 'job_rank': '대표이사'}) == '박용구'
+    assert ks.staff_label({'name': '황샛별', 'job_rank': '매니저'}) == '황샛별 매니저'
     assert ks.kakao_text('민재', ' 출고 부탁드립니다 ') == '[민재] 출고 부탁드립니다'
     assert ks.kakao_text('민재', '  ') == ''
 

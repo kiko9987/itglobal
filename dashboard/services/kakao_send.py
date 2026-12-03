@@ -68,9 +68,12 @@ def send_enabled(channel: str) -> bool:
 
 
 def staff_label(card: dict) -> str:
-    """카톡 머리에 붙일 이름 — '주영민 매니저'. 직책(job_title)이 있으면 직책, 없으면 직급(job_rank)."""
+    """카톡 머리에 붙일 이름 — '주영민 매니저'. 직책(job_title)이 있으면 직책, 없으면 직급(job_rank).
+    대표이사는 이름만(박용구 → '박용구', 12-04 부장님). 박정우는 직책 '실장'이 있어 '박정우 실장'."""
     name = (card.get('name') or '').strip()
     title = (card.get('job_title') or card.get('job_rank') or '').strip()
+    if '대표' in title:
+        title = ''
     return f'{name} {title}' if name and title else name
 
 
