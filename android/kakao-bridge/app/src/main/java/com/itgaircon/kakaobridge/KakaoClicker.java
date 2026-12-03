@@ -243,7 +243,9 @@ public class KakaoClicker extends AccessibilityService {
         for (String want : CONFIRM) {
             for (AccessibilityNodeInfo n : ns) {
                 if (n.isEditable()) continue;
-                if (want.equals(txt(n)) || (allowDesc && want.equals(desc(n)))) {
+                // 카톡 공유 화면 버튼은 '1 보내기'(고른 방 수 + 보내기) — 앞 숫자는 떼고 비교 (12-04 폴드 확인)
+                String t = txt(n).replaceFirst("^\\d+\\s*", "");
+                if (want.equals(t) || (allowDesc && want.equals(desc(n)))) {
                     // 두 번째부터는 '버튼'만 — 대화방으로 넘어간 뒤 말풍선 글자 '확인'을 누르지 않게
                     boolean isButton = n.getClassName() != null && n.getClassName().toString().contains("Button");
                     if (n.isEnabled() && (allowDesc || isButton)) return n;
