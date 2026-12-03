@@ -380,6 +380,87 @@ def recent_sources(limit: int = 8) -> List[dict]:
     return groups[:max(1, min(int(limit), 30))]
 
 
+# ── 단가 화면 [받은 단가 넣기](시안 s4) ──────────────────────────────
+ADD_KINDS = ('manual', 'monthly')        # 화면에서 넣는 자료. 거래처 견적 사진은 견적 화면 멀티 칸에서(그 견적과 이어지게)
+NEW_PRODUCT_CATS = ('single', 'multi_in', 'multi_out', 'accessory', 'other')
+
+
+def add_received(source: dict, rows: List[dict], actor: str) -> dict:
+    """받은 자료 한 건(손 입력·달별 단가표)과 단가 줄을 넣는다. client_token 으로 두 번 눌러도 한 번만 들어간다.
+    줄마다 product_id(있는 모델) 또는 new_product{model, variant, category, kind, pyeong_label}(새 모델).
+    돌려줌 record_source 결과 + 'duplicate'(같은 토큰으로 이미 넣음)."""
+    token = str(source.get('client_token') or '').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_.:-]{8,64}', token):
+        raise est.PriceError('잘못된 요청이에요. 새로 고친 뒤 다시 해 주세요.')
+    kind = source.get('kind') or 'manual'
+    if kind not in ADD_KINDS:
+        raise est.PriceError('자료 종류를 골라 주세요.')
+    brand = (source.get('brand') or '').strip()
+    if not brand:
+        raise est.PriceError('브랜드를 골라 주세요.')
+    vendor = (source.get('vendor') or '').strip()
+    if not vendor or len(vendor) > 40:
+        raise est.PriceError('거래처를 적어 주세요.')
+    if not _date(source.get('received_on')):
+        raise est.PriceError('받은 날을 적어 주세요.')
+    title = (source.get('title') or '').strip()
+    if len(title) > 80:
+        raise est.PriceError('자료 이름이 너무 길어요(80자까지).')
+    if not isinstance(rows, list) or not rows:
+        raise est.PriceError('단가 줄을 하나 이상 적어 주세요.')
+    if len(rows) > 300:
+        raise est.PriceError('한 번에 300줄까지 넣을 수 있어요.')
+    with est._wconn() as conn:
+        if not products_ready(conn):
+            raise est.PriceError('단가를 새 표로 옮기기 전이에요. 옮긴 뒤에 넣어 주세요.')
+        prices, seen = [], set()
+        for i, r in enumerate(rows, 1):
+            if not isinstance(r, dict):
+                raise est.PriceError(f'{i}번째 줄이 잘못됐어요.')
+            p = {k: r.get(k) for k in ('price', 'vat', 'tier', 'qty', 'note')}
+            p['status'] = 'confirmed'                         # 사람이 보고 넣은 값(구조안 2-5: 손 입력은 넣는 순간 확인함)
+            if r.get('product_id') not in (None, ''):
+                prod = get_product(conn, r.get('product_id'))
+                if not prod:
+                    raise est.PriceError(f'{i}번째 줄: 없는 모델이에요.')
+                if prod['brand'] != brand:
+                    raise est.PriceError(f'{i}번째 줄: {prod["model"]}은(는) {prod["brand"]} 모델이에요. 브랜드를 맞춰 주세요.')
+                p['product_id'] = prod['id']
+                key = ('id', prod['id'], p.get('tier') or 'normal')
+            else:
+                np_ = r.get('new_product') if isinstance(r.get('new_product'), dict) else {}
+                model = re.sub(r'\s+', '', str(np_.get('model') or ''))
+                if not model:
+                    raise est.PriceError(f'{i}번째 줄: 모델을 적어 주세요.')
+                cat = np_.get('category') or ''
+                if cat not in NEW_PRODUCT_CATS:
+                    raise est.PriceError(f'{i}번째 줄: 새 모델의 구분을 골라 주세요.')
+                variant = str(np_.get('variant') or '').strip()
+                same = find_products(conn, brand, model)
+                hit = [x for x in same if x['variant'] == variant]
+                if hit:                                       # 목록에서 안 고르고 똑같이 적음 → 그 모델로(새로 만들지 않음)
+                    p['product_id'] = hit[0]['id']
+                    key = ('id', hit[0]['id'], p.get('tier') or 'normal')
+                elif same and not variant:
+                    raise est.PriceError(f'{i}번째 줄: {model}은(는) 이미 있는 모델이에요({", ".join(x["variant"] for x in same)}). '
+                                         '목록에서 골라 주세요.')
+                else:
+                    p['product'] = {'brand': brand, 'model': model, 'variant': variant, 'category': cat,
+                                    'kind': str(np_.get('kind') or '').strip()[:60],
+                                    'pyeong_label': str(np_.get('pyeong_label') or '').strip()[:20]}
+                    key = ('new', model, variant, p.get('tier') or 'normal')
+            if key in seen:
+                raise est.PriceError(f'{i}번째 줄: 같은 모델·단가 구분이 두 번 적혀 있어요.')
+            seen.add(key)
+            prices.append(p)
+        src = {'source_key': f'screen:{token}', 'kind': kind, 'vendor': vendor, 'brand': brand,
+               'received_on': source.get('received_on'), 'title': title or f'{vendor} {SOURCE_KINDS[kind]}',
+               'file_ref': str(source.get('file_ref') or '').strip()[:120], 'note': str(source.get('note') or '').strip()[:300]}
+        res = record_source(conn, src, prices, actor)
+    res['duplicate'] = not res['created']
+    return res
+
+
 # ── 옛 판 → 새 표 옮기기(구조안 2-6) ─────────────────────────────────
 _VOL_RE = re.compile(r'물량 할인가\s*([\d,]+)')
 _X123_RE = re.compile(r'([\d,]{5,})\s*\(1\.\d+배\)')

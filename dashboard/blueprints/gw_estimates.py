@@ -200,6 +200,58 @@ def api_labor_edit(labor_id: int):
     return _edit(est.update_labor_item, labor_id, '도급비')
 
 
+# ── 모델별 단가(12-03 다시 잡기, 시안 s4) — 모델 한 줄 표 · 받은 기록 · 최근 받은 자료 · 받은 단가 넣기 ──
+from dashboard.services import est_products as ep  # noqa: E402
+
+
+@gw_estimates_bp.route('/api/estimates/prices/products', methods=['GET'])
+@gw_page
+def api_products():
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    try:
+        with est._conn() as conn:
+            ready = ep.products_ready(conn)
+            rows = ep.list_products(conn) if ready else []
+            brands = ep.brands(conn) if ready else []
+        sources = ep.recent_sources(8) if ready else []
+    except Exception as e:
+        logger.error(f'[견적 단가] 모델 목록 실패: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
+    return jsonify({'success': True, 'ready': ready, 'rows': rows, 'brands': brands, 'sources': sources,
+                    'categories': est.CATEGORIES, 'tiers': ep.TIERS, 'source_kinds': ep.SOURCE_KINDS,
+                    'add_kinds': list(ep.ADD_KINDS), 'default_vendor': ep.DEFAULT_VENDOR})
+
+
+@gw_estimates_bp.route('/api/estimates/prices/products/<int:product_id>', methods=['GET'])
+@gw_page
+def api_product_detail(product_id: int):
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    try:
+        data = ep.product_detail(product_id)
+    except LookupError as e:
+        return jsonify({'success': False, 'message': str(e)}), 404
+    except Exception as e:
+        logger.error(f'[견적 단가] 모델 {product_id} 기록 읽기 실패: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
+    return jsonify({'success': True, **data})
+
+
+@gw_estimates_bp.route('/api/estimates/prices/received', methods=['POST'])
+@gw_page
+def api_received_add():
+    """[+ 받은 단가 넣기] — 손 입력·달별 단가표 한 건. 같은 client_token 은 한 번만(두 번 눌러도 이중으로 안 들어감)."""
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    b = _body()
+    try:
+        r = ep.add_received(b.get('source') if isinstance(b.get('source'), dict) else {}, b.get('rows'), _actor())
+    except Exception as e:
+        return _err(e, '받은 단가 넣기')
+    return jsonify({'success': True, **r})
+
+
 _LOG_TABLES = ('est_price_book', 'est_price_item', 'est_sale_rate', 'est_labor_item')
 
 
