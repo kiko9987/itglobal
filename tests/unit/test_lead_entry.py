@@ -836,6 +836,30 @@ def test_error_on_hidden_field_redraws_instead(monkeypatch):
     assert le.B_START in [b.get('block_id') for b in ack.calls[0]['view']['blocks']]
 
 
+def test_candidates_fall_back_to_building_name_on_same_road(monkeypatch):
+    # 12-03 L-04761: '하늘별빛로 83' 은 없는 번지 — 적은 건물명으로 같은 도로의 86 을 후보로
+    from dashboard.services import address_resolver as ar
+    hal = ('인천광역시 영종구 하늘별빛로 86 (중산동, 인천 영종하늘도시 한라비발디아파트)', 'j', 'b')
+    other = ('경기도 화성시 동탄구 다른로 5 (영종한라비발디)', 'j', 'b')
+    seen = []
+
+    def fake(q):
+        seen.append(q)
+        return (hal, other) if q == '영종한라비발디' else ()
+    monkeypatch.setattr(ar, '_juso_search_cached', fake)
+    assert le.address_candidates('인천 중구 하늘별빛로 83 영종한라비발디 아파트') == [hal[0]]   # 다른 도로는 뺌
+    assert seen == ['인천 중구 하늘별빛로 83', '영종한라비발디']                        # '아파트'는 안 찾음
+    seen.clear()
+    assert le.address_candidates('하늘별빛로 83 2층') == [] and seen == ['하늘별빛로 83']   # 건물명 없으면 그대로
+
+
+def test_addr_pick_other_number_keeps_only_floor_and_unit():
+    meta = {'addr_cands': ['인천광역시 영종구 하늘별빛로 86 (중산동, 인천 영종하늘도시 한라비발디아파트)']}
+    v = {'addr': '인천 중구 하늘별빛로 83 영종한라비발디 아파트 101동 302호\n경비실 연락', 'addrpick': 'c0'}
+    assert le.apply_addr_pick(v, meta)
+    assert v['addr'] == '인천 영종구 하늘별빛로 86 인천 영종하늘도시 한라비발디아파트 101동 302호\n경비실 연락'
+
+
 def test_addr_pick_stores_short_form_like_sheet():
     # 12-03 L-04761: 유선 상담은 보정이 주소를 다듬지 않아 고른 풀네임이 시트에 그대로 남았다
     meta = {'addr_cands': ['서울특별시 중구 세종대로 110 (태평로1가)']}
