@@ -469,7 +469,8 @@
     if (v == null) return '<td class="num"><span class="gw-ep-none">' + esc(why || '비어 있음') + '</span></td>';
     return '<td class="num">' + won(v) + '</td>';
   }
-  var RATE_BADGE = { candidate: 'gw-badge-wait', confirmed: 'gw-badge-active', retired: 'gw-badge-flex' };
+  // 상태는 '쓰는 값'·'안 씀' 둘(12-03 후보·확정 없앰 — 서버가 옛 후보 줄도 쓰는 값으로 보내 줌)
+  var RATE_BADGE = { confirmed: 'gw-badge-active', retired: 'gw-badge-flex' };
   function rateKinds(all) {
     var names = {};
     all.forEach(function (r) { (names[r.item_code] = names[r.item_code] || []).push(r.name); });
@@ -486,53 +487,6 @@
         (!q || norm([r.name, r.spec, r.kind_filter, r.note].join(' ')).indexOf(q) !== -1);
     });
   }
-  function confirmable(rows, code) {
-    var c = rows.filter(function (r) { return r.status === 'candidate' && r.item_code === code; });
-    return { ok: c.filter(function (r) { return r.price != null; }), noPrice: c.filter(function (r) { return r.price == null; }).length };
-  }
-  function confirmBar(rows, code) {
-    var box = $('pxConfirm');
-    if (!box) return;
-    var hasCand = (S.rates || []).some(function (r) { return r.status === 'candidate'; });
-    if (!S.rateCodeOk || !hasCand) { box.hidden = true; box.innerHTML = ''; return; }
-    box.hidden = false;
-    var c = code ? confirmable(rows, code) : { ok: [], noPrice: 0 };
-    var searched = !!norm(S.f.rates.q);
-    var can = !!code && c.ok.length > 0 && !S.confirming;
-    var why = !code ? '종류를 먼저 고르면 그 종류 후보를 한 번에 확정할 수 있어요.'
-      : S.confirming ? '확정하는 중이에요…'
-      : !c.ok.length ? '이 종류에는 확정할 후보가 없어요.' + (c.noPrice ? ' 판매 단가가 빈 후보 ' + c.noPrice + '줄은 단가를 넣은 뒤 확정해 주세요.' : '')
-      : (searched ? '찾기에 걸린 줄만 확정해요.' : '') + (c.noPrice ? ' 판매 단가가 빈 ' + c.noPrice + '줄은 빼요.' : '');
-    box.innerHTML = '<button type="button" class="btn btn-sm btn-primary" id="pxConfirmBtn"' + (can ? '' : ' disabled') + '>' +
-        (code ? esc(kindName(code)) + (searched ? ' 찾은 후보 확정' : ' 모두 확정') + (c.ok.length ? ' (' + c.ok.length + '줄)' : '') : '이 종류 모두 확정') +
-      '</button>' + (why ? '<span class="gw-ep-confirm-why">' + esc(why.trim()) + '</span>' : '');
-  }
-  function confirmKind() {
-    var code = S.f.rates.code;
-    if (!code || S.confirming) return;
-    var c = confirmable(visibleRates(), code);
-    if (!c.ok.length) return;
-    var name = kindName(code), searched = !!norm(S.f.rates.q);
-    if (!window.confirm(name + (searched ? ' 찾기에 걸린' : '') + ' 후보 ' + c.ok.length + '줄을 확정할까요?\n\n' +
-        '이미 확정했거나 안 쓰는 줄' + (c.noPrice ? ', 판매 단가가 빈 줄' : '') + '은 그대로 둬요.')) return;
-    S.confirming = true;
-    render();
-    post('/api/estimates/prices/rates/confirm', { item_code: code, rows: c.ok.map(function (r) { return { id: r.id, version: r.version }; }) })
-      .then(function (j) {
-        var n = (j.confirmed || []).length, sk = j.skipped || [];
-        var text = !sk.length ? name + ' ' + n + '줄을 확정했어요.'
-          : name + ' ' + n + '줄을 확정했고 ' + sk.length + '줄은 못 했어요(' + uniq(sk.map(function (x) { return x.why; })).join(', ') + ').';
-        return api('/api/estimates/prices/rates').then(function (r2) {
-          S.rates = r2.rows; S.confirming = false; render(); msg(text, sk.length ? 'err' : 'ok');
-        }, function (e2) {
-          S.confirming = false; render();
-          msg(text + ' 다만 목록을 다시 불러오지 못해 표는 확정 전 모습이에요. 새로 고쳐 주세요. (' + e2.message + ')', 'err');
-        });
-      }, function (e) {
-        S.confirming = false; render();
-        msg(name + ' 확정을 하지 못했어요. ' + e.message, 'err');
-      });
-  }
   function moreBtn(f) {
     var n = Object.keys(f).filter(function (k) { return k !== 'q' && f[k]; }).length;
     var open = $('pxOFilters').classList.contains('open');
@@ -542,16 +496,15 @@
   function renderRates() {
     var cols = head([['상태', 'c'], ['항목', ''], ['적용 종류', ''], ['규격·조건', ''], ['단위', 'c'], ['판매 단가', 'num'], ['근거·출처', '']]);
     var all = S.rates || [], f = S.f.rates;
-    var by = { candidate: 0, confirmed: 0, retired: 0 };
+    var by = { confirmed: 0, retired: 0 };
     all.forEach(function (r) { by[r.status] = (by[r.status] || 0) + 1; });
-    $('pxStats').innerHTML = stat('후보(미확정)', by.candidate, '개', by.candidate > 0) + stat('확정', by.confirmed, '개') + stat('안 씀', by.retired, '개');
+    $('pxStats').innerHTML = stat('쓰는 값', by.confirmed, '개') + stat('안 씀', by.retired, '개');
     $('pxOFilters').innerHTML = moreBtn(f) + sel('pxFSt', '상태', '상태 전체', Object.keys(S.meta.rate_status).map(function (k) { return [k, S.meta.rate_status[k]]; }), f.st) +
       sel('pxFCode', '종류', '종류 전체', rateKinds(all), f.code) +
       search('pxFOQ', '항목·규격 찾기…', '항목이나 규격으로 찾기', f.q) +
       '<button type="button" class="gw-chip-reset" id="pxFReset">거르기 풀기</button><span class="gw-ap-count" id="pxOCount" aria-live="polite"></span>';
     var rows = visibleRates();
     ocount(rows.length, all.length);
-    confirmBar(rows, f.code);
     if (!rows.length) { oempty(cols, all.length ? '조건에 맞는 항목이 없어요.' : '아직 넣은 판매 기준가가 없어요.'); return; }
     $('pxORows').innerHTML = rows.map(function (r) {
       return '<tr tabindex="0" role="button" data-id="' + r.id + '" aria-label="' + esc(r.name + ' ' + r.spec + ' 고치기') + '">' +
@@ -569,7 +522,6 @@
     $('pxOFilters').innerHTML = moreBtn(f) + sel('pxFTrade', '공종', '공종 전체', S.meta.trades, f.trade) +
       search('pxFOQ', '품명·규격 찾기…', '품명이나 규격으로 찾기', f.q) +
       '<button type="button" class="gw-chip-reset" id="pxFReset">거르기 풀기</button><span class="gw-ap-count" id="pxOCount" aria-live="polite"></span>';
-    $('pxConfirm').hidden = true;
     var rows = all.filter(function (r) {
       return (!f.trade || r.trade === f.trade) && (!q || norm([r.name, r.spec, r.remark].join(' ')).indexOf(q) !== -1);
     });
@@ -746,7 +698,7 @@
 
   // ── 탭 ──
   var FOOT = {
-    rates: '확정한 값만 견적에 써요. 견적 화면에는 \'후보\' 표시를 띄우지 않아요.',
+    rates: '견적은 안 씀으로 돌린 줄만 빼고 모두 써요. 값을 고치면 누가 언제 고쳤는지 기록에 남아요.',
     labor: '최신 도급비 양식의 공종 장 항목이에요. 단가가 빈 항목(장비임대료 등)은 견적에서 직접 적어요.'
   };
   function render() {
@@ -760,7 +712,6 @@
     if (tab === 'products' && !S.prod) return loadProducts();
     if (tab === 'rates' && !S.rates) return api('/api/estimates/prices/rates').then(function (j) {
       S.rates = j.rows;
-      S.rateCodeOk = !!(S.meta && S.meta.rate_confirm) && S.rates.every(function (r) { return r.item_code && r.version != null; });
     });
     if (tab === 'labor' && !S.labor) return api('/api/estimates/prices/labor').then(function (j) { S.labor = j.rows; });
     return Promise.resolve();
@@ -850,7 +801,6 @@
     Object.keys(f).forEach(function (k) { f[k] = ''; });
     render();
   });
-  $('pxConfirm').addEventListener('click', function (ev) { if (ev.target.id === 'pxConfirmBtn') confirmKind(); });
   function openORow(tr) {
     opener = tr;
     var id = Number(tr.getAttribute('data-id'));

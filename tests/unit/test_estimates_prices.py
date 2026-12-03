@@ -248,10 +248,10 @@ def test_import_keyed_rates_and_labor(db):
         with pytest.raises(est.PriceError):
             est.import_keyed(conn, 'est_labor_item', [{'source_key': 'l:9', 'trade': '없음'}], 's')
     r = est.list_sale_rates()[0]
-    assert r['status'] == 'candidate' and r['status_label'] == '후보(미확정)'
+    assert r['status'] == 'confirmed' and r['status_label'] == '쓰는 값'        # 12-03 후보·확정 없앰 — 넣은 줄은 쓰는 값
     lab = {x['source_key']: x for x in est.list_labor()}
     assert lab['l:2']['price'] is None                         # 양식에 비어 있으면 0 이 아니라 비어 있음
-    assert est.update_sale_rate(r['id'], {'status': 'confirmed', 'price': '110,000'}, 1, '고광일') == 2
+    assert est.update_sale_rate(r['id'], {'status': 'retired', 'price': '110,000'}, 1, '고광일') == 2
     assert est.list_sale_rates()[0]['price'] == 110000
     with pytest.raises(est.PriceError):
         est.update_sale_rate(r['id'], {'status': 'x'}, 2, 'k')

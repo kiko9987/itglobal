@@ -644,7 +644,7 @@ def _rate_line(r: Optional[dict], code: str, name: str, unit: str, qty, spec='',
     return _blank_line(kind=kind, item_code=code, name=name, spec=spec or (r['spec'] if r else ''), qty=qty, unit=unit,
                        unit_price=price, base_price=price, cost_kind=cost_kind, cost_unit=cost_unit,
                        source_type='sale_rate' if r else 'manual', source_id=r['id'] if r else None,
-                       rate_candidate=bool(r and r['status'] == 'candidate'), remark=remark, check_note=check_note)
+                       rate_candidate=False, remark=remark, check_note=check_note)
 
 
 def _product_name(group: str, cool: bool) -> str:
@@ -1541,7 +1541,7 @@ def _clean_line(raw: dict, stored: Optional[dict], conn, rates_by_id: Dict[int, 
     if stored:
         for k in ('source_type', 'source_id', 'vendor_price', 'vendor_vat', 'base_price', 'rate_candidate', 'price_id'):
             l[k] = stored.get(k)
-        l['rate_candidate'] = bool(stored['rate_candidate'])
+        l['rate_candidate'] = False                  # 후보·확정 상태 없앰(12-03) — 옛 줄의 표시도 끈다
         l['product_key'] = json.loads(stored['product_key']) if stored['product_key'] else None
         if stored['source_type'] != 'manual':
             l['kind'] = stored['line_kind']         # 단가표·기준가에서 온 줄은 구분을 바꾸지 않는다
@@ -1573,7 +1573,7 @@ def _clean_line(raw: dict, stored: Optional[dict], conn, rates_by_id: Dict[int, 
         r = rates_by_id.get(raw.get('source_id')) if raw.get('source_id') is not None else None
         if r is None:
             raise QuoteError(f'{l["name"] or "줄"}: 판매 기준가를 찾지 못했어요. 다시 넣어 주세요.')
-        l.update(source_type='sale_rate', source_id=r['id'], base_price=r['price'], rate_candidate=r['status'] == 'candidate')
+        l.update(source_type='sale_rate', source_id=r['id'], base_price=r['price'], rate_candidate=False)
         if ck == 'material' and not l['cost_manual'] and r.get('cost_vat_incl') is not None:
             l['cost_unit'] = est.cost_price(r['cost_vat_incl'], True)
     else:
@@ -1737,7 +1737,7 @@ def _line_view(l: dict) -> dict:
             'name': l['name'], 'spec': l['spec'], 'qty': l['qty'], 'unit': l['unit'], 'unit_price': l['unit_price'],
             'base_price': l['base_price'], 'price_overridden': bool(l['price_overridden']), 'amount': l['amount'],
             'cost_kind': l['cost_kind'], 'cost_unit': l['cost_unit'], 'cost_manual': bool(l['cost_manual']),
-            'source_type': l['source_type'], 'source_id': l['source_id'], 'rate_candidate': bool(l['rate_candidate']),
+            'source_type': l['source_type'], 'source_id': l['source_id'], 'rate_candidate': False,
             'vendor_price': l['vendor_price'], 'vendor_vat': l['vendor_vat'],
             'product_key': json.loads(l['product_key']) if l['product_key'] else None,
             'needs_pick': bool(l['needs_pick']), 'remark': l['remark'], 'follow_key': l['follow_key'] or '',
@@ -2274,7 +2274,7 @@ def editor_meta() -> dict:
     return {'basis': bas, 'brands': [b['brand'] for b in bas], 'products_ready': ready, 'labor': choices, 'staff': staff,
             'form': {k: FORM[k] for k in ('delivery_place', 'due', 'valid_days')},
             'rates': [{'id': r['id'], 'item_code': r['item_code'], 'name': r['name'], 'spec': r['spec'], 'unit': r['unit'],
-                       'price': r['price'], 'candidate': r['status'] == 'candidate', 'kind_filter': r['kind_filter'],
+                       'price': r['price'], 'candidate': False, 'kind_filter': r['kind_filter'],
                        'cost_vat_incl': r.get('cost_vat_incl')}
                       for r in rates if r['item_code'] != 'install' or not r['kind_filter']],
             'default_discount_pct': est.DEFAULT_DISCOUNT_PCT, 'margin_warn_pct': MARGIN_WARN_PCT,

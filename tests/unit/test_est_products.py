@@ -163,11 +163,13 @@ def test_books_frozen_after_migration(raw):
             call()
 
 
-def test_confirm_rates(raw):
+def test_migrate_leaves_rate_status_alone(raw):
+    """후보·확정 상태를 없앤 뒤(12-03) 옮기기는 판매 기준가 상태를 쓰지 않는다(운영 DB 값을 그대로 두고 읽을 때 쓰는 값으로 봄)."""
     with est._conn() as conn:
-        rep = ep.migrate_books(conn, '시험', confirm_rates=True)
-        left = conn.execute("SELECT COUNT(*) FROM est_sale_rate WHERE status='candidate' AND price IS NOT NULL").fetchone()[0]
-    assert rep['rates_confirmed'] == len(RATES) and left == 0
+        before = conn.execute('SELECT id, status FROM est_sale_rate ORDER BY id').fetchall()
+        rep = ep.migrate_books(conn, '시험')
+        after = conn.execute('SELECT id, status FROM est_sale_rate ORDER BY id').fetchall()
+    assert [tuple(r) for r in before] == [tuple(r) for r in after] and 'rates_confirmed' not in rep
 
 
 # ── 받은 자료·견적 기본값 ──────────────────────────────────────────────

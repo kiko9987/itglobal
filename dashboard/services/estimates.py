@@ -42,7 +42,14 @@ VAT_RATE = Decimal('1.1')
 CATEGORIES = {'single': '싱글', 'multi_in': '멀티 실내기', 'multi_out': '멀티 실외기', 'accessory': '부속', 'other': '기타'}
 BOOK_STATUS = {'draft': '초안', 'active': '사용 중', 'retired': '지난 판'}
 BOOK_SCOPES = {'single': '싱글', 'multi': '멀티', 'all': '전체'}
-RATE_STATUS = {'candidate': '후보(미확정)', 'confirmed': '확정', 'retired': '안 씀'}
+# 판매 기준가 상태는 '쓰는 값'·'안 씀' 둘(12-03 부장님 "네, 없애 줘"). DB 의 옛 'candidate' 줄은 고치지 않고 읽을 때 쓰는 값으로 본다
+# (견적은 원래 안 씀만 빼고 다 썼다 — 후보·확정은 견적 금액에 차이가 없었음). 되돌리기 쉽게 DB 값은 그대로 둔다.
+RATE_STATUS = {'confirmed': '쓰는 값', 'retired': '안 씀'}
+_RATE_STATUS_DB = ('candidate', 'confirmed', 'retired')      # 넣기 스크립트가 받는 값(옛 표 호환)
+
+
+def rate_status_view(st: str) -> str:
+    return 'retired' if st == 'retired' else 'confirmed'
 LABOR_TRADES = ('천싱', '스', '벽', '멀티', '전열교환기', '기타')
 
 _DDL = [
@@ -495,8 +502,8 @@ def import_keyed(conn, table: str, rows: Iterable[dict], actor: str) -> dict:
             skipped += 1
             continue
         if table == 'est_sale_rate':
-            st = r.get('status') or 'candidate'
-            if st not in RATE_STATUS:
+            st = r.get('status') or 'confirmed'
+            if st not in _RATE_STATUS_DB:
                 raise PriceError(f'기준가 상태가 잘못됐어요: {st}')
             cur = conn.execute(
                 'INSERT INTO est_sale_rate (source_key, item_code, name, spec, unit, kind_filter, pyeong_from, pyeong_to, '
@@ -561,7 +568,8 @@ def list_sale_rates() -> List[dict]:
     with _conn() as conn:
         rows = _rows(conn.execute('SELECT * FROM est_sale_rate ORDER BY sort, id'))
     for r in rows:
-        r['status_label'] = RATE_STATUS.get(r['status'], r['status'])
+        r['status'] = rate_status_view(r['status'])
+        r['status_label'] = RATE_STATUS[r['status']]
     return rows
 
 
@@ -703,50 +711,6 @@ def update_sale_rate(rate_id: int, changes: dict, version, actor: str) -> int:
         if not rows:
             raise LookupError('없는 항목이에요.')
         return _update_row(conn, 'est_sale_rate', rows[0], _RATE_FIELDS, changes, version, actor)
-
-
-def confirm_rates(item_code: str, rows, actor: str) -> dict:
-    """판매 기준가 종류별 확정(12-03 부장님 "종류별로 확정"). 화면에서 그 종류만 걸러 놓고 남은 후보 줄을 한 번에 확정한다.
-    rows = [{'id', 'version'}] — 화면에 보인 그대로. 서버가 줄마다 종류·상태·버전을 다시 보고, 맞는 줄만 confirmed 로 바꾸고
-    줄마다 est_price_log 에 남긴다. 안 된 줄은 까닭과 함께 돌려준다(조용히 넘기지 않음). 이미 확정·안 씀인 줄은 건드리지 않는다."""
-    code = str(item_code or '').strip()
-    if not code:
-        raise PriceError('확정할 종류를 먼저 골라 주세요.')
-    if not isinstance(rows, list) or not rows:
-        raise PriceError('확정할 후보 줄이 없어요.')
-    if len(rows) > 500:
-        raise PriceError('한 번에 500줄까지 확정할 수 있어요.')
-    want, seen = [], set()
-    for r in rows:
-        try:
-            rid = int(str(r.get('id')))               # '7'·7 만 — 1.7·True 같은 값은 거절
-        except (AttributeError, TypeError, ValueError):
-            raise PriceError('잘못된 요청이에요(줄).')
-        if rid in seen:                               # 같은 줄이 두 번 오면 한 번만
-            continue
-        seen.add(rid)
-        want.append((rid, r.get('version')))
-    done, skipped = [], []
-    with _wconn() as conn:
-        have = {x['id']: x for x in _rows(conn.execute(
-            f'SELECT * FROM est_sale_rate WHERE id IN ({",".join("?" * len(want))})', [i for i, _ in want]))}
-        for rid, ver in want:
-            row = have.get(rid)
-            if row is None:
-                skipped.append({'id': rid, 'why': '없는 줄'})
-            elif row['item_code'] != code:
-                skipped.append({'id': rid, 'why': '다른 종류'})
-            elif row['status'] != 'candidate':
-                skipped.append({'id': rid, 'why': f"이미 '{RATE_STATUS.get(row['status'], row['status'])}'"})
-            elif row['price'] is None:
-                skipped.append({'id': rid, 'why': '판매 단가가 비어 있음'})
-            else:
-                try:
-                    _update_row(conn, 'est_sale_rate', row, _RATE_FIELDS, {'status': 'confirmed'}, ver, actor)
-                    done.append(rid)
-                except StaleVersion:
-                    skipped.append({'id': rid, 'why': '다른 사람이 먼저 고침'})
-    return {'confirmed': done, 'skipped': skipped}
 
 
 def update_labor_item(labor_id: int, changes: dict, version, actor: str) -> int:

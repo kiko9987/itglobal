@@ -159,7 +159,7 @@ def test_default_bundle_and_labor(db):
     assert p['unit_price'] == 1606000 and p['cost_unit'] == 1536364      # 1,690,000 × 0.95 천 원 올림 / ÷ 1.1
     assert p['name'] == '천장형 냉난방기' and p['remark'] == '4Way / 18평형'
     inst = o['lines'][1]
-    assert inst['qty'] == 3 and inst['unit_price'] == 400000 and inst['rate_candidate'] is True
+    assert inst['qty'] == 3 and inst['unit_price'] == 400000 and inst['rate_candidate'] is False
     assert (_ln(o, 'drain')['qty'], _ln(o, 'drain')['unit'], _ln(o, 'drain')['spec']) == (3, '식', 'PVC/보온')
     assert (_ln(o, 'pipe')['qty'], _ln(o, 'pipe')['remark']) == (45, '45m 기준')
     assert (_ln(o, 'base')['spec'], _ln(o, 'base')['qty']) == ('SG520*520', 3)

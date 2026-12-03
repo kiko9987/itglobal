@@ -7,7 +7,7 @@ create_app() 을 부르지 않는다(스케줄러 이중 기동 방지).
   - 옛 판 줄 → 제품(est_product, 브랜드·모델·variant 키로 합침) + 이력(est_product_price).
   - 판 하나 → 받은 자료(est_price_source) 한 줄(kind '옮김', 받은 날 = 기준 달 1일).
   - --photos-csv(엘림 견적 사진에서 옮긴 값)를 주면 멀티 판은 사진 한 장 = 받은 자료 한 줄로 넣는다.
-  - --confirm-rates: 판매 기준가 '후보' 중 금액 있는 줄을 '확정'으로.
+  - 판매 기준가 상태(후보·확정)는 12-03 에 없앴다 — 옛 --confirm-rates 는 없음(쓰지 않아도 견적 금액은 같음).
   - 옛 판 표는 지우지 않는다. 새 표에 제품이 생기면 옛 판은 읽기 전용이 된다(estimates.books_frozen).
 
 다시 돌려도 결과가 같다: 받은 자료마다 source_key, 제품은 (브랜드, 모델, variant)로 합친다.
@@ -77,8 +77,7 @@ def print_report(rep: dict) -> None:
             print(f'  사진에 없어 판 값으로 넣은 멀티 모델 {len(ph["models_only_in_book"])}:',
                   ', '.join(ph['models_only_in_book']))
     c = rep['check']
-    print(f'\n[합계] 새 제품 {rep["products_new"]} · 새 이력 {rep["prices_new"]} · 이미 있어 건너뛴 자료 {rep["skipped_sources"]}'
-          f' · 판매 기준가 확정 {rep["rates_confirmed"]}')
+    print(f'\n[합계] 새 제품 {rep["products_new"]} · 새 이력 {rep["prices_new"]} · 이미 있어 건너뛴 자료 {rep["skipped_sources"]}')
     print(f'[대조] 옛 쓰는 줄 {c["old_active_items"]} → 제품 {c["products_for_active"]}(전체 {c["products_total"]}, '
           f'쓰는 것 {c["products_active"]}) · 이력 {c["prices_total"]}')
     print(f'  견적 기본값이 옛 판매가와 다른 제품 {len(c["diff"])} · 단가 없는 제품 {len(c["no_price"])}')
@@ -101,8 +100,8 @@ def _signature(conn) -> list:
     return [counts(conn), rows]
 
 
-def run(conn, photo_rows, photo_dir, confirm_rates) -> dict:
-    return ep.migrate_books(conn, ACTOR, photo_rows=photo_rows, photo_dir=photo_dir, confirm_rates=confirm_rates)
+def run(conn, photo_rows, photo_dir) -> dict:
+    return ep.migrate_books(conn, ACTOR, photo_rows=photo_rows, photo_dir=photo_dir)
 
 
 def main(argv=None):
@@ -112,7 +111,6 @@ def main(argv=None):
                     help=f'엘림 견적 사진에서 옮긴 값 CSV(없으면 {DEFAULT_CSV} 가 있으면 그것). 빼려면 --no-photos')
     ap.add_argument('--no-photos', action='store_true', help='사진 값을 쓰지 않고 멀티 판도 판 줄로 옮김')
     ap.add_argument('--photo-dir', default='docs/handoff/견적사진_엘림_20261203', help='사진 파일 자리(이력에 적는 참조)')
-    ap.add_argument('--confirm-rates', action='store_true', help="판매 기준가 '후보'를 '확정'으로")
     ap.add_argument('--apply', action='store_true', help='실제로 옮기기(옮기기 전 같은 폴더에 백업)')
     ap.add_argument('--prod-ok', action='store_true', help='운영 instance/users.db 에 쓰기 허락(부장님 확인 뒤에만)')
     ap.add_argument('--json', help='보고를 JSON 으로도 저장할 경로')
@@ -133,9 +131,9 @@ def main(argv=None):
     print('대상 DB 지금:', before)
     if not before['est_price_item']:
         sys.exit('옛 판 줄이 없어요 — 옮길 것이 없습니다.')
-    rep = run(mem, photo_rows, a.photo_dir, a.confirm_rates)
+    rep = run(mem, photo_rows, a.photo_dir)
     sig1 = _signature(mem)
-    rep2 = run(mem, photo_rows, a.photo_dir, a.confirm_rates)
+    rep2 = run(mem, photo_rows, a.photo_dir)
     sig2 = _signature(mem)
     mem.close()
     print_report(rep)
@@ -163,7 +161,7 @@ def main(argv=None):
     try:
         src.execute('PRAGMA foreign_keys = ON')
         src.execute('BEGIN IMMEDIATE')
-        rep = run(src, photo_rows, a.photo_dir, a.confirm_rates)
+        rep = run(src, photo_rows, a.photo_dir)
         if _signature(src) != sig1:
             raise RuntimeError('미리 보기와 결과가 달라요(그사이 DB 가 바뀜?) — 되돌림')
         src.commit()

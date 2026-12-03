@@ -536,22 +536,20 @@ def _tier_from_csv(price: int, ref: Optional[int], vol_noted: Optional[int], onl
     return 'normal', ''
 
 
-def migrate_books(conn, actor: str, photo_rows: Optional[List[dict]] = None, photo_dir: str = '',
-                  confirm_rates: bool = False) -> dict:
+def migrate_books(conn, actor: str, photo_rows: Optional[List[dict]] = None, photo_dir: str = '') -> dict:
     """옛 판 표 → 새 표. 다시 돌려도 같은 결과(자료마다 source_key, 제품은 키로 합침). 커밋은 부르는 쪽.
     - 판 하나 → est_price_source 한 줄(kind 옮김, 받은 날 = 기준 달 1일). 판 줄 → 제품(키로 합침) + 이력(tier 일반, 확인함).
       꺼 둔 줄(PAC 자재박스 포함 등)은 제품 active=0. 거래처 판매가가 빈 줄은 제품만(단가 '모름').
     - 비고의 '물량 할인가 N' → tier 물량 할인 줄 하나 더, '물량 할인 견적에서만 본 값' → tier 물량 할인만, 'N(1.23배)' → tier 모름.
     - photo_rows(옮긴값.csv) 를 주면 멀티 판(scope multi)은 판 줄 대신 사진 한 장 = 자료 한 줄, 줄 = 이력 한 줄로 넣는다
       (같은 사진 안 같은 모델·같은 값은 수량을 더해 한 줄). 사진에 없는 멀티 판 모델은 판 줄로 넣는다.
-    - confirm_rates: 판매 기준가 '후보' 중 단가가 있는 줄을 '확정'으로(부장님 12-03 기준가 결정, 구조안 2-5).
     돌려줌: 보고(판별 줄 수 → 제품·이력 수, 사진, 대조 결과)."""
     est.ensure_tables(conn)
     books, items = _book_items(conn)
     variants = plan_variants(items)
     use_photos = bool(photo_rows)
     rep: Dict[str, Any] = {'books': [], 'photos': None, 'products_new': 0, 'prices_new': 0, 'skipped_sources': 0,
-                           'rates_confirmed': 0, 'warnings': []}
+                           'warnings': []}
     pid_by_item: Dict[int, int] = {}
     # 1) 제품 — 옛 판 줄마다(키로 합침)
     for it in items:
@@ -597,15 +595,6 @@ def migrate_books(conn, actor: str, photo_rows: Optional[List[dict]] = None, pho
     # 3) 사진(옮긴값.csv)
     if use_photos:
         rep['photos'] = _migrate_photos(conn, actor, photo_rows, photo_dir, items, pid_by_item, rep)
-    # 4) 판매 기준가 확정
-    if confirm_rates:
-        now = _now()
-        rows = _rows(conn.execute("SELECT id, status FROM est_sale_rate WHERE status='candidate' AND price IS NOT NULL"))
-        for r in rows:
-            conn.execute("UPDATE est_sale_rate SET status='confirmed', updated_by=?, updated_at=?, version=version+1 WHERE id=?",
-                         (actor, now, r['id']))
-            est._log(conn, actor, 'est_sale_rate', r['id'], 'edit', 'status', 'candidate', 'confirmed', at=now)
-        rep['rates_confirmed'] = len(rows)
     rep['check'] = check_migration(conn, items, pid_by_item)
     return rep
 

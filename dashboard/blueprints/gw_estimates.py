@@ -73,7 +73,7 @@ def api_meta():
         return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
     return jsonify({'success': True, 'books': books, 'can_activate': est.can_activate_books(_user()),
                     'default_discount_pct': est.DEFAULT_DISCOUNT_PCT, 'categories': est.CATEGORIES,
-                    'rate_status': est.RATE_STATUS, 'trades': list(est.LABOR_TRADES), 'rate_confirm': True})
+                    'rate_status': est.RATE_STATUS, 'trades': list(est.LABOR_TRADES), 'rate_confirm': False})
 
 
 @gw_estimates_bp.route('/api/estimates/prices/books/<int:book_id>', methods=['GET'])
@@ -170,15 +170,10 @@ def api_rate_edit(rate_id: int):
 @gw_estimates_bp.route('/api/estimates/prices/rates/confirm', methods=['POST'])
 @gw_page
 def api_rates_confirm():
-    """판매 기준가 종류별 확정 — 줄 고치기와 같은 권한(can_edit_prices). 종류·상태·버전은 서비스가 줄마다 다시 본다."""
-    if not est.can_edit_prices(_user()):
-        return _deny()
-    b = _body()
-    try:
-        r = est.confirm_rates(b.get('item_code'), b.get('rows'), _actor())
-    except Exception as e:
-        return _err(e, '판매 기준가 종류별 확정')
-    return jsonify({'success': True, **r})
+    """없앤 길(12-03 후보·확정 상태 없앰). 재시작 전에 열어 둔 탭의 옛 [모두 확정] 버튼이 불러도 조용히 깨지지 않게
+    아무것도 바꾸지 않고 안내만 돌려준다(옛 JS 는 message 를 그대로 띄운다)."""
+    return jsonify({'success': False, 'gone': True,
+                    'message': '판매 기준가는 이제 확정할 필요가 없어요. 새로 고치면 바뀐 화면이 보여요.'}), 410
 
 
 @gw_estimates_bp.route('/api/estimates/prices/labor', methods=['GET'])
