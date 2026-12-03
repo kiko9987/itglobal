@@ -154,6 +154,13 @@ def _safe_ops_watch():
         from dashboard.utils.redis_client import get_redis_client
         for key, text in heartbeat_alerts(get_redis_client().redis):
             _notify_admin(key, text)
+        # 슬랙 → 카톡 보내기: 폰이 가져가고 소식 없는 작업은 '갔는지 모름'으로, 오래 기다리는 작업은 알림
+        import time as _kk_time
+        from dashboard.services import kakao_send as _ks
+        _kk_r = get_redis_client().redis
+        _ks.expire_stale(_kk_r, _kk_time.time())
+        for key, text in _ks.watch_alerts(_kk_r, _kk_time.time()):
+            _notify_admin(key, text)
         _fail_streak('kakao_watch', False, '')
     except Exception as exc:
         logger.warning(f'[SCHED] 카톡 봇 폰 감시 실패: {exc}')

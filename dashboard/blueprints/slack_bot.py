@@ -81,6 +81,9 @@ _EAPPROVAL_SIGNING_SECRET = os.getenv('SLACK_EAPPROVAL_SIGNING_SECRET', '')
 # 휴가 봇 (별도 토큰/secret, 2026-11-05) — 휴가 신청·JW→YG 승인 DM·#휴가_일정 알림 (blueprints/slack_leave.py)
 _LEAVE_BOT_TOKEN = os.getenv('SLACK_LEAVE_BOT_TOKEN', '')
 _LEAVE_SIGNING_SECRET = os.getenv('SLACK_LEAVE_SIGNING_SECRET', '')
+# 카카오톡 채팅 알림 봇 (별도 토큰/secret, 2026-12-04) — 카톡 업무 단톡방 보내기 창·버튼 (blueprints/slack_kakao.py)
+_KAKAO_BOT_TOKEN = os.getenv('SLACK_KAKAO_BOT_TOKEN', '')
+_KAKAO_SIGNING_SECRET = os.getenv('SLACK_KAKAO_SIGNING_SECRET', '')
 
 _slack_app = None
 _slack_handler = None
@@ -100,6 +103,8 @@ _eapproval_slack_app = None
 _eapproval_slack_handler = None
 _leave_slack_app = None
 _leave_slack_handler = None
+_kakao_slack_app = None
+_kakao_slack_handler = None
 
 def _init_slack_app():
     """slack_bolt App 지연 초기화 (환경변수 누락 시 안전하게 비활성화)"""
@@ -354,6 +359,35 @@ def _init_leave_slack_app():
         return True
     except Exception as exc:
         logger.error(f"[SLACK/휴가] 초기화 실패: {exc}", exc_info=True)
+        return False
+
+
+def _init_kakao_slack_app():
+    """카카오톡 채팅 알림 봇 — 별도 Bolt App. 슬랙 → 카톡 보내기 창·[다시 보내기] (blueprints/slack_kakao.py)."""
+    global _kakao_slack_app, _kakao_slack_handler
+
+    if not _BOT_ENABLED:
+        return False
+    if not _KAKAO_BOT_TOKEN or not _KAKAO_SIGNING_SECRET:
+        logger.info("[SLACK/카톡] SLACK_KAKAO_BOT_TOKEN/SIGNING_SECRET 미설정 — 비활성화")
+        return False
+    try:
+        from slack_bolt import App
+        from slack_bolt.adapter.flask import SlackRequestHandler
+        from dashboard.blueprints.slack_kakao import register_kakao_handlers
+
+        _kakao_slack_app = App(
+            token=_KAKAO_BOT_TOKEN,
+            signing_secret=_KAKAO_SIGNING_SECRET,
+            process_before_response=True,
+        )
+        _kakao_slack_handler = SlackRequestHandler(_kakao_slack_app)
+        register_kakao_handlers(_kakao_slack_app)
+        _verify_bot_token(_kakao_slack_app.client, '카톡봇')
+        logger.info("[SLACK/카톡] 초기화 완료 ✅")
+        return True
+    except Exception as exc:
+        logger.error(f"[SLACK/카톡] 초기화 실패: {exc}", exc_info=True)
         return False
 
 
@@ -8123,7 +8157,7 @@ def _slack_signature_ok() -> bool:
         return False
     for secret in (_SIGNING_SECRET, _PROJECT_SIGNING_SECRET, _VISIT_SIGNING_SECRET, _AS_SIGNING_SECRET,
                    _INVOICE_SIGNING_SECRET, _PAYMENT_SIGNING_SECRET, _DOCVIEW_SIGNING_SECRET,
-                   _EAPPROVAL_SIGNING_SECRET, _LEAVE_SIGNING_SECRET):
+                   _EAPPROVAL_SIGNING_SECRET, _LEAVE_SIGNING_SECRET, _KAKAO_SIGNING_SECRET):
         if secret and SignatureVerifier(secret).is_valid(body=body, timestamp=ts, signature=sig):
             return True
     return False
@@ -8314,6 +8348,22 @@ def slack_leave_events():
         return jsonify({"ok": True, "dedup": True}), 200
 
     return _leave_slack_handler.handle(request)
+
+
+@slack_bp.route("/kakao-events", methods=["POST"])
+def slack_kakao_events():
+    """슬랙 → 카카오톡 채팅 알림 봇 전용 endpoint ([카톡 보내기]·[답장] 창, [다시 보내기])"""
+    if _kakao_slack_handler is None:
+        body = request.get_json(silent=True) or {}
+        if isinstance(body, dict) and body.get('type') == 'url_verification':
+            return jsonify({"challenge": str(body.get('challenge', ''))}), 200
+        if not _init_kakao_slack_app():
+            return jsonify({"error": "Kakao Slack bot not configured"}), 503
+
+    if _is_slack_retry_duplicate():
+        return jsonify({"ok": True, "dedup": True}), 200
+
+    return _kakao_slack_handler.handle(request)
 
 
 @slack_bp.route("/list-assignee", methods=["POST"])
@@ -19153,6 +19203,24 @@ _init_payment_slack_app()
 _init_docview_slack_app()
 _init_eapproval_slack_app()
 _init_leave_slack_app()
+if _init_kakao_slack_app():
+    # 카톡 방과 이어진 채널마다 [카톡 보내기] 고정 카드 — 없을 때 한 번만 (2026-12-04)
+    try:
+        import threading as _kk_thr
+
+        def _kakao_pin_cards():
+            try:
+                from dashboard.services.kakao_send import ensure_pin_cards
+                from dashboard.utils.redis_client import get_redis_client as _kk_grc
+                ensure_pin_cards(_kk_grc().redis, _kakao_slack_app.client)
+            except Exception as _kk_exc:
+                logger.error(f"[SLACK/카톡] 고정 카드 확인 실패: {_kk_exc}")
+
+        _kk_t = _kk_thr.Timer(20, _kakao_pin_cards)
+        _kk_t.daemon = True
+        _kk_t.start()
+    except Exception as _kk_exc:
+        logger.error(f"[SLACK/카톡] 고정 카드 예약 실패: {_kk_exc}")
 # 공사봇·A/S봇도 부팅 때 — 첫 요청 때 초기화하면 재시작 직후 첫 버튼(공사 취소 등)의 trigger_id(3초)가
 # 초기화 중에 만료돼 창이 안 열림 (2026-10-28 13:19 expired_trigger_id)
 _init_project_slack_app()

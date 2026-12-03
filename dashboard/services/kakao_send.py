@@ -1,0 +1,437 @@
+# -*- coding: utf-8 -*-
+"""슬랙 → 카톡 업무 단톡방 보내기 (2단계, 2026-12-04).
+
+설계: docs/designs/kakao-slack-bridge-design-2026-12-03.md 5장.
+
+흐름: 슬랙 [카톡 보내기]/[답장] 창 → 보낼 줄(Redis) + 채널에 상태 카드 → 봇 폰이 15초마다 가져감
+      → 폰이 카톡 '공유하기'로 넘기고 방을 눌러 보냄 → 결과를 알려 오면 상태 카드를 바꾼다.
+
+거래처에 같은 글이 두 번 가지 않게:
+- 폰은 한 번에 한 건만 가져간다. 가져간 뒤 결과가 없으면(앱이 멈춤 등) 저절로 다시 보내지 않고
+  '갔는지 모름'으로 두어 사람이 카톡 방을 보고 [다시 보내기]를 누르게 한다.
+- 폰이 '보내기 버튼을 누르기 전'에 실패했다고 알려 온 경우만 저절로 다시 시도한다(3번까지).
+- 글·파일을 여러 번에 나눠 보내므로(글 → 사진 묶음 → 파일 하나씩) 끝난 단계는 기록해 두고 다시 보낼 때 건너뛴다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+from datetime import datetime
+from typing import Optional
+
+from dashboard.services.kakao_bridge import KST, ROOM_CHANNELS, _esc, _slack_error_code
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+K_JOB = 'kakao:job:'                  # string(JSON) — 보낼 작업 하나
+K_QUEUE = 'kakao:send_queue'          # list — 기다리는 작업 id (왼쪽부터 꺼냄)
+K_ACTIVE = 'kakao:send_active'        # string — 폰이 지금 처리 중인 작업 id
+K_PIN = 'kakao:pin:'                  # string — 채널별 고정 카드 ts
+K_OPEN = 'kakao:send_open'           # set — 끝나지 않은 작업 id (빠진 작업 찾기)
+K_RESEND_LOCK = 'kakao:resend_lock:'
+K_VIEW = 'kakao:view:'                # 창 제출 한 번만(같은 창 두 번 제출 막기)
+
+JOB_TTL = 60 * 60 * 24 * 14
+LEASE_SEC = 5 * 60                    # 폰이 가져간 뒤 이 안에 결과가 없으면 '갔는지 모름'
+MAX_AUTO_TRIES = 3
+QUEUE_STALE_SEC = 10 * 60             # 이만큼 기다린 작업이 있으면 관리자 알림
+MAX_FILES = 10
+MAX_FILE_BYTES = 30 * 1024 * 1024
+MAX_TEXT = 3000
+
+A_COMPOSE = 'kakao_compose'
+A_REPLY = 'kakao_reply'
+A_RESEND = 'kakao_resend'
+V_SEND = 'kakao_send'
+
+ST_QUEUED, ST_SENDING, ST_SENT, ST_FAILED, ST_UNKNOWN = 'queued', 'sending', 'sent', 'failed', 'unknown'
+
+
+def room_for_channel(channel: str) -> Optional[str]:
+    for room, ch in ROOM_CHANNELS.items():
+        if ch == channel:
+            return room
+    return None
+
+
+def given_name(full: str) -> str:
+    """카톡 머리에 붙일 이름 — 세 글자 한국 이름이면 성을 뗀다(김민재 → 민재)."""
+    s = (full or '').strip()
+    if len(s) == 3 and all('가' <= ch <= '힣' for ch in s):
+        return s[1:]
+    return s
+
+
+def kakao_text(name: str, text: str) -> str:
+    body = (text or '').strip()
+    return f'[{name}] {body}' if body else ''
+
+
+def _hm(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, KST).strftime('%H:%M')
+
+
+# ── 작업 저장 ────────────────────────────────────────────────────────────
+
+def load_job(r, job_id: str) -> Optional[dict]:
+    raw = r.get(K_JOB + str(job_id or ''))
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception as exc:
+        logger.error(f'[KAKAO/보내기] 작업 기록이 깨져 건너뜀 (작업={job_id}): {exc}')
+        return None
+
+
+def save_job(r, job: dict) -> None:
+    r.set(K_JOB + job['id'], json.dumps(job, ensure_ascii=False), ex=JOB_TTL)
+    # 끝나지 않은 작업 목록 — 줄·처리 중 어디에도 없는 작업(Redis 순단 등)을 감시가 찾게
+    if job.get('status') in (ST_QUEUED, ST_SENDING):
+        r.sadd(K_OPEN, job['id'])
+    else:
+        r.srem(K_OPEN, job['id'])
+
+
+def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, files: list,
+            reply_to: Optional[dict], now: float) -> dict:
+    return {
+        'id': uuid.uuid4().hex[:16],
+        'channel': channel, 'room': room, 'user_id': user_id, 'name': name,
+        'text': (text or '').strip(), 'kakao_text': kakao_text(given_name(name), text),
+        'files': [{'id': f.get('id'), 'name': f.get('name') or f.get('title') or 'file',
+                   'mime': f.get('mimetype') or 'application/octet-stream',
+                   'size': int(f.get('size') or 0), 'url': f.get('url_private_download') or f.get('url_private')}
+                  for f in (files or [])],
+        'reply_to': reply_to or None,
+        'status': ST_QUEUED, 'created': int(now), 'queued_at': int(now), 'tries': 0,
+        'done_steps': [], 'card_ts': None, 'error': '', 'screens': None, 'attempt': '',
+    }
+
+
+def enqueue(r, job: dict, *, front: bool = False) -> None:
+    save_job(r, job)
+    (r.lpush if front else r.rpush)(K_QUEUE, job['id'])
+
+
+def validate(text: str, files: list) -> Optional[str]:
+    """창 제출 검사 — 문제가 있으면 사람이 읽을 문구."""
+    if not (text or '').strip() and not files:
+        return '보낼 글을 쓰거나 파일을 올려 주세요.'
+    if len((text or '').strip()) > MAX_TEXT:
+        return f'글이 너무 깁니다({MAX_TEXT}자까지).'
+    if len(files or []) > MAX_FILES:
+        return f'파일은 {MAX_FILES}개까지 보낼 수 있습니다.'
+    big = [f.get('name') for f in files or [] if int(f.get('size') or 0) > MAX_FILE_BYTES]
+    if big:
+        return f'30MB 넘는 파일은 보낼 수 없습니다: {", ".join(map(str, big))[:150]}'
+    return None
+
+
+# ── 폰 쪽 ────────────────────────────────────────────────────────────────
+
+def phone_view(job: dict) -> dict:
+    """폰에 넘기는 모양 — 슬랙 주소·토큰 같은 건 빼고. attempt = 이번 시도 표(결과에 그대로 돌려받음)."""
+    return {'id': job['id'], 'room': job['room'], 'text': job['kakao_text'], 'attempt': job.get('attempt') or '',
+            'files': [{'idx': i, 'name': f['name'], 'mime': f['mime'], 'size': f['size']}
+                      for i, f in enumerate(job['files'])],
+            'done_steps': list(job.get('done_steps') or [])}
+
+
+def progress(r, job_id: str, attempt: str, now: float) -> bool:
+    """폰이 일하는 중이라는 신호 — 기한을 늘린다. 이 시도가 아직 유효하면 True(아니면 폰은 멈춘다)."""
+    job = load_job(r, job_id)
+    if not job or job.get('status') != ST_SENDING or job.get('attempt') != attempt:
+        return False
+    job['taken_at'] = int(now)
+    save_job(r, job)
+    return True
+
+
+def expire_stale(r, now: float, client=None) -> Optional[dict]:
+    """폰이 가져간 뒤 LEASE_SEC 동안 소식(진행 신호·결과)이 없는 작업 → '갔는지 모름'. 바뀐 작업을 돌려준다.
+    덧붙여 줄·처리 중 어디에도 없는 작업(Redis 순단으로 빠진 것)을 되살리거나 '갔는지 모름'으로."""
+    active = r.get(K_ACTIVE)
+    changed = None
+    if active:
+        job = load_job(r, active)
+        if not job or job.get('status') != ST_SENDING:
+            r.delete(K_ACTIVE)
+        elif now - float(job.get('taken_at') or 0) >= LEASE_SEC:
+            changed = _mark_unknown(r, job, '폰이 5분 넘게 소식이 없음', client)
+    try:
+        queued_ids = set(r.lrange(K_QUEUE, 0, -1) or [])
+        active = r.get(K_ACTIVE)
+        for jid in list(r.smembers(K_OPEN) or []):
+            if jid in queued_ids or jid == active:
+                continue
+            job = load_job(r, jid)
+            if not job:
+                r.srem(K_OPEN, jid)
+                continue
+            if job.get('status') == ST_QUEUED and now - float(job.get('queued_at') or now) > 60:
+                logger.error(f'[KAKAO/보내기] 줄에서 빠진 작업을 다시 넣음 (작업={jid})')
+                r.rpush(K_QUEUE, jid)
+            elif job.get('status') == ST_SENDING and now - float(job.get('taken_at') or now) > 60:
+                _mark_unknown(r, job, '처리 중 기록이 사라짐', client)
+    except Exception as exc:
+        logger.error(f'[KAKAO/보내기] 빠진 작업 찾기 실패: {exc}')
+    return changed
+
+
+def _mark_unknown(r, job: dict, why: str, client=None) -> dict:
+    job.update(status=ST_UNKNOWN, error=why, finished=int(time.time()))
+    save_job(r, job)
+    if r.get(K_ACTIVE) == job['id']:
+        r.delete(K_ACTIVE)
+    logger.error(f"[KAKAO/보내기] 갔는지 모름 — {why} (작업={job['id']}, 방={job['room']!r})")
+    update_card(job, client)
+    return job
+
+
+def take_next(r, now: float, client=None) -> Optional[dict]:
+    """폰이 다음 작업을 가져간다. 앞 작업이 아직 '처리 중'이면 폰이 그걸 잃어버린 것(앱 재시작 등) —
+    다시 넘기면 두 번 갈 수 있으므로 '갔는지 모름'으로 돌리고 다음 작업으로."""
+    active = r.get(K_ACTIVE)
+    if active:
+        job = load_job(r, active)
+        if job and job.get('status') == ST_SENDING:
+            _mark_unknown(r, job, '폰이 앞 작업 결과 없이 다음 작업을 찾음(앱이 다시 켜졌을 수 있음)', client)
+        else:
+            r.delete(K_ACTIVE)
+    while True:
+        job_id = r.lpop(K_QUEUE)
+        if not job_id:
+            return None
+        job = load_job(r, job_id)
+        if not job or job.get('status') != ST_QUEUED:
+            continue                     # 지워졌거나 이미 처리된 것 — 건너뜀
+        if not ROOM_CHANNELS.get(job['room']) == job['channel']:
+            job.update(status=ST_FAILED, error='연결표에 없는 방')   # 연결표가 바뀐 경우 — 엉뚱한 방으로 가지 않게
+            save_job(r, job)
+            logger.error(f"[KAKAO/보내기] 연결표에 없는 방이라 보내지 않음 (작업={job_id}, 방={job['room']!r})")
+            update_card(job, client)
+            continue
+        job.update(status=ST_SENDING, taken_at=int(now), tries=int(job.get('tries') or 0) + 1,
+                   attempt=uuid.uuid4().hex[:12])
+        r.set(K_ACTIVE, job['id'], ex=JOB_TTL)
+        save_job(r, job)
+        update_card(job, client)
+        return job
+
+
+def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[dict]:
+    """폰이 알려 온 결과. result: attempt, ok, pressed_send(보내기 버튼을 눌렀는지), done_steps, error, screens.
+
+    attempt 가 지금 시도와 다르면 옛 시도의 결과 — 무시. 같은 시도인데 이미 '갔는지 모름'(기한 넘김)이거나
+    사람이 [다시 보내기]를 눌러 줄에 다시 들어간 상태에서 '보냄'이 늦게 오면 '전송'으로 올린다
+    (다시 보내기 줄에 있던 것은 take_next 가 상태를 보고 건너뛴다 — 두 번 가지 않게)."""
+    job = load_job(r, job_id)
+    if not job:
+        return None
+    attempt = str(result.get('attempt') or '')
+    if not attempt or attempt != job.get('attempt'):
+        logger.warning(f"[KAKAO/보내기] 옛 시도의 결과 — 무시 (작업={job_id}, 상태={job.get('status')})")
+        return job
+    if job.get('status') != ST_SENDING:
+        if result.get('ok') and job.get('status') in (ST_UNKNOWN, ST_QUEUED):
+            job.update(status=ST_SENT, error='', finished=int(now))
+            save_job(r, job)
+            logger.warning(f"[KAKAO/보내기] 늦게 온 '보냄' — 전송으로 고침 (작업={job_id})")
+            update_card(job, client)
+        else:
+            logger.warning(f"[KAKAO/보내기] 이미 끝난 작업의 결과가 또 옴 — 무시 (작업={job_id}, 상태={job.get('status')})")
+        return job
+    steps = [s for s in (result.get('done_steps') or []) if isinstance(s, str)]
+    job['done_steps'] = sorted(set(job.get('done_steps') or []) | set(steps))
+    job['screens'] = (result.get('screens') or None)
+    if isinstance(job['screens'], str):
+        job['screens'] = job['screens'][:20000]
+    err = str(result.get('error') or '')[:300]
+    if result.get('ok'):
+        job.update(status=ST_SENT, error='', finished=int(now))
+        save_job(r, job)
+        logger.info(f"[KAKAO/보내기] 카톡 전송 (작업={job_id}, 방={job['room']!r})")
+    elif result.get('pressed_send'):
+        job.update(status=ST_UNKNOWN, error=err or '보내기를 누른 뒤 확인하지 못함', finished=int(now))
+        save_job(r, job)
+        logger.error(f"[KAKAO/보내기] 갔는지 모름 — {job['error']} (작업={job_id})")
+    elif int(job.get('tries') or 0) < MAX_AUTO_TRIES:
+        job.update(status=ST_QUEUED, error=err, queued_at=int(now))
+        enqueue(r, job, front=True)
+        logger.warning(f"[KAKAO/보내기] 보내기 전 실패 — 다시 시도 {job['tries']}/{MAX_AUTO_TRIES}: {err} (작업={job_id})")
+    else:
+        job.update(status=ST_FAILED, error=err or '알 수 없는 오류', finished=int(now))
+        save_job(r, job)
+        logger.error(f"[KAKAO/보내기] 전송 실패 — {job['error']} (작업={job_id}, 방={job['room']!r})")
+    if r.get(K_ACTIVE) == job_id:
+        r.delete(K_ACTIVE)               # 상태를 저장한 뒤에 지운다 — 중간에 끊겨도 감시가 찾게
+    update_card(job, client)
+    return job
+
+
+def resend(r, job_id: str, now: float) -> Optional[str]:
+    """[다시 보내기] — 실패·갔는지 모름일 때만. 문제가 있으면 문구, 아니면 None."""
+    # 두 사람이(또는 두 번) 거의 같이 눌러도 한 번만
+    if not r.set(K_RESEND_LOCK + str(job_id), '1', nx=True, ex=10):
+        return '이미 다시 보내는 중입니다.'
+    job = load_job(r, job_id)
+    if not job:
+        return '보낼 작업을 찾지 못했습니다(14일이 지났을 수 있습니다).'
+    if r.get(K_ACTIVE) == job_id:
+        return '봇 폰이 아직 이 글을 처리하고 있습니다. 잠시 뒤 카드를 다시 봐 주세요.'
+    if job.get('status') not in (ST_FAILED, ST_UNKNOWN):
+        return None if job.get('status') in (ST_QUEUED, ST_SENDING) else '이미 카톡으로 간 글입니다.'
+    if job.get('status') == ST_UNKNOWN:
+        job['done_steps'] = []           # 어디까지 갔는지 모르니 사람이 확인하고 누른 것 — 처음부터
+    job.update(status=ST_QUEUED, tries=0, error='', queued_at=int(now))
+    enqueue(r, job)
+    return None
+
+
+def watch_alerts(r, now: float) -> list:
+    """5분 감시용 — (알림 키, 문구). 오래 기다리는 작업."""
+    out = []
+    first = r.lindex(K_QUEUE, 0)
+    job = load_job(r, first) if first else None
+    if job and now - float(job.get('queued_at') or now) > QUEUE_STALE_SEC:
+        mins = int((now - float(job['queued_at'])) // 60)
+        out.append(('kakao_send_stale',
+                    f":warning: 슬랙에서 카톡으로 보낼 글이 {mins}분째 기다리고 있습니다 "
+                    f"(방 '{job['room']}', {r.llen(K_QUEUE)}건). 봇 폰 '카톡 연결' 앱을 확인해 주세요."))
+    return out
+
+
+# ── 슬랙 카드 ────────────────────────────────────────────────────────────
+
+def kakao_client():
+    tok = os.getenv('SLACK_KAKAO_BOT_TOKEN', '').strip()
+    if not tok:
+        return None
+    from slack_sdk import WebClient
+    return WebClient(token=tok, timeout=20)
+
+
+def _quote(text: str, n: int = 300) -> str:
+    t = (text or '').strip()
+    if not t:
+        return ''
+    if len(t) > n:
+        t = t[:n] + '…'
+    return '\n'.join('> ' + _esc(line) for line in t.split('\n'))
+
+
+def card_blocks(job: dict) -> tuple:
+    """상태 카드 (text, blocks)."""
+    who = f"*{_esc(job.get('name') or '')}*"
+    st = job.get('status')
+    if st == ST_SENT:
+        head = f"✅ {who} → 카톡 전송 {_hm(job.get('finished') or time.time())}"
+    elif st == ST_FAILED:
+        head = f"⚠️ {who} → 카톡 전송 실패: {_esc(job.get('error') or '')}"
+    elif st == ST_UNKNOWN:
+        head = (f"❓ {who} → 카톡으로 갔는지 확인하지 못했습니다 ({_esc(job.get('error') or '')}). "
+                "카톡 방을 먼저 보고, 안 갔으면 [다시 보내기]를 눌러 주세요.")
+    elif st == ST_SENDING:
+        head = f"📤 {who} → 카톡 보내는 중…"
+    else:
+        head = f"🕓 {who} → 카톡 보낼 차례를 기다리는 중"
+    lines = [head]
+    rt = job.get('reply_to') or {}
+    if rt.get('sender'):
+        lines.append(f"↩ {_esc(rt['sender'])}님 글에 답장")
+    if job.get('text'):
+        lines.append(_quote(job['text']))
+    if job.get('files'):
+        names = ', '.join(_esc(f['name']) for f in job['files'][:5])
+        more = f" 외 {len(job['files']) - 5}개" if len(job['files']) > 5 else ''
+        lines.append(f"📎 {names}{more}")
+    text = '\n'.join(lines)
+    blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': text[:2900]}}]
+    if st in (ST_FAILED, ST_UNKNOWN):
+        blocks.append({'type': 'actions', 'elements': [{
+            'type': 'button', 'action_id': A_RESEND, 'value': job['id'],
+            'text': {'type': 'plain_text', 'text': '다시 보내기'}}]})
+    return text, blocks
+
+
+def post_card(job: dict, client) -> Optional[str]:
+    text, blocks = card_blocks(job)
+    resp = client.chat_postMessage(channel=job['channel'], text=text, blocks=blocks,
+                                   unfurl_links=False, unfurl_media=False)
+    return resp.get('ts')
+
+
+def update_card(job: dict, client=None) -> None:
+    """상태 카드 고치기 — 실패해도 보내기 흐름은 멈추지 않는다(로그만)."""
+    if not job.get('card_ts'):
+        return
+    try:
+        c = client or kakao_client()
+        if c is None:
+            return
+        text, blocks = card_blocks(job)
+        c.chat_update(channel=job['channel'], ts=job['card_ts'], text=text, blocks=blocks)
+    except Exception as exc:
+        logger.error(f"[KAKAO/보내기] 상태 카드 고치기 실패 (작업={job.get('id')}): {_slack_error_code(exc) or exc}")
+
+
+# ── 채널 고정 카드 ───────────────────────────────────────────────────────
+
+def pin_card_blocks(room: str) -> tuple:
+    text = (f"이 채널은 카톡 *{_esc(room)}* 방과 이어져 있습니다.\n"
+            "카톡으로 보낼 글과 파일은 아래 버튼으로 보내 주세요. 채널에 바로 쓴 글과 스레드 댓글은 카톡으로 가지 않습니다.")
+    blocks = [
+        {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
+        {'type': 'actions', 'elements': [{
+            'type': 'button', 'action_id': A_COMPOSE, 'style': 'primary', 'value': 'compose',
+            'text': {'type': 'plain_text', 'text': '카톡 보내기'}}]},
+    ]
+    return text, blocks
+
+
+def ensure_pin_cards(r, client) -> None:
+    """연결된 채널마다 [카톡 보내기] 고정 카드가 없으면 올리고 고정한다(한 번만)."""
+    for room, channel in ROOM_CHANNELS.items():
+        try:
+            # 웹·스케줄러가 같이 켜져도 한 번만 — 먼저 자리를 잡은 쪽만 올린다
+            if not r.set(K_PIN + channel, 'claim', nx=True, ex=600):
+                continue
+            text, blocks = pin_card_blocks(room)
+            try:
+                ts = client.chat_postMessage(channel=channel, text=text, blocks=blocks).get('ts')
+            except Exception:
+                r.delete(K_PIN + channel)
+                raise
+            r.set(K_PIN + channel, ts or 'posted')
+            try:
+                client.pins_add(channel=channel, timestamp=ts)
+            except Exception as exc:
+                logger.warning(f'[KAKAO/보내기] 고정 실패({channel}): {_slack_error_code(exc) or exc}')
+            logger.info(f'[KAKAO/보내기] 고정 카드 올림 — {room} → {channel}')
+        except Exception as exc:
+            logger.error(f'[KAKAO/보내기] 고정 카드 올리기 실패({channel}): {_slack_error_code(exc) or exc}')
+
+
+# ── 파일 내려받기 (폰 → 서버 → 슬랙) ────────────────────────────────────
+
+def fetch_file(job: dict, idx: int):
+    """슬랙에 올라간 파일을 카톡 봇 토큰으로 내려받는다 → (bytes, name, mime)."""
+    f = job['files'][idx]
+    tok = os.getenv('SLACK_KAKAO_BOT_TOKEN', '').strip()
+    if not f.get('url') or not tok:
+        raise RuntimeError('파일 주소나 토큰이 없음')
+    import requests
+    resp = requests.get(f['url'], headers={'Authorization': f'Bearer {tok}'}, timeout=60, allow_redirects=True)
+    resp.raise_for_status()
+    ctype = resp.headers.get('Content-Type', '')
+    if 'text/html' in ctype:
+        raise RuntimeError('슬랙이 파일 대신 로그인 화면을 줌(files:read 권한 확인)')
+    data = resp.content
+    if len(data) > MAX_FILE_BYTES:
+        raise RuntimeError('파일이 너무 큼')
+    return data, f['name'], f['mime']

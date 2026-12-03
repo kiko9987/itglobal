@@ -102,6 +102,7 @@ final class Sender {
             }
             hb.put("network", network(c));
             hb.put("listener", fromListener || listenerEnabled(c) ? "true" : "false");
+            hb.put("clicker", KakaoClicker.enabled() ? "true" : "false");
             hb.put("queue", Outbox.count(c));
             long oldest = Outbox.oldestMs(c);
             if (oldest > 0) hb.put("oldest_queued", oldest);

@@ -241,7 +241,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
                 msg = format_text(sender, text, sent_at_ms, now, True)
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
-        c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
+        c.chat_postMessage(channel=channel, text=msg, blocks=reply_blocks(msg, sender, text),
+                           unfurl_links=False, unfurl_media=False)
         return {'status': 'posted'}
     except PostError:
         raise
@@ -258,6 +259,16 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
         raise PostError(f'슬랙 올리기 실패: {code or exc}') from exc
 
 
+def reply_blocks(msg: str, sender, text):
+    """카톡에서 온 글 + 오른쪽 [답장] 버튼(2단계). 글이 길어 칸에 안 들어가면 버튼 없이 글만(None)."""
+    if len(msg) > 2900:
+        return None
+    value = json.dumps({'s': str(sender or '')[:80], 't': str(text or '')[:300]}, ensure_ascii=False)
+    return [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': msg},
+             'accessory': {'type': 'button', 'action_id': 'kakao_reply', 'value': value[:1900],
+                           'text': {'type': 'plain_text', 'text': '답장'}}}]
+
+
 def _keep(r, rec: dict, now: float) -> None:
     """슬랙에 못 올린 글 보관(14일, 최대 1000건). 다 차 가면 ERROR 로 알린다."""
     rec = dict(rec, received=int(now))
@@ -271,7 +282,7 @@ def _keep(r, rec: dict, now: float) -> None:
 
 # ── 살아 있음 신호 ────────────────────────────────────────────────────────
 
-_HB_FIELDS = ('battery', 'charging', 'network', 'listener', 'queue', 'app_version', 'oldest_queued')
+_HB_FIELDS = ('battery', 'charging', 'network', 'listener', 'clicker', 'queue', 'app_version', 'oldest_queued')
 
 
 def record_heartbeat(r, payload: dict, device: str, *, now: Optional[float] = None) -> None:
@@ -308,6 +319,11 @@ def heartbeat_alerts(r, *, now: Optional[float] = None) -> list:
     if hb.get('listener') == 'false':
         out.append(('kakao_hb_listener',
                     ':warning: 카톡 봇 폰의 알림 읽기 권한이 꺼졌습니다 — 설정 → 알림 → 기기 및 앱 알림에서 다시 켜 주세요.'))
+    # 보내기(접근성) 권한 — 0.4 부터 신호에 실림. 칸이 없는 옛 앱은 건너뜀
+    if hb.get('clicker') == 'false':
+        out.append(('kakao_hb_clicker',
+                    ':warning: 카톡 봇 폰의 보내기 권한(접근성)이 꺼져 있어 슬랙에서 카톡으로 보낼 수 없습니다 — '
+                    "'카톡 연결' 앱의 [보내기 권한(접근성) 설정 열기]에서 다시 켜 주세요."))
     # 데이터 전환은 바뀔 때 한 번만(30분마다 되풀이하면 소음) — 와이파이로 돌아오면 표시를 지운다
     if hb.get('network') == 'cellular':
         if r.set(K_CELL_ALERTED, '1', nx=True, ex=6 * 3600):   # 6시간 넘게 데이터면 한 번 더

@@ -25,12 +25,21 @@ import java.io.ByteArrayOutputStream;
 public class KakaoListener extends NotificationListenerService {
     static final String KAKAO = "com.kakao.talk";
     private static final long TICK_MS = 60_000;
+    private static final long POLL_MS = 15_000;   // 슬랙 → 카톡 보낼 작업 묻기
     private static final int HB_EVERY_TICKS = 5;
     private static final int MAX_SIDE = 1600;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int ticks = 0;
     private boolean running = false;
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            OutSender.poll(KakaoListener.this);
+            handler.postDelayed(this, POLL_MS);
+        }
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -46,6 +55,7 @@ public class KakaoListener extends NotificationListenerService {
         if (!running) {
             running = true;
             handler.postDelayed(tick, TICK_MS);
+            handler.postDelayed(poll, POLL_MS);
         }
         Sender.heartbeatAsync(this, true);
         Sender.kick(this);
@@ -55,6 +65,7 @@ public class KakaoListener extends NotificationListenerService {
     public void onListenerDisconnected() {
         running = false;
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(poll);
         requestRebind(new ComponentName(this, KakaoListener.class));
     }
 

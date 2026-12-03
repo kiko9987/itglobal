@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <queries>
+        <package android:name="com.kakao.talk" />
+    </queries>
 
     <application
         android:label="카톡 연결"
@@ -28,5 +33,24 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".KakaoClicker"
+            android:exported="false"
+            android:label="카톡 연결 (보내기)"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/kakao_clicker" />
+        </service>
+
+        <provider
+            android:name=".SendFiles"
+            android:authorities="com.itgaircon.kakaobridge.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

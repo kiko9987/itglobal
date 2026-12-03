@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
 
         box.addView(button("알림 읽기 권한 설정 열기", () ->
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        box.addView(button("보내기 권한(접근성) 설정 열기", () ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
         box.addView(button("배터리 최적화에서 빼기", () -> {
             Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
             i.setData(Uri.parse("package:" + getPackageName()));
@@ -38,6 +40,7 @@ public class MainActivity extends Activity {
         box.addView(button("지금 서버로 보내기·신호 보내기", () -> {
             Sender.kick(this);
             Sender.heartbeatAsync(this, false);
+            OutSender.poll(this);
             info.postDelayed(this::refresh, 3000);
         }));
         box.addView(button("새로고침", this::refresh));
@@ -68,12 +71,14 @@ public class MainActivity extends Activity {
         boolean battOk = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         String s = "카톡 연결 " + BuildConfig.VERSION_NAME + "\n\n"
                 + "알림 읽기 권한: " + (Sender.listenerEnabled(this) ? "켜짐 ✅" : "꺼짐 ❌") + "\n"
+                + "보내기 권한(접근성): " + (KakaoClicker.enabled() ? "켜짐 ✅" : "꺼짐 ❌") + "\n"
                 + "배터리 최적화 제외: " + (battOk ? "됨 ✅" : "안 됨 ❌") + "\n"
                 + "비밀값: " + (BuildConfig.TOKEN.isEmpty() ? "없음 ❌" : "있음 ✅") + "\n"
                 + "네트워크: " + Sender.network(this) + "\n"
                 + "못 보낸 글: " + Outbox.count(this) + "건\n\n"
                 + "마지막 보내기: " + Sender.prefs(this).getString("last_send", "-") + "\n"
-                + "마지막 신호: " + Sender.prefs(this).getString("last_hb", "-") + "\n";
+                + "마지막 신호: " + Sender.prefs(this).getString("last_hb", "-") + "\n"
+                + "마지막 카톡 보내기: " + Sender.prefs(this).getString("last_out", "-") + "\n";
         info.setText(s);
     }
 }
