@@ -195,7 +195,11 @@ final class RoomReader {
             rd = KakaoClicker.readRoomNodes(c, pi, room, targets);
             if (rd.ok) {
                 counts = enrichHeld(c, room, parse(rd.nodes));
-                if (!rd.nodesAfter.isEmpty()) counts[1] += enrichHeld(c, room, parse(rd.nodesAfter))[1];
+                if (!rd.nodesAfter.isEmpty()) {
+                    List<String[]> after = parse(rd.nodesAfter);
+                    counts[1] += enrichHeld(c, room, after)[1];
+                    counts[1] += recoverNew(c, room, parse(rd.nodes), after);
+                }
                 OutSender.status(c, "방 읽음: " + room + " (답장 " + counts[0] + ", 복구 " + counts[1]
                         + ", 꺼냄 " + rd.media.size() + "/" + targets.size() + ")");
             } else {
@@ -387,6 +391,52 @@ final class RoomReader {
             }
         }
         return new int[]{found, recovered};
+    }
+
+    /**
+     * 사진 묶음·파일을 꺼내는 사이(방이 열려 있어 알림이 안 뜨는 동안) 새로 온 글을 살린다.
+     * 꺼내기 전 화면의 마지막 글 말풍선(끝 두 개가 이어진 자리)을 꺼낸 뒤 화면에서 찾아, 그보다 아래 글만 복구 글로 넣는다.
+     * 대기 글과 짝지어 기준을 잡는 enrichHeld 는 사진 묶음만 기다리던 경우(글 말풍선 짝이 없음) 기준이 없어 놓쳤다.
+     * 기준을 못 찾으면(새 글이 많아 화면 밖으로 밀림 등) 아무것도 넣지 않는다 — 옛 글을 새 글로 잘못 올리지 않게.
+     */
+    private static int recoverNew(Context c, String room, List<String[]> before, List<String[]> after) throws Exception {
+        if (before.isEmpty() || after.isEmpty()) return 0;
+        int k = Math.min(2, before.size());
+        int anchor = -1;
+        for (int a = after.size() - 1; a >= k - 1 && anchor < 0; a--) {
+            boolean ok = true;
+            for (int j = 0; j < k && ok; j++) {
+                String[] x = before.get(before.size() - 1 - j), y = after.get(a - j);
+                ok = x[0].equals(y[0]) && same(x[1], y[1]);
+            }
+            if (ok) anchor = a;
+        }
+        if (anchor < 0) return 0;
+        int n = 0;
+        for (int b = anchor + 1; b < after.size(); b++) {
+            String[] bb = after.get(b);
+            if (bb[0].isEmpty() || norm(bb[1]).isEmpty() || looksOurs(bb[1])) continue;
+            if (wasSent(c, room, bb[0], bb[1]) || inOutbox(c, room, bb[0], bb[1])) continue;
+            JSONObject item = new JSONObject();
+            item.put("room", room);
+            item.put("sender", bb[0]);
+            item.put("text", bb[1]);
+            item.put("sent_at", System.currentTimeMillis());
+            item.put("is_group", true);
+            JSONObject hint = new JSONObject();
+            hint.put("recovered", true);
+            item.put("hint", hint);
+            if (bb[3] != null && !bb[3].isEmpty()) {
+                JSONObject q = new JSONObject();
+                q.put("nick", bb[2] == null ? "" : bb[2]);
+                q.put("text", bb[3]);
+                item.put("reply_to", q);
+            }
+            Outbox.add(c, item);
+            rememberRecovered(c, room, bb[0], bb[1]);
+            n++;
+        }
+        return n;
     }
 
     private static boolean inOutbox(Context c, String room, String sender, String text) {
