@@ -6,6 +6,7 @@ import pytest
 from flask import Flask
 
 from dashboard.services import est_quotes as eq
+from dashboard.services import est_products as ep
 from dashboard.services import estimates as est
 from dashboard.services import groupware as gw
 from dashboard.services import hr
@@ -78,12 +79,14 @@ def db(tmp_path, monkeypatch):
         est.import_keyed(conn, 'est_sale_rate', RATES, '시험')
         est.import_keyed(conn, 'est_labor_item', LABOR, '시험')
         conn.execute("UPDATE est_price_item SET active=0 WHERE model='PQ0830T2SF'")    # 자재박스 포함 줄은 꺼 둠(0단계 규칙)
+        # 12-03 다시 잡기 — 옛 판을 새 표(모델별 단가)로 옮긴 뒤 견적을 만든다. 아래 금액은 옮기기 전과 같아야 한다.
+        ep.migrate_books(conn, '시험')
     return d
 
 
 def _item(model):
     with eq._conn() as conn:
-        return conn.execute('SELECT id FROM est_price_item WHERE model=?', (model,)).fetchone()[0]
+        return conn.execute('SELECT id FROM est_product WHERE model=?', (model,)).fetchone()[0]
 
 
 def _new(user=ADMIN, me='KK', token='tok-aaaaaaaa', **f):
@@ -135,11 +138,14 @@ def test_create_is_idempotent_and_numbered(db):
 def test_catalog_single_only_and_draft_basis(db):
     with eq._conn() as conn:
         cat = eq.catalog(conn, 'LG')
-        basis = eq.basis(eq.pick_books(conn))
+        basis = eq.basis(conn)
     models = {i['model'] for i in cat['items']}
-    assert 'PQ0830T2SF' not in models and 'MULTI1' not in models        # 쓰기 꺼진 줄·멀티 판은 안 냄
-    assert cat['book']['draft'] is True                                  # 사용 중 판이 없으면 초안
-    assert [(b['brand'], b['month'], b['draft']) for b in basis] == [('LG', '12월', True), ('삼성', '11월', True)]
+    assert 'PQ0830T2SF' not in models and 'MULTI1' not in models        # 쓰기 꺼진 모델·멀티는 안 냄
+    assert cat['book']['draft'] is False                                 # 판이 없어져 '초안 단가표' 표시는 없음
+    # 브랜드별 가장 최근 받은 달(옮긴 판의 기준 달) — 옛 화면 호환용
+    assert [(b['brand'], b['month'], b['draft']) for b in basis] == [('LG', '12월', False), ('삼성', '11월', False)]
+    tw = [i for i in cat['items'] if i['model'] == 'TW0721B2HL'][0]
+    assert (tw['vendor_price'], tw['vendor'], tw['received_on']) == (1690000, '엘림', '2026-12-01') and tw['price_id']
     lines = {i['line'] for i in cat['items']}
     assert any('듀얼히든' in x for x in lines) and any('듀얼일반' in x for x in lines)   # 듀얼히든/듀얼일반 따로 고름
 
@@ -197,7 +203,7 @@ def test_calc_pipe_deduction_margin_unknown_reasons(db):
     d4, o4 = _with_product(_new(token='tok-cccccccc'), model='TW1101A2HL')
     o4['lines'][0]['vendor_vat'] = None
     with eq._conn() as conn:
-        conn.execute("UPDATE est_price_item SET buy_vat_included=NULL WHERE model='TW1101A2HL'")
+        conn.execute("UPDATE est_product_price SET vat=NULL WHERE product_id=(SELECT id FROM est_product WHERE model='TW1101A2HL')")
     o4['lines'][0]['id'] = None
     t4 = eq.preview(d4['estimate']['est_no'], o4)['totals']
     assert t4['margin_amount'] is None and any('제품 원가' in x for x in t4['unknown'])
@@ -223,12 +229,15 @@ def test_save_freezes_prices_and_records_event(db):
     assert so['title'] == 'LG 천장형 냉난방기 설치 공사의 건 (2대)'
     assert so['totals']['supply'] == 2 * 1606000 + _extra(2, 40) + SHARED
     assert _ln(so, 'pipe')['qty'] == 40 and _ln(so, 'pipe')['qty_manual'] is True    # 손으로 고친 수량은 저장 뒤에도
-    # 단가표·기준가를 바꿔도 저장된 줄 단가는 그대로(설계 2-2)
+    # 새 단가를 받거나 기준가를 바꿔도 저장된 줄 단가는 그대로(설계 2-2) — 화면에는 '새 단가 있음'만
     with eq._conn() as conn:
-        conn.execute("UPDATE est_price_item SET buy_price=9990000 WHERE model='TW0721B2HL'")
+        ep.record_source(conn, {'source_key': 'photo:new', 'kind': 'monthly', 'vendor': '엘림', 'brand': 'LG',
+                                'received_on': '2026-12-20'},
+                         [{'product_id': _item('TW0721B2HL'), 'price': 9990000, 'vat': 1}], '시험')
         conn.execute("UPDATE est_sale_rate SET price=999000 WHERE item_code='drain'")
     again = eq.get(no)['options'][0]
     assert again['lines'][0]['unit_price'] == 1606000 and again['lines'][2]['unit_price'] == 100000
+    assert again['lines'][0]['newer']['price'] == 9990000 and again['lines'][0]['newer']['old'] == 1690000
     # 화면이 단가표 값을 바꿔 보내도 굳힌 거래처 판매가를 씀
     again['lines'][0]['vendor_price'] = 1
     s2 = eq.save(no, {'version': 2, 'estimate': {}, 'options': [again]}, ADMIN, 'KK')
@@ -291,7 +300,7 @@ def test_copy_option_and_brand_switch(db):
     assert sw['title'].startswith('삼성 천장형')
     # 맞는 평형이 없으면 '모델 고르기 필요' — 금액 0, 합계 덜 됨
     with eq._conn() as conn:
-        conn.execute("UPDATE est_price_item SET pyeong=19 WHERE model='AC072BS4PBH7SY'")
+        conn.execute("UPDATE est_product SET pyeong=19 WHERE model='AC072BS4PBH7SY'")
     sw2 = eq.brand_switch(no, dict(o1), '삼성')
     assert sw2['lines'][0]['needs_pick'] is True and sw2['lines'][0]['amount'] == 0
     assert sw2['totals']['margin_amount'] is None and sw2['totals']['incomplete']

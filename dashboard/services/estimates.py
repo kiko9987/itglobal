@@ -174,6 +174,85 @@ _DDL = [
         after TEXT
     )''',
     'CREATE INDEX IF NOT EXISTS ix_est_price_log_row ON est_price_log (tbl, row_id)',
+    # ── 12-03 다시 잡기: 판 대신 '모델 하나에 한 줄 + 받은 단가 이력'(docs/designs/gw-estimate-redesign-2026-12-03.md 2장) ──
+    # 규칙·함수는 services/est_products.py. 옛 판 표(est_price_book·est_price_item)는 지우지 않고 읽기 전용(되돌리는 길, 2-6).
+    # 모델 하나(+ 구분). 키 = (brand, model, variant) — variant 는 같은 모델명인데 값이 다를 때만('듀얼히든'·'자재 포함' 등).
+    '''CREATE TABLE IF NOT EXISTS est_product (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        brand TEXT NOT NULL,
+        model TEXT NOT NULL,
+        variant TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'single',
+        kind TEXT NOT NULL DEFAULT '',
+        subkind TEXT NOT NULL DEFAULT '',
+        mode TEXT NOT NULL DEFAULT '',
+        direction TEXT NOT NULL DEFAULT '',
+        grade TEXT NOT NULL DEFAULT '',
+        phase TEXT NOT NULL DEFAULT '',
+        material TEXT NOT NULL DEFAULT '',
+        pyeong REAL,
+        pyeong_label TEXT NOT NULL DEFAULT '',
+        multi_capacity_w INTEGER,
+        model_raw TEXT NOT NULL DEFAULT '',
+        list_price INTEGER,
+        pipe_spec TEXT NOT NULL DEFAULT '',
+        power_cable TEXT NOT NULL DEFAULT '',
+        breaker TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1,
+        sort INTEGER NOT NULL DEFAULT 0,
+        legacy_item_id INTEGER,
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 1,
+        UNIQUE (brand, model, variant)
+    )''',
+    'CREATE INDEX IF NOT EXISTS ix_est_product_model ON est_product (model)',
+    # 받은 자료 한 건 — 달별 단가표 사진 · 거래처 견적 사진 1장(= 공사 1건) · 손 입력 · 옮김(옛 판 하나).
+    '''CREATE TABLE IF NOT EXISTS est_price_source (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_key TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        vendor TEXT NOT NULL DEFAULT '',
+        brand TEXT NOT NULL DEFAULT '',
+        received_on TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        file_ref TEXT NOT NULL DEFAULT '',
+        quote_total INTEGER,
+        valid_until TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        legacy_book_id INTEGER,
+        estimate_id INTEGER,
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT ''
+    )''',
+    # 받은 단가 한 번. vat: 1 포함 · 0 별도 · NULL 모름(원가 안 냄). tier: normal 일반 · volume 물량 할인 · unknown 모름.
+    #   status: confirmed 확인함(견적 기본값에 씀) · pending 확인 전(2차 글자 읽기 — 기본값에 안 씀).
+    #   estimate_line_id UNIQUE: 견적 화면 손 입력(멀티) 줄을 고쳐 다시 저장하면 새 줄이 아니라 그 줄을 바꾼다.
+    '''CREATE TABLE IF NOT EXISTS est_product_price (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL REFERENCES est_product(id),
+        source_id INTEGER REFERENCES est_price_source(id),
+        vendor TEXT NOT NULL DEFAULT '',
+        price INTEGER NOT NULL,
+        vat INTEGER,
+        tier TEXT NOT NULL DEFAULT 'normal',
+        received_on TEXT NOT NULL DEFAULT '',
+        qty REAL,
+        quote_total INTEGER,
+        estimate_id INTEGER,
+        estimate_line_id INTEGER UNIQUE,
+        status TEXT NOT NULL DEFAULT 'confirmed',
+        note TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT ''
+    )''',
+    'CREATE INDEX IF NOT EXISTS ix_est_product_price_p ON est_product_price (product_id, status, tier, received_on)',
+    'CREATE INDEX IF NOT EXISTS ix_est_product_price_src ON est_product_price (source_id)',
 ]
 _table_ready = False
 
@@ -334,11 +413,32 @@ def _rows(cur) -> List[dict]:
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+# 12-03 다시 잡기 뒤 — 새 표(est_product)에 줄이 생기면 옛 판 표는 읽기 전용(되돌리는 길로만 남김, 구조안 2-6).
+# 옛 판에 넣거나 고치면 새 견적·단가 화면이 그 값을 안 읽어 조용히 사라지므로 막는다.
+BOOKS_FROZEN_MSG = ('단가표 판은 더 쓰지 않아요(12-03부터 모델별 단가). 받은 단가는 「견적 단가」 화면이나 '
+                    'est_products.record_source 로 넣어 주세요.')
+
+
+def books_frozen(conn) -> bool:
+    try:
+        return conn.execute('SELECT 1 FROM est_product LIMIT 1').fetchone() is not None
+    except sqlite3.OperationalError as e:
+        if 'no such table' in str(e):
+            return False
+        raise
+
+
+def _refuse_if_frozen(conn) -> None:
+    if books_frozen(conn):
+        raise PriceError(BOOKS_FROZEN_MSG)
+
+
 # ── 넣기(일회성 스크립트가 쓴다 — conn 을 받아 대상 DB 를 고를 수 있게) ──
 def import_book(conn, book: dict, items: Iterable[dict], actor: str) -> dict:
     """판 하나와 그 줄을 넣는다. 같은 source_key 판이 이미 있으면 아무것도 쓰지 않는다(다시 돌려도 중복 없음).
     돌려줌: {'book_id', 'created': bool, 'items': 넣은 줄 수}. 커밋은 부르는 쪽이 한다."""
     ensure_tables(conn)
+    _refuse_if_frozen(conn)
     items = list(items)
     r = conn.execute('SELECT id FROM est_price_book WHERE source_key=?', (book['source_key'],)).fetchone()
     if r:
@@ -586,6 +686,7 @@ def _update_row(conn, table: str, row: dict, fields: dict, changes: dict, versio
 
 def update_item(item_id: int, changes: dict, version, actor: str) -> int:
     with _wconn() as conn:
+        _refuse_if_frozen(conn)
         rows = _rows(conn.execute(
             'SELECT i.*, b.status AS book_status FROM est_price_item i JOIN est_price_book b ON b.id=i.book_id WHERE i.id=?',
             (item_id,)))
@@ -665,6 +766,7 @@ _BOOK_FIELDS = {
 def update_book(book_id: int, changes: dict, version, actor: str) -> int:
     """판 이름·기준 달·메모·기본 할인율. 초안만(메모는 언제나)."""
     with _wconn() as conn:
+        _refuse_if_frozen(conn)
         rows = _rows(conn.execute('SELECT * FROM est_price_book WHERE id=?', (book_id,)))
         if not rows:
             raise LookupError('없는 판이에요.')
@@ -722,6 +824,7 @@ def copy_book(book_id: int, actor: str, title: str = '', base_month: str = '') -
     if len(title) > _TEXT_MAX:
         raise PriceError('판 이름이 너무 길어요.')
     with _wconn() as conn:
+        _refuse_if_frozen(conn)
         rows = _rows(conn.execute('SELECT * FROM est_price_book WHERE id=?', (book_id,)))
         if not rows:
             raise LookupError('없는 판이에요.')
@@ -749,6 +852,7 @@ def copy_book(book_id: int, actor: str, title: str = '', base_month: str = '') -
 def activate_book(book_id: int, actor: str) -> dict:
     """'사용 시작' — 이 판을 사용 중으로, 같은 브랜드·거래처·범위의 사용 중인 판은 지난 판으로(한 트랜잭션)."""
     with _wconn() as conn:
+        _refuse_if_frozen(conn)
         rows = _rows(conn.execute('SELECT * FROM est_price_book WHERE id=?', (book_id,)))
         if not rows:
             raise LookupError('없는 판이에요.')

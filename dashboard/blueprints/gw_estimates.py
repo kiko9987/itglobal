@@ -339,7 +339,7 @@ def api_est_catalog():
     if not eq.can_use(_user()):
         return jsonify({'success': False, 'message': _NO_EST}), 403
     try:
-        c = eq.catalog_for(request.args.get('brand', ''))
+        c = eq.catalog_for(request.args.get('brand', ''), request.args.get('tier', 'normal'))
     except Exception as e:
         return _est_err(e, '제품 목록')
     return jsonify({'success': True, **c})
@@ -380,13 +380,15 @@ def api_est_calc(est_no: str):
 @gw_page
 def api_est_add_product(est_no: str):
     return _opt_call(est_no, '제품 넣기', lambda b: eq.add_product(
-        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), [str(x) for x in (b.get('existing') or [])][:50]))
+        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), [str(x) for x in (b.get('existing') or [])][:50],
+        tier=str(b.get('tier') or 'normal')))
 
 
 @gw_estimates_bp.route('/api/estimates/<est_no>/pick-model', methods=['POST'])
 @gw_page
 def api_est_pick_model(est_no: str):
-    return _opt_call(est_no, '모델 고르기', lambda b: eq.pick_model(est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct')))
+    return _opt_call(est_no, '모델 고르기', lambda b: eq.pick_model(est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'),
+                                                                 price_id=b.get('price_id'), tier=str(b.get('tier') or 'normal')))
 
 
 @gw_estimates_bp.route('/api/estimates/<est_no>/suggest-labor', methods=['POST'])

@@ -21,6 +21,7 @@ B 와 일부러 다르게 둔 것(맞춤법·띄어쓰기만): '알류미늄'→
 import pytest
 
 from dashboard.services import est_quotes as eq
+from dashboard.services import est_products as ep
 from dashboard.services import estimates as est
 from dashboard.services import groupware as gw
 from dashboard.services import hr
@@ -81,6 +82,7 @@ def db(tmp_path, monkeypatch):
                         LG, '시험')
         est.import_keyed(conn, 'est_sale_rate', RATES, '시험')
         est.import_keyed(conn, 'est_labor_item', LABOR, '시험')
+        ep.migrate_books(conn, '시험')          # 12-03 다시 잡기 — 옛 판 → 모델별 단가. 아래 B 양식 금액은 그대로여야 한다
     return d
 
 
@@ -104,7 +106,7 @@ def _build(picks):
     o = eq.get(no)['options'][0]
     o['lines'], o['labor'] = [], []
     with eq._conn() as conn:
-        ids = {r[0]: r[1] for r in conn.execute('SELECT model, id FROM est_price_item')}
+        ids = {r[0]: r[1] for r in conn.execute('SELECT model, id FROM est_product')}
     for model, n in picks:
         b = eq.add_product(no, ids[model], n, 0, [l['item_code'] for l in o['lines']])
         o['lines'] += b['lines']
@@ -235,7 +237,7 @@ def test_order_keeps_blocks_after_adding_second_product(db):
     o = _build([('AC023CS1PBH1SY', 1)])
     o['lines'].append(eq._blank_line(name='직접 줄', qty=1, unit='식', unit_price=10000))
     with eq._conn() as conn:
-        iid = conn.execute("SELECT id FROM est_price_item WHERE model='AR07C9180HZS'").fetchone()[0]
+        iid = conn.execute("SELECT id FROM est_product WHERE model='AR07C9180HZS'").fetchone()[0]
     b = eq.add_product(eq.list_estimates(None, '')['rows'][0]['est_no'], iid, 1, 0, [l['item_code'] for l in o['lines']])
     o['lines'] += b['lines']
     r = eq.calc_option(o)
