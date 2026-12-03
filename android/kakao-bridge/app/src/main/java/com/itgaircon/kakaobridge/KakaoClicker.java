@@ -189,6 +189,63 @@ public class KakaoClicker extends AccessibilityService {
         }
     }
 
+    /** 알림의 '열기'로 카톡방을 열고 화면 글자(위치 포함)를 돌려준다 — 3단계 조사용. 끝나면 홈으로. */
+    static String readRoom(Context c, android.app.PendingIntent open, String room) {
+        StringBuilder out = new StringBuilder();
+        KakaoClicker s = instance;
+        if (s == null) return "접근성(카톡 연결)이 꺼져 있음";
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        @SuppressWarnings("deprecation")
+        PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kakaobridge:read");
+        wl.acquire(30_000);
+        try {
+            sleep(800);
+            KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return "화면 잠금이 걸려 있음";
+            android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                o.setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            open.send(s, 0, null, null, null, null, o.toBundle());
+            AccessibilityNodeInfo root = null;
+            long start = System.currentTimeMillis();
+            while (System.currentTimeMillis() - start < 8_000) {
+                sleep(700);
+                root = s.kakaoRoot();
+                if (root != null && findExact(root, room) != null) break;
+            }
+            sleep(800);   // 말풍선·미리보기가 다 그려지게
+            root = s.kakaoRoot();
+            if (root == null) return "카톡 화면이 열리지 않음";
+            int lines = 0;
+            for (AccessibilityNodeInfo n : all(root)) {
+                String t = txt(n), d = desc(n);
+                if (t.isEmpty() && d.isEmpty()) continue;
+                android.graphics.Rect r = new android.graphics.Rect();
+                n.getBoundsInScreen(r);
+                String cls = n.getClassName() == null ? "" : n.getClassName().toString();
+                cls = cls.substring(cls.lastIndexOf('.') + 1);
+                String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
+                id = id.substring(id.lastIndexOf('/') + 1);
+                out.append(r.top).append(',').append(r.left).append('|').append(cls).append('|').append(id).append('|')
+                        .append(t.length() > 80 ? t.substring(0, 80) : t).append('|')
+                        .append(d.length() > 80 ? d.substring(0, 80) : d)
+                        .append(n.isClickable() ? "|클릭" : "").append(n.isLongClickable() ? "|길게" : "").append('\n');
+                if (++lines >= 300) break;
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return out + "\n오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
+        } finally {
+            try {
+                s.performGlobalAction(GLOBAL_ACTION_HOME);
+            } catch (Exception ignored) {
+            }
+            if (wl.isHeld()) wl.release();
+        }
+    }
+
     private AccessibilityNodeInfo kakaoRoot() {
         AccessibilityNodeInfo r = getRootInActiveWindow();
         if (r == null || r.getPackageName() == null) return null;

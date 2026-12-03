@@ -181,3 +181,26 @@ def kakao_outbox_result():
     if not job:
         logger.warning(f"[KAKAO/보내기] 모르는 작업의 결과 (작업={str(data.get('job'))[:20]!r})")
     return jsonify({'status': job.get('status') if job else 'unknown_job'}), 200
+
+
+@kakao_bp.route('/probe/screen', methods=['POST'])
+def kakao_probe_screen():
+    """3단계 조사(앱 0.9): 봇 폰이 카톡방을 열어 읽은 화면 글자 — 묶음 사진·파일·답장 말풍선 모양을 보려고.
+    최근 10건만 7일 보관. 조사가 끝나면 지운다."""
+    device, data, err = _auth()
+    if err:
+        return err
+    try:
+        import json
+        import time
+        r = _redis()
+        rec = {'at': int(time.time()), 'device': device, 'room': str(data.get('room') or '')[:100],
+               'why': str(data.get('why') or '')[:200], 'screen': str(data.get('screen') or '')[:60000]}
+        r.lpush('kakao:screens', json.dumps(rec, ensure_ascii=False))
+        r.ltrim('kakao:screens', 0, 9)
+        r.expire('kakao:screens', 7 * 86400)
+    except Exception as exc:
+        logger.error(f'[KAKAO] 방 화면 조사 기록 실패 (device={device}): {exc}')
+        return jsonify({'status': 'retry'}), 503
+    logger.info(f"[KAKAO] 방 화면 조사 기록 — {rec['room']!r} ({len(rec['screen'])}자)")
+    return jsonify({'status': 'ok'}), 200

@@ -134,7 +134,10 @@ public class KakaoListener extends NotificationListenerService {
         } else {
             queued = enqueue(room, title, text, n.when > 0 ? n.when : sbn.getPostTime(), group, picture, null, hint);
         }
-        if (queued) Sender.kick(this);
+        if (queued) {
+            Sender.kick(this);
+            RoomProbe.request(room, n.contentIntent, text);
+        }
     }
 
     private boolean enqueue(String room, String sender, String text, long time, boolean group,

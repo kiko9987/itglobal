@@ -40,6 +40,11 @@ final class OutSender {
         Context app = c.getApplicationContext();
         EXEC.execute(() -> {
             try {
+                try {
+                    RoomProbe.runPending(app);   // 시험방 화면 조사(0.9) — 같은 줄에서 돌려 보내기와 화면이 겹치지 않게
+                } catch (Exception e) {
+                    status(app, "방 화면 조사 오류: " + e.getClass().getSimpleName());
+                }
                 if (!flushPendingResult(app)) return;
                 cleanOld(app);
                 JSONObject req = new JSONObject();
@@ -263,6 +268,10 @@ final class OutSender {
     }
 
     /** 200 이면 응답 JSON, 아니면 null. */
+    static JSONObject postJsonPublic(String path, JSONObject body) {
+        return postJson(path, body);
+    }
+
     private static JSONObject postJson(String path, JSONObject body) {
         HttpURLConnection con = null;
         try {
