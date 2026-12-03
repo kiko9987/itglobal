@@ -2,7 +2,7 @@
 fixture(db·client)는 test_gw_estimates 것(임시 users.db). 운영 DB 의 후보는 건드리지 않는다.
 """
 from dashboard.services import estimates as est
-from tests.unit.test_gw_estimates import ADMIN, STAFF, _login, client, db  # noqa: F401  (fixture)
+from test_gw_estimates import ADMIN, STAFF, _login, client, db  # noqa: F401  (fixture)
 
 RATES = [
     {'source_key': 'p1', 'item_code': 'pipe', 'name': '냉매 배관', 'unit': 'm', 'price': 35000},

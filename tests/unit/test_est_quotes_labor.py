@@ -9,7 +9,7 @@ import pytest
 
 from dashboard.services import est_quotes as eq
 from dashboard.services import estimates as est
-from tests.unit.test_est_quotes_bform import USER, _build, db  # noqa: F401  (fixture)
+from test_est_quotes_bform import USER, _build, db  # noqa: F401  (fixture)
 
 CEIL30 = 'AC110BS4PHH7SY'       # 천장형 4Way 30평(3상)
 EXTRA = [

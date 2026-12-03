@@ -9,7 +9,7 @@ sys.path.insert(0, '.')
 import pytest
 
 from dashboard.services import sat_off as so
-from tests.unit.test_sat_off import A, B, C, CO, DEC, JW, S5, S12, TODAY, YG, _confirm, slack  # noqa: F401
+from test_sat_off import A, B, C, CO, DEC, JW, S5, S12, TODAY, YG, _confirm, slack  # noqa: F401
 
 
 def test_must_memo_picks_and_everyone_sees(slack):

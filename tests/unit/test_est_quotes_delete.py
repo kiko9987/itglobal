@@ -6,7 +6,7 @@ fixture(db·client)는 test_est_quotes 것을 그대로 쓴다(임시 users.db, 
 import json
 
 from dashboard.services import est_quotes as eq
-from tests.unit.test_est_quotes import ADMIN, OTHER, PILOT, _login, _new, client, db  # noqa: F401  (fixture)
+from test_est_quotes import ADMIN, OTHER, PILOT, _login, _new, client, db  # noqa: F401  (fixture)
 
 
 def _events(no):
