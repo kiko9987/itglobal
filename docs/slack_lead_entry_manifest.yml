@@ -9,6 +9,11 @@
 #   3) settings 에 org_deploy_enabled: true · function_runtime: remote
 #   4) (방문 일정 알림 봇만) settings.interactivity 에 message_menu_options_url — 거래처 검색 칸(12-03 가안).
 #      interactivity 의 is_enabled·request_url 은 이미 있는 값 그대로 두고 이 한 줄만 더한다.
+#   5) ⚠️ 한글 bot_user.display_name 이 있으면 manifest 저장 검사가 막힌다(원본 그대로여도 "cannot be converted to a username").
+#      → display_name 만 영문(visitbot 등)으로 바꿔 저장 → 곧바로 App Home → App Display Name → Edit 에서
+#        Display Name(Bot Name) 을 원래 한글 이름으로, Default username 은 영문 그대로 Save → Install App 에서 재설치.
+#      한글 표시 이름을 다시 넣지 않으면 채널 카드의 봇 이름이 영문으로 바뀌어 보인다(옛 카드까지). 반영은 재설치 뒤 수 분 걸림.
+#      방문 일정 알림 봇(12-03): display_name visitbot → App Home 에서 '방문 일정 알림 봇' 복구, 재설치 2번, 토큰 그대로.
 # 새 토큰·.env 변경 없음. 실패 안내 DM 은 각 봇의 기존 토큰(SLACK_BOT_TOKEN·SLACK_VISIT_BOT_TOKEN)으로 나간다.
 
 온라인 문의 알림 봇:          # 메인 봇 (SLACK_BOT_TOKEN) — #온라인_문의 「전화문의 등록하기」
