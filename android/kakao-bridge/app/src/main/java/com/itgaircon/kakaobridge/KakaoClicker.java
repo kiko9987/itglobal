@@ -362,24 +362,49 @@ public class KakaoClicker extends AccessibilityService {
         String pkg = w == null || w.getPackageName() == null ? "" : w.getPackageName().toString();
         out.append("== 폰 공유 화면 package=").append(pkg).append('\n').append(screenText(w, null));
         AccessibilityNodeInfo me = w == null ? null : findLabel(w, "카톡 연결");
-        // 삼성 공유 화면은 앱 줄이 5개만 보인다 — 앱 줄(마지막 sem_chooser_row…)을 넘겨 가며 찾는다
-        for (int i = 0; me == null && w != null && i < 10; i++) {
-            String moved = null;
-            for (AccessibilityNodeInfo row : scrollTargets(w)) {
-                if (row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                    moved = row.getViewIdResourceName();
-                    break;
+        // 삼성 공유 화면: 앱 줄은 자주 쓴 앱 9개 + [더보기]. 처음 쓰는 앱은 [더보기] 안 전체 목록에 있다(1.5 실측)
+        if (me == null && w != null) {
+            AccessibilityNodeInfo all = findLabel(w, "더보기");
+            AccessibilityNodeInfo ab = all == null ? null : (all.isClickable() ? all : clickable(all));
+            if (ab == null) {
+                for (int i = 0; ab == null && i < 4; i++) {          // 앱 줄 끝에 있으니 넘겨서 찾는다
+                    boolean moved = false;
+                    for (AccessibilityNodeInfo row : scrollTargets(w)) {
+                        String id = row.getViewIdResourceName();
+                        if (id != null && id.endsWith("/sem_chooser_row_recycler_view")
+                                && row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                            moved = true;
+                            break;
+                        }
+                    }
+                    if (!moved) break;
+                    sleep(700);
+                    w = s.getRootInActiveWindow();
+                    all = w == null ? null : findLabel(w, "더보기");
+                    ab = all == null ? null : (all.isClickable() ? all : clickable(all));
                 }
             }
-            if (moved != null) out.append("(넘김: ").append(moved).append(")\n");
-            else {
-                out.append("(더 넘길 칸 없음, ").append(i).append("번 넘김)\n");
-                break;
+            if (ab == null || !ab.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return out + "(앱 줄 [더보기] 못 누름)\n" + screenText(w, null);
             }
-            sleep(700);
+            sleep(2000);
             w = s.getRootInActiveWindow();
+            out.append("\n== 앱 전체 목록\n").append(screenText(w, null));
             me = w == null ? null : findLabel(w, "카톡 연결");
-            if (me != null) out.append("(").append(i + 1).append("번 넘겨 찾음)\n");
+            for (int i = 0; me == null && w != null && i < 12; i++) {
+                boolean moved = false;
+                for (AccessibilityNodeInfo row : scrollTargets(w)) {
+                    if (row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                        moved = true;
+                        break;
+                    }
+                }
+                if (!moved) break;
+                sleep(700);
+                w = s.getRootInActiveWindow();
+                me = w == null ? null : findLabel(w, "카톡 연결");
+                if (me != null) out.append("(전체 목록 ").append(i + 1).append("번 넘겨 찾음)\n");
+            }
         }
         if (me == null) return out + "(공유 화면에 '카톡 연결' 없음)\n" + screenText(w, null);
         AccessibilityNodeInfo meb = me.isClickable() ? me : clickable(me);
