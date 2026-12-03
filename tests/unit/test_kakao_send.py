@@ -611,7 +611,17 @@ def test_channel_message_with_files(staff):
     sk.handle_channel_message(_ev(subtype='file_share', text='', files=[
         {'id': 'F1', 'name': '도면.pdf', 'mimetype': 'application/pdf', 'size': 9, 'url_private': 'u'}]), s)
     job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
-    assert job['kakao_text'] == '' and job['files'][0]['name'] == '도면.pdf'
+    assert job['kakao_text'] == '[민재] 파일' and job['files'][0]['name'] == '도면.pdf'
+
+
+def test_kakao_text_names_file_only_posts():
+    img = {'mimetype': 'image/png'}
+    pdf = {'mimetype': 'application/pdf'}
+    assert ks.kakao_text('광일', '', [img]) == '[광일] 사진'
+    assert ks.kakao_text('광일', ' ', [img, img, pdf]) == '[광일] 사진 2장, 파일'
+    assert ks.kakao_text('광일', '', [pdf, pdf]) == '[광일] 파일 2개'
+    assert ks.kakao_text('광일', '도면 보냅니다', [pdf]) == '[광일] 도면 보냅니다'
+    assert ks.kakao_text('광일', '', []) == ''
 
 
 def test_channel_message_non_staff_gets_warning_thread(staff, monkeypatch):

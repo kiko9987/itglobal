@@ -75,9 +75,22 @@ def given_name(full: str) -> str:
     return s
 
 
-def kakao_text(name: str, text: str) -> str:
+def kakao_text(name: str, text: str, files: Optional[list] = None) -> str:
+    """카톡으로 갈 글. 글 없이 사진·파일만 올려도 누가 보냈는지 보이게 '[이름] 사진' 한 줄을 붙인다(12-04 부장님).
+    폰은 글을 사진·파일보다 먼저 보내므로 이 줄이 사진 바로 앞에 온다."""
     body = (text or '').strip()
-    return f'[{name}] {body}' if body else ''
+    if body:
+        return f'[{name}] {body}'
+    if not files:
+        return ''
+    n_img = sum(1 for f in files if str(f.get('mimetype') or f.get('mime') or '').startswith('image/'))
+    n_etc = len(files) - n_img
+    parts = []
+    if n_img:
+        parts.append('사진' if n_img == 1 else f'사진 {n_img}장')
+    if n_etc:
+        parts.append('파일' if n_etc == 1 else f'파일 {n_etc}개')
+    return f'[{name}] ' + ', '.join(parts)
 
 
 def _hm(epoch: float) -> str:
@@ -111,7 +124,7 @@ def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, file
     return {
         'id': uuid.uuid4().hex[:16],
         'channel': channel, 'room': room, 'user_id': user_id, 'name': name,
-        'text': (text or '').strip(), 'kakao_text': kakao_text(given_name(name), text),
+        'text': (text or '').strip(), 'kakao_text': kakao_text(given_name(name), text, files),
         'files': [{'id': f.get('id'), 'name': f.get('name') or f.get('title') or 'file',
                    'mime': f.get('mimetype') or 'application/octet-stream',
                    'size': int(f.get('size') or 0), 'url': f.get('url_private_download') or f.get('url_private')}
