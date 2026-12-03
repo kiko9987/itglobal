@@ -101,7 +101,7 @@ def test_admin_activate_copy_rates_labor(client):
     assert r['success'] and r['book_id'] != bid
     rate = client.get('/api/estimates/prices/rates').get_json()['rows'][0]
     assert client.post(f'/api/estimates/prices/rates/{rate["id"]}/edit',
-                       json={'changes': {'status': 'confirmed'}, 'version': 1}).get_json()['changed'] == 1
+                       json={'changes': {'status': 'retired'}, 'version': 1}).get_json()['changed'] == 1
     lab = client.get('/api/estimates/prices/labor').get_json()['rows'][0]
     assert client.post(f'/api/estimates/prices/labor/{lab["id"]}/edit',
                        json={'changes': {'price': '23,000'}, 'version': 1}).get_json()['changed'] == 1

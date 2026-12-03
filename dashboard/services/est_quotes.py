@@ -5,6 +5,7 @@
 (estimate·estimate_option·estimate_line·estimate_labor_line·estimate_event)를 맡는다.
 
 계산(설계 2-3·2-4, JK 양식 '싱글_견적서' 수식과 같은 값 — tests/unit/test_est_quotes_jk.py 가 표본으로 고정)
+- 제품 단가는 모델별 받은 단가(services/est_products.py, 12-03 다시 잡기 — 판 없음)에서 고르고 줄에 그때 값으로 굳힌다.
 - 제품 판매 단가 = 거래처 판매가 × (1 − 안의 할인율), 천 원 올림(estimates.sale_price, JK AJ25).
 - 제품 원가(공급가) = 거래처 판매가 ÷ 1.1(estimates.cost_price, JK AU25). VAT 여부를 모르면 '모름'.
 - 시공·자재 줄의 판매 단가는 판매 기준가(est_sale_rate)를 그때 값으로 굳힌다. 기준가가 '후보'면 값은 쓰고 표시한다.
@@ -31,10 +32,11 @@ import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from dashboard.services import estimates as est
+from dashboard.services import est_products as ep
 from dashboard.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -51,9 +53,17 @@ PIPE_FREE_M = 15                 # 설치 도급 단가에 들어 있는 배관 
 PIPE_DEFAULT_M = 15              # 부장님 삼성 양식(B) 배관공사비 기본 수량 — 제품 1대에 15m
 # 판매 줄 수량이 제품 줄을 따라가는 규칙(B 양식은 제품 1대마다 설치·드레인·배관·받침대 줄이 한 묶음).
 #   units: 제품 대수 그대로 · pipe15: 제품 대수 × 15m. 담당자가 수량을 손으로 고치면(qty_manual) 더는 따라가지 않는다.
-QTY_RULES = ('', 'units', 'pipe15')
+#   indoor·branch(멀티, 12-03 다시 잡기): 줄 하나가 아니라 안 전체의 실내기 대수를 따른다(follow_key 없음).
+#   indoor: 실내기 대수 합(멀티 공사비·자재비) · branch: 실내기 대수 − 1(분기관).
+QTY_RULES = ('', 'units', 'pipe15', 'indoor', 'branch')
+OPTION_QTY_RULES = ('indoor', 'branch')
+MULTI_CATS = ('multi_out', 'multi_in', 'accessory')
+# 멀티 판매 단가 — **가안**(설계 Q1 미정. 12-03 시안: 최근 엘림 견적의 판매/받은 값 중앙값). 받은 단가 × 비율, 천 원 올림.
+# 부장님이 정하면 이 표만 바꾼다. 화면은 MULTI_SALE_DRAFT 이면 '가안'이라고 적는다.
+MULTI_SALE_RATE = {'multi_out': Decimal('0.95'), 'multi_in': Decimal('1.19'), 'accessory': Decimal('1.19')}
+MULTI_SALE_DRAFT = True
 _PIPE_REMARK_RE = re.compile(r'^\s*\d+(?:\.\d+)?\s*m 기준\s*$')
-# 고객용 견적서(갑지·내역)에 늘 같은 값 — 부장님 양식 머리·꼬리(2단계 내보내기가 쓴다). 입금 계좌는 .env EST_BANK_ACCOUNT.
+# 고객용 견적서(갑지·내역)에 늘 같은 값 — 부장님 양식 머리·꼬리(2단계 내보내기가 쓴다). 입금 계좌는 bank_info()(법인별 자동).
 FORM = {
     'supplier': {'name': '㈜ 아이티글로벌', 'ceo': '박정우', 'address': '경기 김포시 걸포로 134-84 4층',
                  'tel': '031) 904-1374', 'fax': '031) 904-1384'},
@@ -205,11 +215,18 @@ _DDL = [
 _ADD_COLUMNS = {
     'estimate': [('attn', "TEXT NOT NULL DEFAULT ''"), ('staff_name', "TEXT NOT NULL DEFAULT ''"),
                  ('staff_phone', "TEXT NOT NULL DEFAULT ''"),
-                 ('deleted_by', "TEXT NOT NULL DEFAULT ''"), ('deleted_at', "TEXT NOT NULL DEFAULT ''")],
+                 ('deleted_by', "TEXT NOT NULL DEFAULT ''"), ('deleted_at', "TEXT NOT NULL DEFAULT ''"),
+                 # 입금 계좌를 이 견적에만 손으로 바꿈(관공서 건 하도급지킴이 등, 12-03). 비면 법인 계좌 자동
+                 ('bank_override', "TEXT NOT NULL DEFAULT ''")],
+    # price_id(12-03 다시 잡기): 어느 받은 단가 이력 줄(est_product_price)을 썼나 — 단가 값은 줄에 그대로 굳어 있다
     'estimate_line': [('follow_key', "TEXT NOT NULL DEFAULT ''"), ('qty_rule', "TEXT NOT NULL DEFAULT ''"),
-                      ('qty_manual', 'INTEGER NOT NULL DEFAULT 0')],
+                      ('qty_manual', 'INTEGER NOT NULL DEFAULT 0'), ('price_id', 'INTEGER'),
+                      # check_note(12-03 총괄 검수): 담당자만 보는 '확인할 것' 말. 비고(remark)는 고객 견적서에 그대로 찍혀 내부 말을 두지 않는다
+                      ('check_note', "TEXT NOT NULL DEFAULT ''")],
     # 도급 단가 직접 고침(기준보다 더 줄 때)·도급 항목 직접 고름(12-03 부장님) — 둘 다 그 견적에만, 도급비 기준표는 그대로
     'estimate_labor_line': [('price_manual', 'INTEGER NOT NULL DEFAULT 0'), ('item_manual', 'INTEGER NOT NULL DEFAULT 0')],
+    # multi_source(12-03 다시 잡기): 멀티 안의 거래처 견적 사진 한 장 {vendor, received_on, quote_total, valid_until, file_ref}
+    'estimate_option': [('multi_source', "TEXT NOT NULL DEFAULT ''")],
 }
 _table_ready = False
 
@@ -390,55 +407,61 @@ def _event(conn, estimate_id: int, actor: str, action: str, detail: Optional[dic
                   json.dumps(detail or {}, ensure_ascii=False)))
 
 
-# ── 단가표 고르기 ───────────────────────────────────────────────────
-def pick_books(conn) -> Dict[str, dict]:
-    """브랜드별 싱글 판 하나 — '사용 중'이 있으면 그것(가장 늦게 사용 시작), 없으면 기준 달이 가장 늦은 초안.
-    초안 판을 쓰면 draft=True(화면에 '초안 단가표' 표시). 지난 판은 쓰지 않는다."""
-    books = _rows(conn.execute("SELECT * FROM est_price_book WHERE scope='single' AND status IN ('active','draft') "
-                               "ORDER BY brand, CASE status WHEN 'active' THEN 0 ELSE 1 END, "
-                               "activated_at DESC, base_month DESC, id DESC"))
-    out: Dict[str, dict] = {}
-    for b in books:
-        if b['brand'] not in out:
-            b['draft'] = b['status'] != 'active'
-            b['discount_pct'] = b['default_discount_pct'] if b['default_discount_pct'] is not None else est.DEFAULT_DISCOUNT_PCT
-            out[b['brand']] = b
+# ── 제품 고르기(12-03 다시 잡기: 판 대신 모델별 단가 — services/est_products.py) ──────────
+PRODUCT_SOURCES = ('price_item', 'product')     # price_item = 옛 판 줄에서 온 줄(그때 값으로 굳어 있음), product = 새 표
+
+
+def _month_label(d: str) -> str:
+    m = re.fullmatch(r'(\d{4})-(\d{2})(?:-\d{2})?', d or '')
+    return f'{int(m.group(2))}월' if m else (d or '날짜 없음')
+
+
+def brand_list(conn) -> List[str]:
+    return ep.brands(conn)
+
+
+def basis(conn) -> List[dict]:
+    """옛 화면(재시작 전 템플릿·JS) 호환용 '단가표 기준' — 판이 없어져 브랜드별 가장 최근 받은 달만. 새 화면은 안 쓴다."""
+    out = []
+    for b in brand_list(conn):
+        r = conn.execute('SELECT MAX(pp.received_on) FROM est_product_price pp JOIN est_product p ON p.id=pp.product_id '
+                         "WHERE p.brand=? AND pp.status='confirmed'", (b,)).fetchone()
+        out.append({'brand': b, 'month': _month_label(r[0] or ''), 'draft': False, 'book_id': None,
+                    'title': f'{b} 모델별 단가', 'vendor': ep.DEFAULT_VENDOR.get(b, '')})
     return out
 
 
-def _month_label(base_month: str) -> str:
-    m = re.fullmatch(r'(\d{4})-(\d{2})', base_month or '')
-    return f'{int(m.group(2))}월' if m else (base_month or '기준 달 없음')
+def _md(d: str) -> str:
+    m = re.fullmatch(r'\d{4}-(\d{2})-(\d{2})', d or '')
+    return f'{m.group(1)}-{m.group(2)}' if m else (d or '')
 
 
-def basis(books: Dict[str, dict]) -> List[dict]:
-    """화면 맨 위 '단가표 기준: LG 12월 · 삼성 11월'."""
-    order = {'LG': 0, '삼성': 1}
-    return [{'brand': k, 'month': _month_label(b['base_month']), 'draft': b['draft'], 'book_id': b['id'],
-             'title': b['title'], 'vendor': b['vendor']}
-            for k, b in sorted(books.items(), key=lambda kv: (order.get(kv[0], 9), kv[0]))]
+def _item_choice(p: dict, price: Optional[dict]) -> dict:
+    c = classify(p)
+    vp = price['price'] if price else None
+    vat = price['vat'] if price else None
+    return {'id': p['id'], 'model': p['model'], 'variant': p.get('variant') or '', 'pyeong': p['pyeong'],
+            'pyeong_label': p['pyeong_label'], 'phase': _phase(p), 'vendor_price': vp,
+            'cost': est.cost_price(vp, None if vat is None else bool(vat)), 'vat_known': vat is not None,
+            'price_id': price['price_id'] if price else None, 'received_on': price['received_on'] if price else '',
+            'received_md': _md(price['received_on']) if price else '', 'vendor': price['vendor'] if price else '',
+            'price_fallback': price['fallback'] if price else '', 'note': p.get('note') or '', **c}
 
 
-def _item_choice(it: dict) -> dict:
-    c = classify(it)
-    vat = it.get('buy_vat_included')
-    return {'id': it['id'], 'model': it['model'], 'pyeong': it['pyeong'], 'pyeong_label': it['pyeong_label'],
-            'phase': _phase(it), 'vendor_price': it['buy_price'],
-            'cost': est.cost_price(it['buy_price'], None if vat is None else bool(vat)),
-            'vat_known': vat is not None, 'note': it.get('note') or '', **c}
-
-
-def catalog(conn, brand: str) -> dict:
-    """한 브랜드의 고를 수 있는 싱글 제품(쓰기 켠 줄만 — active=0 인 자재박스 포함 줄은 안 냄)."""
-    books = pick_books(conn)
-    b = books.get(brand)
-    if not b:
-        return {'book': None, 'items': []}
-    items = _rows(conn.execute("SELECT * FROM est_price_item WHERE book_id=? AND active=1 AND category='single' "
-                               'ORDER BY sort', (b['id'],)))
-    return {'book': {'id': b['id'], 'title': b['title'], 'base_month': b['base_month'], 'month': _month_label(b['base_month']),
-                     'draft': b['draft'], 'discount_pct': b['discount_pct'], 'vendor': b['vendor']},
-            'items': [_item_choice(i) for i in items if i.get('pyeong') is not None]}
+def catalog(conn, brand: str, tier: str = 'normal') -> dict:
+    """한 브랜드의 고를 수 있는 싱글 제품(쓰는 모델만 — 꺼 둔 '자재박스 포함' 모델은 안 냄)과 지금 쓰는 단가.
+    새 표가 비어 있으면(데이터 옮기기 전) book=None·items=[] — 화면은 '단가를 옮기기 전'을 보인다."""
+    prods = _rows(conn.execute("SELECT * FROM est_product WHERE brand=? AND active=1 AND category='single' "
+                               'AND pyeong IS NOT NULL ORDER BY sort, model, variant', (brand or '',)))
+    if not prods:
+        return {'book': None, 'items': [], 'ready': ep.products_ready(conn)}
+    pr = ep.price_rows(conn, [p['id'] for p in prods])
+    items = [_item_choice(p, ep.choose_price(pr.get(p['id'], []), brand, tier)) for p in prods]
+    last = max((i['received_on'] for i in items if i['received_on']), default='')
+    # book: 옛 JS 호환(재시작 전 화면이 '단가표가 없어요'로 막지 않게) — 새 화면은 쓰지 않는다
+    return {'book': {'id': None, 'title': f'{brand} 모델별 단가', 'base_month': last[:7], 'month': _month_label(last),
+                     'draft': False, 'discount_pct': est.DEFAULT_DISCOUNT_PCT, 'vendor': ep.DEFAULT_VENDOR.get(brand, '')},
+            'items': items, 'ready': True}
 
 
 # ── 판매 기준가·도급비 찾기 ─────────────────────────────────────────
@@ -606,13 +629,13 @@ def _blank_line(**kw) -> dict:
          'unit_price': 0, 'base_price': None, 'price_overridden': False, 'amount': 0, 'cost_kind': 'none',
          'cost_unit': None, 'cost_manual': False, 'source_type': 'manual', 'source_id': None, 'rate_candidate': False,
          'vendor_price': None, 'vendor_vat': None, 'product_key': None, 'needs_pick': False, 'remark': '',
-         'follow_key': '', 'qty_rule': '', 'qty_manual': False}
+         'follow_key': '', 'qty_rule': '', 'qty_manual': False, 'price_id': None, 'check_note': ''}
     d.update(kw)
     return d
 
 
 def _rate_line(r: Optional[dict], code: str, name: str, unit: str, qty, spec='', remark='', kind='install',
-               cost_kind='labor') -> dict:
+               cost_kind='labor', check_note='') -> dict:
     """판매 기준가 줄. 기준가가 없으면 단가 0이 아니라 '단가 없음'(None) — 화면이 칸을 비워 두고 넣게 한다."""
     price = r['price'] if r else None
     cost_unit = None
@@ -621,7 +644,7 @@ def _rate_line(r: Optional[dict], code: str, name: str, unit: str, qty, spec='',
     return _blank_line(kind=kind, item_code=code, name=name, spec=spec or (r['spec'] if r else ''), qty=qty, unit=unit,
                        unit_price=price, base_price=price, cost_kind=cost_kind, cost_unit=cost_unit,
                        source_type='sale_rate' if r else 'manual', source_id=r['id'] if r else None,
-                       rate_candidate=bool(r and r['status'] == 'candidate'), remark=remark)
+                       rate_candidate=False, remark=remark, check_note=check_note)
 
 
 def _product_name(group: str, cool: bool) -> str:
@@ -656,22 +679,28 @@ def _product_remark(direction: str, pyeong) -> str:
     return ' / '.join(x for x in (direction, size) if x)
 
 
-def product_line(it: dict, brand: str, book_id: int, qty, discount_pct) -> dict:
-    """단가표 줄 하나 → 제품 줄(판매 단가·원가는 그때 값으로 굳힘). 품명·비고는 부장님 삼성 양식(B) 모양 —
-    품명 '천장형 냉난방기 (4등급)'(브랜드는 견적명에), 규격은 모델명, 비고 '4Way / 30평형'."""
-    c = classify(it)
-    vat = it.get('buy_vat_included')
-    pk = {'brand': brand, 'book_id': book_id, 'item_id': it['id'], 'group': c['group'], 'cool': c['cool'],
-          'direction': c['direction'], 'pyeong': it['pyeong'], 'phase': _phase(it), 'line': c['line'],
-          'pipe_spec': it.get('pipe_spec') or ''}
-    sale = est.sale_price(it['buy_price'], discount_pct)
-    grade = _grade(it)
+def product_line(p: dict, price: Optional[dict], qty, discount_pct) -> dict:
+    """제품 하나(est_product) + 고른 단가(est_products.choose_price 결과, 없으면 None) → 제품 줄(판매 단가·원가는 그때 값으로 굳힘).
+    품명·비고는 부장님 삼성 양식(B) 모양 — 품명 '천장형 냉난방기 (4등급)'(브랜드는 견적명에), 규격은 모델명, 비고 '4Way / 30평형'.
+    단가가 없으면(받은 값 없음) 판매 단가를 비워 '단가를 넣어 주세요'(합계 미완성)로 둔다 — 0으로 치지 않는다."""
+    c = classify(p)
+    vp = price['price'] if price else None
+    vat = price['vat'] if price else None
+    pk = {'brand': p['brand'], 'product_id': p['id'], 'price_id': price['price_id'] if price else None,
+          'variant': p.get('variant') or '', 'category': p.get('category') or 'single', 'model': p['model'],
+          'group': c['group'], 'cool': c['cool'], 'direction': c['direction'], 'pyeong': p['pyeong'], 'phase': _phase(p),
+          'line': c['line'], 'pipe_spec': p.get('pipe_spec') or '', 'vendor': price['vendor'] if price else '',
+          'received_on': price['received_on'] if price else '', 'tier': price['tier'] if price else '',
+          'price_fallback': price['fallback'] if price else ''}
+    sale = est.sale_price(vp, discount_pct)
+    grade = _grade(p)
     name = _product_name(c['group'], c['cool']) + (f' ({grade})' if grade else '')
-    return _blank_line(kind='product', name=name, spec=it['model'], qty=qty,
+    return _blank_line(kind='product', name=name, spec=p['model'], qty=qty,
                        unit='대', unit_price=sale, base_price=sale, cost_kind='product',
-                       cost_unit=est.cost_price(it['buy_price'], None if vat is None else bool(vat)),
-                       source_type='price_item', source_id=it['id'], vendor_price=it['buy_price'], vendor_vat=vat,
-                       product_key=pk, remark=_product_remark(c['direction'], it['pyeong']))
+                       cost_unit=est.cost_price(vp, None if vat is None else bool(vat)),
+                       source_type='product', source_id=p['id'], vendor_price=vp, vendor_vat=vat,
+                       price_id=price['price_id'] if price else None,
+                       product_key=pk, remark=_product_remark(c['direction'], p['pyeong']))
 
 
 def base_rate_spec(pyeong) -> str:
@@ -684,7 +713,7 @@ def base_rate_spec(pyeong) -> str:
 _BASE_LABEL = {'SG520': 'SG520*520'}
 
 
-def default_bundle(conn, it: dict, brand: str, book_id: int, qty, discount_pct, existing_codes: Iterable[str]) -> dict:
+def default_bundle(conn, it: dict, price: Optional[dict], qty, discount_pct, existing_codes: Iterable[str]) -> dict:
     """제품을 넣으면 함께 넣는 기본 줄 — 부장님 삼성 양식(B, 2025.01) 그대로(12-03 대조).
     제품마다 한 묶음: 제품 → 제품 설치비 → 드레인공사비 → 배관공사비(대당 15m) → 실외기받침대. 묶음 줄 수량은 제품 대수를
     따라간다(follow_key·qty_rule). 안에 한 번만: 전기공사(1) → 에어가이드(1, 선택 사항) → 장비사용료(0, 사용 시 추가).
@@ -693,14 +722,15 @@ def default_bundle(conn, it: dict, brand: str, book_id: int, qty, discount_pct, 
     rates = _rates(conn)
     c = classify(it)
     have = set(existing_codes or ())
-    p = product_line(it, brand, book_id, qty, discount_pct)
+    p = product_line(it, price, qty, discount_pct)
     pk = p['key']
     lines = [p]
     r, how = install_rate(rates, c['group'], c['cool'], c['direction'], it['pyeong'], _phase(it))
-    why = {'near': '같은 평형 기준가가 없어 가까운 큰 평형 값', 'generic': '종류×평형 기준가가 없어 종류 하나 값',
-           'none': '설치비 기준가가 없어요 — 단가를 넣어 주세요'}.get(how, '')
+    # 기준가를 가까운 값으로 넣었을 때의 안내는 비고가 아니라 '확인할 것'(check_note) — 비고는 고객 견적서에 찍힌다.
+    # 기준가가 아예 없으면(none) 단가가 비어 '단가를 넣어 주세요'가 이미 뜬다.
+    why = {'near': '같은 평형 설치비가 없어 한 단계 큰 평형 값을 넣었어요', 'generic': '평형별 설치비가 없어 종류 공통 값을 넣었어요'}.get(how, '')
     follow = {'follow_key': pk, 'qty_rule': 'units'}
-    lines.append(dict(_rate_line(r, 'install', '제품 설치비', '대', qty, spec='표준설치비', remark=why), **follow))
+    lines.append(dict(_rate_line(r, 'install', '제품 설치비', '대', qty, spec='표준설치비', check_note=why), **follow))
     lines.append(dict(_rate_line(_rate(rates, 'drain', unit='식') or _rate(rates, 'drain'), 'drain', '드레인공사비', '식', qty,
                                  spec='PVC/보온'), **follow))
     pipe_m = float(Decimal(str(qty)) * PIPE_DEFAULT_M)
@@ -719,6 +749,234 @@ def default_bundle(conn, it: dict, brand: str, book_id: int, qty, discount_pct, 
         lines.append(_blank_line(kind='other', item_code='equip', name='장비사용료', spec='크레인/사다리차', unit='EA',
                                  qty=0, unit_price=0, cost_kind='other', remark='사용 시 추가'))
     return {'lines': lines, 'labor': suggest_labor_for(labor_items(conn), lines)}
+
+
+# ── 멀티 반자동(12-03 다시 잡기, 시안 s3) ──────────────────────────────
+# 담당자가 거래처 견적 사진을 보고 모델·수량·받은 단가만 넣는다. 받은 단가는 저장 때 모델별 단가 이력에도 쌓인다
+# (est_products.record_line_price). 견적서 공사 줄(멀티 공사비·자재비·분기관·질소·보양·전기)은 실내기 대수를 따라 자동.
+_HP_RE = re.compile(r'(\d+(?:\.\d+)?)\s*HP', re.I)
+
+
+def multi_sale(vendor_price, category) -> Optional[int]:
+    """멀티 판매 단가(가안) = 받은 단가 × MULTI_SALE_RATE[구분], 천 원 올림. 값이 없으면 None."""
+    v = est._dec(vendor_price)
+    rate = MULTI_SALE_RATE.get(category or '')
+    if v is None or v <= 0 or rate is None:
+        return None
+    x = v * rate / est.SALE_ROUND_UNIT
+    return int(x.to_integral_value(rounding=ROUND_CEILING)) * est.SALE_ROUND_UNIT
+
+
+def indoor_units(lines: List[dict]) -> Decimal:
+    return sum((Decimal(str(l.get('qty') or 0)) for l in lines
+                if l.get('kind') == 'product' and (l.get('product_key') or {}).get('category') == 'multi_in'), Decimal(0))
+
+
+def product_hp(p: dict) -> Optional[float]:
+    """멀티 실외기·실내기 마력 — 단가표 '12HP' 칸, 없으면 엘림 모델 이름(RPUW121S9S → 12, RPUW12BX9D → 12, RP-W242 → 24)."""
+    m = _HP_RE.search(p.get('pyeong_label') or '')
+    if m:
+        return float(m.group(1))
+    model = (p.get('model') or '').upper()
+    m = re.match(r'RPU[WQ](\d{2})BX', model) or re.match(r'RP-W(\d{2})\d', model)
+    if m:
+        return float(m.group(1))
+    m = re.match(r'RPU[WQ](\d{2})\d[A-Z]', model)
+    if m:
+        return float(int(m.group(1)))
+    return None
+
+
+def _multi_name(p: dict) -> str:
+    """B 양식 품명 — 실외기 · 실내기(4WAY) · 판넬 · 유선리모컨 · 실외기받침대(시안 s3)."""
+    kind = p.get('kind') or ''
+    cat = p.get('category')
+    if cat == 'multi_out':
+        return '실외기'
+    if cat == 'multi_in':
+        for k, label in (('4WAY', '4WAY'), ('2WAY', '2WAY'), ('1WAY', '1WAY'), ('매립덕트', '매립덕트'), ('스탠드', '스탠드'),
+                         ('벽걸이', '벽걸이')):
+            if k.lower() in kind.lower():
+                return f'실내기({label})'
+        return '실내기'
+    for k, label in (('판넬', '판넬'), ('유선리모컨', '유선리모컨'), ('무선리모컨', '무선리모컨'), ('BASE', '실외기받침대'),
+                     ('분지관', '분기관'), ('환기', '환기')):
+        if k.lower() in kind.lower():
+            return label
+    return kind or '부속'
+
+
+def multi_line(p: dict, vendor_price: int, vat, qty) -> dict:
+    """멀티 제품 하나 + 받은 단가 → 견적 줄(source_type 'received'). 판매 단가는 calc_option 이 멀티 규칙으로 계산한다."""
+    hp = product_hp(p)
+    hp_txt = f'{_num_txt(hp)}HP' if hp else ''
+    pk = {'brand': p['brand'], 'product_id': p['id'], 'category': p['category'], 'model': p['model'],
+          'variant': p.get('variant') or '', 'group': '멀티', 'cool': '냉방' in (p.get('kind') or '') and '냉난방' not in (p.get('kind') or ''),
+          'hp': hp, 'kind_text': p.get('kind') or ''}
+    unit = '대' if p['category'] in ('multi_out', 'multi_in') else 'EA'
+    return _blank_line(kind='product', name=_multi_name(p), spec=p['model'], qty=qty, unit=unit,
+                       unit_price=multi_sale(vendor_price, p['category']), base_price=multi_sale(vendor_price, p['category']),
+                       cost_kind='product', cost_unit=est.cost_price(vendor_price, None if vat is None else bool(vat)),
+                       source_type='received', source_id=p['id'], vendor_price=vendor_price, vendor_vat=vat,
+                       product_key=pk, remark=hp_txt if p['category'] != 'accessory' else '')
+
+
+# 멀티 공사 줄 — (기준가 코드, 품명, 단위, 수량 규칙, 원가 구분). 원가 구분은 **가안**: 질소·보양은 도급비 표에 맞는 항목이
+# 없어(보양작업 단가 빈 칸) '원가 없음'으로 둔다 — 부장님 확인 뒤 바꾼다.
+MULTI_WORK = (('multi_labor', '멀티 공사비', '대', 'indoor', 'labor'),
+              ('multi_material', '멀티 자재비', '대', 'indoor', 'material'),
+              ('branch', '분기관', 'EA', 'branch', 'material'),
+              ('nitrogen', '질소·기밀', 'LINE', '', 'none'),
+              ('protect', '보양', '개소', '', 'none'))
+
+
+def multi_bundle(conn, lines: List[dict], existing_codes: Iterable[str]) -> dict:
+    """멀티 받은 줄(lines)을 넣을 때 함께 넣는 공사 줄 — 안에 이미 있는 코드는 건너뛴다. 전기공사는 싱글과 같은 줄 하나."""
+    rates = _rates(conn)
+    have = set(existing_codes or ())
+    indoor = float(indoor_units(lines))
+    out = []
+    for code, name, unit, rule, ck in MULTI_WORK:
+        if code in have:
+            continue
+        r = _rate(rates, code)
+        q = indoor if rule == 'indoor' else (max(0.0, indoor - 1) if rule == 'branch' else 1)
+        kind = 'material' if ck == 'material' else 'install'
+        ln = _rate_line(r, code, name, unit, q, spec='', kind=kind, cost_kind=ck)
+        ln['qty_rule'] = rule
+        out.append(ln)
+    if 'electric' not in have:
+        out.append(_rate_line(_rate(rates, 'electric'), 'electric', '전기공사', 'EA', 1, spec='차단기 및 실/내외 전원',
+                              remark='현장 확인 필요'))
+    mine = {l['key'] for l in out}
+    labor = [w for w in suggest_labor_for(labor_items(conn), list(lines) + out) if w.get('from_line_key') in mine]
+    return {'lines': out, 'labor': labor}
+
+
+_MULTI_LABOR_RE = re.compile(r'(\d+)\s*(?:~\s*(\d+))?\s*마력\s*/\s*(\d+)\s*대\s*(이하|이상|기준)')
+
+
+def multi_labor_item(items: List[dict], lines: List[dict]) -> Tuple[Optional[dict], List[dict], str]:
+    """도급 '멀티 정산(가지관대당10m)' 고르기 — 실외기 마력(가장 큰 실외기)·실내기 대수. 돌려줌 (항목, 대안들, 안내)."""
+    cands = []
+    for it in items:
+        if not str(it['name']).startswith('멀티 정산'):
+            continue
+        m = _MULTI_LABOR_RE.search((it.get('remark') or '').replace('  ', ' '))
+        if not m:
+            continue
+        lo = int(m.group(1))
+        hi = int(m.group(2) or m.group(1))
+        cands.append((lo, hi, int(m.group(3)), m.group(4), it))
+    if not cands:
+        return None, [], '멀티 정산 도급 항목이 없어요 — 목록에서 골라 주세요'
+    outs = [l for l in lines if l.get('kind') == 'product' and (l.get('product_key') or {}).get('category') == 'multi_out']
+    hps = [(l.get('product_key') or {}).get('hp') for l in outs]
+    hps = [h for h in hps if h]
+    n = float(indoor_units(lines))
+    if not hps:
+        return None, [c[4] for c in cands], '실외기 마력을 몰라 멀티 정산 항목을 고르지 못했어요 — 골라 주세요'
+    hp = max(hps)
+    # 마력 칸: 범위 안, 없으면 바로 위 칸(7마력 → 8마력 칸)
+    ranges = sorted({(c[0], c[1]) for c in cands})
+    rng = next((r for r in ranges if r[0] <= hp <= r[1]), None) or next((r for r in ranges if r[0] >= hp), None)
+    if rng is None:
+        return None, [c[4] for c in cands], f'{_num_txt(hp)}마력에 맞는 멀티 정산 항목이 없어요 — 골라 주세요'
+    row = sorted((c for c in cands if (c[0], c[1]) == rng), key=lambda c: (c[3] == '이상', c[2]))
+    alts = [c[4] for c in row]
+    pick = None
+    for lo, hi, cnt, how, it in row:
+        if how == '이상' and n >= cnt:
+            pick = it
+        elif how in ('이하', '기준') and n <= cnt and pick is None:
+            pick = it
+    note = ''
+    if pick is None:
+        pick = row[-1][4]
+        note = f'실내기 {_num_txt(n)}대에 맞는 칸이 없어 가장 가까운 칸으로 넣었어요 — 맞는지 봐 주세요'
+    elif row[0][3] == '기준':
+        note = f'도급 표가 \'{row[0][2]}대 기준\' 한 칸뿐이에요 — 실내기 {_num_txt(n)}대면 맞는지 봐 주세요' if n != row[0][2] else ''
+    return pick, alts, note
+
+
+def multi_catalog(conn, brand: str) -> dict:
+    """멀티 고르기 — 브랜드의 멀티 실외기·실내기·부속과 최근 받은 값(참고)."""
+    prods = _rows(conn.execute("SELECT * FROM est_product WHERE brand=? AND active=1 AND category IN "
+                               "('multi_out','multi_in','accessory') ORDER BY category, model, variant", (brand or '',)))
+    pr = ep.price_rows(conn, [p['id'] for p in prods])
+    items = []
+    for p in prods:
+        rows = [r for r in pr.get(p['id'], []) if r['status'] == 'confirmed']
+        last = max(rows, key=lambda r: (r['received_on'] or '', r['id'])) if rows else None
+        hp = product_hp(p)
+        items.append({'id': p['id'], 'model': p['model'], 'variant': p.get('variant') or '', 'category': p['category'],
+                      'role': ep.MULTI_ROLES.get(p['category'], ''), 'kind': p.get('kind') or '', 'name': _multi_name(p),
+                      'hp': hp, 'hp_label': f'{_num_txt(hp)}HP' if hp else '',
+                      'last_price': last['price'] if last else None, 'last_on': last['received_on'] if last else '',
+                      'last_tier': last['tier'] if last else ''})
+    return {'items': items, 'ready': ep.products_ready(conn)}
+
+
+def received_notes(conn, lines: List[dict]) -> Dict[str, dict]:
+    """멀티 받은 줄마다 '지난 값과 견줌'(시안 s3) — {줄 key: {'kind','text'}}. 이 줄이 저장 때 남긴 이력은 빼고 견준다."""
+    want = [l for l in lines if l.get('source_type') == 'received' and l.get('source_id') and l.get('vendor_price')]
+    if not want:
+        return {}
+    pr = ep.price_rows(conn, [l['source_id'] for l in want])
+    return {l['key']: ep.compare_note(pr.get(l['source_id'], []), l['vendor_price'], exclude_line_id=l.get('id') or -1)
+            for l in want}
+
+
+def clean_source(raw) -> dict:
+    """멀티 안의 거래처 견적 사진 정보(화면 → 저장). 비어 있으면 {}."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        raise QuoteError('잘못된 요청이에요(견적 사진).')
+    out = {'vendor': _text(raw.get('vendor'), '거래처', 40), 'received_on': (raw.get('received_on') or '').strip(),
+           'valid_until': (raw.get('valid_until') or '').strip(), 'file_ref': _text(raw.get('file_ref'), '사진 이름'),
+           'quote_total': None}
+    for k, label in (('received_on', '견적 날짜'), ('valid_until', '유효 기한')):
+        if out[k] and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', out[k]):
+            raise QuoteError(f'{label}은(는) 2026-12-03 처럼 적어 주세요.')
+    qt = raw.get('quote_total')
+    if qt not in (None, ''):
+        out['quote_total'] = est.parse_won(qt, '사진 합계')
+    return out
+
+
+def sync_received_prices(conn, e: dict, oid: int, src: dict, lines: List[dict], ids: Dict[str, int], actor: str) -> int:
+    """저장 때 멀티 받은 줄 → 모델별 단가 이력(받은 자료 한 건 = 이 안의 견적 사진). 돌려줌: 이력 줄 수."""
+    rec = [l for l in lines if l.get('source_type') == 'received']
+    if not rec:
+        return 0
+    if not src.get('vendor') or not src.get('received_on'):
+        raise QuoteError('멀티 견적 사진의 거래처와 견적 날짜를 적어 주세요(받은 단가 이력에 남아요).')
+    key = f'estimate:{e["est_no"]}:{oid}'
+    row = conn.execute('SELECT id FROM est_price_source WHERE source_key=?', (key,)).fetchone()
+    brand = (rec[0].get('product_key') or {}).get('brand') or ''
+    if row:
+        sid = row[0]
+        conn.execute('UPDATE est_price_source SET vendor=?, brand=?, received_on=?, title=?, file_ref=?, quote_total=?, '
+                     'valid_until=? WHERE id=?',
+                     (src['vendor'], brand, src['received_on'], f'{e["est_no"]} 견적 사진', src.get('file_ref') or '',
+                      src.get('quote_total'), src.get('valid_until') or '', sid))
+    else:
+        sid = conn.execute('INSERT INTO est_price_source (source_key, kind, vendor, brand, received_on, title, file_ref, '
+                           'quote_total, valid_until, note, estimate_id, created_by, created_at) '
+                           'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                           (key, 'quote_photo', src['vendor'], brand, src['received_on'], f'{e["est_no"]} 견적 사진',
+                            src.get('file_ref') or '', src.get('quote_total'), src.get('valid_until') or '',
+                            '견적 화면에서 넣음', e['id'], actor, _now())).lastrowid
+    for l in rec:
+        lid = ids.get(l['key'])
+        if not lid:
+            continue
+        pid = ep.record_line_price(conn, product_id=l['source_id'], estimate_id=e['id'], line_id=lid,
+                                   vendor=src['vendor'], price=l['vendor_price'], vat=l.get('vendor_vat'), tier='normal',
+                                   received_on=src['received_on'], source_id=sid, qty=l.get('qty'), actor=actor)
+        conn.execute('UPDATE estimate_line SET price_id=? WHERE id=?', (pid, lid))
+    return len(rec)
 
 
 def _labor_line(item: Optional[dict], qty, from_key='', rule='', alts=None, note='') -> dict:
@@ -761,22 +1019,23 @@ def suggest_labor_for(items: List[dict], lines: List[dict]) -> List[dict]:
         size = _gas_size(pk.get('pipe_spec') or '')
         note = ''
         if not size:
-            size, note = '15', '배관 굵기를 단가표에서 몰라 15로 넣었어요 — 맞는지 봐 주세요'
+            size, note = '15', '배관 굵기를 몰라 15로 넣었어요'
         item = pipe_labor(items, pk['group'], size)
         if item is None:
             item = pipe_labor(items, '천장형', size)
         out.append(_labor_line(item, pipe['qty'], pipe['key'], 'pipe',
-                               note=note or ('' if item else '맞는 배관 도급 항목이 없어요 — 목록에서 골라 주세요')))
+                               note=note or ('' if item else '맞는 배관 도급 항목이 없어요 — 목록에서 골라 주세요')))  # note 는 화면 '맞는지 봐 주세요'로
     # 에어가이드: 도급 '에어가이드 상부(소·중·대)' — 안에서 가장 큰 제품 크기로(벽걸이·1팬 소, 40평까지 중, 그 위 대).
     ag = next((l for l in lines if l.get('item_code') == 'air_guide'), None)
     if ag is not None and prod:
-        size = air_guide_size(prod)
-        bpk = max(prod, key=lambda l: float((l['product_key'] or {}).get('pyeong') or 0))['product_key']
-        trade = _TRADE.get(bpk.get('group'), '천싱')
-        item = next((i for i in items if i['trade'] == trade and i['name'] == '에어가이드' and (i['spec'] or '') == size), None) \
-            or next((i for i in items if i['name'] == '에어가이드' and (i['spec'] or '') == size), None)
+        item = air_guide_item(items, prod)
         out.append(_labor_line(item, ag['qty'], ag['key'], 'per_line',
                                note='' if item else '맞는 에어가이드 도급 항목이 없어요 — 목록에서 골라 주세요'))
+    # 멀티 공사비: 도급 '멀티 정산(가지관대당10m)' — 실외기 마력·실내기 대수로 고른다(같은 마력 칸의 다른 대수 칸은 바꿔 고르기로)
+    ml = next((l for l in lines if l.get('item_code') == 'multi_labor'), None)
+    if ml is not None:
+        item, alts, note = multi_labor_item(items, lines)
+        out.append(_labor_line(item, ml['qty'], ml['key'], 'per_line', alts, note=note))
     return out
 
 
@@ -817,10 +1076,48 @@ def repick_install_labor(items: List[dict], lines: List[dict], labor: List[dict]
     return changed
 
 
+def air_guide_item(items: List[dict], prod: List[dict]) -> Optional[dict]:
+    """안의 가장 큰 제품에 맞는 에어가이드 도급 항목(그 제품 공종 먼저, 없으면 아무 공종)."""
+    size = air_guide_size(prod)
+    if not size:
+        return None
+    bpk = max(prod, key=lambda l: float((l['product_key'] or {}).get('pyeong') or 0))['product_key']
+    trade = _TRADE.get(bpk.get('group'), '천싱')
+    return next((i for i in items if i['trade'] == trade and i['name'] == '에어가이드' and (i['spec'] or '') == size), None) \
+        or next((i for i in items if i['name'] == '에어가이드' and (i['spec'] or '') == size), None)
+
+
+def repick_air_guide_labor(items: List[dict], lines: List[dict], labor: List[dict]) -> bool:
+    """기기를 더하거나 지워 가장 큰 제품이 바뀌면 에어가이드 도급(상부 소·중·대)을 다시 고른다(12-03 '기기와 수량만 넣으면 완성').
+    담당자가 항목을 직접 골랐거나(item_manual) 단가를 직접 고친(price_manual) 줄, '상부' 아닌 항목은 건드리지 않는다. 바꾼 게 있으면 True."""
+    if not items:
+        return False
+    ag = next((l for l in lines if l.get('item_code') == 'air_guide'), None)
+    prod = [l for l in lines if l['kind'] == 'product' and l.get('product_key')]
+    if ag is None or not prod:
+        return False
+    want = air_guide_item(items, prod)
+    if want is None:
+        return False
+    changed = False
+    for w in labor:
+        if w.get('from_line_key') != ag.get('key') or w.get('item_manual') or w.get('price_manual'):
+            continue
+        if w.get('name') != '에어가이드' or not (w.get('spec') or '').startswith('상부') or w.get('labor_item_id') == want['id']:
+            continue
+        w.update(labor_item_id=want['id'], name=want['name'], spec=want['spec'] or '', unit=want['unit'] or '',
+                 labor_remark=want['remark'] or '', unit_price=want['price'], note='')
+        changed = True
+    return changed
+
+
 def calc_with_labor(o: dict, items: List[dict]) -> dict:
-    """calc_option + 대수에 맞춘 표준설치 도급 다시 고르기(설치 줄 수량은 calc 가 제품 대수를 따라 맞춘 뒤라 두 번 계산)."""
+    """calc_option + 대수에 맞춘 표준설치 도급·가장 큰 제품에 맞춘 에어가이드 도급 다시 고르기(설치 줄 수량은 calc 가 제품 대수를
+    따라 맞춘 뒤라 두 번 계산)."""
     r = calc_option(o)
-    if repick_install_labor(items, r['lines'], r['labor']):
+    a = repick_install_labor(items, r['lines'], r['labor'])
+    b = repick_air_guide_labor(items, r['lines'], r['labor'])
+    if a or b:
         r = calc_option(r)
     return r
 
@@ -878,6 +1175,11 @@ def follow_qty(lines: List[dict]) -> None:
             continue
         sq = Decimal(str(src.get('qty') or 0))
         l['qty'] = float(sq * PIPE_DEFAULT_M) if l['qty_rule'] == 'pipe15' else float(sq)
+    indoor = indoor_units(lines)
+    for l in lines:
+        if l.get('qty_manual') or l.get('qty_rule') not in OPTION_QTY_RULES:
+            continue
+        l['qty'] = float(indoor) if l['qty_rule'] == 'indoor' else float(max(Decimal(0), indoor - 1))
     for l in lines:
         if l.get('item_code') != 'pipe':
             continue
@@ -888,6 +1190,29 @@ def follow_qty(lines: List[dict]) -> None:
 
 
 # ── 안 계산(순수 함수 — 서버 저장·미리 계산 모두 이것으로) ─────────────
+# 옛 코드가 비고(고객 견적서에 찍힘)에 넣던 내부 말 — 읽을 때 '확인할 것'(check_note)으로 옮기거나 뺀다(12-03 총괄 검수)
+_INTERNAL_REMARKS = (
+    (re.compile(r'^같은 평형 기준가가 없어 가까운 큰 평형 값$'), '같은 평형 설치비가 없어 한 단계 큰 평형 값을 넣었어요'),
+    (re.compile(r'^종류×평형 기준가가 없어 종류 하나 값$'), '평형별 설치비가 없어 종류 공통 값을 넣었어요'),
+    (re.compile(r'^설치비 기준가가 없어요 — 단가를 넣어 주세요$'), ''),
+    (re.compile(r'^\S+에 맞는 모델이 없어요 — 모델을 골라 주세요$'), ''),
+    (re.compile(r'^(?:(?P<keep>.+?) · )?브랜드 바꿈 — 모델 확인(?:\(후보 \d+개\))?$'), '브랜드를 바꿔 모델을 새로 골랐어요'),
+)
+
+
+def _move_internal_remark(l: dict) -> None:
+    rm = (l.get('remark') or '').strip()
+    if not rm:
+        return
+    for rx, note in _INTERNAL_REMARKS:
+        m = rx.match(rm)
+        if m:
+            l['remark'] = (m.groupdict().get('keep') or '') if m.groupdict() else ''
+            if note and not l.get('check_note'):
+                l['check_note'] = note
+            return
+
+
 def calc_option(opt: dict) -> dict:
     """안 하나를 다시 계산해 돌려준다(입력 dict 를 바꾸지 않음). 줄 단가는 굳힌 값(vendor_price·base_price)에서.
     돌려줌의 totals: supply·vat·total·cost_*·margin_amount·margin_pct·unknown(마진을 비운 까닭)·incomplete(합계가 덜 된 까닭)."""
@@ -899,19 +1224,29 @@ def calc_option(opt: dict) -> dict:
     lines = order_lines(lines)
     unknown: List[str] = []
     incomplete: List[str] = []
+    checks: List[str] = []
     sums = {'product': Decimal(0), 'material': Decimal(0), 'other': Decimal(0)}
     gross = 0
     for l in lines:
         q = Decimal(str(l.get('qty') or 0))
-        if l['kind'] == 'product' and l.get('source_type') == 'price_item' and not l.get('needs_pick'):
+        if l['kind'] == 'product' and l.get('source_type') in PRODUCT_SOURCES and not l.get('needs_pick'):
             l['base_price'] = est.sale_price(l.get('vendor_price'), disc_pct)
             l['cost_unit'] = est.cost_price(l.get('vendor_price'), None if l.get('vendor_vat') is None else bool(l['vendor_vat']))
+        elif l['kind'] == 'product' and l.get('source_type') == 'received':
+            # 멀티는 제품 할인율 대신 멀티 판매 단가 규칙(가안)
+            l['base_price'] = multi_sale(l.get('vendor_price'), (l.get('product_key') or {}).get('category'))
+            l['cost_unit'] = est.cost_price(l.get('vendor_price'), None if l.get('vendor_vat') is None else bool(l['vendor_vat']))
         if not l.get('price_overridden'):
-            if l.get('source_type') in ('price_item', 'sale_rate'):
+            if l.get('source_type') in PRODUCT_SOURCES + ('sale_rate', 'received'):
                 l['unit_price'] = l.get('base_price')
         elif l.get('base_price') is not None and l.get('unit_price') == l.get('base_price'):
             l['price_overridden'] = False
         label = ' '.join(x for x in (l.get('name') or '', l.get('spec') or '') if x) or '이름 없는 줄'
+        _move_internal_remark(l)
+        if l.get('check_note') and l.get('price_overridden'):
+            l['check_note'] = ''                     # 담당자가 단가를 직접 넣었으면 '가까운 값' 안내는 끝
+        if l.get('check_note'):
+            checks.append(f'{label}: {l["check_note"]}')
         if l.get('needs_pick'):
             l['amount'] = 0
             incomplete.append(f'{label}: 모델을 골라 주세요')
@@ -996,6 +1331,7 @@ def calc_option(opt: dict) -> dict:
               'cost_product': _won(sums['product']), 'cost_material': _won(sums['material']),
               'cost_labor': _won(cost_labor), 'cost_other': _won(sums['other']),
               'unknown': list(dict.fromkeys(unknown)), 'incomplete': list(dict.fromkeys(incomplete)),
+              'checks': list(dict.fromkeys(checks)),
               'amount_text': amount_text(supply), 'notes': form_notes(lines)}
     cost_total = totals['cost_product'] + totals['cost_material'] + totals['cost_labor'] + totals['cost_other']
     totals['cost_total'] = cost_total
@@ -1025,7 +1361,20 @@ def auto_title(lines: List[dict]) -> str:
     if not prod:
         return '냉난방기 설치 공사의 건'
     brands = list(dict.fromkeys((l.get('product_key') or {}).get('brand') or '' for l in prod))
-    groups = list(dict.fromkeys((l.get('product_key') or {}).get('group') or '' for l in prod))
+    # 멀티(12-03): '{브랜드} 시스템 냉난방기 설치 공사의 건 (실내기 N대)' — 실외기·부속은 대수에 넣지 않는다
+    multi = [l for l in prod if ((l.get('product_key') or {}).get('category') or 'single') != 'single']
+    single = [l for l in prod if l not in multi]
+    if multi:
+        n_in = sum((Decimal(str(l.get('qty') or 0)) for l in multi
+                    if (l.get('product_key') or {}).get('category') == 'multi_in'), Decimal(0))
+        kinds = list(dict.fromkeys(_product_name((l.get('product_key') or {}).get('group') or '',
+                                                 bool((l.get('product_key') or {}).get('cool'))) for l in single))
+        kinds.append('시스템 냉난방기')
+        brand = brands[0] if len(brands) == 1 and brands[0] else ''
+        n = n_in + sum((Decimal(str(l.get('qty') or 0)) for l in single), Decimal(0))
+        n_txt = f'{int(n)}' if n == int(n) else f'{n.normalize()}'
+        cnt = f'실내기 {n_txt}대' if not single else f'{n_txt}대'
+        return f'{brand + " " if brand else ""}{" / ".join(kinds)} 설치 공사의 건 ({cnt})'
     n = sum(Decimal(str(l.get('qty') or 0)) for l in prod)
     n_txt = f'{int(n)}' if n == int(n) else f'{n.normalize()}'
     brand = brands[0] if len(brands) == 1 and brands[0] else ''
@@ -1071,7 +1420,7 @@ def form_lines(o: dict) -> List[dict]:
                     'remark': l.get('remark') or ''})
     disc = int(o.get('discount_amount') or 0)
     out.append({'no': len(out) + 1, 'name': o.get('discount_label') or '할인', 'spec': 'NEGO', 'qty': 1, 'unit': '식',
-                'unit_price': -disc, 'amount': -disc, 'remark': '현장 확인 후 협의'})
+                'unit_price': -disc if disc else 0, 'amount': -disc if disc else 0, 'remark': '현장 확인 후 협의'})
     return out
 
 
@@ -1086,19 +1435,21 @@ def form_notes(lines: List[dict]) -> List[str]:
 def switch_brand(conn, opt: dict, brand: str) -> dict:
     """제품 줄을 다른 브랜드의 같은 종류·방향·평형(전기 같으면 우선) 모델로 바꾼다. 여럿이면 거래처 판매가가 가장 낮은 것
     (가장 기본형)을 고르고 비고에 '브랜드 바꿈 — 모델 확인'을 남긴다. 맞는 모델이 없으면 그 줄은 '모델 고르기 필요'.
-    시공·자재 줄은 종류·평형이 같아 그대로 둔다."""
+    시공·자재 줄은 종류·평형이 같아 그대로 둔다. 단가는 그 브랜드의 지금 단가(모델별 받은 단가)."""
     cat = catalog(conn, brand)
-    if not cat['book']:
-        raise QuoteError(f'{brand} 단가표가 없어요.')
+    if not cat['items']:
+        raise QuoteError(f'{brand} 제품 단가가 없어요.')
     o = json.loads(json.dumps(opt))
     o['brand'] = brand
-    o['price_book_ids'] = [cat['book']['id']]
+    o['price_book_ids'] = []
     if o.get('discount_pct') in (None, ''):
-        o['discount_pct'] = cat['book']['discount_pct']
+        o['discount_pct'] = est.DEFAULT_DISCOUNT_PCT
     for l in o.get('lines') or []:
         if l['kind'] != 'product' or not l.get('product_key'):
             continue
         pk = l['product_key']
+        if (pk.get('category') or 'single') != 'single':
+            continue                                   # 멀티 줄은 거래처 견적 사진 값이라 브랜드를 바꿔 고르지 않는다
         cands = [i for i in cat['items'] if i['group'] == pk.get('group') and i['cool'] == pk.get('cool')
                  and (i['direction'] or '') == (pk.get('direction') or '') and i['pyeong'] == pk.get('pyeong')]
         same_phase = [i for i in cands if i['phase'] == (pk.get('phase') or '')] if pk.get('phase') else []
@@ -1106,23 +1457,31 @@ def switch_brand(conn, opt: dict, brand: str) -> dict:
         l['id'] = None
         if not cands:
             l.update(needs_pick=True, spec='', unit_price=None, base_price=None, vendor_price=None, vendor_vat=None,
-                     cost_unit=None, source_id=None, name=_product_name(pk.get('group') or '', bool(pk.get('cool'))),
-                     remark=f'{brand}에 맞는 모델이 없어요 — 모델을 골라 주세요')
-            l['product_key'] = dict(pk, brand=brand, book_id=cat['book']['id'], item_id=None)
+                     cost_unit=None, source_id=None, price_id=None,
+                     name=_product_name(pk.get('group') or '', bool(pk.get('cool'))),
+                     remark='', check_note='')                   # '모델을 골라 주세요'는 needs_pick 이 띄운다
+            l['product_key'] = dict(pk, brand=brand, product_id=None, price_id=None, model='')
             continue
         pick = sorted(cands, key=lambda i: (i['vendor_price'] is None, i['vendor_price'] or 0))[0]
-        row = conn.execute('SELECT * FROM est_price_item WHERE id=?', (pick['id'],)).fetchone()
-        it = dict(zip([c[0] for c in conn.execute('SELECT * FROM est_price_item LIMIT 0').description], row))
-        nl = product_line(it, brand, cat['book']['id'], l.get('qty') or 0, o.get('discount_pct'))
+        prod = ep.get_product(conn, pick['id'])
+        price = ep.get_price_row(conn, pick['price_id']) if pick['price_id'] else None
+        nl = product_line(prod, _price_view(price), l.get('qty') or 0, o.get('discount_pct'))
         nl['key'] = l['key']
-        nl['remark'] = (nl['remark'] + ' · ' if nl['remark'] else '') + '브랜드 바꿈 — 모델 확인' \
-            + (f'(후보 {len(cands)}개)' if len(cands) > 1 else '')
+        nl['check_note'] = '브랜드를 바꿔 모델을 새로 골랐어요' + (f'(같은 조건 모델 {len(cands)}개 중 가장 싼 것)' if len(cands) > 1 else '')
         l.clear()
         l.update(nl)
     for w in o.get('labor') or []:
         w['id'] = None
     o['title_manual'] = False
     return calc_option(o)
+
+
+def _price_view(row: Optional[dict], fallback: str = '') -> Optional[dict]:
+    """이력 줄 → choose_price 와 같은 모양."""
+    if not row:
+        return None
+    return {'price_id': row['id'], 'price': row['price'], 'vat': row['vat'], 'tier': row['tier'],
+            'received_on': row['received_on'], 'vendor': row['vendor'], 'fallback': fallback}
 
 
 # ── 화면에서 온 안 정리(검증) ─────────────────────────────────────────
@@ -1147,10 +1506,10 @@ def _clean_line(raw: dict, stored: Optional[dict], conn, rates_by_id: Dict[int, 
                     remark=_text(raw.get('remark'), '비고'), cost_kind=ck, needs_pick=_bool(raw.get('needs_pick')),
                     price_overridden=_bool(raw.get('price_overridden')), cost_manual=_bool(raw.get('cost_manual')),
                     follow_key=_text(raw.get('follow_key'), '따라갈 줄', 40), qty_rule=raw.get('qty_rule') or '',
-                    qty_manual=_bool(raw.get('qty_manual')))
+                    qty_manual=_bool(raw.get('qty_manual')), check_note=_text(raw.get('check_note'), '확인할 말'))
     if l['qty_rule'] not in QTY_RULES:
         raise QuoteError('수량 규칙이 잘못됐어요.')
-    if not l['follow_key']:
+    if not l['follow_key'] and l['qty_rule'] not in OPTION_QTY_RULES:
         l['qty_rule'] = ''
     l['id'] = stored['id'] if stored else None
     up = raw.get('unit_price')
@@ -1158,45 +1517,72 @@ def _clean_line(raw: dict, stored: Optional[dict], conn, rates_by_id: Dict[int, 
     cu = raw.get('cost_unit')
     l['cost_unit'] = None if cu is None or cu == '' else est.parse_won(cu, '원가')
     src_type = raw.get('source_type') or 'manual'
+    if (stored and stored['source_type'] == 'received') or (not stored and src_type == 'received'):
+        # 멀티 — 거래처 견적 사진에서 담당자가 넣은 받은 단가. 값은 화면(사람)이 준 것이라 저장 뒤에도 고칠 수 있다.
+        # 제품은 DB 에서 다시 읽어 확인한다(멀티 실외기·실내기·부속만).
+        prod = ep.get_product(conn, raw.get('source_id'))
+        if not prod or prod['category'] not in MULTI_CATS:
+            raise QuoteError(f'{l["spec"] or "멀티 줄"}: 멀티 모델을 찾지 못했어요. 다시 골라 주세요.')
+        vp = est.parse_won(raw.get('vendor_price'), f'{prod["model"]} 받은 단가')
+        if vp is None or vp <= 0:
+            raise QuoteError(f'{prod["model"]}: 받은 단가를 넣어 주세요.')
+        vat = raw.get('vendor_vat')
+        vat = 0 if vat in (0, False, '0') else 1
+        fresh = multi_line(prod, vp, vat, l['qty'])
+        for k in ('source_type', 'source_id', 'vendor_price', 'vendor_vat', 'product_key', 'kind', 'cost_kind'):
+            l[k] = fresh[k]
+        l['name'] = l['name'] or fresh['name']
+        l['spec'] = l['spec'] or fresh['spec']
+        l['price_id'] = stored.get('price_id') if stored else None
+        l['rate_candidate'] = False
+        l['follow_key'], l['qty_rule'], l['needs_pick'] = '', '', False
+        return l
     if stored:
-        for k in ('source_type', 'source_id', 'vendor_price', 'vendor_vat', 'base_price', 'rate_candidate'):
-            l[k] = stored[k]
-        l['rate_candidate'] = bool(stored['rate_candidate'])
+        for k in ('source_type', 'source_id', 'vendor_price', 'vendor_vat', 'base_price', 'rate_candidate', 'price_id'):
+            l[k] = stored.get(k)
+        l['rate_candidate'] = False                  # 후보·확정 상태 없앰(12-03) — 옛 줄의 표시도 끈다
         l['product_key'] = json.loads(stored['product_key']) if stored['product_key'] else None
         if stored['source_type'] != 'manual':
             l['kind'] = stored['line_kind']         # 단가표·기준가에서 온 줄은 구분을 바꾸지 않는다
-        if stored['needs_pick'] and not l['needs_pick'] and stored['source_type'] != 'price_item':
+        if stored['needs_pick'] and not l['needs_pick'] and stored['source_type'] not in PRODUCT_SOURCES:
             l['needs_pick'] = True          # 고르기 필요 줄은 모델을 고른 새 줄로만 풀린다
-    elif src_type == 'price_item' and not l['needs_pick']:
-        sid = raw.get('source_id')
-        row = _rows(conn.execute('SELECT i.*, b.brand, b.scope, b.status AS book_status FROM est_price_item i '
-                                 'JOIN est_price_book b ON b.id=i.book_id WHERE i.id=?', (sid,))) if sid else []
-        if not row or not row[0]['active'] or row[0]['scope'] != 'single' or row[0]['book_status'] == 'retired':
-            raise QuoteError(f'{l["spec"] or "제품"}: 단가표에서 쓸 수 없는 모델이에요. 다시 골라 주세요.')
-        it = row[0]
-        fresh = product_line(it, it['brand'], it['book_id'], l['qty'], est.DEFAULT_DISCOUNT_PCT)
-        for k in ('source_type', 'source_id', 'vendor_price', 'vendor_vat', 'product_key'):
+    elif src_type == 'product' and not l['needs_pick']:
+        # 새 줄 — 화면이 보낸 단가를 믿지 않고 제품·받은 단가 이력에서 다시 읽어 굳힌다
+        prod = ep.get_product(conn, raw.get('source_id'))
+        if not prod or not prod['active']:
+            raise QuoteError(f'{l["spec"] or "제품"}: 쓸 수 없는 모델이에요. 다시 골라 주세요.')
+        pid = raw.get('price_id')
+        price = None
+        if pid not in (None, ''):
+            row = ep.get_price_row(conn, pid)
+            if not row or row['product_id'] != prod['id'] or row['status'] != 'confirmed':
+                raise QuoteError(f'{prod["model"]}: 고른 단가를 찾지 못했어요. 다시 골라 주세요.')
+            price = _price_view(row)
+        fresh = product_line(prod, price, l['qty'], est.DEFAULT_DISCOUNT_PCT)
+        for k in ('source_type', 'source_id', 'vendor_price', 'vendor_vat', 'product_key', 'price_id'):
             l[k] = fresh[k]
         if not l['name']:
             l['name'] = fresh['name']
         l['spec'] = l['spec'] or fresh['spec']
         l['kind'] = 'product'
         l['cost_kind'] = 'product'
+    elif src_type == 'price_item' and not l['needs_pick']:
+        raise QuoteError(f'{l["spec"] or "제품"}: 예전 단가표 줄이에요. 기기 칸에서 다시 골라 주세요.')
     elif src_type == 'sale_rate':
         r = rates_by_id.get(raw.get('source_id')) if raw.get('source_id') is not None else None
         if r is None:
             raise QuoteError(f'{l["name"] or "줄"}: 판매 기준가를 찾지 못했어요. 다시 넣어 주세요.')
-        l.update(source_type='sale_rate', source_id=r['id'], base_price=r['price'], rate_candidate=r['status'] == 'candidate')
+        l.update(source_type='sale_rate', source_id=r['id'], base_price=r['price'], rate_candidate=False)
         if ck == 'material' and not l['cost_manual'] and r.get('cost_vat_incl') is not None:
             l['cost_unit'] = est.cost_price(r['cost_vat_incl'], True)
     else:
         l['source_type'] = 'manual'
-        if src_type == 'price_item' and l['needs_pick']:
+        if src_type in PRODUCT_SOURCES and l['needs_pick']:
             pk = raw.get('product_key')
             l['product_key'] = pk if isinstance(pk, dict) else None
             l['kind'] = 'product'
             l['cost_kind'] = 'product'
-    if l['kind'] == 'product' and l['source_type'] == 'price_item':
+    if l['kind'] == 'product' and l['source_type'] in PRODUCT_SOURCES:
         l['cost_kind'] = 'product'
     if l['source_type'] == 'manual':
         l['price_overridden'] = False
@@ -1292,13 +1678,11 @@ def create(user: dict, me_initial: str, fields: dict, client_token: str) -> dict
              _text(fields.get('drive_folder_id'), '폴더', 100), _text(fields.get('attn'), '수신자', 40),
              staff['name'], staff['phone'], actor, (user.get('email') or '').lower(), at, actor, at))
         eid = cur.lastrowid
-        books = pick_books(conn)
-        brand = fields.get('brand') if fields.get('brand') in books else ('LG' if 'LG' in books else next(iter(books), ''))
-        b = books.get(brand)
+        brands = brand_list(conn)
+        brand = fields.get('brand') if fields.get('brand') in brands else ('LG' if 'LG' in brands else next(iter(brands), ''))
         conn.execute('INSERT INTO estimate_option (estimate_id, group_no, rev, sort, label, title, brand, price_book_ids, '
                      'discount_pct, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                     (eid, 1, 1, 1, '1안', auto_title([]), brand, json.dumps([b['id']] if b else []),
-                      b['discount_pct'] if b else est.DEFAULT_DISCOUNT_PCT, at, at))
+                     (eid, 1, 1, 1, '1안', auto_title([]), brand, '[]', est.DEFAULT_DISCOUNT_PCT, at, at))
         _event(conn, eid, actor, 'create', {'lead_no': fields.get('lead_no') or '', 'owner': owner}, at=at)
     return {'est_no': est_no, 'created': True}
 
@@ -1352,11 +1736,12 @@ def _line_view(l: dict) -> dict:
             'name': l['name'], 'spec': l['spec'], 'qty': l['qty'], 'unit': l['unit'], 'unit_price': l['unit_price'],
             'base_price': l['base_price'], 'price_overridden': bool(l['price_overridden']), 'amount': l['amount'],
             'cost_kind': l['cost_kind'], 'cost_unit': l['cost_unit'], 'cost_manual': bool(l['cost_manual']),
-            'source_type': l['source_type'], 'source_id': l['source_id'], 'rate_candidate': bool(l['rate_candidate']),
+            'source_type': l['source_type'], 'source_id': l['source_id'], 'rate_candidate': False,
             'vendor_price': l['vendor_price'], 'vendor_vat': l['vendor_vat'],
             'product_key': json.loads(l['product_key']) if l['product_key'] else None,
             'needs_pick': bool(l['needs_pick']), 'remark': l['remark'], 'follow_key': l['follow_key'] or '',
-            'qty_rule': l['qty_rule'] or '', 'qty_manual': bool(l['qty_manual'])}
+            'qty_rule': l['qty_rule'] or '', 'qty_manual': bool(l['qty_manual']), 'price_id': l.get('price_id'),
+            'check_note': l.get('check_note') or ''}
 
 
 def _labor_view(w: dict) -> dict:
@@ -1367,11 +1752,20 @@ def _labor_view(w: dict) -> dict:
             'price_manual': bool(w.get('price_manual')), 'item_manual': bool(w.get('item_manual'))}
 
 
+def _source_view(raw) -> dict:
+    try:
+        v = json.loads(raw) if raw else {}
+    except ValueError:
+        logger.warning(f'[견적서] 멀티 견적 사진 칸을 읽지 못함: {raw!r:.80}')
+        v = {}
+    return v if isinstance(v, dict) else {}
+
+
 def _option_view(o: dict, lines: List[dict], labor: List[dict]) -> dict:
     v = {'id': o['id'], 'label': o['label'], 'title': o['title'], 'title_manual': bool(o['title_manual']), 'brand': o['brand'],
          'price_book_ids': json.loads(o['price_book_ids'] or '[]'), 'discount_pct': o['discount_pct'],
          'discount_amount': o['discount_amount'], 'discount_label': o['discount_label'], 'rev': o['rev'],
-         'locked': bool(o['locked']),
+         'locked': bool(o['locked']), 'multi_source': _source_view(o.get('multi_source')),
          'lines': [_line_view(l) for l in lines if l['option_id'] == o['id']],
          'labor': [_labor_view(w) for w in labor if w['option_id'] == o['id']]}
     return calc_option(v)
@@ -1406,14 +1800,40 @@ def delete(est_no: str, version, user: dict) -> dict:
     return {'est_no': est_no, 'deleted': True}
 
 
+def newer_prices(conn, lines: List[dict]) -> Dict[int, dict]:
+    """저장된 제품 줄 중 같은 모델에 더 새 '확인함' 단가가 있는 줄 → {줄 id: {'price_id','price','received_on','tier'}}.
+    견적 금액은 자동으로 바꾸지 않는다 — 화면이 '새 단가 있음 · a → b [새 단가로]'만 보인다(구조안 2-4)."""
+    want = [l for l in lines if l.get('source_type') == 'product' and l.get('source_id') and not l.get('needs_pick')]
+    if not want:
+        return {}
+    pr = ep.price_rows(conn, [l['source_id'] for l in want])
+    brands = {r[0]: r[1] for r in conn.execute(
+        f'SELECT id, brand FROM est_product WHERE id IN ({",".join("?" * len(pr))})', list(pr))} if pr else {}
+    out = {}
+    for l in want:
+        pk = json.loads(l['product_key']) if l.get('product_key') else {}
+        if (pk.get('category') or 'single') != 'single':
+            continue                    # 멀티 줄은 그 견적 사진 값 — '새 단가'로 바꾸라고 하지 않는다
+        cur = ep.choose_price(pr.get(l['source_id'], []), brands.get(l['source_id'], ''), pk.get('tier') or 'normal')
+        if cur and cur['price_id'] != l.get('price_id') and cur['price'] != l.get('vendor_price') \
+                and (cur['received_on'] or '') >= (pk.get('received_on') or ''):
+            out[l['id']] = {'price_id': cur['price_id'], 'price': cur['price'], 'received_on': cur['received_on'],
+                            'tier': cur['tier'], 'old': l.get('vendor_price')}
+    return out
+
+
 def get(est_no: str) -> dict:
     with _conn() as conn:
         e, opts, lines, labor = _load(conn, est_no)
-        books = pick_books(conn)
+        bas = basis(conn)
+        newer = newer_prices(conn, lines)
+        bank = bank_info(conn, e)
+        bank_all = {k: bank_info(conn, dict(e, supplier_entity=k)) for k in BANK_ENTITIES}
         events = _rows(conn.execute('SELECT actor, at, action, detail FROM estimate_event WHERE estimate_id=? '
                                     'ORDER BY id DESC LIMIT 50', (e['id'],)))
     e = dict(e)
     e['status_label'] = STATUS.get(e['status'], e['status'])
+    e['staff_phone'] = staff_phone_text(e.get('staff_phone'))
     e.pop('client_token', None)
     for ev in events:
         try:
@@ -1421,21 +1841,108 @@ def get(est_no: str) -> dict:
         except ValueError:
             ev['detail'] = {}
     views = [_option_view(o, lines, labor) for o in opts]
-    miss = form_missing(e) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
-    return {'estimate': e, 'options': views, 'basis': basis(books), 'events': events, 'form_missing': miss,
+    with _conn() as conn:
+        notes = received_notes(conn, [l for v in views for l in v['lines']])
+    for v in views:
+        for l in v['lines']:
+            if l.get('id') in newer:
+                l['newer'] = newer[l['id']]
+            if l.get('key') in notes:
+                l['compare'] = notes[l['key']]
+    e['bank'] = bank
+    e['supplier'] = supplier_info(e)
+    # 공급 법인을 화면에서 바꾸면 저장 전에도 그 법인 계좌가 보이게 두 법인 값을 함께 준다
+    e['bank_all'] = bank_all
+    e['supplier_all'] = {k: supplier_info(dict(e, supplier_entity=k)) for k in BANK_ENTITIES}
+    miss = form_missing(e, bank) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
+    return {'estimate': e, 'options': views, 'basis': bas, 'events': events, 'form_missing': miss,
             'delete_block': delete_block_reason(e, opts),
             'labor_manual': True}       # 도급 단가 직접 고침을 받는 서버(재시작 전 서버면 JS 가 단가 칸을 잠근다)
 
 
-def form_missing(e: dict) -> List[str]:
+# ── 입금 계좌(12-03 부장님 "네, 자동으로") ─────────────────────────────
+# 견적의 공급자 법인 → 입출금 장부 계좌 표(bank_accounts, 자금일보 계좌 — 운영에서 쓰는 것은 DB 표이고 SEED_ACCOUNTS 는
+# 처음 한 번 넣는 값)에서 그 법인의 '고객 입금 문자가 자동으로 잡히는 계좌'(sms=1) 하나. 계좌번호를 여기 다시 적지 않는다.
+# 예금주 = 전자결재 법인 간 이체의 받는 통장 이름(e_approval.ENTITY_PAYEE payee_name) — 법인 정식 이름이 코드에 있는 유일한 곳.
+# supplier_entity 가 비면 FORM['supplier'](견적서 머리 공급자 = ㈜ 아이티글로벌)의 법인 G 로 본다(머리와 계좌가 어긋나지 않게).
+# .env EST_BANK_ACCOUNT 는 더 읽지 않는다(무시) — 운영 .env 에 그 줄이 없고, 계좌를 두 곳에 두면 한쪽만 고쳐 틀리기 쉽다.
+FORM_ENTITY = 'G'
+BANK_ENTITIES = ('G', 'R')
+
+
+def _entity_names() -> Dict[str, str]:
+    from dashboard.services.e_approval import ENTITY_PAYEE      # 무거운 모듈 — 쓸 때만
+    return {k: v.get('payee_name', '') for k, v in ENTITY_PAYEE.items()}
+
+
+# 공급 법인 → 회사 정보 키(증명서 발급과 같은 상수 certificates.COMPANIES 를 같이 쓴다 — 견적 코드에 다시 적지 않음)
+_CERT_KEY = {'G': 'itg', 'R': 'group'}
+ENTITY_LABELS = {'G': '(주)아이티글로벌', 'R': '(주)아이티글로벌그룹'}
+
+
+def supplier_info(e: dict) -> dict:
+    """견적서 머리 공급자(12-03 총괄). G 는 부장님 B 양식 값(FORM['supplier'] — 전화·팩스 포함)에 사업자번호만 회사 정보에서,
+    R 은 회사 정보(certificates.company('group'): 상호·대표·사업자번호·주소·전화)만. 거기 없는 값(R 팩스 등)은 지어내지 않고
+    빈 칸 + missing 에 이름을 남긴다. 업태·종목·도장 그림은 두 법인 모두 아직 출처가 없다."""
+    from dashboard.services import certificates as cert        # 무거운 모듈 아님 — 견적서 모듈이 늦게 읽게만
+    ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
+    if ent not in _CERT_KEY:
+        return {'entity': ent, 'name': '', 'ceo': '', 'biz_no': '', 'address': '', 'tel': '', 'fax': '',
+                'missing': ['공급 법인']}
+    c = cert.company(_CERT_KEY[ent])
+    if ent == FORM_ENTITY:
+        out = dict(FORM['supplier'], biz_no=c.get('biz_no') or '')
+    else:
+        out = {'name': c.get('name') or '', 'ceo': c.get('ceo') or '', 'biz_no': c.get('biz_no') or '',
+               'address': c.get('address') or '', 'tel': c.get('tel') or '', 'fax': ''}
+    out['entity'] = ent
+    out['missing'] = [lbl for k, lbl in (('name', '상호'), ('ceo', '대표'), ('biz_no', '사업자번호'), ('address', '주소'),
+                                         ('tel', '전화'), ('fax', '팩스')) if not out.get(k)]
+    return out
+
+
+def bank_info(conn, e: dict) -> dict:
+    """견적서에 찍을 입금 계좌. 돌려줌 {entity, text, auto, manual, problem}. text = manual(손으로 바꿈) 또는 auto(법인 계좌).
+    자동 값을 못 정하면 auto 는 ''·problem 에 까닭 — text 가 비면 form_missing 이 '확인할 것'에 남긴다(빈 채로 내보내지 않게)."""
+    ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
+    out = {'entity': ent, 'text': '', 'auto': '', 'manual': (e.get('bank_override') or '').strip(), 'problem': ''}
+    if ent not in BANK_ENTITIES:
+        out['problem'] = '공급자 법인이 정해지지 않았어요'
+    else:
+        try:
+            rows = _rows(conn.execute("SELECT bank, number FROM bank_accounts WHERE entity=? AND sms=1 ORDER BY sort, id", (ent,)))
+        except sqlite3.OperationalError as ex:
+            if 'no such table' not in str(ex):
+                raise
+            rows = None
+        holder = ''
+        try:
+            holder = _entity_names().get(ent, '')
+        except ImportError:
+            logger.error('[견적서] 예금주 이름을 읽지 못했어요(e_approval)', exc_info=True)
+        if rows is None:
+            out['problem'] = '회사 계좌 목록을 읽지 못했어요'
+        elif len(rows) != 1:
+            out['problem'] = f'이 법인의 입금 계좌가 {len(rows)}개예요'
+        elif not holder:
+            out['problem'] = '예금주 이름을 찾지 못했어요'
+        else:
+            out['auto'] = f'{rows[0]["bank"]} {rows[0]["number"]} {holder}'
+    out['text'] = out['manual'] or out['auto']          # problem 은 자동 값의 문제 — 손으로 바꿨다 되돌리면 다시 보이게 남긴다
+    return out
+
+
+def form_missing(e: dict, bank: Optional[dict] = None) -> List[str]:
     """고객용 견적서(B 양식 갑지·내역)를 낼 때 비어 있으면 안 되는 칸. 2단계 내보내기가 막는 기준과 같게 쓴다."""
     miss = []
     if not (e.get('customer') or '').strip():
         miss.append('수신 업체명(고객)')
     if not (e.get('staff_name') or '').strip() or not (e.get('staff_phone') or '').strip():
         miss.append('담당자 연락처')
-    if not os.getenv('EST_BANK_ACCOUNT'):
-        miss.append('입금 계좌(.env EST_BANK_ACCOUNT)')
+    if bank is None or not bank.get('text'):
+        # 매니저가 읽는 말로: 까닭은 괄호에 짧게, 할 일은 '계좌를 적어 주세요'(견적 정보 창 입금 계좌 칸)
+        why = f'({bank["problem"]})' if bank and bank.get('problem') else ''
+        miss.append(f'입금 계좌를 자동으로 넣지 못했어요{why} — 계좌를 적어 주세요')
     return miss
 
 
@@ -1450,9 +1957,17 @@ def staff_contacts(conn) -> List[dict]:
             raise
         logger.warning(f'[견적서] 인사 표가 없어 담당자 연락처는 대표번호만: {e}')
         rows = []
-    out = [{'name': r[0], 'phone': r[1]} for r in rows]
+    out = [{'name': r[0], 'phone': staff_phone_text(r[1])} for r in rows]
     out.append({'name': '대표번호', 'phone': FORM['main_phone']})
     return out
+
+
+def staff_phone_text(v) -> str:
+    """고객 견적서에 찍히는 담당자 전화 — 번호만 있는 바른 번호면 010-0000-0000 꼴로(인사카드에 붙여 적힌 번호도).
+    번호가 아니거나 모양이 이상하면 그대로 둔다."""
+    from dashboard.services.lead_helpers import tidy_phone_for_sheet
+    t = (v or '').strip() if isinstance(v, str) else ('' if v is None else str(v))
+    return tidy_phone_for_sheet(t) if t else ''
 
 
 def default_staff(conn, owner_initial: str) -> dict:
@@ -1505,18 +2020,22 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                 'memo': _text(head.get('memo', e['memo']), '메모', 1000), 'status': status,
                 'owner_initial': e['owner_initial'], 'attn': _text(head.get('attn', e['attn']), '수신자', 40),
                 'staff_name': _text(head.get('staff_name', e['staff_name']), '담당자', 40),
-                'staff_phone': _text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40)}
+                'staff_phone': staff_phone_text(_text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40)),
+                'bank_override': _text(head.get('bank_override', e.get('bank_override') or ''), '입금 계좌', 80),
+                'supplier_entity': _text(head.get('supplier_entity', e.get('supplier_entity') or ''), '공급 법인', 4)}
+        if newh['supplier_entity'] not in ('',) + BANK_ENTITIES:
+            raise QuoteError('공급 법인을 다시 골라 주세요.')
         if _admin(user) and head.get('owner_initial'):
             newh['owner_initial'] = _text(head['owner_initial'], '담당', 8).upper()
         if newh['lead_no'] and not re.fullmatch(r'L-\d{3,6}', newh['lead_no']):
             raise QuoteError('리드 번호는 L-04321 처럼 적어 주세요.')
         changed = {k: [e[k], v] for k, v in newh.items() if e[k] != v}
         conn.execute('UPDATE estimate SET customer=?, contact=?, site_address=?, lead_no=?, memo=?, status=?, owner_initial=?, '
-                     'attn=?, staff_name=?, staff_phone=?, updated_by=?, updated_at=?, _version=_version+1 '
+                     'attn=?, staff_name=?, staff_phone=?, bank_override=?, supplier_entity=?, updated_by=?, updated_at=?, _version=_version+1 '
                      'WHERE id=? AND _version=?',
                      (newh['customer'], newh['contact'], newh['site_address'], newh['lead_no'], newh['memo'],
                       newh['status'], newh['owner_initial'], newh['attn'], newh['staff_name'], newh['staff_phone'],
-                      actor, now, e['id'], ver))
+                      newh['bank_override'], newh['supplier_entity'], actor, now, e['id'], ver))
         keep_opt_ids = set()
         summary = []
         for sort, ro in enumerate(raw_opts, start=1):
@@ -1555,9 +2074,9 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                     t[k] = None
             label = _text(ro.get('label') or f'{sort}안', '안 이름', 40)
             brand = _text(ro.get('brand'), '브랜드', 20)
-            book_ids = sorted({(l.get('product_key') or {}).get('book_id') for l in o['lines']
-                               if l['kind'] == 'product' and (l.get('product_key') or {}).get('book_id')})
-            vals = (sort, label, o['title'], int(o.get('title_manual') or 0), brand, json.dumps(book_ids),
+            src = clean_source(ro.get('multi_source'))
+            # price_book_ids 칸은 두고 안 쓴다(판이 없어짐 — 줄마다 price_id, 구조안 2-4)
+            vals = (sort, label, o['title'], int(o.get('title_manual') or 0), brand, '[]',
                     o['discount_pct'], o['discount_amount'], _text(ro.get('discount_label'), '할인 이름', 40),
                     t['supply'], t['vat'], t['total'], t['cost_product'], t['cost_material'], t['cost_labor'],
                     t['cost_other'], t['margin_amount'], t['margin_pct'],
@@ -1575,7 +2094,10 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                              'cost_material=?, cost_labor=?, cost_other=?, margin_amount=?, margin_pct=?, cost_unknown=?, '
                              'updated_at=? WHERE id=?', vals + (oid,))
             keep_opt_ids.add(oid)
-            _write_lines(conn, oid, o['lines'], o['labor'], old_lines, old_labor)
+            ids = _write_lines(conn, oid, o['lines'], o['labor'], old_lines, old_labor)
+            conn.execute('UPDATE estimate_option SET multi_source=? WHERE id=?',
+                         (json.dumps(src, ensure_ascii=False) if src else '', oid))
+            sync_received_prices(conn, e, oid, src, o['lines'], ids, actor)
             before = old_opts.get(oid)
             summary.append({'label': label, 'total': t['total'], 'before': before['total'] if before else None,
                             'lines': len(o['lines']), 'labor': len(o['labor'])})
@@ -1588,14 +2110,23 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
             conn.execute('DELETE FROM estimate_line WHERE option_id=?', (gid,))
             conn.execute('DELETE FROM estimate_labor_line WHERE option_id=?', (gid,))
             conn.execute('DELETE FROM estimate_option WHERE id=?', (gid,))
+        # 지운 멀티 줄·안이 남긴 받은 단가 이력도 뺀다(견적 줄 id 로 이어진 줄만 — 옮긴 값·단가 화면에서 넣은 값은 그대로)
+        live = [r[0] for r in conn.execute('SELECT l.id FROM estimate_line l JOIN estimate_option o ON o.id=l.option_id '
+                                           'WHERE o.estimate_id=?', (e['id'],))]
+        # 줄이 하나도 안 남았으면 NOT IN 조건 없이 지운다('NOT IN (NULL)'은 어느 줄과도 맞지 않아 아무것도 안 지움)
+        keep_sql = f' AND estimate_line_id NOT IN ({",".join("?" * len(live))})' if live else ''
+        conn.execute('DELETE FROM est_product_price WHERE estimate_id=? AND estimate_line_id IS NOT NULL' + keep_sql,
+                     [e['id']] + live)
         _event(conn, e['id'], actor, 'save', {'head': changed, 'options': summary,
                                               'removed': [old_opts[g]['label'] for g in gone]}, at=now)
     return get(est_no)
 
 
-def _write_lines(conn, oid: int, lines: List[dict], labor: List[dict], old_lines: Dict[int, dict], old_labor: Dict[int, dict]) -> None:
+def _write_lines(conn, oid: int, lines: List[dict], labor: List[dict], old_lines: Dict[int, dict],
+                 old_labor: Dict[int, dict]) -> Dict[str, int]:
     """줄 저장 — id 가 있으면 고치고, 없으면 넣고, 화면에서 빠진 줄은 지운다(2단계 단가 이력이 줄 id 를 잡을 수 있게 id 유지)."""
     keep = set()
+    ids: Dict[str, int] = {}
     for seq, l in enumerate(lines, start=1):
         vals = (seq, l['key'], l['kind'], l.get('item_code') or '', l['name'], l['spec'], l['qty'], l['unit'],
                 l['unit_price'], l['amount'] or 0, l.get('base_price'), int(bool(l.get('price_overridden'))),
@@ -1603,21 +2134,23 @@ def _write_lines(conn, oid: int, lines: List[dict], labor: List[dict], old_lines
                 int(bool(l.get('rate_candidate'))), l.get('vendor_price'), l.get('vendor_vat'),
                 json.dumps(l['product_key'], ensure_ascii=False) if l.get('product_key') else '',
                 int(bool(l.get('needs_pick'))), l.get('remark') or '', l.get('follow_key') or '', l.get('qty_rule') or '',
-                int(bool(l.get('qty_manual'))))
+                int(bool(l.get('qty_manual'))), l.get('price_id'), l.get('check_note') or '')
         if l.get('id'):
             conn.execute('UPDATE estimate_line SET seq=?, line_key=?, line_kind=?, item_code=?, name=?, spec=?, qty=?, unit=?, '
                          'unit_price=?, amount=?, base_price=?, price_overridden=?, cost_kind=?, cost_unit=?, cost_manual=?, '
                          'source_type=?, source_id=?, rate_candidate=?, vendor_price=?, vendor_vat=?, product_key=?, '
-                         'needs_pick=?, remark=?, follow_key=?, qty_rule=?, qty_manual=? WHERE id=? AND option_id=?',
+                         'needs_pick=?, remark=?, follow_key=?, qty_rule=?, qty_manual=?, price_id=?, check_note=? WHERE id=? AND option_id=?',
                          vals + (l['id'], oid))
             keep.add(l['id'])
+            ids[l['key']] = l['id']
         else:
             cur = conn.execute('INSERT INTO estimate_line (seq, line_key, line_kind, item_code, name, spec, qty, unit, unit_price, '
                                'amount, base_price, price_overridden, cost_kind, cost_unit, cost_manual, source_type, source_id, '
                                'rate_candidate, vendor_price, vendor_vat, product_key, needs_pick, remark, follow_key, qty_rule, '
-                               'qty_manual, option_id) '
-                               'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', vals + (oid,))
+                               'qty_manual, price_id, check_note, option_id) '
+                               'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', vals + (oid,))
             keep.add(cur.lastrowid)
+            ids[l['key']] = cur.lastrowid
     for lid, st in old_lines.items():
         if st['option_id'] == oid and lid not in keep:
             conn.execute('DELETE FROM estimate_line WHERE id=?', (lid,))
@@ -1640,6 +2173,7 @@ def _write_lines(conn, oid: int, lines: List[dict], labor: List[dict], old_lines
     for wid, st in old_labor.items():
         if st['option_id'] == oid and wid not in keepw:
             conn.execute('DELETE FROM estimate_labor_line WHERE id=?', (wid,))
+    return ids
 
 
 # ── 미리 계산(저장 안 함) ─────────────────────────────────────────────
@@ -1669,9 +2203,14 @@ def preview(est_no: str, ro: dict) -> dict:
                 st = None
             cw.append(_clean_labor(x, labor_by_id, st))
         items = labor_items(conn)
+        notes = received_notes(conn, cl)
     o = dict(ro)
     o.update(lines=cl, labor=cw)
-    return calc_with_labor(o, items)
+    r = calc_with_labor(o, items)
+    for l in r['lines']:
+        if l.get('key') in notes:
+            l['compare'] = notes[l['key']]
+    return r
 
 
 def _item_id(v) -> int:
@@ -1681,32 +2220,43 @@ def _item_id(v) -> int:
         raise QuoteError('제품을 골라 주세요.')
 
 
-def add_product(est_no: str, item_id: int, qty, discount_pct, existing_codes: List[str]) -> dict:
-    item_id = _item_id(item_id)
+def _single_product(conn, product_id) -> dict:
+    p = ep.get_product(conn, _item_id(product_id))
+    if not p or not p['active'] or p['category'] != 'single':
+        raise QuoteError('쓸 수 없는 모델이에요. 다시 골라 주세요.')
+    return p
+
+
+def _tier(v) -> str:
+    return 'volume' if v == 'volume' else 'normal'
+
+
+def add_product(est_no: str, item_id: int, qty, discount_pct, existing_codes: List[str], tier: str = 'normal') -> dict:
+    """기기 하나(제품 id) → 제품 줄 + 부장님 양식 기본 줄 묶음 + 도급 줄. 단가는 그 모델의 지금 단가(tier: 일반/물량 할인)."""
     with _conn() as conn:
         _load(conn, est_no)
-        rows = _rows(conn.execute('SELECT i.*, b.brand, b.scope, b.status AS book_status FROM est_price_item i '
-                                  'JOIN est_price_book b ON b.id=i.book_id WHERE i.id=?', (item_id,)))
-        if not rows or not rows[0]['active'] or rows[0]['scope'] != 'single' or rows[0]['book_status'] == 'retired':
-            raise QuoteError('단가표에서 쓸 수 없는 모델이에요. 다시 골라 주세요.')
-        it = rows[0]
+        p = _single_product(conn, item_id)
         q = _qty(qty, '대수')
         if q <= 0:
             raise QuoteError('대수를 1 이상으로 적어 주세요.')
-        return default_bundle(conn, it, it['brand'], it['book_id'], q, _pct(discount_pct), existing_codes or [])
+        price = ep.current_price(conn, p['id'], _tier(tier))
+        return default_bundle(conn, p, price, q, _pct(discount_pct), existing_codes or [])
 
 
-def pick_model(est_no: str, item_id: int, qty, discount_pct) -> dict:
-    """'모델 고르기 필요' 줄에 넣을 제품 줄 하나(기본 줄 묶음 없이)."""
-    item_id = _item_id(item_id)
+def pick_model(est_no: str, item_id: int, qty, discount_pct, price_id=None, tier: str = 'normal') -> dict:
+    """제품 줄 하나(기본 줄 묶음 없이) — '모델 고르기 필요' 줄 채우기·기기 칸에서 모델 바꾸기·[새 단가로].
+    price_id 를 주면 그 이력 줄(같은 모델·확인함)로, 없으면 지금 단가."""
     with _conn() as conn:
         _load(conn, est_no)
-        rows = _rows(conn.execute('SELECT i.*, b.brand, b.scope, b.status AS book_status FROM est_price_item i '
-                                  'JOIN est_price_book b ON b.id=i.book_id WHERE i.id=?', (item_id,)))
-        if not rows or not rows[0]['active'] or rows[0]['scope'] != 'single' or rows[0]['book_status'] == 'retired':
-            raise QuoteError('단가표에서 쓸 수 없는 모델이에요. 다시 골라 주세요.')
-        it = rows[0]
-        return product_line(it, it['brand'], it['book_id'], _qty(qty, '대수'), _pct(discount_pct))
+        p = _single_product(conn, item_id)
+        if price_id not in (None, ''):
+            row = ep.get_price_row(conn, _item_id(price_id))
+            if not row or row['product_id'] != p['id'] or row['status'] != 'confirmed':
+                raise QuoteError('고른 단가를 찾지 못했어요. 새로 고친 뒤 다시 해 주세요.')
+            price = _price_view(row)
+        else:
+            price = ep.current_price(conn, p['id'], _tier(tier))
+        return product_line(p, price, _qty(qty, '대수'), _pct(discount_pct))
 
 
 def suggest_labor(est_no: str, ro: dict) -> List[dict]:
@@ -1724,24 +2274,62 @@ def brand_switch(est_no: str, ro: dict, brand: str) -> dict:
 
 def editor_meta() -> dict:
     with _conn() as conn:
-        books = pick_books(conn)
+        bas = basis(conn)
+        ready = ep.products_ready(conn)
         choices = labor_choices(labor_items(conn))
         rates = _rates(conn)
         staff = staff_contacts(conn)
-    return {'basis': basis(books), 'brands': [b['brand'] for b in basis(books)], 'labor': choices, 'staff': staff,
+    return {'basis': bas, 'brands': [b['brand'] for b in bas], 'products_ready': ready, 'labor': choices, 'staff': staff,
             'form': {k: FORM[k] for k in ('delivery_place', 'due', 'valid_days')},
             'rates': [{'id': r['id'], 'item_code': r['item_code'], 'name': r['name'], 'spec': r['spec'], 'unit': r['unit'],
-                       'price': r['price'], 'candidate': r['status'] == 'candidate', 'kind_filter': r['kind_filter'],
+                       'price': r['price'], 'candidate': False, 'kind_filter': r['kind_filter'],
                        'cost_vat_incl': r.get('cost_vat_incl')}
                       for r in rates if r['item_code'] != 'install' or not r['kind_filter']],
             'default_discount_pct': est.DEFAULT_DISCOUNT_PCT, 'margin_warn_pct': MARGIN_WARN_PCT,
             'discount_warn_pct': DISCOUNT_WARN_PCT, 'status': STATUS, 'manual_status': list(MANUAL_STATUS),
-            'cost_kinds': COST_KINDS}
+            'cost_kinds': COST_KINDS, 'default_vendor': ep.DEFAULT_VENDOR,
+            'multi_sale': {k: float(v) for k, v in MULTI_SALE_RATE.items()}, 'multi_sale_draft': MULTI_SALE_DRAFT,
+            'entities': [[k, ENTITY_LABELS[k]] for k in BANK_ENTITIES], 'form_entity': FORM_ENTITY}
 
 
-def catalog_for(brand: str) -> dict:
+def multi_catalog_for(brand: str) -> dict:
     with _conn() as conn:
-        return catalog(conn, brand)
+        return multi_catalog(conn, brand)
+
+
+def add_multi(est_no: str, rows: List[dict], existing_codes: List[str], existing_lines: List[dict]) -> dict:
+    """멀티 받은 줄 여러 개(사진 한 장) → 견적 줄 + 처음이면 공사 줄 묶음. rows: [{product_id, qty, price, vat}].
+    existing_lines: 안에 이미 있는 줄(실내기 대수를 세려고 — 화면 값, 저장하지 않음)."""
+    if not isinstance(rows, list) or not rows or len(rows) > 60:
+        raise QuoteError('넣을 멀티 줄이 없어요.')
+    with _conn() as conn:
+        _load(conn, est_no)
+        out = []
+        for r in rows:
+            if not isinstance(r, dict):
+                raise QuoteError('잘못된 요청이에요(멀티 줄).')
+            p = ep.get_product(conn, r.get('product_id'))
+            if not p or p['category'] not in MULTI_CATS or not p['active']:
+                raise QuoteError('멀티 모델을 찾지 못했어요. 다시 골라 주세요.')
+            q = _qty(r.get('qty'), f'{p["model"]} 수량')
+            if q <= 0:
+                raise QuoteError(f'{p["model"]}: 수량을 1 이상으로 적어 주세요.')
+            vp = est.parse_won(r.get('price'), f'{p["model"]} 받은 단가')
+            if vp is None or vp <= 0:
+                raise QuoteError(f'{p["model"]}: 받은 단가를 넣어 주세요.')
+            out.append(multi_line(p, vp, 0 if r.get('vat') in (0, '0', False) else 1, q))
+        ctx = [l for l in (existing_lines or []) if isinstance(l, dict)]
+        b = multi_bundle(conn, ctx + out, existing_codes or [])
+        notes = received_notes(conn, out)
+    for l in out:
+        if l['key'] in notes:
+            l['compare'] = notes[l['key']]
+    return {'lines': out + b['lines'], 'labor': b['labor']}
+
+
+def catalog_for(brand: str, tier: str = 'normal') -> dict:
+    with _conn() as conn:
+        return catalog(conn, brand, _tier(tier))
 
 
 # ── 목록 ─────────────────────────────────────────────────────────────

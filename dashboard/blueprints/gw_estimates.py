@@ -73,7 +73,7 @@ def api_meta():
         return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
     return jsonify({'success': True, 'books': books, 'can_activate': est.can_activate_books(_user()),
                     'default_discount_pct': est.DEFAULT_DISCOUNT_PCT, 'categories': est.CATEGORIES,
-                    'rate_status': est.RATE_STATUS, 'trades': list(est.LABOR_TRADES), 'rate_confirm': True})
+                    'rate_status': est.RATE_STATUS, 'trades': list(est.LABOR_TRADES), 'rate_confirm': False})
 
 
 @gw_estimates_bp.route('/api/estimates/prices/books/<int:book_id>', methods=['GET'])
@@ -170,15 +170,10 @@ def api_rate_edit(rate_id: int):
 @gw_estimates_bp.route('/api/estimates/prices/rates/confirm', methods=['POST'])
 @gw_page
 def api_rates_confirm():
-    """판매 기준가 종류별 확정 — 줄 고치기와 같은 권한(can_edit_prices). 종류·상태·버전은 서비스가 줄마다 다시 본다."""
-    if not est.can_edit_prices(_user()):
-        return _deny()
-    b = _body()
-    try:
-        r = est.confirm_rates(b.get('item_code'), b.get('rows'), _actor())
-    except Exception as e:
-        return _err(e, '판매 기준가 종류별 확정')
-    return jsonify({'success': True, **r})
+    """없앤 길(12-03 후보·확정 상태 없앰). 재시작 전에 열어 둔 탭의 옛 [모두 확정] 버튼이 불러도 조용히 깨지지 않게
+    아무것도 바꾸지 않고 안내만 돌려준다(옛 JS 는 message 를 그대로 띄운다)."""
+    return jsonify({'success': False, 'gone': True,
+                    'message': '판매 기준가는 이제 확정할 필요가 없어요. 새로 고치면 바뀐 화면이 보여요.'}), 410
 
 
 @gw_estimates_bp.route('/api/estimates/prices/labor', methods=['GET'])
@@ -198,6 +193,58 @@ def api_labor():
 @gw_page
 def api_labor_edit(labor_id: int):
     return _edit(est.update_labor_item, labor_id, '도급비')
+
+
+# ── 모델별 단가(12-03 다시 잡기, 시안 s4) — 모델 한 줄 표 · 받은 기록 · 최근 받은 자료 · 받은 단가 넣기 ──
+from dashboard.services import est_products as ep  # noqa: E402
+
+
+@gw_estimates_bp.route('/api/estimates/prices/products', methods=['GET'])
+@gw_page
+def api_products():
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    try:
+        with est._conn() as conn:
+            ready = ep.products_ready(conn)
+            rows = ep.list_products(conn) if ready else []
+            brands = ep.brands(conn) if ready else []
+        sources = ep.recent_sources(8) if ready else []
+    except Exception as e:
+        logger.error(f'[견적 단가] 모델 목록 실패: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
+    return jsonify({'success': True, 'ready': ready, 'rows': rows, 'brands': brands, 'sources': sources,
+                    'categories': est.CATEGORIES, 'tiers': ep.TIERS, 'source_kinds': ep.SOURCE_KINDS,
+                    'add_kinds': list(ep.ADD_KINDS), 'default_vendor': ep.DEFAULT_VENDOR})
+
+
+@gw_estimates_bp.route('/api/estimates/prices/products/<int:product_id>', methods=['GET'])
+@gw_page
+def api_product_detail(product_id: int):
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    try:
+        data = ep.product_detail(product_id)
+    except LookupError as e:
+        return jsonify({'success': False, 'message': str(e)}), 404
+    except Exception as e:
+        logger.error(f'[견적 단가] 모델 {product_id} 기록 읽기 실패: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': _LOAD_FAIL}), 500
+    return jsonify({'success': True, **data})
+
+
+@gw_estimates_bp.route('/api/estimates/prices/received', methods=['POST'])
+@gw_page
+def api_received_add():
+    """[+ 받은 단가 넣기] — 손 입력·달별 단가표 한 건. 같은 client_token 은 한 번만(두 번 눌러도 이중으로 안 들어감)."""
+    if not est.can_edit_prices(_user()):
+        return _deny()
+    b = _body()
+    try:
+        r = ep.add_received(b.get('source') if isinstance(b.get('source'), dict) else {}, b.get('rows'), _actor())
+    except Exception as e:
+        return _err(e, '받은 단가 넣기')
+    return jsonify({'success': True, **r})
 
 
 _LOG_TABLES = ('est_price_book', 'est_price_item', 'est_sale_rate', 'est_labor_item')
@@ -339,9 +386,21 @@ def api_est_catalog():
     if not eq.can_use(_user()):
         return jsonify({'success': False, 'message': _NO_EST}), 403
     try:
-        c = eq.catalog_for(request.args.get('brand', ''))
+        c = eq.catalog_for(request.args.get('brand', ''), request.args.get('tier', 'normal'))
     except Exception as e:
         return _est_err(e, '제품 목록')
+    return jsonify({'success': True, **c})
+
+
+@gw_estimates_bp.route('/api/estimates/multi-catalog', methods=['GET'])
+@gw_page
+def api_est_multi_catalog():
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    try:
+        c = eq.multi_catalog_for(request.args.get('brand', ''))
+    except Exception as e:
+        return _est_err(e, '멀티 모델 목록')
     return jsonify({'success': True, **c})
 
 
@@ -376,17 +435,33 @@ def api_est_calc(est_no: str):
     return _opt_call(est_no, '계산', lambda b: eq.preview(est_no, b.get('option')))
 
 
+def _codes(raw) -> list:
+    """안에 이미 있는 줄 코드 — 겹친 값을 먼저 빼고 자른다(겹친 코드로 50개가 차면 뒤 코드가 잘려 기본 줄이 두 번 들어감)."""
+    out = list(dict.fromkeys(str(x) for x in (raw if isinstance(raw, list) else [])))
+    return out[:200]
+
+
 @gw_estimates_bp.route('/api/estimates/<est_no>/add-product', methods=['POST'])
 @gw_page
 def api_est_add_product(est_no: str):
     return _opt_call(est_no, '제품 넣기', lambda b: eq.add_product(
-        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), [str(x) for x in (b.get('existing') or [])][:50]))
+        est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), _codes(b.get('existing')),
+        tier=str(b.get('tier') or 'normal')))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/add-multi', methods=['POST'])
+@gw_page
+def api_est_add_multi(est_no: str):
+    return _opt_call(est_no, '멀티 넣기', lambda b: eq.add_multi(
+        est_no, b.get('rows'), _codes(b.get('existing')),
+        b.get('lines') if isinstance(b.get('lines'), list) else []))
 
 
 @gw_estimates_bp.route('/api/estimates/<est_no>/pick-model', methods=['POST'])
 @gw_page
 def api_est_pick_model(est_no: str):
-    return _opt_call(est_no, '모델 고르기', lambda b: eq.pick_model(est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct')))
+    return _opt_call(est_no, '모델 고르기', lambda b: eq.pick_model(est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'),
+                                                                 price_id=b.get('price_id'), tier=str(b.get('tier') or 'normal')))
 
 
 @gw_estimates_bp.route('/api/estimates/<est_no>/suggest-labor', methods=['POST'])

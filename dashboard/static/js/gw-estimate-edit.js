@@ -346,7 +346,7 @@
       ['labor', 'material', 'other', 'none'].map(function (k) {
         return '<option value="' + k + '"' + (l.cost_kind === k ? ' selected' : '') + '>' + COSTK[k] + '</option>';
       }).join('') + '</select>';
-    if (l.kind === 'product' && l.source_type === 'price_item') {
+    if (l.kind === 'product' && (l.source_type === 'price_item' || l.source_type === 'product')) {
       return '<td class="num gw-eq-costc">' + (l.cost_unit == null ? '<span class="gw-eq-unknown">모름</span>' : won(l.cost_unit)) + '</td>';
     }
     if (l.kind === 'product') return '<td class="num gw-eq-costc"><span class="text-muted">-</span></td>';
@@ -453,7 +453,7 @@
       if (pin) pin.classList.toggle('gw-eq-own', !!l.price_overridden);
       if (pc) Array.prototype.forEach.call(pc.querySelectorAll('.gw-eq-mark'), function (m) { m.remove(); });
       if (pc) pc.insertAdjacentHTML('beforeend', priceMarks(l));
-      if (l.kind === 'product' && l.source_type === 'price_item') {
+      if (l.kind === 'product' && (l.source_type === 'price_item' || l.source_type === 'product')) {
         var cc = tr.querySelector('.gw-eq-costc');
         if (cc) cc.innerHTML = l.cost_unit == null ? '<span class="gw-eq-unknown">모름</span>' : won(l.cost_unit);
       }

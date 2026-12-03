@@ -72,7 +72,9 @@ def _labor(key, price, qty, from_key, rule, manual=False):
 def our_option(brand, model, price, qty, pipe_m, inst_sale, inst_labor, pipe_labor, base, deduct=True):
     it = {'id': 1, 'model': model, 'kind': '싱글', 'subkind': '', 'mode': '냉난방', 'direction': '4Way', 'phase': '단상',
           'pyeong': 18.0, 'pyeong_label': '18평', 'buy_price': price, 'buy_vat_included': 1, 'pipe_spec': ''}
-    p = eq.product_line(it, brand, 1, qty, 5)
+    it['brand'] = brand                       # 12-03 다시 잡기 — 제품(est_product) + 고른 받은 단가
+    p = eq.product_line(it, {'price_id': 1, 'price': price, 'vat': 1, 'tier': 'normal', 'received_on': '2026-12-01',
+                             'vendor': '엘림', 'fallback': ''}, qty, 5)
     p['key'] = 'p'
     lines = [p,
              _line(key='i', item_code='install', name='제품 설치비', qty=qty, unit_price=inst_sale, base_price=inst_sale),
@@ -113,7 +115,9 @@ def test_jk_saved_scenario_exact():
     공급가 13,589,000 · 부가세 1,358,900 · 합계 14,947,900 · 제품대(받침대·덕트 포함) 954.727만 · 도급비 410.1만."""
     it = {'id': 1, 'model': 'TW1301A9HR', 'kind': '싱글', 'subkind': '', 'mode': '냉난방', 'direction': '4Way', 'phase': '3상',
           'pyeong': 36.0, 'pyeong_label': '36평', 'buy_price': 3110000, 'buy_vat_included': 1, 'pipe_spec': ''}
-    p = eq.product_line(it, 'LG', 1, 3, 5)
+    it['brand'] = 'LG'
+    p = eq.product_line(it, {'price_id': 1, 'price': 3110000, 'vat': 1, 'tier': 'normal', 'received_on': '2026-12-01',
+                             'vendor': '엘림', 'fallback': ''}, 3, 5)
     p['key'] = 'p'
     assert p['unit_price'] == 2955000
     rows = [  # key, 품명, 수량, 판매 단가, 원가 구분, 원가 단가(자재·기타), 도급 단가, 도급 수량

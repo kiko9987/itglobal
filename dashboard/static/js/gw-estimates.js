@@ -55,7 +55,7 @@
     if (on && tr && !th) {
       th = document.createElement('th');
       th.scope = 'col'; th.setAttribute('data-col', 'del'); th.className = 'gw-eqs-c-del';
-      th.innerHTML = '<span class="visually-hidden">지우기</span>';
+      th.innerHTML = '<span class="visually-hidden">더 보기</span>';
       tr.appendChild(th);
     }
     COLS = th ? 10 : 9;                              // 한 번 생긴 칸은 빈 목록에서도 그대로
@@ -100,9 +100,9 @@
         '<td class="c">' + esc(r.n_options) + '개</td><td class="num">' + (r.total ? won(r.total) + '원' : '-') + '</td>' +
         '<td class="c">' + esc(r.owner_initial || '-') + '</td>' +
         '<td class="c">' + esc((r.updated_at || '').slice(5, 16).replace('-', '.')) + '</td>' +
-        (COLS === 10 ? '<td class="c gw-eqs-c-del">' + (r.delete_block === ''
-          ? '<button type="button" class="btn btn-sm btn-outline-danger gw-eqs-del" data-del="' + esc(r.est_no) + '"' +
-            ' aria-label="' + esc(r.est_no + ' ' + (r.customer || '') + ' 견적 지우기') + '">지우기</button>' : '') + '</td>' : '') +
+        // 빨간 [지우기] 대신 ⋯ 메뉴(12-03 다시 잡기 4단계) — 줄마다 빨간 버튼이 늘어서 있지 않게, 지우기는 한 번 더 열어야 보임
+        (COLS === 10 ? '<td class="c gw-eqs-c-del"><button type="button" class="gw-eqs-more" data-more="' + esc(r.est_no) + '"' +
+          ' aria-haspopup="menu" aria-expanded="false" aria-label="' + esc(r.est_no + ' ' + (r.customer || '') + ' 더 보기') + '">⋯</button></td>' : '') +
         '</tr>';
     }).join('');
   }
@@ -182,6 +182,7 @@
         '\n안 ' + r.n_options + '개와 줄이 모두 목록에서 사라져요.\n지운 견적은 되돌릴 수 없어요.')) return;
     deleting = true;
     if (btn) { btn.disabled = true; btn.textContent = '지우는 중…'; }
+    msg(no + ' 견적을 지우는 중이에요…', 'info');
     post('/api/estimates/' + encodeURIComponent(no) + '/delete', { version: r._version }).then(function () {
       deleting = false;
       S.flash = no + ' 견적을 지웠어요.';
@@ -192,14 +193,71 @@
       refresh();                                    // 지울 수 없게 바뀌었거나 이미 지워졌으면 목록을 지금 모습으로
     });
   }
+  // ── 줄 ⋯ 메뉴: 열기 · 지우기(지울 수 없으면 까닭) ──
+  var menu = null, menuFor = null;
+  function closeMenu(focusBack) {
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    if (menuFor) { menuFor.setAttribute('aria-expanded', 'false'); if (focusBack && document.contains(menuFor)) menuFor.focus(); }
+    menuFor = null;
+  }
+  function openMenu(btn) {
+    var no = btn.getAttribute('data-more');
+    var r = S.rows.filter(function (x) { return x.est_no === no; })[0];
+    if (!r) return;
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.className = 'gw-eqs-menu'; menu.id = 'eqsMenu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
+      document.body.appendChild(menu);
+      menu.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-mact]');
+        if (!b || b.disabled) return;
+        var n = menu.getAttribute('data-no'), act = b.getAttribute('data-mact'), from = menuFor;
+        closeMenu(false);
+        if (act === 'open') window.location.href = '/estimates/' + encodeURIComponent(n);
+        else if (act === 'del') { deleteRow(n, null); if (from && document.contains(from)) from.focus(); }
+      });
+      menu.addEventListener('keydown', function (ev) {
+        var items = Array.prototype.slice.call(menu.querySelectorAll('[role=menuitem]:not([disabled])'));
+        var i = items.indexOf(document.activeElement);
+        if (ev.key === 'Escape') { ev.preventDefault(); closeMenu(true); }
+        else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          if (items.length) items[(i + (ev.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+        } else if (ev.key === 'Tab') closeMenu(false);
+      });
+    }
+    closeMenu(false);
+    var can = r.delete_block === '';
+    menu.setAttribute('data-no', no);
+    menu.setAttribute('aria-label', no + ' 메뉴');
+    menu.innerHTML = '<button type="button" role="menuitem" data-mact="open">열기</button>' +
+      '<button type="button" role="menuitem" data-mact="del"' + (can ? '' : ' disabled') + '>견적 지우기' +
+        (can ? '<small>초안만 · 되돌릴 수 없어요</small>' : '<small>' + esc(r.delete_block || '지울 수 없는 견적이에요') + '</small>') + '</button>';
+    var rc = btn.getBoundingClientRect();
+    menu.hidden = false;
+    var w = menu.offsetWidth, h = menu.offsetHeight;
+    var top = rc.bottom + 4 + h > window.innerHeight ? rc.top - h - 4 : rc.bottom + 4;
+    menu.style.top = Math.max(4, top + window.scrollY) + 'px';
+    menu.style.left = Math.max(4, rc.right - w + window.scrollX) + 'px';
+    menuFor = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    var first = menu.querySelector('[role=menuitem]');
+    if (first) first.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', function (ev) {
+    if (menu && !menu.hidden && !menu.contains(ev.target) && !ev.target.closest('[data-more]')) closeMenu(false);
+  });
+  window.addEventListener('resize', function () { closeMenu(false); });
+  window.addEventListener('scroll', function () { closeMenu(false); }, true);
   $('eqsRows').addEventListener('click', function (ev) {
-    var d = ev.target.closest('[data-del]');
-    if (d) { ev.stopPropagation(); deleteRow(d.getAttribute('data-del'), d); return; }
+    var m = ev.target.closest('[data-more]');
+    if (m) { ev.stopPropagation(); if (menuFor === m) closeMenu(true); else openMenu(m); return; }
     var tr = ev.target.closest('tr[data-no]');
     if (tr) openRow(tr);
   });
   $('eqsRows').addEventListener('keydown', function (ev) {
-    if (ev.target.closest('[data-del]')) return;     // 지우기 버튼의 Enter·Space 는 버튼 몫
+    if (ev.target.closest('[data-more]')) return;    // ⋯ 버튼의 Enter·Space 는 버튼 몫
     var tr = ev.target.closest('tr[data-no]');
     if (tr && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openRow(tr); }
   });

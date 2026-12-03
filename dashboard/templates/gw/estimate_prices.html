@@ -1,59 +1,87 @@
 {% extends "modern_base.html" %}
 
-{% block title %}견적 단가표 - 아이티글로벌그룹{% endblock %}
+{% block title %}견적 단가 - 아이티글로벌그룹{% endblock %}
 
 {% block additional_css %}
 <link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+<link rel="stylesheet" href="{{ gw_asset('css/gw-est.css') }}">
 {% endblock %}
 
 {% block content %}
-{# 견적 단가표(견적서 0단계, 12-02) — 제품 단가표·판매 기준가·도급비 항목. 규칙은 services/estimates.py.
-   표 화면 틀(1400·gw-stats·gw-ap-tabs·gw-ap-filters·gw-table·오른쪽 창)을 따른다. 칸 구성은 JS 가 그린다
-   (템플릿은 재시작 뒤에야 바뀌어서 — 새 JS 와 옛 템플릿이 함께 나가도 깨지지 않게). #}
-<div class="gw-page gw-ep" id="epPage">
-  <div class="gw-page-head">
+{# 견적 단가(12-03 다시 잡기, 시안 s4) — 모델 하나에 한 줄 + 받은 기록. 판(단가표)은 없어졌다.
+   제품 단가: 위 '최근 받은 자료' 띠 · 모델 표 · 오른쪽 받은 기록(표를 가리지 않게 옆에 붙임).
+   판매 기준가·도급비: 옛 화면과 같은 표·오른쪽 창. 칸은 JS(gw-est-prices.js)가 그린다.
+   옛 JS(gw-estimate-prices.js)는 #epPage 가 없으면 아무것도 하지 않는다 — 재시작 전후가 섞여도 깨지지 않게 남겨 둠. #}
+<div class="gw-page gw-px" id="pxPage">
+  <div class="gw-px-head">
     <div>
-      <h1 class="gw-page-title">견적 단가표</h1>
-      <p class="gw-ep-sub">견적서에 쓰는 제품 단가·판매 기준가·도급비예요. 지금은 관리자만 봐요.</p>
+      <h1 class="gw-px-title">견적 단가</h1>
+      <p class="gw-px-sub">모델 하나에 한 줄이에요. 단가표와 거래처 견적에서 받은 값이 날짜별로 쌓여요.</p>
+    </div>
+    <div class="gw-px-act">
+      <button type="button" class="btn btn-primary" id="pxAddBtn" hidden>+ 받은 단가 넣기</button>
     </div>
   </div>
 
-  <div class="gw-vh-msg" id="epMsg" role="status" aria-live="polite"></div>
+  <div class="gw-vh-msg" id="pxMsg" role="status" aria-live="polite"></div>
 
-  <div class="gw-ap-tabs" role="tablist" id="epTabs" aria-label="보기">
-    <button type="button" role="tab" data-tab="items" class="active" aria-selected="true" aria-controls="epPane" id="epTabItems">제품 단가표</button>
-    <button type="button" role="tab" data-tab="rates" aria-selected="false" tabindex="-1" aria-controls="epPane" id="epTabRates">판매 기준가</button>
-    <button type="button" role="tab" data-tab="labor" aria-selected="false" tabindex="-1" aria-controls="epPane" id="epTabLabor">도급비 항목</button>
-    <button type="button" role="tab" data-tab="log" aria-selected="false" tabindex="-1" aria-controls="epPane" id="epTabLog">고친 기록</button>
+  <div class="gw-ap-tabs" role="tablist" id="pxTabs" aria-label="보기">
+    <button type="button" role="tab" data-tab="products" class="active" aria-selected="true" aria-controls="pxPane" id="pxTabProducts">제품 단가</button>
+    <button type="button" role="tab" data-tab="rates" aria-selected="false" tabindex="-1" aria-controls="pxPane" id="pxTabRates">판매 기준가</button>
+    <button type="button" role="tab" data-tab="labor" aria-selected="false" tabindex="-1" aria-controls="pxPane" id="pxTabLabor">도급비</button>
   </div>
 
-  <div id="epPane" role="tabpanel">
-    <div class="gw-ep-book" id="epBook" hidden></div>
-    <div class="gw-stats" id="epStats"></div>
-    <div class="gw-ap-filters" id="epFilters"></div>
-    <div class="gw-panel gw-ap-tablewrap">
-      <table class="gw-table gw-table-click gw-ep-table" id="epTable">
-        <thead id="epHead"></thead>
-        <tbody id="epRows"><tr><td class="gw-empty">불러오는 중…</td></tr></tbody>
-      </table>
+  <div id="pxPane" role="tabpanel" aria-labelledby="pxTabProducts">
+    {# 제품 단가 #}
+    <div id="pxProd">
+      <section class="gw-px-recv" id="pxRecv" aria-label="최근 받은 자료"></section>
+      <div class="gw-px-grid">
+        <div class="gw-px-main">
+          <div class="gw-ap-filters" id="pxFilters"></div>
+          <div class="gw-panel gw-ap-tablewrap">
+            <table class="gw-table gw-table-click gw-px-table" id="pxTable">
+              <caption class="visually-hidden">모델별 단가</caption>
+              <thead><tr>
+                <th scope="col">브랜드</th><th scope="col">구분</th><th scope="col">모델</th><th scope="col">종류</th>
+                <th scope="col">평형·마력</th><th scope="col">일반가</th><th scope="col">물량 할인가</th>
+                <th scope="col">최근 받은 날</th><th scope="col">받은 횟수</th>
+              </tr></thead>
+              <tbody id="pxRows"><tr><td colspan="9" class="gw-empty">불러오는 중…</td></tr></tbody>
+            </table>
+          </div>
+          <p class="gw-vh-foot">일반가·물량 할인가는 지금 견적에 쓰는 값이에요(기본 거래처의 확인한 값 중 가장 최근). 판매 단가·원가는 이 표에 두지 않고 견적에서 계산해요.</p>
+        </div>
+        <aside class="gw-px-side" id="pxSide" aria-labelledby="pxSideH"></aside>
+      </div>
+    </div>
+
+    {# 판매 기준가 · 도급비 #}
+    <div id="pxOther" hidden>
+      <div class="gw-stats" id="pxStats"></div>
+      <div class="gw-ap-filters" id="pxOFilters"></div>
+      <div class="gw-panel gw-ap-tablewrap">
+        <table class="gw-table gw-table-click gw-ep-table" id="pxOTable">
+          <thead id="pxOHead"></thead>
+          <tbody id="pxORows"><tr><td class="gw-empty">불러오는 중…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="gw-vh-foot" id="pxFoot"></p>
     </div>
   </div>
-
-  <p class="gw-vh-foot" id="epFoot"></p>
 </div>
 
-<div class="gw-drawer" id="epDrawer" hidden>
+<div class="gw-drawer" id="pxDrawer" hidden>
   <div class="gw-drawer-backdrop" data-close></div>
-  <aside class="gw-drawer-panel gw-ep-panel" role="dialog" aria-modal="true" aria-labelledby="epDrawerTitle">
+  <aside class="gw-drawer-panel gw-ep-panel" id="pxPanel" role="dialog" aria-modal="true" aria-labelledby="pxDrawerTitle">
     <div class="gw-drawer-head">
-      <h2 id="epDrawerTitle" tabindex="-1">고치기</h2>
+      <h2 id="pxDrawerTitle" tabindex="-1">고치기</h2>
       <button type="button" class="btn-close" data-close aria-label="닫기"></button>
     </div>
-    <div class="gw-drawer-body" id="epDrawerBody"></div>
+    <div class="gw-drawer-body" id="pxDrawerBody"></div>
   </aside>
 </div>
 {% endblock %}
 
 {% block additional_js %}
-<script src="{{ gw_asset('js/gw-estimate-prices.js') }}" defer></script>
+<script src="{{ gw_asset('js/gw-est-prices.js') }}" defer></script>
 {% endblock %}
