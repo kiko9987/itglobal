@@ -5549,8 +5549,16 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 /* 견적 지우기(12-03) — 기록 칸 맨 아래에 조용히. 지울 수 없으면 까닭 한 줄만 */
 .gw-eq-delbox { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f2f4f6; }
 .gw-eq-delwhy { margin: 6px 0 0; font-size: 0.75rem; line-height: 1.5; }
-.gw-eqs-table th.gw-eqs-c-del, .gw-eqs-table td.gw-eqs-c-del { width: 72px; white-space: nowrap; }
-.gw-eqs-del { padding: 2px 10px; font-size: 0.75rem; }
+/* 줄 ⋯ 메뉴(12-03 다시 잡기 4단계) — 빨간 [지우기] 대신 */
+.gw-eqs-table th.gw-eqs-c-del, .gw-eqs-table td.gw-eqs-c-del { width: 48px; }
+.gw-eqs-more { width: 36px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #4e5968; font-size: 18px; line-height: 1; cursor: pointer; }
+.gw-eqs-more:hover, .gw-eqs-more[aria-expanded="true"] { background: #f2f4f6; color: #191f28; }
+.gw-eqs-more:focus-visible { outline: 2px solid #3182f6; outline-offset: 1px; }
+.gw-eqs-menu { position: absolute; z-index: 1060; min-width: 220px; padding: 6px; background: #fff; border: 1px solid #e5e8eb; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .10); }
+.gw-eqs-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; font-size: 0.875rem; color: #191f28; cursor: pointer; }
+.gw-eqs-menu button:hover, .gw-eqs-menu button:focus-visible { background: #f2f4f6; outline: none; }
+.gw-eqs-menu button:disabled { color: #8b95a1; cursor: default; background: none; }
+.gw-eqs-menu small { display: block; font-size: 0.75rem; color: #6b7684; }
 @media (max-width: 1199.98px) {
   .gw-eq-grid { grid-template-columns: minmax(0, 1fr); }
   .gw-eq-side { position: static; }
