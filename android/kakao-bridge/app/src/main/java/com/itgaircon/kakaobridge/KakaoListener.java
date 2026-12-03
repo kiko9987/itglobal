@@ -54,7 +54,7 @@ public class KakaoListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
-        RoomReader.onStart();
+        RoomReader.onStart(this);
         if (!running) {
             running = true;
             handler.postDelayed(tick, TICK_MS);

@@ -47,6 +47,7 @@ K_UNMATCHED = 'kakao:unmatched'       # list(JSON) — 짝 없는 방 글 보관
 K_HEARTBEAT = 'kakao:heartbeat'       # hash — 마지막 살아 있음 신호
 K_LAST_MSG = 'kakao:last_msg'         # hash — 방별 마지막으로 올린 시각(epoch)
 K_CELL_ALERTED = 'kakao:hb_cell_alerted'
+K_UPLOAD_FAIL = 'kakao:upload_fail:'   # 사진·파일 슬랙 올리기 일시 실패 수(1시간)
 K_PROBE = 'kakao:probe'                 # list(JSON) — 사진·파일 알림 속 모양(3단계 조사용)
 
 # 알림 글자 — 카톡이 사진·파일은 이런 글자만 알림으로 준다(3단계 전까지는 슬랙으로 못 옮김)
@@ -235,17 +236,28 @@ def _track_reply_lookup(r, payload, room, sender) -> None:
         logger.warning(f'[KAKAO] 답장 찾기 실패 수 기록 실패: {exc}')
 
 
-def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=None) -> str:
-    """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각, 답장이면 원래 글 인용."""
+# 카톡 알림 글자 그대로일 때만(사람이 친 '사진 2장 보내드려요'·'파일: 확인했습니다'는 아님) — 폰 RoomReader.isMedia 와 같은 기준
+_NEEDS_FILE_RE = re.compile(r'^(사진( ?\d+ ?장)?을 보냈습니다\.?|파일: ?\S.*\.[A-Za-z0-9]{1,8})$')
+
+
+def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=None, media_note='',
+                part='') -> str:
+    """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각, 답장이면 원래 글 인용.
+    has_image = 사진·파일이 함께 올라감(그러면 '사진 3장을 보냈습니다' 같은 알림 글자는 뺀다)."""
     head = f'*{_esc(sender or "(이름 없음)")}*'
     if sent_at_ms and now - sent_at_ms / 1000 > LATE_NOTE_SEC:
         head += f'  _카톡 {_kst_hm(sent_at_ms / 1000)}_'
+    if part:
+        head += f'  _사진·파일 {_esc(part)}_'
     body = str(text or '').strip()
     lines = [head] + quote_lines(reply_to)
     if body and not (has_image and _MEDIA_ONLY_RE.match(body)):
         lines.append(mention_staff(_esc(body)))
-    if not has_image and body and _MEDIA_ONLY_RE.match(body):
-        lines.append('_사진 묶음·파일은 아직 슬랙으로 옮기지 못합니다(준비 중)._')
+    if not has_image and (_NEEDS_FILE_RE.match(body) if body else bool(media_note)):
+        why = '봇 폰이 사진·파일을 꺼내지 못했습니다' + (f'({media_note})' if media_note else '')
+        lines.append(f'_⚠️ {_esc(why)} — 카톡 방에서 확인해 주세요._')
+    elif has_image and media_note:
+        lines.append(f'_⚠️ {_esc(media_note)} — 나머지는 카톡 방에서 확인해 주세요._')
     return '\n'.join(lines)
 
 
@@ -273,6 +285,37 @@ def _decode_image(b64):
     if len(data) > MAX_IMAGE_BYTES:
         return None, f'사진이 너무 큼({len(data) // 1024}KB)'
     return (data or None), (None if data else '사진 데이터가 비어 있음')
+
+
+MAX_FILES_BYTES = 6 * 1024 * 1024     # 한 번에 받는 사진·파일 합계(운영 본문 8MB 안쪽, base64 1.33배)
+MAX_FILES = 10                        # 슬랙 한 글에 붙일 수 있는 파일 수
+
+
+def _decode_files(items):
+    """폰이 카톡 [공유]로 꺼낸 사진 묶음·파일(앱 1.7) → (슬랙 file_uploads 목록, 문제 설명 | None).
+    깨진 것만 빼고 나머지는 살린다."""
+    if not items:
+        return [], None
+    if not isinstance(items, list):
+        return [], '파일 목록 모양이 이상함'
+    out, bad, total = [], [], 0
+    for i, f in enumerate(items[:MAX_FILES]):
+        name = (_clean(f.get('name')).strip() if isinstance(f, dict) else '') or f'kakao_{i + 1}'
+        try:
+            data = base64.b64decode((f or {}).get('b64') or '', validate=True)
+        except Exception:
+            data = b''
+        if not data:
+            bad.append(name)
+            continue
+        total += len(data)
+        if total > MAX_FILES_BYTES:
+            bad.append(f'{name}(크기 초과)')
+            continue
+        out.append({'content': data, 'filename': name[:120], 'title': name[:120]})
+    if len(items) > MAX_FILES:
+        bad.append(f'{len(items) - MAX_FILES}개 더')
+    return out, (f'빠진 파일 있음: {", ".join(bad)}'[:200] if bad else None)
 
 
 # 다시 보내도 성공할 수 없는 슬랙 오류 — 폰이 끝없이 다시 보내며 뒤 글까지 막지 않게 보관하고 200
@@ -310,8 +353,12 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
     except (TypeError, ValueError):
         sent_at_ms = 0
     image, image_problem = _decode_image(payload.get('image_b64'))
+    files, files_problem = _decode_files(payload.get('files'))
+    part = _clean(payload.get('part')).strip()[:10]
+    media_note = '; '.join(x for x in (_clean(payload.get('media_note')).strip()[:200], files_problem) if x)
+    has_media = bool(payload.get('image_b64')) or bool(payload.get('files'))
     rec = {'room': room, 'sender': sender, 'text': text, 'sent_at': sent_at_ms, 'is_group': is_group,
-           'had_image': bool(payload.get('image_b64')), 'hint': payload.get('hint')}
+           'had_image': has_media, 'hint': payload.get('hint')}
     _track_reply_lookup(r, payload, room, sender)
     # 3단계 조사(앱 0.7): 사진·파일 알림의 속 모양을 30건까지 7일 보관 — 원본 사진을 어디서 꺼낼지 정하려고
     if isinstance(rec['hint'], dict) and rec['hint'].get('probe'):
@@ -333,10 +380,12 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
         return keep('방·보낸 사람 없음', 'kakao_no_room',
                     ':warning: 카톡 봇 폰이 방 이름도 보낸 사람도 없는 글을 보냈습니다 — 카톡 업데이트로 알림 모양이 '
                     '바뀌었을 수 있습니다. 글은 서버에 보관했습니다.')
-    if not text.strip() and not image and not image_problem:
+    # 나눠 보낸 뒤 조각이 파일 없이 까닭(media_note)만 와도 빈 글이 아니다 — 슬랙에 '카톡 방에서 확인'이 떠야 함
+    if not text.strip() and not image and not image_problem and not files and not media_note:
         return keep('빈 글', 'kakao_empty', None, level='warning')
 
-    dkey = K_DEDUP + message_key(room, sender, text, sent_at_ms, bool(payload.get('image_b64')))
+    # 사진이 많아 여러 번에 나눠 오면(part '2/3') 나눈 조각마다 따로 중복을 막는다
+    dkey = K_DEDUP + message_key(room, sender, text + ('\x1e' + part if part else ''), sent_at_ms, has_media)
     if r.get(dkey) == 'done':
         return {'status': 'duplicate'}
     if not r.set(dkey, 'claim', nx=True, ex=CLAIM_TTL):
@@ -354,7 +403,8 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
             r.set(dkey, 'done', ex=DEDUP_TTL)
             return res
 
-        res = _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify)
+        res = _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify,
+                    files=files, part=part, media_note=media_note)
         if res['status'] == 'kept':
             r.set(dkey, 'done', ex=DEDUP_TTL)
             return res
@@ -378,28 +428,43 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
     return {'status': 'posted', 'channel': channel}
 
 
-def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify) -> dict:
+def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify,
+          files=None, part='', media_note='') -> dict:
     """슬랙에 올리기. 사진 실패면 글만이라도 올리고, 영구 오류는 보관(kept), 일시 오류는 PostError."""
     c = client or _slack_client()
-    # 사진이 있거나(또는 깨졌거나) 하면 '사진을 보냈습니다' 같은 알림 글자는 빼고 보낸 사람만
+    uploads = list(files or [])
+    if image:
+        mime = str(payload.get('image_mime') or '')
+        ext = next((e for e in ('png', 'gif', 'webp') if mime.endswith(e)), 'jpg')
+        uploads.insert(0, {'content': image, 'filename': f'kakao_{int(now)}.{ext}', 'title': '카톡 사진'})
+    # 사진·파일이 있거나(또는 깨졌거나) 하면 '사진 3장을 보냈습니다' 같은 알림 글자는 빼고 보낸 사람만
     reply_to = complete_reply(r, rec['room'], payload.get('reply_to'))
-    msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem), reply_to=reply_to)
+    msg = format_text(sender, text, sent_at_ms, now, bool(uploads) or bool(image_problem), reply_to=reply_to,
+                      media_note=media_note, part=part)
     try:
-        if image:
-            mime = str(payload.get('image_mime') or '')
-            ext = next((e for e in ('png', 'gif', 'webp') if mime.endswith(e)), 'jpg')
+        if uploads:
             try:
-                c.files_upload_v2(channel=channel, initial_comment=msg,
-                                  file_uploads=[{'content': image, 'filename': f'kakao_{int(now)}.{ext}',
-                                                 'title': '카톡 사진'}])
+                c.files_upload_v2(channel=channel, initial_comment=msg, file_uploads=uploads)
                 return {'status': 'posted'}
             except Exception as exc:
                 code = _slack_error_code(exc)
                 if code in _PERMANENT_SLACK_ERRORS and code not in ('missing_scope',):
                     raise
-                logger.error(f'[KAKAO] 사진 올리기 실패 — 글만 올림: {code or exc}')
-                image_problem = '사진을 슬랙에 올리지 못함'
-                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=reply_to)
+                # 일시 오류(시간 초과·혼잡)면 폰이 다시 보내게 — 꺼낸 사진·파일은 다시 보내면 살릴 수 있다(2번까지)
+                if files and code not in ('missing_scope',):
+                    fk = (K_UPLOAD_FAIL + hashlib.sha1('\x1f'.join(
+                        [rec['room'], rec['sender'], str(rec['sent_at']), part]).encode('utf-8', 'replace')).hexdigest())
+                    try:
+                        n = int(r.incr(fk))
+                        r.expire(fk, 3600)
+                    except Exception:
+                        n = 99
+                    if n < 3:
+                        logger.warning(f'[KAKAO] 사진·파일 올리기 실패 {n}번째 — 폰이 다시 보냄: {code or exc}')
+                        raise PostError(f'사진·파일 올리기 실패: {code or exc}') from exc
+                logger.error(f'[KAKAO] 사진·파일 올리기 실패 — 글만 올림: {code or exc}')
+                image_problem = '사진·파일을 슬랙에 올리지 못함'
+                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=reply_to, part=part)
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
         # 12-04 실시간 방식으로 바꿔 [답장] 버튼은 붙이지 않는다(채널에 바로 쓰면 카톡으로 감)

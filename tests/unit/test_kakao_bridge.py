@@ -49,6 +49,10 @@ class FakeRedis:
     def ltrim(self, name, a, b):
         self.l[name] = self.l.get(name, [])[a:b + 1]
 
+    def incr(self, k):
+        self.kv[k] = str(int(self.kv.get(k) or 0) + 1)
+        return int(self.kv[k])
+
     def lrange(self, name, a, b):
         return list(self.l.get(name, []))[a:None if b == -1 else b + 1]
 
@@ -151,10 +155,54 @@ def test_image_uploaded_with_caption():
     assert '사진을 보냈습니다' not in f['initial_comment']      # 알림 글자는 빼고 보낸 사람만
 
 
-def test_media_only_text_gets_pending_note():
+def test_media_only_text_without_files_says_check_kakao():
     r, s = FakeRedis(), FakeSlack()
     kb.ingest_message(r, _msg(text='사진 5장을 보냈습니다.'), now=NOW, client=s)
-    assert '준비 중' in s.posts[0]['text']
+    assert '봇 폰이 사진·파일을 꺼내지 못했습니다 — 카톡 방에서 확인' in s.posts[0]['text']
+    kb.ingest_message(r, _msg(text='파일: 견적서.pdf', media_note='파일이 커서(12MB) 옮기지 못함', sent_at=2),
+                      now=NOW, client=s)
+    assert '꺼내지 못했습니다(파일이 커서(12MB) 옮기지 못함) — 카톡 방에서 확인' in s.posts[1]['text']
+    kb.ingest_message(r, _msg(text='이모티콘을 보냈습니다.', sent_at=3), now=NOW, client=s)
+    assert '⚠️' not in s.posts[2]['text']
+    # 사람이 직접 친 글은 알림 글자가 아니다 — 경고 없음
+    for i, t in enumerate(['사진 2장 보내드려요', '파일: 확인했습니다', '사진']):
+        kb.ingest_message(r, _msg(text=t, sent_at=10 + i), now=NOW, client=s)
+        assert '⚠️' not in s.posts[-1]['text'], t
+    # 나눠 보낸 뒤 조각이 파일 없이 까닭만 와도 올라간다(빈 글로 보관하지 않음)
+    res = kb.ingest_message(r, _msg(text='', part='2/2', media_note='사진·파일이 너무 커서 옮기지 못함', sent_at=20),
+                            now=NOW, client=s)
+    assert res['status'] == 'posted' and '너무 커서 옮기지 못함' in s.posts[-1]['text']
+
+
+def test_file_upload_temporary_error_retried_twice_then_text():
+    class UpFail(FakeSlack):
+        def files_upload_v2(self, **kw):
+            raise RuntimeError('timeout')
+    r, s = FakeRedis(), UpFail()
+    m = _msg(text='파일: 견적서.pdf', files=[{'name': '견적서.pdf', 'b64': base64.b64encode(b'x').decode()}])
+    for _ in range(2):
+        with pytest.raises(kb.PostError):
+            kb.ingest_message(r, m, now=NOW, client=s)
+    assert kb.ingest_message(r, m, now=NOW, client=s)['status'] == 'posted'
+    assert '사진·파일을 슬랙에 올리지 못함' in s.posts[-1]['text']
+
+
+def test_bundle_files_uploaded_in_one_post_and_parts_deduped_apart():
+    """앱 1.7: 카톡 [공유]로 꺼낸 사진 묶음·파일을 한 글에 함께 올린다. 많으면 나눠 온 조각(part)마다 따로 중복 확인."""
+    r, s = FakeRedis(), FakeSlack()
+    b = lambda x: base64.b64encode(x).decode()
+    files = [{'name': '사진_1.jpg', 'mime': 'image/jpeg', 'b64': b(b'a')},
+             {'name': '사진_2.jpg', 'mime': 'image/jpeg', 'b64': b(b'b')},
+             {'name': '깨짐.jpg', 'mime': 'image/jpeg', 'b64': '!!!'}]
+    m = _msg(text='사진 3장을 보냈습니다.', files=files)
+    assert kb.ingest_message(r, m, now=NOW, client=s)['status'] == 'posted'
+    up = s.files[0]
+    assert [f['filename'] for f in up['file_uploads']] == ['사진_1.jpg', '사진_2.jpg']
+    assert '사진 3장을 보냈습니다' not in up['initial_comment'] and '빠진 파일 있음: 깨짐.jpg' in up['initial_comment']
+    assert kb.ingest_message(r, m, now=NOW, client=s)['status'] == 'duplicate'
+    m2 = dict(m, text='', part='2/2', files=files[:1])
+    assert kb.ingest_message(r, m2, now=NOW, client=s)['status'] == 'posted'
+    assert '사진·파일 2/2' in s.files[1]['initial_comment']
 
 
 def test_late_message_shows_original_time():
@@ -177,7 +225,7 @@ def test_image_upload_failure_falls_back_to_text():
     r, s = FakeRedis(), ImgFail()
     img = base64.b64encode(b'jpgdata').decode()
     assert kb.ingest_message(r, _msg(image_b64=img), now=NOW, client=s)['status'] == 'posted'
-    assert '사진을 슬랙에 올리지 못함' in s.posts[0]['text']
+    assert '사진·파일을 슬랙에 올리지 못함' in s.posts[0]['text']
 
 
 def test_permanent_slack_error_is_kept_not_retried():

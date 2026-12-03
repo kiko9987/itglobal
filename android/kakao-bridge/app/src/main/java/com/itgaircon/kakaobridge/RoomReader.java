@@ -30,6 +30,7 @@ final class RoomReader {
     static final String TEST_ROOM = "슬랙 연동 개발 테스트";
     static final long SETTLE_MS = 3_000;
     static final long HOLD_MS = 45_000;
+    static final long MEDIA_HOLD_MS = 180_000;            // 사진 묶음·파일은 [공유]로 꺼내느라 오래 걸린다(하나에 20~30초)
     private static final int ENRICH_MAX = 200;
     private static final int RECENT_MAX = 150;
     private static final long RECOVER_DEDUP_MS = 5 * 60_000;
@@ -41,8 +42,6 @@ final class RoomReader {
 
     private static final Map<String, PendingIntent> opens = new HashMap<>();
     private static final Map<String, Long> due = new HashMap<>();        // elapsedRealtime 기준(벽시계 바뀌어도 안전)
-    private static final Map<String, String> tapFile = new HashMap<>();
-    private static final Set<String> tapBundle = new HashSet<>();
     private static volatile long lastHoldAt = 0;                          // elapsedRealtime
 
     private RoomReader() {}
@@ -59,28 +58,44 @@ final class RoomReader {
         // 처음 예약한 시각을 지킨다 — 글이 3초보다 촘촘히 이어져도 읽기가 끝없이 밀리지 않게
         if (!due.containsKey(room)) due.put(room, now + SETTLE_MS);
         lastHoldAt = now;
-        if (TEST_ROOM.equals(room)) {   // 시험방만: 파일·묶음 말풍선을 눌러 본 화면 조사(저장 기능 만들기 전)
-            if (text.startsWith("파일:")) tapFile.put(room, text.substring(3).trim());
-            if (text.matches("^사진\\s*\\d+\\s*장.*")) tapBundle.add(room);
-        }
     }
 
     /** 앱이 다시 떴을 때 — 줄에 대기 글이 남아 있을 수 있으니 5초 깨우기를 다시 켠다. */
-    static void onStart() {
+    static void onStart(Context c) {
         lastHoldAt = SystemClock.elapsedRealtime();
+        // 꺼낸 뒤 못 지운 사진·파일(서버로 보내기 전에 앱이 지워졌던 것 등) — 2일 지난 것은 지운다
+        try {
+            // 아직 보내지 못한 글이 쓰는 폴더는 남긴다(서버가 오래 멈췄다 살아나도 사진이 빠지지 않게)
+            Set<String> keep = new HashSet<>();
+            JSONObject all = new JSONObject(prefs(c).getString("media", "{}"));
+            for (Iterator<String> it = all.keys(); it.hasNext(); ) {
+                JSONArray fs = all.getJSONObject(it.next()).optJSONArray("files");
+                for (int i = 0; fs != null && i < fs.length(); i++) {
+                    File p = new File(fs.getJSONObject(i).optString("path")).getParentFile();
+                    if (p != null) keep.add(p.getAbsolutePath());
+                }
+            }
+            File[] ds = new File(c.getFilesDir(), "sharein").listFiles();
+            long cut = System.currentTimeMillis() - 2 * 86_400_000L;
+            if (ds != null) for (File d : ds) {
+                if (d.lastModified() >= cut || keep.contains(d.getAbsolutePath())) continue;
+                File[] fs = d.listFiles();
+                if (fs != null) for (File f : fs) f.delete();
+                d.delete();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     /** 대기 중인 글이 있는 동안 5초마다 보내기를 깨운다(대기 시간이 지난 글이 나가게). */
     static boolean holdPending() {
-        return SystemClock.elapsedRealtime() - lastHoldAt < HOLD_MS + 15_000;
+        return SystemClock.elapsedRealtime() - lastHoldAt < MEDIA_HOLD_MS + 15_000;
     }
 
     /** 보내기 작업 줄(OutSender)에서 부른다 — 화면을 쓰는 일이 겹치지 않게. 한 번에 한 방만(보내기 작업을 오래 막지 않게). */
     static void runPending(Context c) {
         String room;
         PendingIntent pi;
-        String file;
-        boolean bundle;
         synchronized (RoomReader.class) {
             room = null;
             long now = SystemClock.elapsedRealtime();
@@ -93,35 +108,101 @@ final class RoomReader {
             if (room == null) return;
             due.remove(room);
             pi = opens.remove(room);
-            file = tapFile.remove(room);
-            bundle = tapBundle.remove(room);
         }
-        readOne(c, room, pi, file, bundle);
+        readOne(c, room, pi);
     }
 
-    private static void readOne(Context c, String room, PendingIntent pi, String file, boolean bundle) {
+    /** 알림 글자만 온 사진 묶음·파일인지('사진 3장을 보냈습니다.', '파일: 견적서.pdf'). 사람이 친 '사진 2장 보내드려요'는 아님. */
+    static boolean isMedia(String text) {
+        String t = norm(text);
+        return t.matches("^사진 ?\\d+ ?장을 보냈습니다\\.?$") || t.matches("^파일: ?\\S.*\\.[A-Za-z0-9]{1,8}$");
+    }
+
+    private static int photoCount(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(norm(text));
+        try {
+            return m.find() ? Integer.parseInt(m.group(1)) : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * 이 방에서 대기 중인 사진 묶음·파일 글. 같은 사람·같은 종류(파일은 같은 이름) 말풍선 중 아래에서 몇 번째인지를
+     * 새 글부터 0, 1, 2…로 매기고, 꺼내는 순서는 오래된 글부터(줄 맨 앞 글이 먼저 끝나게).
+     */
+    private static List<KakaoClicker.Target> mediaTargets(Context c, String room) {
+        List<JSONObject> held = new ArrayList<>();
+        for (File f : Outbox.list(c)) {
+            if (f.length() > BIG_FILE) continue;
+            try {
+                JSONObject it = Outbox.read(f);
+                if (it.optBoolean("hold") && room.equals(it.optString("room")) && isMedia(it.optString("text"))
+                        && !it.has("image_b64") && !it.has("parts_done")
+                        && enrichmentMedia(c, it.optString("ikey")) == null) held.add(it);
+            } catch (Exception ignored) {
+            }
+        }
+        List<KakaoClicker.Target> out = new ArrayList<>();
+        Map<String, Integer> nth = new HashMap<>();
+        for (int i = held.size() - 1; i >= 0; i--) {     // 새 글부터 번호 매기기
+            JSONObject it = held.get(i);
+            String t = norm(it.optString("text"));
+            String sender = it.optString("sender");
+            boolean file = t.startsWith("파일:");
+            String name = file ? t.substring(3).trim() : null;
+            String k = sender + "\u001f" + (file ? "f\u001f" + name : "b");
+            int n = nth.containsKey(k) ? nth.get(k) : 0;
+            nth.put(k, n + 1);
+            out.add(0, new KakaoClicker.Target(it.optString("ikey"), file ? "file" : "bundle", name, sender, n,
+                    file ? 0 : photoCount(t)));
+        }
+        return out;
+    }
+
+    /** 방마다 '지금 읽는 중'(시작 시각) — 읽는 동안엔 그 방 대기 글을 내보내지 않는다(꺼낸 파일이 버려지지 않게). */
+    private static final Map<String, Long> reading = new HashMap<>();
+    private static final long READ_MAX_MS = 10 * 60_000;
+
+    private static synchronized void setReading(String room, boolean on) {
+        if (on) reading.put(room, System.currentTimeMillis());
+        else reading.remove(room);
+    }
+
+    private static void readOne(Context c, String room, PendingIntent pi) {
         long started = System.currentTimeMillis();
         KakaoClicker.Read rd = null;
         int[] counts = {0, 0};   // {답장, 복구}
+        setReading(room, true);
+        List<KakaoClicker.Target> targets = mediaTargets(c, room);
         try {
-            rd = KakaoClicker.readRoomNodes(c, pi, room, file, bundle);
+            rd = KakaoClicker.readRoomNodes(c, pi, room, targets);
             if (rd.ok) {
                 counts = enrichHeld(c, room, parse(rd.nodes));
-                OutSender.status(c, "방 읽음: " + room + " (답장 " + counts[0] + ", 복구 " + counts[1] + ")");
+                if (!rd.nodesAfter.isEmpty()) counts[1] += enrichHeld(c, room, parse(rd.nodesAfter))[1];
+                OutSender.status(c, "방 읽음: " + room + " (답장 " + counts[0] + ", 복구 " + counts[1]
+                        + ", 꺼냄 " + rd.media.size() + "/" + targets.size() + ")");
             } else {
                 OutSender.status(c, "방 읽기 실패: " + rd.error);
             }
         } catch (Throwable t) {
             OutSender.status(c, "방 읽기 오류: " + t.getClass().getSimpleName());
         } finally {
+            for (KakaoClicker.Target t : targets) {   // 못 읽었어도 까닭을 남겨 서버가 '카톡 방에서 확인' 안내를 붙이게
+                List<String[]> got = rd == null ? null : rd.media.get(t.ikey);
+                String why = rd == null ? "방 읽기 오류" : !rd.ok ? "방을 열지 못함(" + rd.error + ")" : rd.mediaWhy.get(t.ikey);
+                putMedia(c, t.ikey, got, why);
+            }
             release(c, room, started, rd != null && rd.ok);
+            setReading(room, false);
             Sender.kick(c);
         }
         try {
             JSONObject body = new JSONObject();
             body.put("token", BuildConfig.TOKEN);
             body.put("room", room);
-            if (rd != null && rd.ok) body.put("why", "읽음, 답장 " + counts[0] + ", 복구 " + counts[1]);
+            if (rd != null && rd.ok) body.put("why", "읽음, 답장 " + counts[0] + ", 복구 " + counts[1]
+                    + (targets.isEmpty() ? "" : ", 꺼냄 " + rd.media.size() + "/" + targets.size()));
             else body.put("why", "실패: " + (rd == null ? "오류" : rd.error));
             // 화면 글자(대화 내용)는 시험방만 남긴다 — 거래처 대화는 서버에 쌓지 않음
             if (TEST_ROOM.equals(room) && rd != null) {
@@ -129,7 +210,9 @@ final class RoomReader {
                 for (String t : rd.tapDumps) sc.append('\n').append(t);
                 body.put("screen", sc.toString());
             }
-            if (TEST_ROOM.equals(room) || rd == null || !rd.ok || counts[1] > 0) Sender.probeAsync(c, body);
+            boolean mediaFail = rd != null && !rd.mediaWhy.isEmpty();
+            if (mediaFail) body.put("media_fail", new JSONObject(rd.mediaWhy).toString());
+            if (TEST_ROOM.equals(room) || rd == null || !rd.ok || counts[1] > 0 || mediaFail) Sender.probeAsync(c, body);
         } catch (Exception ignored) {
         }
     }
@@ -375,6 +458,99 @@ final class RoomReader {
         prefs(c).edit().putString("enrich", all.toString()).apply();
     }
 
+    /** 꺼낸 사진·파일 기록 {files:[{path,name,mime,size}], why}. 최대 ENRICH_MAX 건. */
+    private static synchronized void putMedia(Context c, String ikey, List<String[]> got, String why) {
+        if (ikey == null || ikey.isEmpty()) return;
+        try {
+            JSONObject m = new JSONObject();
+            JSONArray fs = new JSONArray();
+            if (got != null) for (String[] g : got) {
+                JSONObject f = new JSONObject();
+                f.put("path", g[0]);
+                f.put("name", g[1]);
+                f.put("mime", g[2]);
+                f.put("size", Long.parseLong(g[3]));
+                fs.put(f);
+            }
+            m.put("files", fs);
+            if (why != null && !why.isEmpty()) m.put("why", why);   // 일부만 꺼낸 경우도 까닭을 함께
+            // 줄에 그 글이 이미 없으면(먼저 나감) 받은 파일은 쓸 데가 없다 — 남기지 않고 지운다
+            if (!outboxHas(c, ikey)) {
+                deleteFiles(fs);
+                OutSender.status(c, "꺼낸 사진·파일을 붙일 글이 이미 나감 — 지움");
+                return;
+            }
+            JSONObject all = new JSONObject(prefs(c).getString("media", "{}"));
+            all.put(ikey, m);
+            while (all.length() > ENRICH_MAX) {
+                Iterator<String> ks = all.keys();
+                String old = ks.next();
+                JSONObject om = all.optJSONObject(old);
+                if (om != null) deleteFiles(om.optJSONArray("files"));
+                all.remove(old);
+            }
+            prefs(c).edit().putString("media", all.toString()).commit();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static boolean outboxHas(Context c, String ikey) {
+        for (File f : Outbox.list(c)) {
+            if (f.length() > BIG_FILE) continue;
+            try {
+                if (ikey.equals(Outbox.read(f).optString("ikey"))) return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
+    }
+
+    private static void deleteFiles(JSONArray fs) {
+        if (fs == null) return;
+        File dir = null;
+        for (int i = 0; i < fs.length(); i++) {
+            JSONObject x = fs.optJSONObject(i);
+            if (x == null) continue;
+            File f = new File(x.optString("path"));
+            dir = f.getParentFile();
+            f.delete();
+        }
+        if (dir != null) {
+            String[] left = dir.list();
+            if (left == null || left.length == 0) dir.delete();
+        }
+    }
+
+    static synchronized JSONObject enrichmentMedia(Context c, String ikey) {
+        try {
+            return new JSONObject(prefs(c).getString("media", "{}")).optJSONObject(ikey);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 서버로 다 보낸 뒤 — 기록과 받은 파일을 지운다. */
+    static synchronized void dropMedia(Context c, String ikey) {
+        try {
+            JSONObject all = new JSONObject(prefs(c).getString("media", "{}"));
+            JSONObject m = all.optJSONObject(ikey);
+            JSONArray fs = m == null ? null : m.optJSONArray("files");
+            File dir = null;
+            if (fs != null) for (int i = 0; i < fs.length(); i++) {
+                File f = new File(fs.getJSONObject(i).optString("path"));
+                dir = f.getParentFile();
+                f.delete();
+            }
+            if (dir != null) {
+                String[] left = dir.list();
+                if (left == null || left.length == 0) dir.delete();
+            }
+            all.remove(ikey);
+            prefs(c).edit().putString("media", all.toString()).commit();
+        } catch (Exception ignored) {
+        }
+    }
+
     static synchronized JSONObject enrichment(Context c, String ikey) {
         try {
             return new JSONObject(prefs(c).getString("enrich", "{}")).optJSONObject(ikey);
@@ -398,9 +574,12 @@ final class RoomReader {
      * 대기 중인 글을 이제 보내도 되는지. null = 아직 기다림, "ok"/"failed" = 그 글이 온 뒤 방을 읽음(성공/실패),
      * "timeout" = 45초 지남. 폰 시계가 뒤로 가 파일 시각이 미래가 되면 바로 보낸다(줄이 막히지 않게).
      */
-    static synchronized String releaseState(Context c, String room, long createdMs) {
+    static synchronized String releaseState(Context c, String room, long createdMs, boolean media) {
         long now = System.currentTimeMillis();
         if (createdMs > now + 60_000) return "timeout";
+        // 이 방을 읽는(사진·파일 꺼내는) 중이면 기다린다 — 끝나기 전에 '못 꺼냄'으로 먼저 나가 꺼낸 파일이 버려지지 않게(최대 10분)
+        Long r0 = reading.get(room);
+        if (r0 != null && now - r0 < READ_MAX_MS) return null;
         try {
             long done = new JSONObject(prefs(c).getString("read_done", "{}")).optLong(room, 0);
             if (done >= createdMs)
@@ -408,6 +587,6 @@ final class RoomReader {
         } catch (Exception e) {
             return "failed";
         }
-        return now - createdMs >= HOLD_MS ? "timeout" : null;
+        return now - createdMs >= (media ? MEDIA_HOLD_MS : HOLD_MS) ? "timeout" : null;
     }
 }

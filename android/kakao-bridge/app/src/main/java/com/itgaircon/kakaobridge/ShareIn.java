@@ -21,23 +21,22 @@ import java.util.List;
  */
 public class ShareIn extends Activity {
     static final long MAX_ONE = 50L * 1024 * 1024;
+    private int round = -1;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         try {
-            handle(getIntent());
+            round = ShareInbox.begin();
+            if (round < 0) ShareInbox.note("기다리지 않을 때 들어온 공유 — 버림");
+            else handle(getIntent());
         } catch (Throwable t) {
-            ShareInbox.fail("받기 오류: " + t.getClass().getSimpleName());
+            ShareInbox.fail(round, "받기 오류: " + t.getClass().getSimpleName());
         }
         finish();
     }
 
     private void handle(Intent it) {
-        if (!ShareInbox.expecting()) {
-            ShareInbox.note("기다리지 않을 때 들어온 공유 — 버림");
-            return;
-        }
         List<Uri> uris = new ArrayList<>();
         if (Intent.ACTION_SEND_MULTIPLE.equals(it.getAction())) {
             ArrayList<Uri> l = it.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
@@ -73,7 +72,12 @@ public class ShareIn extends Activity {
                 out.delete();
             }
         }
-        ShareInbox.deliver(got, "action=" + it.getAction() + " type=" + it.getType() + " uris=" + uris.size() + "\n" + err);
+        String detail = "action=" + it.getAction() + " type=" + it.getType() + " uris=" + uris.size();
+        if (!ShareInbox.deliver(round, got, detail, err.toString().trim())) {
+            // 지난 회차(기다리던 쪽이 이미 시간 초과로 넘어감) — 다른 글에 붙지 않게 지운다
+            for (String[] g : got) new File(g[0]).delete();
+            dir.delete();
+        }
     }
 
     private String nameOf(Uri u, String fallback) {

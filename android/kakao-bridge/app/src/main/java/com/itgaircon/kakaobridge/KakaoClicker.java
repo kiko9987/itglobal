@@ -196,13 +196,37 @@ public class KakaoClicker extends AccessibilityService {
         final List<String[]> nodes = new ArrayList<>();
         String dump = "";
         final List<String> tapDumps = new ArrayList<>();
+        /** 꺼낸 사진·파일 — 줄 글 ikey → {path, name, mime, size} 목록. */
+        final java.util.Map<String, List<String[]>> media = new java.util.HashMap<>();
+        /** 못 꺼낸 까닭 — 줄 글 ikey → 설명. */
+        final java.util.Map<String, String> mediaWhy = new java.util.HashMap<>();
+        /** 다 꺼낸 뒤 한 번 더 읽은 칸 — 꺼내는 사이(방이 열려 알림이 없는 동안) 온 글 복구용. */
+        final List<String[]> nodesAfter = new ArrayList<>();
+    }
+
+    /**
+     * 방을 연 김에 꺼낼 사진 묶음·파일 하나. kind = file / bundle.
+     * 보낸 사람(sender)의 같은 종류 말풍선 중 아래에서 fromBottom 번째(파일은 같은 이름끼리). count = 묶음 사진 수.
+     */
+    static final class Target {
+        final String ikey, kind, name, sender;
+        final int fromBottom, count;
+
+        Target(String ikey, String kind, String name, String sender, int fromBottom, int count) {
+            this.ikey = ikey;
+            this.kind = kind;
+            this.name = name;
+            this.sender = sender == null ? "" : sender;
+            this.fromBottom = fromBottom;
+            this.count = count;
+        }
     }
 
     /**
      * 알림의 '열기'로 카톡방을 열어 화면 칸을 읽는다(답장 원래 글 찾기). 끝나면 홈으로.
-     * tapFile·tapBundle 은 시험방 조사용 — 파일·묶음 말풍선을 눌러 본 화면을 남기고 뒤로.
+     * targets = 알림이 '사진 N장을 보냈습니다'·'파일: …'뿐이던 글 — 말풍선 옆 [공유]로 꺼낸다(앱 1.7).
      */
-    static Read readRoomNodes(Context c, android.app.PendingIntent open, String room, String tapFile, boolean tapBundle) {
+    static Read readRoomNodes(Context c, android.app.PendingIntent open, String room, List<Target> targets) {
         Read res = new Read();
         KakaoClicker s = instance;
         if (s == null) {
@@ -213,7 +237,7 @@ public class KakaoClicker extends AccessibilityService {
         @SuppressWarnings("deprecation")
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
                 | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kakaobridge:read");
-        wl.acquire(60_000);
+        wl.acquire(60_000 + 50_000L * targets.size());
         try {
             sleep(600);
             KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
@@ -246,8 +270,46 @@ public class KakaoClicker extends AccessibilityService {
             root = s.kakaoRoot();
             res.dump = screenText(root, res.nodes);
             res.ok = true;
-            if (tapFile != null) res.tapDumps.add("== 파일 누름: " + tapFile + "\n" + tapFileAndDump(s, tapFile));
-            if (tapBundle) res.tapDumps.add("== 묶음 누름\n" + tapBundleAndDump(s));
+            curRoom = room;
+            int bundlesAtStart = countLeftBundles(s, root);
+            boolean bundlesMoved = false;
+            for (Target t : targets) {
+                StringBuilder log = new StringBuilder();
+                String[] why = {""};
+                List<String[]> got = null;
+                try {
+                    backToRoom(s, log);
+                    boolean file = "file".equals(t.kind);
+                    // 꺼내는 사이 새 묶음이 오면 '아래에서 몇 번째'가 어긋난다 — 그 뒤 묶음은 꺼내지 않는다(엉뚱한 사진이 붙지 않게)
+                    if (!file && (bundlesMoved || countLeftBundles(s, s.kakaoRoot()) != bundlesAtStart)) {
+                        bundlesMoved = true;
+                        why[0] = "꺼내는 사이 방에 새 사진 묶음이 와 어느 묶음인지 확실하지 않음";
+                    } else {
+                        if (file) downloadFile(s, t, log, why);
+                        got = shareOut(s, t, log, why);
+                    }
+                } catch (Exception e) {
+                    why[0] = "꺼내기 오류 " + e.getClass().getSimpleName();
+                }
+                if (got != null) {
+                    res.media.put(t.ikey, got);
+                    StringBuilder part = new StringBuilder();
+                    if (t.count > 0 && got.size() < t.count)
+                        part.append("사진 ").append(t.count).append("장 중 ").append(got.size()).append("장만 꺼냄");
+                    String se = ShareInbox.error();
+                    if (!se.isEmpty()) part.append(part.length() > 0 ? "; " : "").append("일부 파일 복사 실패");
+                    if (part.length() > 0) res.mediaWhy.put(t.ikey, part.toString());
+                } else {
+                    res.mediaWhy.put(t.ikey, why[0].isEmpty() ? "알 수 없는 까닭" : why[0]);
+                }
+                res.tapDumps.add("== 꺼내기 " + t.kind + " " + (t.name == null ? "" : t.name) + " #" + t.fromBottom
+                        + (got == null ? " 실패: " + why[0] : " 성공") + "\n" + log);
+            }
+            if (!targets.isEmpty()) {
+                backToRoom(s, new StringBuilder());
+                AccessibilityNodeInfo after = s.kakaoRoot();
+                if (after != null && titleIs(after, room)) screenText(after, res.nodesAfter);
+            }
             return res;
         } catch (Exception e) {
             res.error = "방 읽기 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
@@ -274,39 +336,41 @@ public class KakaoClicker extends AccessibilityService {
         return false;   // 제목 칸이 없으면(채팅 목록 등) 방 화면이 아니다
     }
 
-    /** 조사용: 파일 말풍선을 누르고, '신뢰할 수 없는 파일' 창이 뜨면 [다운로드]를 눌러 그 뒤 화면을 남긴다. */
-    private static String tapFileAndDump(KakaoClicker s, String name) {
-        StringBuilder out = new StringBuilder(tapAndDumpNoBack(s, "message", name));
+    /**
+     * 파일 말풍선을 눌러 내려받는다 — '신뢰할 수 없는 파일 … 다운로드하시겠습니까?' 창이면 [다운로드].
+     * 이미 받은 파일이면 보기 화면이 열린다 → 뒤로(backToRoom). 내려받기는 카톡이 뒤에서 한다.
+     */
+    private static void downloadFile(KakaoClicker s, Target t, StringBuilder log, String[] why) {
+        AccessibilityNodeInfo[] hit = findTarget(s, t, why);
+        if (hit == null) return;                          // shareOut 이 같은 까닭으로 실패한다
+        AccessibilityNodeInfo b = hit[1].isClickable() ? hit[1] : clickable(hit[0]);
+        String bid = b == null || b.getViewIdResourceName() == null ? "" : b.getViewIdResourceName();
+        if (b == null || bid.endsWith("/list_container") || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            log.append("(파일 말풍선 못 누름 — 받지 않고 바로 공유 시도)\n");
+            return;
+        }
+        sleep(2500);
         AccessibilityNodeInfo root = s.getRootInActiveWindow();
         AccessibilityNodeInfo dl = null;
         if (root != null) for (AccessibilityNodeInfo n : all(root)) if ("다운로드".equals(txt(n)) && n.isClickable()) dl = n;
         if (dl != null && dl.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            sleep(4000);
-            out.append("\n== 다운로드 누른 뒤 4초\n");
+            log.append("(다운로드 누름)\n");
+            sleep(6000);
         }
-        backToRoom(s, out);
-        out.append("\n== 파일 옆 [공유] → 더보기 → 카톡 연결\n").append(tapForwardAfter(s, "message", name));
-        return out.toString();
+        backToRoom(s, log);
     }
 
-    /** 조사용: 묶음 말풍선을 눌러 본 화면, 그리고 묶음 옆 [공유]를 눌러 본 화면. */
-    private static String tapBundleAndDump(KakaoClicker s) {
-        StringBuilder pre = new StringBuilder();
-        backToRoom(s, pre);                  // 파일 공유 조사 뒤 카톡 공유 창이 남아 있을 수 있다
-        StringBuilder out = new StringBuilder(pre).append(tapAndDumpNoBack(s, "rcv", null));
-        backToRoom(s, out);
-        out.append("\n== 묶음 옆 [공유] → 더보기 → 카톡 연결\n").append(tapForwardAfter(s, "rcv", null));
-        return out.toString();
-    }
+    /** 지금 읽는 방(backToRoom 이 다른 방에 머무르지 않게). */
+    private static volatile String curRoom = "";
 
-    /** 방 화면이 아니면(뷰어·창) 뒤로를 눌러 돌아온다(최대 2번). */
+    /** 방 화면(이 방)이 아니면(뷰어·창·공유 시트·다른 방) 뒤로를 눌러 돌아온다(최대 3번). */
     private static void backToRoom(KakaoClicker s, StringBuilder out) {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             AccessibilityNodeInfo r = s.kakaoRoot();
-            if (r != null && hasId(r, "chat_log_recycler_list")) return;
+            if (r != null && hasId(r, "chat_log_recycler_list") && titleIs(r, curRoom)) return;
             AccessibilityNodeInfo now = s.getRootInActiveWindow();
             String pkg = now == null || now.getPackageName() == null ? "" : now.getPackageName().toString();
-            out.append("\n== 방 아님(package=").append(pkg).append(") — 뒤로\n").append(screenText(now, null));
+            out.append("(방 아님 package=").append(pkg).append(" — 뒤로)\n");
             s.performGlobalAction(GLOBAL_ACTION_BACK);
             sleep(1500);
         }
@@ -320,104 +384,192 @@ public class KakaoClicker extends AccessibilityService {
         return false;
     }
 
-    /** 조사용: 마지막 목표 칸 바로 뒤에 오는 [공유](chat_forward)를 눌러 2초 뒤 화면을 남기고 뒤로. */
-    private static String tapForwardAfter(KakaoClicker s, String idTail, String text) {
+    private static boolean idIs(AccessibilityNodeInfo n, String tail) {
+        String id = n.getViewIdResourceName();
+        return id != null && id.endsWith("/" + tail);
+    }
+
+    private static android.graphics.Rect rect(AccessibilityNodeInfo n) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        return r;
+    }
+
+    /** 남이 보낸(왼쪽) 사진 묶음 수 — 꺼내는 사이 새 묶음이 왔는지 보려고. */
+    private static int countLeftBundles(KakaoClicker s, AccessibilityNodeInfo root) {
+        if (root == null) return -1;
+        int half = s.getResources().getDisplayMetrics().widthPixels / 2;
+        int n = 0;
+        for (AccessibilityNodeInfo x : all(root)) if (idIs(x, "rcv") && rect(x).left < half) n++;
+        return n;
+    }
+
+    /**
+     * 꺼낼 말풍선 {글 칸(파일 이름·묶음 칸), 말풍선 칸}. 보낸 사람(프로필·이름 칸으로 따라감)이 같고
+     * 왼쪽(남이 보낸 것)에 있는 것 중 아래에서 fromBottom 번째. 못 찾으면 null.
+     */
+    private static AccessibilityNodeInfo[] findTarget(KakaoClicker s, Target t, String[] why) {
         AccessibilityNodeInfo root = s.kakaoRoot();
-        if (root == null) return "(카톡 화면 아님)";
-        List<AccessibilityNodeInfo> ns = all(root);
-        int last = -1;
-        for (int i = 0; i < ns.size(); i++) {
-            String id = ns.get(i).getViewIdResourceName();
-            if (id != null && id.endsWith("/" + idTail) && (text == null || text.equals(txt(ns.get(i))))) last = i;
+        if (root == null || !titleIs(root, curRoom)) {
+            why[0] = "카톡 방 화면이 아님";
+            return null;
         }
-        if (last < 0) return "(목표 칸 없음)";
+        boolean file = "file".equals(t.kind);
+        int half = s.getResources().getDisplayMetrics().widthPixels / 2;
+        String cur = "";
+        List<AccessibilityNodeInfo> hits = new ArrayList<>();
+        for (AccessibilityNodeInfo n : all(root)) {
+            if (idIs(n, "profile")) {
+                String d = desc(n);
+                if (d.endsWith(" 님의 프로필 보기")) cur = d.substring(0, d.length() - " 님의 프로필 보기".length());
+                continue;
+            }
+            if (idIs(n, "nickname")) {
+                if (!txt(n).isEmpty()) cur = txt(n);
+                continue;
+            }
+            boolean kind = file ? idIs(n, "message") && t.name.equals(txt(n)) : idIs(n, "rcv");
+            if (!kind || rect(n).left >= half) continue;
+            if (!t.sender.isEmpty() && !t.sender.equals(cur)) continue;
+            hits.add(n);
+        }
+        if (hits.size() <= t.fromBottom) {
+            why[0] = "방 화면에서 그 말풍선을 찾지 못함";
+            return null;
+        }
+        AccessibilityNodeInfo hit = hits.get(hits.size() - 1 - t.fromBottom);
+        AccessibilityNodeInfo bubble = hit;
+        for (AccessibilityNodeInfo p = hit; p != null; p = p.getParent()) {
+            if (idIs(p, "bubble")) {
+                bubble = p;
+                break;
+            }
+            if (idIs(p, "chat_log_recycler_list")) break;
+        }
+        return new AccessibilityNodeInfo[]{hit, bubble};
+    }
+
+    /**
+     * 말풍선 옆 [공유] → (파일이면 확인 창 [공유]) → 카톡 공유 시트 [더보기] → 폰 공유 화면 '카톡 연결'
+     * → ShareIn 이 받은 파일 목록 {path, name, mime, size}. 못 받으면 null 이고 why[0] 에 까닭.
+     * 카톡 공유 시트의 방 고르기·보내기는 절대 누르지 않는다(거래처 방으로 잘못 보내지 않게).
+     */
+    private static List<String[]> shareOut(KakaoClicker s, Target t, StringBuilder log, String[] why) {
+        try {
+            return shareOutInner(s, t, log, why);
+        } finally {
+            backToRoom(s, log);
+        }
+    }
+
+    private static List<String[]> shareOutInner(KakaoClicker s, Target t, StringBuilder log, String[] why) {
+        AccessibilityNodeInfo[] hit = findTarget(s, t, why);
+        if (hit == null) return null;
+        // [공유]는 그 말풍선 오른쪽, 말풍선 높이 안에 있는 것만 — 이어 보낸 다른 말풍선·봇 말풍선의 [공유]를 누르지 않게
+        android.graphics.Rect bb = rect(hit[1]);
         AccessibilityNodeInfo fw = null;
-        for (int i = last + 1; i < ns.size(); i++) {
-            String id = ns.get(i).getViewIdResourceName();
-            if (id != null && id.endsWith("/chat_forward")) {
-                fw = ns.get(i);
+        AccessibilityNodeInfo root = s.kakaoRoot();
+        if (root != null) for (AccessibilityNodeInfo n : all(root)) {
+            if (!idIs(n, "chat_forward")) continue;
+            android.graphics.Rect r = rect(n);
+            if (r.left >= bb.right - 10 && r.centerY() >= bb.top - 20 && r.centerY() <= bb.bottom + 20) {
+                fw = n;
                 break;
             }
         }
-        if (fw == null) return "(공유 칸 없음)";
-        AccessibilityNodeInfo b = clickable(fw);
-        if (b == null || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "(공유 누르기 실패)";
-        StringBuilder out = new StringBuilder();
+        AccessibilityNodeInfo b = fw == null ? null : clickable(fw);
+        if (b == null || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            why[0] = "말풍선 옆 [공유]를 누르지 못함";
+            return null;
+        }
         sleep(1500);
-        // 파일은 '신뢰할 수 없는 파일 … 공유하시겠습니까?' 창이 먼저 뜬다 → [공유]
+        // 파일은 '친구가 아닌 사용자가 보낸 파일은 … 공유하시겠습니까?' 창이 먼저 뜬다 → [공유]
         AccessibilityNodeInfo w = s.getRootInActiveWindow();
         AccessibilityNodeInfo ok = w == null ? null : findButton(w, "공유");
         if (ok != null && ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            out.append("(확인 창 [공유] 누름)\n");
+            log.append("(확인 창 [공유])\n");
             sleep(1500);
-        }
-        // 카톡 공유 시트 아래 [더보기] → 폰 공유 화면
-        w = s.getRootInActiveWindow();
-        AccessibilityNodeInfo more = w == null ? null : findLabel(w, "더보기");
-        if (more == null) return out + "(더보기 없음)\n" + screenText(w, null);
-        AccessibilityNodeInfo mb = more.isClickable() ? more : clickable(more);
-        if (mb == null || !mb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return out + "(더보기 누르기 실패)";
-        sleep(2500);
-        w = s.getRootInActiveWindow();
-        String pkg = w == null || w.getPackageName() == null ? "" : w.getPackageName().toString();
-        out.append("== 폰 공유 화면 package=").append(pkg).append('\n').append(screenText(w, null));
-        AccessibilityNodeInfo me = w == null ? null : findLabel(w, "카톡 연결");
-        // 삼성 공유 화면: 앱 줄은 자주 쓴 앱 9개 + [더보기]. 처음 쓰는 앱은 [더보기] 안 전체 목록에 있다(1.5 실측)
-        if (me == null && w != null) {
-            AccessibilityNodeInfo all = findLabel(w, "더보기");
-            AccessibilityNodeInfo ab = all == null ? null : (all.isClickable() ? all : clickable(all));
-            if (ab == null) {
-                for (int i = 0; ab == null && i < 4; i++) {          // 앱 줄 끝에 있으니 넘겨서 찾는다
-                    boolean moved = false;
-                    for (AccessibilityNodeInfo row : scrollTargets(w)) {
-                        String id = row.getViewIdResourceName();
-                        if (id != null && id.endsWith("/sem_chooser_row_recycler_view")
-                                && row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                            moved = true;
-                            break;
-                        }
-                    }
-                    if (!moved) break;
-                    sleep(700);
-                    w = s.getRootInActiveWindow();
-                    all = w == null ? null : findLabel(w, "더보기");
-                    ab = all == null ? null : (all.isClickable() ? all : clickable(all));
-                }
-            }
-            if (ab == null || !ab.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                return out + "(앱 줄 [더보기] 못 누름)\n" + screenText(w, null);
-            }
-            sleep(2000);
             w = s.getRootInActiveWindow();
-            out.append("\n== 앱 전체 목록\n").append(screenText(w, null));
+        }
+        // 카톡 공유 시트 아래 [더보기] → 폰 공유 화면 (카톡 화면에서만 — 다른 앱 화면의 '더보기'는 누르지 않음)
+        boolean kakao = w != null && w.getPackageName() != null && KakaoListener.KAKAO.contentEquals(w.getPackageName());
+        AccessibilityNodeInfo more = !kakao ? null : findLabel(w, "더보기");
+        AccessibilityNodeInfo mb = more == null ? null : (more.isClickable() ? more : clickable(more));
+        if (mb == null || !mb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            why[0] = "카톡 공유 창의 [더보기]를 찾지 못함";
+            return null;
+        }
+        sleep(2500);
+        AccessibilityNodeInfo me = findInChooser(s, log);
+        AccessibilityNodeInfo meb = me == null ? null : (me.isClickable() ? me : clickable(me));
+        if (meb == null) {
+            why[0] = "폰 공유 화면에서 '카톡 연결'을 찾지 못함";
+            return null;
+        }
+        ShareInbox.expect(30_000);
+        if (!meb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            ShareInbox.await(0);
+            why[0] = "'카톡 연결'을 누르지 못함";
+            return null;
+        }
+        List<String[]> got = ShareInbox.await(25_000);
+        log.append("(받음: ").append(ShareInbox.info().replace('\n', ' ')).append(")\n");
+        if (got == null || got.isEmpty()) {
+            why[0] = got == null ? "봇 앱이 25초 안에 파일을 받지 못함" : "받은 파일이 없음(" + ShareInbox.info().trim() + ")";
+            return null;
+        }
+        for (String[] g : got) log.append(g[1]).append(" | ").append(g[2]).append(" | ").append(g[3]).append(" bytes\n");
+        return got;
+    }
+
+    /**
+     * 폰 공유 화면(삼성)에서 '카톡 연결' 칸. 앱 줄은 자주 쓴 앱 9개 + [더보기]만 보여서
+     * 처음엔 [더보기] 안 전체 목록에 있다(1.5·1.6 실측). 한 번 쓰면 앞줄로 올라온다.
+     */
+    private static AccessibilityNodeInfo findInChooser(KakaoClicker s, StringBuilder log) {
+        AccessibilityNodeInfo w = s.getRootInActiveWindow();
+        String pkg = w == null || w.getPackageName() == null ? "" : w.getPackageName().toString();
+        // 폰 공유 화면이 안 떴으면(카톡 공유 창 그대로) 아무것도 누르거나 넘기지 않는다
+        if (!pkg.equals("com.android.intentresolver") && !pkg.equals("android")) {
+            log.append("(폰 공유 화면이 아님 package=").append(pkg).append(")\n");
+            return null;
+        }
+        AccessibilityNodeInfo me = findLabel(w, "카톡 연결");
+        if (me != null) return me;
+        AccessibilityNodeInfo all = findLabel(w, "더보기");
+        AccessibilityNodeInfo ab = all == null ? null : (all.isClickable() ? all : clickable(all));
+        for (int i = 0; ab == null && i < 4; i++) {          // 앱 줄 끝에 있으니 넘겨서 찾는다
+            if (!scrollOnce(w, true)) break;
+            sleep(700);
+            w = s.getRootInActiveWindow();
+            all = w == null ? null : findLabel(w, "더보기");
+            ab = all == null ? null : (all.isClickable() ? all : clickable(all));
+        }
+        if (ab == null || !ab.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            log.append("(폰 공유 화면 앱 줄 [더보기] 못 누름)\n");
+            return null;
+        }
+        log.append("(앱 전체 목록 열기)\n");
+        sleep(2000);
+        w = s.getRootInActiveWindow();
+        me = w == null ? null : findLabel(w, "카톡 연결");
+        for (int i = 0; me == null && w != null && i < 12; i++) {
+            if (!scrollOnce(w, false)) break;
+            sleep(700);
+            w = s.getRootInActiveWindow();
             me = w == null ? null : findLabel(w, "카톡 연결");
-            for (int i = 0; me == null && w != null && i < 12; i++) {
-                boolean moved = false;
-                for (AccessibilityNodeInfo row : scrollTargets(w)) {
-                    if (row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                        moved = true;
-                        break;
-                    }
-                }
-                if (!moved) break;
-                sleep(700);
-                w = s.getRootInActiveWindow();
-                me = w == null ? null : findLabel(w, "카톡 연결");
-                if (me != null) out.append("(전체 목록 ").append(i + 1).append("번 넘겨 찾음)\n");
-            }
         }
-        if (me == null) return out + "(공유 화면에 '카톡 연결' 없음)\n" + screenText(w, null);
-        AccessibilityNodeInfo meb = me.isClickable() ? me : clickable(me);
-        ShareInbox.expect(20_000);
-        if (meb == null || !meb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return out + "('카톡 연결' 누르기 실패)";
-        List<String[]> got = ShareInbox.await(15_000);
-        out.append("\n== 받은 결과: ").append(ShareInbox.info()).append('\n');
-        if (got == null) out.append("(15초 안에 못 받음)\n");
-        else for (String[] g : got) {
-            out.append(g[1]).append(" | ").append(g[2]).append(" | ").append(g[3]).append(" bytes\n");
-            new java.io.File(g[0]).delete();   // 조사판 — 받은 파일은 지운다
+        return me;
+    }
+
+    /** 공유 화면을 한 번 넘긴다. rowsOnly = 앱 줄(sem_chooser_row_recycler_view)만. */
+    private static boolean scrollOnce(AccessibilityNodeInfo w, boolean rowsOnly) {
+        for (AccessibilityNodeInfo row : scrollTargets(w)) {
+            String id = row.getViewIdResourceName();
+            if (rowsOnly && (id == null || !id.endsWith("/sem_chooser_row_recycler_view"))) continue;
+            if (row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
         }
-        return out.toString();
+        return false;
     }
 
     /** 공유 화면에서 넘길 칸 순서 — 앱 줄(sem_chooser_row_recycler_view, 아래 것부터) 먼저, 그다음 나머지(아래 것부터). */

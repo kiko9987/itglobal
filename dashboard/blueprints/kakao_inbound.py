@@ -195,7 +195,10 @@ def kakao_probe_screen():
         import time
         r = _redis()
         rec = {'at': int(time.time()), 'device': device, 'room': str(data.get('room') or '')[:100],
-               'why': str(data.get('why') or '')[:200], 'screen': str(data.get('screen') or '')[:60000]}
+               'why': str(data.get('why') or '')[:200], 'screen': str(data.get('screen') or '')[:60000],
+               'media_fail': str(data.get('media_fail') or '')[:500]}
+        if rec['media_fail']:   # 앱 1.7: 사진 묶음·파일을 [공유]로 꺼내지 못함 — 슬랙 글엔 '카톡 방에서 확인' 안내가 붙는다
+            logger.warning(f"[KAKAO] 사진·파일 꺼내기 실패 (방={rec['room']!r}): {rec['media_fail']}")
         r.lpush('kakao:screens', json.dumps(rec, ensure_ascii=False))
         r.ltrim('kakao:screens', 0, 9)
         r.expire('kakao:screens', 7 * 86400)

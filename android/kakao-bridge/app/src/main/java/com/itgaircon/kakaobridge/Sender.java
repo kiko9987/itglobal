@@ -76,7 +76,8 @@ final class Sender {
                 } catch (Exception e) {
                     created = 0;
                 }
-                String how = RoomReader.releaseState(c, item.optString("room"), created);
+                String how = RoomReader.releaseState(c, item.optString("room"), created,
+                        RoomReader.isMedia(item.optString("text")));
                 if (how == null) return;
                 JSONObject q = RoomReader.enrichment(c, item.optString("ikey"));
                 try {
@@ -84,6 +85,16 @@ final class Sender {
                     item.put("reply_lookup", how);   // ok / failed / timeout — 서버가 연달아 실패하면 경고
                 } catch (Exception ignored) {
                 }
+            }
+            // 방을 열어 [공유]로 꺼낸 사진 묶음·파일 — 나눠 보내고, 다 가면 받은 파일을 지운다
+            JSONObject media = RoomReader.enrichmentMedia(c, item.optString("ikey"));
+            if (media != null) {
+                if (!sendWithFiles(c, f, item, media)) return;
+                RoomReader.rememberSent(c, item.optString("room"), item.optString("sender"), item.optString("text"));
+                f.delete();                                   // 줄 글을 먼저 지운다 — 그 사이 앱이 죽어도 두 번 올라가지 않게
+                RoomReader.dropMedia(c, item.optString("ikey"));
+                status(c, "보냄(사진·파일)");
+                continue;
             }
             int code;
             try {
@@ -115,6 +126,112 @@ final class Sender {
                 return;
             }
         }
+    }
+
+    static final long PART_MAX = 5L * 1024 * 1024;   // 한 번에 보내는 합계(서버 본문 8MB 안쪽, base64 1.33배)
+    static final int PART_FILES = 10;                // 슬랙 한 글에 붙는 파일 수
+
+    /**
+     * 꺼낸 사진·파일을 서버로. 많으면 5MB·10개씩 나눠 보내고(part '2/3'), 보낸 조각 수를 줄 파일에 적어
+     * 중간에 끊겨도 앞 조각을 다시 보내지 않는다. 다 가면 true. 5MB 넘는 파일 하나는 빼고 까닭을 붙인다.
+     */
+    private static boolean sendWithFiles(Context c, File f, JSONObject item, JSONObject media) {
+        org.json.JSONArray fl = media.optJSONArray("files");
+        StringBuilder note = new StringBuilder(media.optString("why"));
+        java.util.List<java.util.List<JSONObject>> parts = new java.util.ArrayList<>();
+        java.util.List<JSONObject> cur = new java.util.ArrayList<>();
+        long sz = 0;
+        int photo = 0;
+        for (int i = 0; fl != null && i < fl.length(); i++) {
+            JSONObject x = fl.optJSONObject(i);
+            if (x == null) continue;
+            long n = x.optLong("size");
+            String name = x.optString("name");
+            String mime = x.optString("mime");
+            if (mime.startsWith("image/") && name.startsWith("temp_")) {   // 묶음 사진은 이름이 temp_… 라 바꾼다
+                try {
+                    x.put("name", "사진_" + (++photo) + (mime.endsWith("png") ? ".png" : ".jpg"));
+                } catch (Exception ignored) {
+                }
+            }
+            if (n > PART_MAX) {
+                note.append(note.length() > 0 ? "; " : "").append("파일이 커서 옮기지 못함: ").append(name)
+                        .append(String.format(Locale.KOREA, "(%.1fMB)", n / 1048576.0));
+                continue;
+            }
+            if (!cur.isEmpty() && (cur.size() >= PART_FILES || sz + n > PART_MAX)) {
+                parts.add(cur);
+                cur = new java.util.ArrayList<>();
+                sz = 0;
+            }
+            cur.add(x);
+            sz += n;
+        }
+        if (!cur.isEmpty()) parts.add(cur);
+        int total = Math.max(parts.size(), 1);
+        for (int p = item.optInt("parts_done", 0); p < total; p++) {
+            JSONObject body;
+            try {
+                body = new JSONObject(item.toString());
+                body.remove("parts_done");
+                if (p > 0) {
+                    body.put("text", "");
+                    body.remove("reply_to");
+                }
+                if (total > 1) body.put("part", (p + 1) + "/" + total);
+                if (p == 0 && note.length() > 0) body.put("media_note", note.toString());
+                if (p < parts.size()) {
+                    org.json.JSONArray arr = new org.json.JSONArray();
+                    StringBuilder unread = new StringBuilder();
+                    for (JSONObject x : parts.get(p)) {
+                        byte[] data;
+                        try {
+                            data = java.nio.file.Files.readAllBytes(new File(x.optString("path")).toPath());
+                        } catch (Exception e) {
+                            unread.append(unread.length() > 0 ? ", " : "").append(x.optString("name"));
+                            continue;   // 지워졌거나 못 읽음 — 이름을 media_note 로 알린다
+                        }
+                        JSONObject o = new JSONObject();
+                        o.put("name", x.optString("name"));
+                        o.put("mime", x.optString("mime"));
+                        o.put("b64", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP));
+                        arr.put(o);
+                    }
+                    if (arr.length() > 0) body.put("files", arr);
+                    if (unread.length() > 0) {
+                        String prev = body.optString("media_note");
+                        body.put("media_note", (prev.isEmpty() ? "" : prev + "; ") + "봇 폰에 받은 파일을 읽지 못함: " + unread);
+                    }
+                }
+                body.put("token", BuildConfig.TOKEN);
+            } catch (Exception e) {
+                status(c, "사진·파일 보내기 준비 실패: " + e.getClass().getSimpleName());
+                return false;
+            }
+            int code;
+            try {
+                code = post(c, "/kakao/inbound", body);
+                if (code == 413) {   // 그래도 크면 파일 없이 까닭만
+                    body.remove("files");
+                    body.put("media_note", "사진·파일이 너무 커서 옮기지 못함");
+                    code = post(c, "/kakao/inbound", body);
+                }
+            } catch (Exception e) {
+                status(c, "보내기 실패(연결): " + e.getClass().getSimpleName());
+                return false;
+            }
+            if (code != 200) {
+                status(c, "서버 응답 " + code + " — 나중에 다시(사진·파일 " + (p + 1) + "/" + total + ")");
+                return false;
+            }
+            try {
+                item.put("parts_done", p + 1);
+                Outbox.write(f, item);
+            } catch (Exception e) {
+                status(c, "보낸 조각 기록 실패 — 다시 보내면 겹칠 수 있음");
+            }
+        }
+        return true;
     }
 
     private static void heartbeat(Context c, boolean fromListener) {
