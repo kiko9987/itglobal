@@ -237,14 +237,16 @@
 .gw-ex-paper .pp-brand { height: 34px; width: auto; display: block; }
 .gw-ex-paper .pp-logo { height: 34px; width: auto; display: block; }
 .gw-ex-paper .pp-date { margin: 8px 0 10px; font-weight: 700; font-size: 13px; }
-.gw-ex-paper .pp-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0 14px; }
-/* 수신·발신 이름표는 견본처럼 정사각형에 가깝게(12-03 부장님) — 폭을 높이(5줄 약 114px)에 맞추되 발신 연락처·R 주소가 한 줄에 들어가는 만큼만 */
-.gw-ex-paper .pp-party { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 0 10px; align-items: stretch; }
+/* 수신 4줄·발신 4줄을 한 줄 격자(subgrid)로 묶어 줄 높이·밑줄 위치를 서로 맞춤 — 수신 업체명이 두 줄이면 발신 그 줄도 같이 높아짐 */
+.gw-ex-paper .pp-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: repeat(4, auto); gap: 0 14px; }
+/* 수신·발신 이름표는 견본처럼 정사각형에 가깝게(12-03 부장님) — 폭을 높이(4줄 약 91px)에 맞추되 발신 연락처·R 주소가 한 줄에 들어가는 만큼만 */
+.gw-ex-paper .pp-party { grid-row: span 4; display: grid; grid-template-rows: subgrid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 10px; align-items: stretch; }
 .gw-ex-paper .pp-plabel { margin: 0; display: flex; align-items: center; justify-content: center; background: var(--pp-head, #deebf7); border: 1px solid #333;
   font-size: 14px; font-weight: 700; letter-spacing: .3em; text-indent: .3em; }
-.gw-ex-paper .pp-prows { display: flex; flex-direction: column; justify-content: center; }
+.gw-ex-paper .pp-plabel { grid-row: 1 / -1; grid-column: 1; }
+.gw-ex-paper .pp-prows { display: contents; }
 .gw-ex-paper .pp-kv { display: grid; grid-template-columns: 66px 12px minmax(0, 1fr); align-items: baseline; }
-.gw-ex-paper .pp-prows .pp-kv { border-bottom: 1px solid #333; padding: 2px 0 1px; }
+.gw-ex-paper .pp-prows .pp-kv { grid-column: 2; align-content: end; border-bottom: 1px solid #333; padding: 2px 0 1px; }
 .gw-ex-paper .pp-k { text-align: justify; text-align-last: justify; white-space: nowrap; }
 .gw-ex-paper .pp-c { text-align: center; }
 .gw-ex-paper .pp-prows .pp-v { word-break: keep-all; overflow-wrap: break-word; }   /* 긴 상호는 낱말 단위로 줄바꿈 */

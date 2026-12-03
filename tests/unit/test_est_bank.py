@@ -102,8 +102,8 @@ def test_supplier_header_by_entity(bdb):
     g = eq.supplier_info({'supplier_entity': ''})
     r = eq.supplier_info({'supplier_entity': 'R'})
     grp = cert.COMPANIES['group']
-    assert g['entity'] == 'G' and g['name'] == eq.FORM['supplier']['name'] and g['biz_no'] == cert.COMPANIES['itg']['biz_no']
-    assert (r['name'], r['ceo'], r['biz_no'], r['address']) == (grp['name'], grp['ceo'], grp['biz_no'], grp['address'])
+    assert g['entity'] == 'G' and g['name'] == eq.FORM['supplier']['name'] and 'biz_no' not in g   # 사업자번호는 견적서에 넣지 않음(12-03 부장님)
+    assert (r['name'], r['ceo'], r['address']) == (grp['name'], grp['ceo'], grp['address']) and 'biz_no' not in r
     assert r['fax'] == '' and '팩스' in r['missing']                 # 없는 값은 지어내지 않음(G 값으로 채우지 않음)
     assert r['fax'] != eq.FORM['supplier']['fax']
     assert eq.supplier_info({'supplier_entity': 'P'})['missing'] == ['공급 법인']

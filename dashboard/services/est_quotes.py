@@ -1881,22 +1881,22 @@ ENTITY_LABELS = {'G': '(주)아이티글로벌', 'R': '(주)아이티글로벌�
 
 
 def supplier_info(e: dict) -> dict:
-    """견적서 머리 공급자(12-03 총괄). G 는 부장님 B 양식 값(FORM['supplier'] — 전화·팩스 포함)에 사업자번호만 회사 정보에서,
-    R 은 회사 정보(certificates.company('group'): 상호·대표·사업자번호·주소·전화)만. 거기 없는 값(R 팩스 등)은 지어내지 않고
-    빈 칸 + missing 에 이름을 남긴다. 업태·종목·도장 그림은 두 법인 모두 아직 출처가 없다."""
+    """견적서 머리 공급자(12-03 총괄). G 는 부장님 B 양식 값(FORM['supplier'] — 전화·팩스 포함),
+    R 은 회사 정보(certificates.company('group'): 상호·대표·주소·전화)만. 사업자번호는 양식에 없어 넣지 않음(12-03 부장님).
+    거기 없는 값(R 팩스 등)은 지어내지 않고 빈 칸 + missing 에 이름을 남긴다. 업태·종목·도장 그림은 두 법인 모두 아직 출처가 없다."""
     from dashboard.services import certificates as cert        # 무거운 모듈 아님 — 견적서 모듈이 늦게 읽게만
     ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
     if ent not in _CERT_KEY:
-        return {'entity': ent, 'name': '', 'ceo': '', 'biz_no': '', 'address': '', 'tel': '', 'fax': '',
+        return {'entity': ent, 'name': '', 'ceo': '', 'address': '', 'tel': '', 'fax': '',
                 'missing': ['공급 법인']}
     c = cert.company(_CERT_KEY[ent])
     if ent == FORM_ENTITY:
-        out = dict(FORM['supplier'], biz_no=c.get('biz_no') or '')
+        out = dict(FORM['supplier'])
     else:
-        out = {'name': c.get('name') or '', 'ceo': c.get('ceo') or '', 'biz_no': c.get('biz_no') or '',
+        out = {'name': c.get('name') or '', 'ceo': c.get('ceo') or '',
                'address': c.get('address') or '', 'tel': c.get('tel') or '', 'fax': ''}
     out['entity'] = ent
-    out['missing'] = [lbl for k, lbl in (('name', '상호'), ('ceo', '대표'), ('biz_no', '사업자번호'), ('address', '주소'),
+    out['missing'] = [lbl for k, lbl in (('name', '상호'), ('ceo', '대표'), ('address', '주소'),
                                          ('tel', '전화'), ('fax', '팩스')) if not out.get(k)]
     return out
 

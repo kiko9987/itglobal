@@ -1465,7 +1465,7 @@
         return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(s.name + ' · ' + s.phone) + '</option>';
       }).join('') + '</select></label>';
   }
-  // 공급 법인(12-03 총괄): 견적서 머리(상호·대표·사업자번호·주소)와 입금 계좌가 함께 바뀐다. 비면 견적서 기본(G)
+  // 공급 법인(12-03 총괄): 견적서 머리(상호·대표·주소·연락처)와 입금 계좌가 함께 바뀐다. 비면 견적서 기본(G)
   function entOf(e) { return (e || S.est).supplier_entity || S.meta.form_entity || 'G'; }
   function supplierOf(e) { var all = (e || S.est).supplier_all || {}; return all[entOf(e)] || (e || S.est).supplier || null; }
   function entitySelect(e) {
@@ -1672,7 +1672,6 @@
           pvRow('납품처', esc(form.delivery_place || '귀사 지정장소')) + pvRow('납기', esc(form.due || '협의')) + '</div></section>' +
         '<section class="pp-party"><h4 class="pp-plabel">발신</h4><div class="pp-prows">' +
           pvRow('업체명', sp.name ? esc(sp.name) : pvMiss('상호')) + pvRow('대표자', sp.ceo ? esc(sp.ceo) : pvMiss('대표')) +
-          pvRow('사업자번호', sp.biz_no ? esc(sp.biz_no) : pvMiss('사업자번호')) +
           pvRow('주소', sp.address ? esc(sp.address) : pvMiss('주소')) + pvRow('연락처', tel) + '</div></section></div>' +
       '<h3 class="pp-title">견 적 서</h3>' +
       '<div class="pp-sum">' + pvRow('견적명', (o.title || '').trim() ? esc(o.title) : pvMiss('견적명')) +
