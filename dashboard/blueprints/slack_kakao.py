@@ -73,6 +73,9 @@ def _open(client, body: dict, reply_to=None) -> None:
     if not room:
         _ephemeral(client, channel, user, '이 채널은 카톡 방과 이어져 있지 않습니다.')
         return
+    if not ks.send_enabled(channel):
+        _ephemeral(client, channel, user, '이 채널은 아직 카톡 보내기를 켜지 않았습니다(시험 중). 카톡 방에서 직접 보내 주세요.')
+        return
     meta = {'channel': channel, 'room': room, 'reply_to': reply_to}
     client.views_open(trigger_id=body['trigger_id'], view=send_view(meta))
 
@@ -135,7 +138,7 @@ def register_kakao_handlers(app) -> None:
             return
         channel = meta.get('channel') or ''
         room = ks.room_for_channel(channel)
-        if not room or room != meta.get('room'):
+        if not room or room != meta.get('room') or not ks.send_enabled(channel):
             ack(response_action='errors', errors={'text': '이 채널과 이어진 카톡 방이 바뀌었습니다. 창을 닫고 다시 열어 주세요.'})
             return
         name = _staff_name(client, user)

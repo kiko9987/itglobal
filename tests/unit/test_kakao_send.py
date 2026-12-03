@@ -101,6 +101,11 @@ def _job(r, text='내일 오전 출고 부탁드립니다', files=None, name='�
     return job
 
 
+@pytest.fixture(autouse=True)
+def _send_all(monkeypatch):
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', '*')
+
+
 # ── 글 모양 ──
 
 def test_given_name_and_prefix():
@@ -512,3 +517,21 @@ def test_staff_lookup_error_message(slack_app, monkeypatch):
     monkeypatch.setattr(sk, '_staff_name', lambda c, u: None)
     ack = _submit(slack_app, FakeSlack(), text='hi')
     assert '오류' in ack.kw['errors']['text']
+
+
+def test_send_channels_gate(monkeypatch, slack_app):
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    assert ks.send_enabled('C0CNZUB17LK') and not ks.send_enabled(ELIM_CH)
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', '')
+    assert not ks.send_enabled('C0CNZUB17LK')
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    r, s = FakeRedis(), FakeSlack()
+    ks.ensure_pin_cards(r, s)
+    assert [p['channel'] for p in s.posts] == ['C0CNZUB17LK']
+    # 꺼진 채널: 창이 안 열리고, 줄에 있던 것도 보내지 않는다
+    slack_app.actions[ks.A_COMPOSE](ack=lambda: None, body={'channel': {'id': ELIM_CH}, 'user': {'id': 'U1'},
+                                                             'trigger_id': 't'}, client=s)
+    assert not s.views and '시험 중' in s.eph[-1]['text']
+    a = _job(r)
+    assert ks.take_next(r, NOW, client=s) is None
+    assert ks.load_job(r, a['id'])['status'] == ks.ST_FAILED

@@ -58,6 +58,15 @@ def room_for_channel(channel: str) -> Optional[str]:
     return None
 
 
+def send_enabled(channel: str) -> bool:
+    """보내기를 켠 채널인지 — .env KAKAO_SEND_CHANNELS(쉼표로 채널 ID, '*' = 연결된 채널 전부).
+    시험방에서 확인한 뒤 거래처 채널을 하나씩 켜려고(12-04). 비어 있으면 아무 채널도 안 켬."""
+    raw = os.getenv('KAKAO_SEND_CHANNELS', '').strip()
+    if raw == '*':
+        return True
+    return channel in {c.strip() for c in raw.split(',') if c.strip()}
+
+
 def given_name(full: str) -> str:
     """카톡 머리에 붙일 이름 — 세 글자 한국 이름이면 성을 뗀다(김민재 → 민재)."""
     s = (full or '').strip()
@@ -210,8 +219,8 @@ def take_next(r, now: float, client=None) -> Optional[dict]:
         job = load_job(r, job_id)
         if not job or job.get('status') != ST_QUEUED:
             continue                     # 지워졌거나 이미 처리된 것 — 건너뜀
-        if not ROOM_CHANNELS.get(job['room']) == job['channel']:
-            job.update(status=ST_FAILED, error='연결표에 없는 방')   # 연결표가 바뀐 경우 — 엉뚱한 방으로 가지 않게
+        if not ROOM_CHANNELS.get(job['room']) == job['channel'] or not send_enabled(job['channel']):
+            job.update(status=ST_FAILED, error='연결표에 없는 방이거나 보내기가 꺼진 채널')   # 엉뚱한 방으로 가지 않게
             save_job(r, job)
             logger.error(f"[KAKAO/보내기] 연결표에 없는 방이라 보내지 않음 (작업={job_id}, 방={job['room']!r})")
             update_card(job, client)
@@ -397,6 +406,8 @@ def pin_card_blocks(room: str) -> tuple:
 def ensure_pin_cards(r, client) -> None:
     """연결된 채널마다 [카톡 보내기] 고정 카드가 없으면 올리고 고정한다(한 번만)."""
     for room, channel in ROOM_CHANNELS.items():
+        if not send_enabled(channel):
+            continue
         try:
             # 웹·스케줄러가 같이 켜져도 한 번만 — 먼저 자리를 잡은 쪽만 올린다
             if not r.set(K_PIN + channel, 'claim', nx=True, ex=600):
