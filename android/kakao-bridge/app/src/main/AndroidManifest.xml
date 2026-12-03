@@ -24,6 +24,22 @@
             </intent-filter>
         </activity>
 
+        <!-- 카톡 [공유] → 더보기 → '카톡 연결' 로 묶음 사진·파일을 넘겨받는 곳(화면 없음, 봇이 기다릴 때만 받음) -->
+        <activity
+            android:name=".ShareIn"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="카톡 연결"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".KakaoListener"
             android:exported="false"

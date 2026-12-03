@@ -49,6 +49,9 @@ class FakeRedis:
     def ltrim(self, name, a, b):
         self.l[name] = self.l.get(name, [])[a:b + 1]
 
+    def lrange(self, name, a, b):
+        return list(self.l.get(name, []))[a:None if b == -1 else b + 1]
+
     def expire(self, name, ttl):
         pass
 
@@ -329,12 +332,53 @@ def test_format_text_reply_quote(monkeypatch):
                          reply_to={'nick': '주영민 매니저', 'text': 'R4271-YM\n12월4일 오후1~2시\n\n위현장 실외기만 먼저 출고 부탁드립니다\n설치 및 인수자:남진열팀장\n발주 및 출고'})
     lines = out.split('\n')
     assert lines[0] == '*윤현국*'
-    assert lines[1] == '> ↪ <@U1>에게 답장'
-    assert lines[2:7] == ['> R4271-YM', '> 12월4일 오후1~2시', '> 위현장 실외기만 먼저 출고 부탁드립니다', '> 설치 및 인수자:남진열팀장', '> 발주 및 출고']
-    assert lines[7:] == ['R4271-YM', '확인했습니다.']
-    out2 = kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': '아이티글로벌', 'text': '[광일] <테스트>'})
-    assert '> ↪ 아이티글로벌에게 답장\n> [광일] &lt;테스트&gt;' in out2
+    assert lines[1] == '↪ <@U1>에게 답장'
+    # 원래 글은 회색 칸(코드 블록) — 빈 줄 하나는 그대로
+    assert lines[2:10] == ['```', 'R4271-YM', '12월4일 오후1~2시', '', '위현장 실외기만 먼저 출고 부탁드립니다',
+                           '설치 및 인수자:남진열팀장', '발주 및 출고', '```']
+    assert lines[10:] == ['R4271-YM', '확인했습니다.']
+    out2 = kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': '아이티글로벌', 'text': '[광일] <테스트> ```x```'})
+    assert "↪ 아이티글로벌에게 답장\n```\n[광일] &lt;테스트&gt; '''x'''\n```" in out2
+    out3 = kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': 'x', 'text': '앞부분만', 'cut': True})
+    assert '```\n앞부분만 …\n```' in out3
     assert kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': 'x', 'text': ''}) == kb.format_text('윤현국', '네', 0, NOW)
+
+
+LONG = ('12월4일 금요일 - 오전9시 제품설치\nG4174-YG\n의정부 서광로 169 고산 대광로제비앙더퍼스트 103동 2202호\n'
+        '주거용 단배관 5마력 실외기 1대\n1W-72-1\n1W-3\n1W-4\n설치 및 인수자: 남진열팀장')
+
+
+def test_reply_quote_completed_from_recent_messages(monkeypatch):
+    """카톡은 답장 칸에 원래 글을 약 100자까지만 담는다 → 최근 글에서 앞부분이 같은 글로 다 잇는다(12-04)."""
+    monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {})
+    r = FakeRedis()
+    room = '슬랙 연동 개발 테스트'
+    kb.remember_recent(r, room, '광일 / KiKO', LONG)
+    kb.remember_recent(r, room, '다른 사람', LONG + ' 다른 글')          # 보낸 사람이 다르면 쓰지 않음
+    cut = LONG[:99].replace('\n', ' ', 1)                                # 줄바꿈·띄어쓰기가 달라도 맞춘다
+    got = kb.complete_reply(r, room, {'nick': '광일 / KiKO', 'text': cut + '…'})
+    assert got['text'] == LONG and not got.get('cut')
+    # 못 찾으면 그대로 + 끝에 '…'
+    miss = kb.complete_reply(r, '다른 방', {'nick': '광일 / KiKO', 'text': cut})
+    assert miss['cut'] is True and miss['text'] == cut
+    # 짧은 원래 글(안 잘림)은 건드리지 않는다
+    short = {'nick': '광일 / KiKO', 'text': '12월4일'}
+    assert kb.complete_reply(r, room, short) is short
+    # 우리가 카톡으로 보낸 글(보낸 사람 칸 비움)은 봇 이름으로 보여도 맞춘다
+    kb.remember_recent(r, room, '', '[주영민 매니저] ' + LONG)
+    got2 = kb.complete_reply(r, room, {'nick': '아이티글로벌', 'text': ('[주영민 매니저] ' + LONG)[:99]})
+    assert got2['text'] == '[주영민 매니저] ' + LONG
+
+
+def test_ingest_remembers_text_and_completes_reply(monkeypatch):
+    monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {})
+    r, s = FakeRedis(), FakeSlack()
+    room = '슬랙 연동 개발 테스트'
+    monkeypatch.setitem(kb._ROOMS_NORM, kb.norm_room(room), 'C0TEST')
+    kb.ingest_message(r, {'room': room, 'sender': '광일 / KiKO', 'text': LONG, 'sent_at': 1}, now=NOW, client=s)
+    kb.ingest_message(r, {'room': room, 'sender': '윤현국', 'text': '확인부탁드립니다', 'sent_at': 2,
+                          'reply_to': {'nick': '광일 / KiKO', 'text': LONG[:99]}}, now=NOW, client=s)
+    assert '설치 및 인수자: 남진열팀장' in s.posts[-1]['text'] and ' …' not in s.posts[-1]['text']
 
 
 def test_reply_lookup_failures_warn_once_at_five(caplog):

@@ -285,15 +285,17 @@ public class KakaoClicker extends AccessibilityService {
             out.append("\n== 다운로드 누른 뒤 4초\n");
         }
         backToRoom(s, out);
-        out.append("\n== 파일 옆 [공유]\n").append(tapForwardAfter(s, "message", name));
+        out.append("\n== 파일 옆 [공유] → 더보기 → 카톡 연결\n").append(tapForwardAfter(s, "message", name));
         return out.toString();
     }
 
     /** 조사용: 묶음 말풍선을 눌러 본 화면, 그리고 묶음 옆 [공유]를 눌러 본 화면. */
     private static String tapBundleAndDump(KakaoClicker s) {
-        StringBuilder out = new StringBuilder(tapAndDumpNoBack(s, "rcv", null));
+        StringBuilder pre = new StringBuilder();
+        backToRoom(s, pre);                  // 파일 공유 조사 뒤 카톡 공유 창이 남아 있을 수 있다
+        StringBuilder out = new StringBuilder(pre).append(tapAndDumpNoBack(s, "rcv", null));
         backToRoom(s, out);
-        out.append("\n== 묶음 옆 [공유]\n").append(tapForwardAfter(s, "rcv", null));
+        out.append("\n== 묶음 옆 [공유] → 더보기 → 카톡 연결\n").append(tapForwardAfter(s, "rcv", null));
         return out.toString();
     }
 
@@ -340,15 +342,53 @@ public class KakaoClicker extends AccessibilityService {
         if (fw == null) return "(공유 칸 없음)";
         AccessibilityNodeInfo b = clickable(fw);
         if (b == null || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "(공유 누르기 실패)";
-        sleep(2000);
-        AccessibilityNodeInfo after = s.getRootInActiveWindow();
-        String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
-        String d = "package=" + pkg + "\n" + screenText(after, null);
-        s.performGlobalAction(GLOBAL_ACTION_BACK);
-        sleep(1200);
-        StringBuilder tail = new StringBuilder();
-        backToRoom(s, tail);
-        return d + tail;
+        StringBuilder out = new StringBuilder();
+        sleep(1500);
+        // 파일은 '신뢰할 수 없는 파일 … 공유하시겠습니까?' 창이 먼저 뜬다 → [공유]
+        AccessibilityNodeInfo w = s.getRootInActiveWindow();
+        AccessibilityNodeInfo ok = w == null ? null : findButton(w, "공유");
+        if (ok != null && ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            out.append("(확인 창 [공유] 누름)\n");
+            sleep(1500);
+        }
+        // 카톡 공유 시트 아래 [더보기] → 폰 공유 화면
+        w = s.getRootInActiveWindow();
+        AccessibilityNodeInfo more = w == null ? null : findLabel(w, "더보기");
+        if (more == null) return out + "(더보기 없음)\n" + screenText(w, null);
+        AccessibilityNodeInfo mb = more.isClickable() ? more : clickable(more);
+        if (mb == null || !mb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return out + "(더보기 누르기 실패)";
+        sleep(2500);
+        w = s.getRootInActiveWindow();
+        String pkg = w == null || w.getPackageName() == null ? "" : w.getPackageName().toString();
+        out.append("== 폰 공유 화면 package=").append(pkg).append('\n').append(screenText(w, null));
+        AccessibilityNodeInfo me = w == null ? null : findLabel(w, "카톡 연결");
+        if (me == null) return out + "(공유 화면에 '카톡 연결' 없음)";
+        AccessibilityNodeInfo meb = me.isClickable() ? me : clickable(me);
+        ShareInbox.expect(20_000);
+        if (meb == null || !meb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return out + "('카톡 연결' 누르기 실패)";
+        List<String[]> got = ShareInbox.await(15_000);
+        out.append("\n== 받은 결과: ").append(ShareInbox.info()).append('\n');
+        if (got == null) out.append("(15초 안에 못 받음)\n");
+        else for (String[] g : got) {
+            out.append(g[1]).append(" | ").append(g[2]).append(" | ").append(g[3]).append(" bytes\n");
+            new java.io.File(g[0]).delete();   // 조사판 — 받은 파일은 지운다
+        }
+        return out.toString();
+    }
+
+    private static AccessibilityNodeInfo findButton(AccessibilityNodeInfo root, String label) {
+        for (AccessibilityNodeInfo n : all(root)) {
+            String cls = n.getClassName() == null ? "" : n.getClassName().toString();
+            if (cls.contains("Button") && label.equals(txt(n)) && n.isEnabled()) return n;
+        }
+        return null;
+    }
+
+    /** 글자나 설명이 정확히 label 인 칸(마지막 것). */
+    private static AccessibilityNodeInfo findLabel(AccessibilityNodeInfo root, String label) {
+        AccessibilityNodeInfo hit = null;
+        for (AccessibilityNodeInfo n : all(root)) if (label.equals(txt(n)) || label.equals(desc(n))) hit = n;
+        return hit;
     }
 
     private static String tapAndDumpNoBack(KakaoClicker s, String idTail, String text) {

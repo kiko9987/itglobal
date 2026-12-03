@@ -129,12 +129,64 @@ def _kst_hm(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime('%m-%d %H:%M')
 
 
-QUOTE_MAX_LINES = 12               # 엘림 발주 글(7~8줄)이 다 보이게 — 12-04 부장님
-QUOTE_MAX_CHARS = 600
+QUOTE_MAX_LINES = 40               # 원문은 다 보이게 — 12-04 부장님(엘림 발주 글 7~8줄)
+QUOTE_MAX_CHARS = 2000
+KAKAO_QUOTE_CUT = 95               # 카톡은 답장 칸에 원래 글을 약 100자까지만 담는다(12-04 실측 99자)
+
+K_RECENT = 'kakao:recent:'         # list(JSON) — 방별 최근 글 전체(답장 원문을 다 잇는 데만 씀)
+RECENT_KEEP = 300
+RECENT_TTL = 3 * 86400
+
+
+def remember_recent(r, room, sender, text) -> None:
+    """슬랙·카톡으로 오간 글 전체를 방별로 잠깐(3일·300건) 둔다 — 답장 칸에서 잘린 원래 글을 다 잇는 데만 쓴다."""
+    t = str(text or '').strip()
+    room = norm_room(room)
+    if not room or not t:
+        return
+    try:
+        k = K_RECENT + room
+        r.lpush(k, json.dumps({'s': str(sender or ''), 't': t[:4000]}, ensure_ascii=False))
+        r.ltrim(k, 0, RECENT_KEEP - 1)
+        r.expire(k, RECENT_TTL)
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 최근 글 기억 실패(답장 원문이 잘려 보일 수 있음): {exc}')
+
+
+def _squash(s: str) -> str:
+    return re.sub(r'\s+', '', s or '')
+
+
+def complete_reply(r, room, reply_to):
+    """답장 칸의 원래 글이 카톡에서 잘렸으면(약 100자) 최근 글에서 앞부분이 같은 글을 찾아 전체로 바꾼다.
+    못 찾으면 그대로 두고 cut=True 를 붙인다(인용 끝에 '…')."""
+    if not isinstance(reply_to, dict):
+        return reply_to
+    q = str(reply_to.get('text') or '').strip().rstrip('…').strip()
+    if len(q) < KAKAO_QUOTE_CUT:
+        return reply_to
+    nick = str(reply_to.get('nick') or '').strip()
+    key = _squash(q)
+    try:
+        items = r.lrange(K_RECENT + norm_room(room), 0, RECENT_KEEP - 1) or []
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 최근 글 읽기 실패 — 답장 원문은 카톡에서 온 만큼만: {exc}')
+        items = []
+    for raw in items:
+        try:
+            it = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        t, s = str(it.get('t') or ''), str(it.get('s') or '')
+        if s and nick and s != nick:      # 우리가 카톡으로 보낸 글은 보낸 사람 칸이 비어 있다(봇 이름으로 보임)
+            continue
+        if len(t) > len(q) and _squash(t).startswith(key):
+            return dict(reply_to, text=t)
+    return dict(reply_to, cut=True)
 
 
 def quote_lines(reply_to) -> list:
-    """카톡 답장의 원래 글 → 슬랙 인용 줄. 봇 폰이 방 화면에서 읽어 온 것(12-04, 앱 1.0)."""
+    """카톡 답장의 원래 글 → 슬랙 줄. '↪ 누구에게 답장' + 원래 글은 회색 칸(온라인 리드처럼, 12-04 부장님)."""
     if not isinstance(reply_to, dict):
         return []
     q = str(reply_to.get('text') or '').strip()
@@ -144,11 +196,18 @@ def quote_lines(reply_to) -> list:
     who = mention_staff('@' + nick) if nick else ''
     if who.startswith('@'):
         who = _esc(nick)              # 우리 직원이 아니면 이름 그대로
-    q = q[:QUOTE_MAX_CHARS] + ('…' if len(q) > QUOTE_MAX_CHARS else '')
-    rows = [r for r in q.splitlines() if r.strip()][:QUOTE_MAX_LINES]
-    out = [f'> ↪ {who}에게 답장' if who else '> ↪ 답장']
-    out += ['> ' + _esc(r) for r in rows]
-    return out
+    cut = bool(reply_to.get('cut')) or len(q) > QUOTE_MAX_CHARS
+    q = q[:QUOTE_MAX_CHARS]
+    rows = [x.rstrip() for x in q.splitlines()]
+    rows = [x for i, x in enumerate(rows) if x.strip() or (i and rows[i - 1].strip())]   # 빈 줄은 하나만
+    while rows and not rows[-1].strip():
+        rows.pop()
+    if len(rows) > QUOTE_MAX_LINES:
+        rows, cut = rows[:QUOTE_MAX_LINES], True
+    if cut:
+        rows[-1] += ' …'
+    body = _esc('\n'.join(rows)).replace('```', "'" * 3)
+    return [f'↪ {who}에게 답장' if who else '↪ 답장', '```', body, '```']
 
 
 K_LOOKUP_FAIL = 'kakao:reply_lookup_fail'   # 답장 원래 글 찾기(봇 폰 방 읽기) 연속 실패 수
@@ -314,6 +373,8 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
         r.hset(K_LAST_MSG, room, int(now))
     except Exception as exc:
         logger.error(f'[KAKAO] 슬랙엔 올렸지만 중복 표시 저장 실패(같은 글이 다시 올 수 있음): {exc}')
+    if not _MEDIA_ONLY_RE.match(text.strip()):
+        remember_recent(r, room, sender, text)
     return {'status': 'posted', 'channel': channel}
 
 
@@ -321,8 +382,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
     """슬랙에 올리기. 사진 실패면 글만이라도 올리고, 영구 오류는 보관(kept), 일시 오류는 PostError."""
     c = client or _slack_client()
     # 사진이 있거나(또는 깨졌거나) 하면 '사진을 보냈습니다' 같은 알림 글자는 빼고 보낸 사람만
-    msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem),
-                      reply_to=payload.get('reply_to'))
+    reply_to = complete_reply(r, rec['room'], payload.get('reply_to'))
+    msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem), reply_to=reply_to)
     try:
         if image:
             mime = str(payload.get('image_mime') or '')
@@ -338,7 +399,7 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
                     raise
                 logger.error(f'[KAKAO] 사진 올리기 실패 — 글만 올림: {code or exc}')
                 image_problem = '사진을 슬랙에 올리지 못함'
-                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=payload.get('reply_to'))
+                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=reply_to)
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
         # 12-04 실시간 방식으로 바꿔 [답장] 버튼은 붙이지 않는다(채널에 바로 쓰면 카톡으로 감)

@@ -22,7 +22,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from dashboard.services.kakao_bridge import KST, ROOM_CHANNELS, _esc, _slack_error_code
+from dashboard.services.kakao_bridge import KST, ROOM_CHANNELS, _esc, _slack_error_code, remember_recent
 from dashboard.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -267,6 +267,7 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
         if result.get('ok') and job.get('status') in (ST_UNKNOWN, ST_QUEUED):
             job.update(status=ST_SENT, error='', finished=int(now))
             save_job(r, job)
+            remember_recent(r, job['room'], '', job.get('kakao_text'))
             logger.warning(f"[KAKAO/보내기] 늦게 온 '보냄' — 전송으로 고침 (작업={job_id})")
             update_card(job, client, r)
         else:
@@ -281,6 +282,7 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
     if result.get('ok'):
         job.update(status=ST_SENT, error='', finished=int(now))
         save_job(r, job)
+        remember_recent(r, job['room'], '', job.get('kakao_text'))   # 카톡에서 이 글에 답장하면 원문을 다 잇게
         logger.info(f"[KAKAO/보내기] 카톡 전송 (작업={job_id}, 방={job['room']!r})")
     elif result.get('pressed_send'):
         job.update(status=ST_UNKNOWN, error=err or '보내기를 누른 뒤 확인하지 못함', finished=int(now))

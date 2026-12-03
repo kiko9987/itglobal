@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="clicker_desc">슬랙에서 보낸 글과 파일을 카톡 업무 단톡방으로 보낼 때, 카톡 공유 화면에서 방을 고르고 보내기를 누릅니다. 카톡 화면만 읽습니다.</string>
+    <string name="clicker_desc">슬랙에서 보낸 글과 파일을 카톡 업무 단톡방으로 보낼 때, 카톡 공유 화면에서 방을 고르고 보내기를 누릅니다. 카톡에서 받은 묶음 사진·파일을 꺼낼 때 폰 공유 화면에서 “카톡 연결”을 누릅니다. 봇 전용 폰에서만 쓰세요.</string>
 </resources>
