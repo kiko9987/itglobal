@@ -362,7 +362,26 @@ public class KakaoClicker extends AccessibilityService {
         String pkg = w == null || w.getPackageName() == null ? "" : w.getPackageName().toString();
         out.append("== 폰 공유 화면 package=").append(pkg).append('\n').append(screenText(w, null));
         AccessibilityNodeInfo me = w == null ? null : findLabel(w, "카톡 연결");
-        if (me == null) return out + "(공유 화면에 '카톡 연결' 없음)";
+        // 삼성 공유 화면은 앱 줄이 5개만 보인다 — 앱 줄(마지막 sem_chooser_row…)을 넘겨 가며 찾는다
+        for (int i = 0; me == null && w != null && i < 10; i++) {
+            String moved = null;
+            for (AccessibilityNodeInfo row : scrollTargets(w)) {
+                if (row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    moved = row.getViewIdResourceName();
+                    break;
+                }
+            }
+            if (moved != null) out.append("(넘김: ").append(moved).append(")\n");
+            else {
+                out.append("(더 넘길 칸 없음, ").append(i).append("번 넘김)\n");
+                break;
+            }
+            sleep(700);
+            w = s.getRootInActiveWindow();
+            me = w == null ? null : findLabel(w, "카톡 연결");
+            if (me != null) out.append("(").append(i + 1).append("번 넘겨 찾음)\n");
+        }
+        if (me == null) return out + "(공유 화면에 '카톡 연결' 없음)\n" + screenText(w, null);
         AccessibilityNodeInfo meb = me.isClickable() ? me : clickable(me);
         ShareInbox.expect(20_000);
         if (meb == null || !meb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return out + "('카톡 연결' 누르기 실패)";
@@ -374,6 +393,19 @@ public class KakaoClicker extends AccessibilityService {
             new java.io.File(g[0]).delete();   // 조사판 — 받은 파일은 지운다
         }
         return out.toString();
+    }
+
+    /** 공유 화면에서 넘길 칸 순서 — 앱 줄(sem_chooser_row_recycler_view, 아래 것부터) 먼저, 그다음 나머지(아래 것부터). */
+    private static List<AccessibilityNodeInfo> scrollTargets(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> rows = new java.util.ArrayList<>(), rest = new java.util.ArrayList<>();
+        for (AccessibilityNodeInfo n : all(root)) {
+            if (!n.isScrollable()) continue;
+            String id = n.getViewIdResourceName();
+            if (id != null && id.endsWith("/sem_chooser_row_recycler_view")) rows.add(0, n);
+            else rest.add(0, n);
+        }
+        rows.addAll(rest);
+        return rows;
     }
 
     private static AccessibilityNodeInfo findButton(AccessibilityNodeInfo root, String label) {
