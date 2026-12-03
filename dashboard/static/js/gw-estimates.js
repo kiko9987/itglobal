@@ -306,7 +306,10 @@
           '<span>' + esc([l.address, l.status, l.platform].filter(Boolean).join(' · ')) + '</span>' +
           (l.linked_codes && l.linked_codes.length ? '<span class="gw-eqs-linked">이미 공사 ' + esc(l.linked_codes.join(', ')) + '</span>' : '') +
           '</button></li>';
-      }).join('') + '</ul>' : '<p class="text-muted">' + (q ? '맞는 리드가 없어요.' : '최근 방문·견적 단계 리드가 없어요.') + '</p>';
+      }).join('') + '</ul>' : '<p class="text-muted">' + (q ? '맞는 리드가 없어요.' +
+        // 문의 드랍 리드는 검색에서 뺀다(12-03) — 드랍 건만 맞았으면 '없는 리드'로 오해하지 않게 알려 줌
+        (d.hidden_dropped > 0 ? ' 문의 드랍 리드 ' + Number(d.hidden_dropped) + '건은 빼고 찾았어요. 리드 번호를 끝까지 치면 나와요.' : '')
+        : '최근 방문·견적 단계 리드가 없어요.') + '</p>';
     }).catch(function (e) {
       if (seq !== leadSeq || !$('eqsLeads')) return;
       $('eqsLeads').innerHTML = '<p class="gw-vh-msg err">' + esc(e.message) + '</p>';
