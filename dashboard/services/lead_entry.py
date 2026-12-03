@@ -36,6 +36,8 @@ KINDS = {'phone': CB_PHONE, 'visit': CB_VISIT}
 B_STATUS, B_KIND, B_NAME, B_PHONE, B_EMAIL = 'le_status', 'le_kind', 'le_name', 'le_phone', 'le_email'
 B_ADDR, B_START, B_END, B_CONSULT, B_KEYWORD = 'le_addr', 'le_start', 'le_end', 'le_consult', 'le_keyword'
 B_SELF, B_ASSIGNEE, B_DEDUP = 'le_self', 'le_assignee', 'le_dedup'
+B_ADDRPICK = 'le_addrpick'      # 주소 후보 고르기 — block_id 는 le_addrpick:{addr_key} (주소를 고치면 선택이 남지 않게)
+ADDR_RAW = 'raw'
 A = 'v'
 
 # 지금 양식의 선택지(코드·매니저 가이드 근거). 화면을 받으면 이름·순서만 맞춘다(설계 D2).
@@ -230,9 +232,19 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
         blocks.append(_input(B_EMAIL, '이메일', _text(vals.get('email', ''), max_len=100), optional=True))
     shown = shown_fields(kind, vals)
     if 'addr' in shown:
-        blocks.append(_input(B_ADDR, '방문 주소', _text(vals.get('addr', ''), multiline=True, max_len=500),
+        # 슬랙은 같은 block_id 면 사람이 적은 글을 그대로 두고 initial_value 를 무시한다 →
+        # 후보를 골라 주소를 바꿨으면(addr_rev) 칸 id 를 바꿔 바뀐 주소가 보이게
+        bid_addr = f"{B_ADDR}:{meta['addr_rev']}" if meta.get('addr_rev') else B_ADDR
+        blocks.append(_input(bid_addr, '방문 주소', _text(vals.get('addr', ''), multiline=True, max_len=500),
                              optional=True, hint='둘째 줄부터는 특이사항으로 옮겨 적어요.'))
-        if meta.get('addr_warn'):
+        cands = meta.get('addr_cands') or []
+        if cands:     # 업그레이드 2 — 도로명주소 후보 확인. 안 고르면 적은 대로(막지 않음)
+            ask = '이 주소가 맞나요?' if len(cands) == 1 else '주소 후보가 여럿이에요. 맞는 주소를 골라 주세요.'
+            blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': f':round_pushpin: {ask}'}]})
+            opts = [(_cand_label(c), f'c{i}') for i, c in enumerate(cands)] + [('적은 대로 저장', ADDR_RAW)]
+            blocks.append(_input(f"{B_ADDRPICK}:{meta.get('addr_for', '')}", '도로명주소', _radio(opts, vals.get('addrpick', '')),
+                                 optional=True, hint='고르지 않으면 적은 주소 그대로 저장해요.'))
+        elif meta.get('addr_warn'):
             blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
                            ':warning: 주소를 지도에서 찾지 못했어요. 맞으면 [등록]을 한 번 더 눌러 주세요. '
                            '적은 주소는 그대로 저장해요.'}]})
@@ -273,6 +285,10 @@ def read_values(view: dict) -> Dict[str, str]:
     for bid in list(st):          # 같은 번호 칸은 후보마다 block_id 가 다르다(le_dedup:L-xxxxx)
         if bid.startswith(B_DEDUP + ':'):
             keys[bid] = 'dedup'
+        elif bid.startswith(B_ADDRPICK + ':'):
+            keys[bid] = 'addrpick'
+        elif bid.startswith(B_ADDR + ':'):    # 후보를 골라 주소를 바꾼 뒤엔 칸 id 가 바뀐다(아래 entry_view)
+            keys[bid] = 'addr'
     out: Dict[str, str] = {'dedup': ''}
     for bid, key in keys.items():
         el = (st.get(bid) or {}).get(A) or {}
@@ -281,7 +297,7 @@ def read_values(view: dict) -> Dict[str, str]:
             v = el['selected_option'].get('value')
         if v is None:
             v = el.get('selected_date')
-        if key == 'dedup' and not v:
+        if key in ('dedup', 'addrpick') and not v:
             continue
         out[key] = (v or '').strip() if isinstance(v, str) else ''
     return out
@@ -336,20 +352,78 @@ def last_consult_line(text, limit: int = 80) -> str:
     return ln if len(ln) <= limit else ln[:limit - 1] + '…'
 
 
-_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='lead-entry-check')
+def _first_line(addr: str) -> str:
+    return next((ln.strip() for ln in (addr or '').splitlines() if ln.strip()), '')
+
+
+def address_candidates(addr: str, limit: int = 5) -> List[str]:
+    """행안부 도로명주소 후보 (업그레이드 2). 검색어 = 첫 줄의 '앞부분 + 도로명 번지'(시·구를 적었으면 그 안에서만).
+    도로명 번지가 없으면 [] — 묻지 않는다. 일시 장애는 _juso_search 가 () 로 돌려준다(묻지 않음)."""
+    from dashboard.services import address_resolver as _ar
+    first = _first_line(addr)
+    m = _ar._ROAD_PATTERN.search(first)
+    if not m:
+        return []
+    out: List[str] = []
+    for road, _jibun, _bd in _ar._juso_search(first[:m.end()].strip()[:80]):
+        road = (road or '').strip()
+        if road and road not in out:
+            out.append(road)
+    return out[:limit]
+
+
+def _cand_label(road: str) -> str:
+    try:
+        from dashboard.services.address_resolver import normalize_display
+        return normalize_display(road) or road
+    except Exception:
+        return road
+
+
+def apply_addr_pick(vals: Dict[str, str], meta: dict) -> bool:
+    """고른 후보로 첫 줄의 '앞부분 + 도로명 번지'를 바꾼다. 번지 뒤(건물명·층·호)와 둘째 줄부터(특이사항)는
+    적은 그대로 둔다. 한 줄로 두는 까닭: 합치기 경로(_normalize_merged_visit_address)는 여러 줄 주소를
+    변환하지 않아 '적은 주소:' 같은 줄을 붙이면 풀네임이 시트에 남는다. 축약·지번 규칙은 보정이 지금처럼 한다.
+    적은 원래 줄은 로그에 남긴다. 바꿨으면 True."""
+    pick = vals.pop('addrpick', '') or ''
+    cands = meta.get('addr_cands') or []
+    if not re.fullmatch(r'c\d', pick) or int(pick[1:]) >= len(cands):
+        return False
+    road = cands[int(pick[1:])].strip()
+    lines = (vals.get('addr') or '').splitlines()
+    idx = next((i for i, ln in enumerate(lines) if ln.strip()), None)
+    if idx is None or not road:
+        return False
+    first = lines[idx].strip()
+    from dashboard.services import address_resolver as _ar
+    m = _ar._ROAD_PATTERN.search(first)
+    tail = first[m.end():].strip() if m else ''
+    if '(' in road:                       # 후보에 법정동 괄호가 있으면 적은 쪽 맨 앞 괄호는 겹치므로 뺀다
+        tail = re.sub(r'^\([^)]*\)\s*', '', tail)
+    new_first = f'{road} {tail}'.strip()
+    if new_first.replace(' ', '') == first.replace(' ', ''):
+        return False
+    lines[idx] = new_first
+    vals['addr'] = chr(10).join(lines).strip()
+    logger.info(f'{_LOG} 주소 후보 고름: "{first}" → "{new_first}"')
+    return True
+
+
+_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix='lead-entry-check')
 
 
 def run_checks(kind: str, vals: Dict[str, str], meta: dict,
                timeout: float = CHECK_TIMEOUT) -> Dict[str, Any]:
     """주소 변환·같은 번호 조회를 함께 돌리고 timeout 에 끊는다. 늦거나 실패한 것은 None(=묻지 않음·막지 않음).
 
-    반환: {'addr_level': str|None, 'candidate': dict|None}
+    반환: {'addr_level': str|None, 'candidate': dict|None, 'addr_cands': list|None}
     """
-    out: Dict[str, Any] = {'addr_level': None, 'candidate': None}
+    out: Dict[str, Any] = {'addr_level': None, 'candidate': None, 'addr_cands': None}
     futs = {}
     addr = vals.get('addr', '')
     if addr and meta.get('addr_ok') != addr_key(addr):
         futs['addr'] = _POOL.submit(resolve_addr_level, addr)
+        futs['cands'] = _POOL.submit(address_candidates, addr)
     if kind == 'phone' and vals.get('phone') and not meta.get('dedup'):   # 번호를 고치면 호출자가 dedup 을 지움
         futs['cand'] = _POOL.submit(find_merge_candidate, vals['phone'])
     deadline = time.monotonic() + timeout
@@ -361,6 +435,8 @@ def run_checks(kind: str, vals: Dict[str, str], meta: dict,
             continue
         if key == 'addr':
             out['addr_level'] = res[1]
+        elif key == 'cands':
+            out['addr_cands'] = res
         else:
             out['candidate'] = res
     return out

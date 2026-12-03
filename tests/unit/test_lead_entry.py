@@ -71,7 +71,8 @@ def _state(view, vals):
     """entry_view 의 칸에 값 넣은 view_submission view."""
     keymap = {le.B_STATUS: 'status', le.B_KIND: 'kind', le.B_NAME: 'name', le.B_PHONE: 'phone', le.B_EMAIL: 'email',
               le.B_ADDR: 'addr', le.B_START: 'start', le.B_END: 'end', le.B_CONSULT: 'consult',
-              le.B_KEYWORD: 'keyword', le.B_SELF: 'self', le.B_ASSIGNEE: 'assignee', le.B_DEDUP: 'dedup'}
+              le.B_KEYWORD: 'keyword', le.B_SELF: 'self', le.B_ASSIGNEE: 'assignee', le.B_DEDUP: 'dedup',
+              le.B_ADDRPICK: 'addrpick'}
     st = {}
     for b in view['blocks']:
         if b.get('type') != 'input':
@@ -525,3 +526,74 @@ def test_merge_candidate_shows_past_record():
     # 옛 후보(지난 기록 없음)로 다시 그려도 깨지지 않음
     old = {'lead_no': 'L-1', 'name': '', 'address': '', 'phone': '1'}
     assert '마지막 상담' not in json.dumps(le.entry_view('phone', {}, {'dedup': old}), ensure_ascii=False)
+
+
+# ── 업그레이드 2: 주소를 제출 전에 확인 ─────────────────────────────────────────
+def test_address_candidates_query_and_dedup(monkeypatch):
+    from dashboard.services import address_resolver as ar
+    seen = []
+
+    def fake(q):
+        seen.append(q)
+        return (('인천광역시 서구 발산로 5 (불로동)', '', ''), ('인천광역시 서구 발산로 5 (불로동)', '', 'x'),
+                ('인천광역시 서구 발산로5번길 8 (불로동)', '', ''))
+    monkeypatch.setattr(ar, '_juso_search', fake)
+    got = le.address_candidates('인천 서구 발산로 5 상가 2층\n방문 전 연락')
+    assert seen == ['인천 서구 발산로 5']
+    assert got == ['인천광역시 서구 발산로 5 (불로동)', '인천광역시 서구 발산로5번길 8 (불로동)']
+    assert le.address_candidates('검단 신도시 어딘가') == []          # 도로명 번지 없으면 묻지 않음
+
+
+def test_apply_addr_pick_keeps_detail_and_notes():
+    meta = {'addr_cands': ['인천광역시 서구 발산로 5 (불로동)', '인천광역시 서구 발산로5번길 8 (불로동)']}
+    v = {'addr': '서구 발산로 5 (불로동) 상가 2층\n방문 전 연락', 'addrpick': 'c0'}
+    assert le.apply_addr_pick(v, meta)
+    assert v['addr'] == '인천광역시 서구 발산로 5 (불로동) 상가 2층\n방문 전 연락' and 'addrpick' not in v
+    raw = {'addr': '서구 발산로 5', 'addrpick': le.ADDR_RAW}
+    assert le.apply_addr_pick(raw, meta) is False and raw['addr'] == '서구 발산로 5'   # 적은 대로
+    assert le.apply_addr_pick({'addr': 'x', 'addrpick': 'c9'}, meta) is False
+
+
+def test_submit_address_candidates_flow(monkeypatch):
+    cands = ['인천광역시 서구 발산로 5 (불로동)', '부산광역시 강서구 발산로 5 (대저동)']
+    vals = {'kind': '거래처', 'name': '알만', 'addr': '발산로 5 2층', 'start': '2026-12-05'}
+    r, acks, _, started = _submit(monkeypatch, 'visit', vals,
+                                  checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None,
+                                                          'addr_cands': cands})
+    assert r == 'ask' and not started
+    view = acks[0]['view']
+    meta = json.loads(view['private_metadata'])
+    assert meta['addr_cands'] == cands and meta['addr_for'] == le.addr_key('발산로 5 2층')
+    s = json.dumps(view, ensure_ascii=False)
+    assert '주소 후보가 여럿이에요' in s and '적은 대로 저장' in s
+    # 둘째 후보를 골라 등록 → 번지 뒤 '2층' 유지, 다시 묻지 않음
+    r, acks, _, started = _submit(monkeypatch, 'visit', {**vals, 'addrpick': 'c1'}, meta=meta,
+                                  checks=lambda k, v, m: {'addr_level': None, 'candidate': None, 'addr_cands': None})
+    assert r == 'ok' and started[0][0][1]['addr'] == '부산광역시 강서구 발산로 5 (대저동) 2층'
+    assert 'addrpick' not in started[0][0][1]
+
+
+def test_submit_address_single_candidate_rules(monkeypatch):
+    one = ['서울특별시 강남구 강남대로 213 (도곡동)']
+    vals = {'kind': '거래처', 'name': '알만', 'addr': '강남대로 213', 'start': '2026-12-05'}
+    # 지도에서 찾았고 후보도 하나 → 묻지 않음
+    r, *_ = _submit(monkeypatch, 'visit', vals,
+                    checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None, 'addr_cands': one})
+    assert r == 'ok'
+    # 지도에선 못 찾았는데 도로명주소엔 하나 → '이 주소가 맞나요?'
+    r, acks, *_ = _submit(monkeypatch, 'visit', vals,
+                          checks=lambda k, v, m: {'addr_level': 'raw', 'candidate': None, 'addr_cands': one})
+    assert r == 'ask' and '이 주소가 맞나요?' in json.dumps(acks[0]['view'], ensure_ascii=False)
+    # 주소를 고친 뒤 다시 누르면 옛 후보를 버리고 새로 확인
+    meta = json.loads(acks[0]['view']['private_metadata'])
+    r, *_ = _submit(monkeypatch, 'visit', {**vals, 'addr': '강남대로 215'}, meta=meta,
+                    checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None, 'addr_cands': None})
+    assert r == 'ok'
+
+
+def test_picked_address_redraws_with_new_block_id():
+    v = le.entry_view('visit', {'addr': '바뀐 주소'}, {'addr_rev': 'abcd1234'})
+    ids = [b.get('block_id') for b in v['blocks']]
+    assert f'{le.B_ADDR}:abcd1234' in ids and le.B_ADDR not in ids
+    st = {'values': {f'{le.B_ADDR}:abcd1234': {'v': {'type': 'plain_text_input', 'value': '바뀐 주소'}}}}
+    assert le.read_values({'state': st})['addr'] == '바뀐 주소'

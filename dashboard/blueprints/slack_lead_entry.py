@@ -150,6 +150,16 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
         ack(response_action='errors', errors=errs)
         return 'errors'
 
+    # 주소 후보를 물은 뒤 — 같은 주소면 고른 것을 적용(안 골랐으면 적은 대로), 주소를 고쳤으면 다시 확인
+    if meta.get('addr_cands'):
+        if meta.get('addr_for') == le.addr_key(vals.get('addr', '')):
+            if le.apply_addr_pick(vals, meta):
+                meta['addr_rev'] = le.addr_key(vals['addr'])[:8]   # 다시 그릴 때 바뀐 주소가 보이게
+            meta['addr_ok'] = le.addr_key(vals.get('addr', ''))      # 고른 주소·적은 주소는 다시 묻지 않음
+        meta.pop('addr_cands', None)
+        meta.pop('addr_for', None)
+    vals.pop('addrpick', None)
+
     res = (checks or le.run_checks)(kind, vals, meta)
     ask = False
     cand = res.get('candidate')
@@ -157,7 +167,14 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
         meta['dedup'] = cand
         ask = True
     lvl = res.get('addr_level')
-    if lvl is not None and lvl not in le.OK_ADDR_LEVELS and vals.get('addr'):
+    acands = res.get('addr_cands') or []
+    if vals.get('addr') and acands and (len(acands) >= 2 or lvl not in le.OK_ADDR_LEVELS):
+        # 후보가 여럿이거나 지도(카카오)로 못 찾았는데 도로명주소에 있으면 — 창에서 고르게(업그레이드 2)
+        meta['addr_cands'] = acands
+        meta['addr_for'] = le.addr_key(vals['addr'])
+        meta.pop('addr_warn', None)
+        ask = True
+    elif lvl is not None and lvl not in le.OK_ADDR_LEVELS and vals.get('addr'):
         meta['addr_ok'] = le.addr_key(vals['addr'])      # 같은 주소로 다시 누르면 통과
         meta['addr_warn'] = True
         ask = True
