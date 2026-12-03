@@ -1,0 +1,332 @@
+# -*- coding: utf-8 -*-
+"""카톡 업무 단톡방 → 슬랙 (봇 폰 알림 읽기 앱이 보낸 글을 방별 슬랙 채널에 올린다).
+
+설계: docs/designs/kakao-slack-bridge-design-2026-12-03.md (1단계 = 받기 + 살아 있음 신호).
+
+- 방 이름 → 채널은 ROOM_CHANNELS(봇 폰 '폴드'에 보이는 이름 기준. 단체방 이름은 폰마다 따로 바꿀 수 있다).
+- 짝이 없는 방(이름이 바뀐 방·1:1 대화)은 버리지 않고 Redis 에 14일 보관 + 관리자 알림.
+- 중복 막기는 '올리기 성공' 뒤에만 확정한다 — 실패하면 폰이 다시 보내도 중복으로 버려지지 않게.
+- 슬랙 올리기 실패는 PostError 로 올려 라우트가 503 → 폰 앱이 쌓아 두었다가 다시 보낸다.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import time
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+KST = timezone(timedelta(hours=9))
+
+# 봇 폰에 보이는 카톡 방 이름 → 슬랙 채널 (2026-12-03 부장님)
+ROOM_CHANNELS = {
+    'LG엘림+아이티글로벌': 'C0CP8E77JEQ',          # 1_엘림_공조
+    'SAMSUNG삼한+아이티글로벌 신규': 'C0CPZ4BQMK2',  # 2_삼한_공조
+    '알만+아이티글로벌': 'C0CPZ5QESHE',             # 3_알만_에이엠
+}
+
+DEDUP_TTL = 60 * 60 * 24 * 3          # 폰이 하루 넘게 쌓아 두었다 보내도 중복을 막게 3일
+CLAIM_TTL = 120                       # 올리는 중 표시 — 그 사이 같은 글이 또 오면 '처리 중'
+UNMATCHED_TTL = 60 * 60 * 24 * 14
+HEARTBEAT_STALE_SEC = 15 * 60
+MAX_IMAGE_BYTES = 4 * 1024 * 1024     # 운영 MAX_CONTENT_LENGTH 8MB 안쪽(base64 1.33배 + 다른 칸). 폰이 1600px로 줄여 보냄
+LATE_NOTE_SEC = 3 * 60                # 받은 지 3분 넘게 늦게 올라가면 원래 받은 시각을 붙인다
+
+K_DEDUP = 'kakao:dedup:'
+K_UNMATCHED = 'kakao:unmatched'       # list(JSON) — 짝 없는 방 글 보관
+K_HEARTBEAT = 'kakao:heartbeat'       # hash — 마지막 살아 있음 신호
+K_LAST_MSG = 'kakao:last_msg'         # hash — 방별 마지막으로 올린 시각(epoch)
+K_CELL_ALERTED = 'kakao:hb_cell_alerted'
+
+# 알림 글자 — 카톡이 사진·파일은 이런 글자만 알림으로 준다(3단계 전까지는 슬랙으로 못 옮김)
+_MEDIA_ONLY_RE = re.compile(r'^(사진(\s*\d+\s*장)?을 보냈습니다\.?|동영상을 보냈습니다\.?|파일:.*|'
+                            r'사진\s*\d+\s*장|사진|동영상|이모티콘을 보냈습니다\.?)$')
+
+
+class PostError(Exception):
+    """슬랙에 못 올림 — 폰이 다시 보내야 한다(503)."""
+
+
+# ── 도움 함수 ─────────────────────────────────────────────────────────────
+
+def norm_room(name) -> str:
+    """방 이름 비교용 — 유니코드 NFC, 앞뒤 공백 제거, 연속 공백 하나로."""
+    s = unicodedata.normalize('NFC', str(name or ''))
+    return ' '.join(s.split())
+
+
+_ROOMS_NORM = {norm_room(k): v for k, v in ROOM_CHANNELS.items()}
+
+
+def channel_for(room) -> Optional[str]:
+    return _ROOMS_NORM.get(norm_room(room))
+
+
+def message_key(room, sender, text, sent_at_ms, has_image=False) -> str:
+    raw = '\x1f'.join([norm_room(room), str(sender or '').strip(), str(text or ''),
+                       str(int(sent_at_ms or 0)), '1' if has_image else '0'])
+    return hashlib.sha1(raw.encode('utf-8', 'replace')).hexdigest()
+
+
+def _esc(text) -> str:
+    from dashboard.services.lead_helpers import slack_esc
+    return slack_esc(text)
+
+
+def _kst_hm(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, KST).strftime('%m-%d %H:%M')
+
+
+def format_text(sender, text, sent_at_ms, now: float, has_image=False) -> str:
+    """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각."""
+    head = f'*{_esc(sender or "(이름 없음)")}*'
+    if sent_at_ms and now - sent_at_ms / 1000 > LATE_NOTE_SEC:
+        head += f'  _카톡 {_kst_hm(sent_at_ms / 1000)}_'
+    body = str(text or '').strip()
+    lines = [head]
+    if body and not (has_image and _MEDIA_ONLY_RE.match(body)):
+        lines.append(_esc(body))
+    if not has_image and body and _MEDIA_ONLY_RE.match(body):
+        lines.append('_사진 묶음·파일은 아직 슬랙으로 옮기지 못합니다(준비 중)._')
+    return '\n'.join(lines)
+
+
+def _slack_client():
+    token = os.getenv('SLACK_KAKAO_BOT_TOKEN', '').strip()
+    if not token:
+        raise PostError('SLACK_KAKAO_BOT_TOKEN 미설정')
+    from slack_sdk import WebClient
+    return WebClient(token=token, timeout=20)
+
+
+def _clean(value) -> str:
+    """짝 없는 서로게이트 같은 깨진 글자를 '?'로 — 인코딩 오류로 글이 버려지지 않게."""
+    return str(value or '').encode('utf-8', 'replace').decode('utf-8')
+
+
+def _decode_image(b64):
+    """(사진 bytes | None, 문제 설명 | None). 사진이 깨져도 글은 살리도록 예외를 던지지 않는다."""
+    if not b64:
+        return None, None
+    try:
+        data = base64.b64decode(b64, validate=True)
+    except Exception:
+        return None, '사진 데이터가 깨짐'
+    if len(data) > MAX_IMAGE_BYTES:
+        return None, f'사진이 너무 큼({len(data) // 1024}KB)'
+    return (data or None), (None if data else '사진 데이터가 비어 있음')
+
+
+# 다시 보내도 성공할 수 없는 슬랙 오류 — 폰이 끝없이 다시 보내며 뒤 글까지 막지 않게 보관하고 200
+_PERMANENT_SLACK_ERRORS = {
+    'not_in_channel', 'channel_not_found', 'is_archived', 'missing_scope', 'invalid_auth',
+    'account_inactive', 'token_revoked', 'no_permission', 'restricted_action', 'not_authed',
+}
+
+
+def _slack_error_code(exc) -> str:
+    resp = getattr(exc, 'response', None)
+    try:
+        return str((resp or {}).get('error') or '')
+    except Exception:
+        return ''
+
+
+# ── 받기 ─────────────────────────────────────────────────────────────────
+
+def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None,
+                   notify=None) -> dict:
+    """폰이 보낸 카톡 글 한 건 처리. 반환 status: posted|duplicate|in_progress|kept.
+
+    kept = 슬랙에 못 올리지만 다시 보내도 소용없는 글(짝 없는 방·1:1·빈 글·슬랙 영구 오류) → Redis 보관 + 알림.
+    r: redis(decode_responses=True). client: 슬랙 WebClient(시험용 주입). notify(key, text): 관리자 알림.
+    다시 보내면 될 수 있는 실패(슬랙 일시 오류·Redis)는 PostError/그 밖의 예외 → 라우트가 503.
+    """
+    now = time.time() if now is None else now
+    room = norm_room(_clean(payload.get('room')))
+    sender = _clean(payload.get('sender')).strip()
+    text = _clean(payload.get('text'))
+    is_group = bool(payload.get('is_group', True))
+    try:
+        sent_at_ms = int(payload.get('sent_at') or 0)
+    except (TypeError, ValueError):
+        sent_at_ms = 0
+    image, image_problem = _decode_image(payload.get('image_b64'))
+    rec = {'room': room, 'sender': sender, 'text': text, 'sent_at': sent_at_ms, 'is_group': is_group,
+           'had_image': bool(payload.get('image_b64')), 'hint': payload.get('hint')}
+
+    def keep(reason, alert_key, alert_text, level='error'):
+        _keep(r, dict(rec, reason=reason), now)
+        getattr(logger, level)(f'[KAKAO] 슬랙에 못 올려 보관 — {reason} (방={room!r}, 보낸 사람={sender!r})')
+        if notify and alert_text:
+            notify(alert_key, alert_text)
+        return {'status': 'kept', 'reason': reason}
+
+    if not room and not sender:
+        return keep('방·보낸 사람 없음', 'kakao_no_room',
+                    ':warning: 카톡 봇 폰이 방 이름도 보낸 사람도 없는 글을 보냈습니다 — 카톡 업데이트로 알림 모양이 '
+                    '바뀌었을 수 있습니다. 글은 서버에 보관했습니다.')
+    if not text.strip() and not image and not image_problem:
+        return keep('빈 글', 'kakao_empty', None, level='warning')
+
+    dkey = K_DEDUP + message_key(room, sender, text, sent_at_ms, bool(payload.get('image_b64')))
+    if r.get(dkey) == 'done':
+        return {'status': 'duplicate'}
+    if not r.set(dkey, 'claim', nx=True, ex=CLAIM_TTL):
+        return {'status': 'in_progress'}
+
+    try:
+        channel = channel_for(room) if is_group else None
+        if not channel:
+            label = room or sender
+            where = f"'{label}' 방" if is_group else f"'{sender}' 1:1 대화"
+            res = keep('연결된 채널 없음', f'kakao_unmatched_{label}',
+                       f':warning: 카톡 {where}에서 글이 왔는데 연결된 슬랙 채널이 없습니다. '
+                       f'방 이름이 바뀌었거나 새 방이면 알려 주세요 — 글은 서버에 14일 보관합니다.\n'
+                       f'> {_esc(sender)}: {_esc(text[:200])}')
+            r.set(dkey, 'done', ex=DEDUP_TTL)
+            return res
+
+        res = _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify)
+        if res['status'] == 'kept':
+            r.set(dkey, 'done', ex=DEDUP_TTL)
+            return res
+    except BaseException:
+        # 실패면 중복 표시를 지워 폰이 다시 보낼 때 받게 한다
+        try:
+            if r.get(dkey) == 'claim':
+                r.delete(dkey)
+        except Exception:
+            pass
+        raise
+
+    # 올리기는 끝났다 — 여기서 Redis 가 실패해도 503 을 주면 같은 글이 두 번 올라가므로 기록만
+    try:
+        r.set(dkey, 'done', ex=DEDUP_TTL)
+        r.hset(K_LAST_MSG, room, int(now))
+    except Exception as exc:
+        logger.error(f'[KAKAO] 슬랙엔 올렸지만 중복 표시 저장 실패(같은 글이 다시 올 수 있음): {exc}')
+    return {'status': 'posted', 'channel': channel}
+
+
+def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify) -> dict:
+    """슬랙에 올리기. 사진 실패면 글만이라도 올리고, 영구 오류는 보관(kept), 일시 오류는 PostError."""
+    c = client or _slack_client()
+    # 사진이 있거나(또는 깨졌거나) 하면 '사진을 보냈습니다' 같은 알림 글자는 빼고 보낸 사람만
+    msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem))
+    try:
+        if image:
+            ext = 'png' if str(payload.get('image_mime') or '').endswith('png') else 'jpg'
+            try:
+                c.files_upload_v2(channel=channel, initial_comment=msg,
+                                  file_uploads=[{'content': image, 'filename': f'kakao_{int(now)}.{ext}',
+                                                 'title': '카톡 사진'}])
+                return {'status': 'posted'}
+            except Exception as exc:
+                code = _slack_error_code(exc)
+                if code in _PERMANENT_SLACK_ERRORS and code not in ('missing_scope',):
+                    raise
+                logger.error(f'[KAKAO] 사진 올리기 실패 — 글만 올림: {code or exc}')
+                image_problem = '사진을 슬랙에 올리지 못함'
+                msg = format_text(sender, text, sent_at_ms, now, True)
+        if image_problem:
+            msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
+        c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
+        return {'status': 'posted'}
+    except PostError:
+        raise
+    except Exception as exc:
+        code = _slack_error_code(exc)
+        if code in _PERMANENT_SLACK_ERRORS:
+            _keep(r, dict(rec, reason=f'슬랙 오류 {code}'), now)
+            logger.error(f'[KAKAO] 슬랙 영구 오류 {code} — 보관만 (채널={channel})')
+            if notify:
+                notify(f'kakao_slack_{code}',
+                       f':rotating_light: 카톡 글을 슬랙 채널 <#{channel}>에 올리지 못했습니다(`{code}`). '
+                       '봇이 채널에 초대돼 있는지·토큰이 살아 있는지 확인해 주세요. 글은 서버에 보관했습니다.')
+            return {'status': 'kept', 'reason': f'slack:{code}'}
+        raise PostError(f'슬랙 올리기 실패: {code or exc}') from exc
+
+
+def _keep(r, rec: dict, now: float) -> None:
+    """슬랙에 못 올린 글 보관(14일, 최대 1000건). 다 차 가면 ERROR 로 알린다."""
+    rec = dict(rec, received=int(now))
+    r.lpush(K_UNMATCHED, json.dumps(rec, ensure_ascii=False, default=str))
+    n = r.llen(K_UNMATCHED)
+    if n >= 900:
+        logger.error(f'[KAKAO] 보관 글이 {n}건 — 1000건 넘으면 오래된 것부터 지워집니다')
+    r.ltrim(K_UNMATCHED, 0, 999)
+    r.expire(K_UNMATCHED, UNMATCHED_TTL)
+
+
+# ── 살아 있음 신호 ────────────────────────────────────────────────────────
+
+_HB_FIELDS = ('battery', 'charging', 'network', 'listener', 'queue', 'app_version', 'oldest_queued')
+
+
+def record_heartbeat(r, payload: dict, device: str, *, now: Optional[float] = None) -> None:
+    now = time.time() if now is None else now
+    data = {'ts': int(now), 'device': device}
+    for f in _HB_FIELDS:
+        if f in payload and payload.get(f) is not None:
+            data[f] = str(payload.get(f))
+    r.delete(K_HEARTBEAT)            # 빠진 칸에 예전 값이 남지 않게 통째로 바꾼다
+    r.hset(K_HEARTBEAT, mapping=data)
+
+
+def heartbeat_alerts(r, *, now: Optional[float] = None) -> list:
+    """운영 감시(5분마다)가 부를 점검 — [(알림키, 글)] 목록. 신호를 한 번도 안 받았으면(앱 설치 전) 조용히."""
+    now = time.time() if now is None else now
+    hb = r.hgetall(K_HEARTBEAT) or {}
+    if not hb.get('ts'):
+        # 토큰이 설정돼 있으면 폰이 신호를 보내야 정상 — 한 번도 못 받았으면(토큰 틀림·Redis 비워짐·폰 꺼짐) 알린다
+        if os.getenv('KAKAO_BRIDGE_TOKENS', '').strip():
+            return [('kakao_hb_never',
+                     ':warning: 카톡 봇 폰 신호를 아직 한 번도 받지 못했습니다 — 앱이 켜져 있는지, '
+                     '앱의 비밀값이 서버와 같은지 확인해 주세요.')]
+        return []
+    out = []
+    try:
+        age = now - int(hb['ts'])
+    except (TypeError, ValueError):
+        age = 0
+    if age > HEARTBEAT_STALE_SEC:
+        out.append(('kakao_hb_stale',
+                    f':rotating_light: 카톡 봇 폰 신호가 {int(age // 60)}분째 없습니다 — '
+                    '폰이 꺼졌거나 앱이 멈췄는지 확인해 주세요. 그동안 거래처 카톡이 슬랙에 안 올라옵니다.'))
+        return out          # 오래된 신호의 나머지 값은 믿을 수 없다
+    if hb.get('listener') == 'false':
+        out.append(('kakao_hb_listener',
+                    ':warning: 카톡 봇 폰의 알림 읽기 권한이 꺼졌습니다 — 설정 → 알림 → 기기 및 앱 알림에서 다시 켜 주세요.'))
+    # 데이터 전환은 바뀔 때 한 번만(30분마다 되풀이하면 소음) — 와이파이로 돌아오면 표시를 지운다
+    if hb.get('network') == 'cellular':
+        if r.set(K_CELL_ALERTED, '1', nx=True, ex=6 * 3600):   # 6시간 넘게 데이터면 한 번 더
+            out.append(('kakao_hb_cellular',
+                        ':information_source: 카톡 봇 폰이 와이파이 대신 데이터로 동작 중입니다 — 사무실 와이파이를 확인해 주세요.'))
+    elif hb.get('network') == 'wifi':
+        r.delete(K_CELL_ALERTED)
+    try:
+        batt = int(float(hb.get('battery') or 100))
+    except ValueError:
+        batt = 100
+    if batt <= 20 and hb.get('charging') == 'false':
+        out.append(('kakao_hb_battery',
+                    f':battery: 카톡 봇 폰 배터리가 {batt}%이고 충전 중이 아닙니다 — 충전기를 확인해 주세요.'))
+    try:
+        oldest = int(float(hb.get('oldest_queued') or 0))
+    except ValueError:
+        oldest = 0
+    if oldest and now - oldest / 1000 > 10 * 60:
+        out.append(('kakao_hb_queue',
+                    f':warning: 카톡 봇 폰에 서버로 못 보낸 글이 {hb.get("queue", "?")}건 쌓여 있습니다'
+                    f'({int((now - oldest / 1000) // 60)}분째) — 서버 또는 슬랙 연결을 확인해 주세요.'))
+    return out

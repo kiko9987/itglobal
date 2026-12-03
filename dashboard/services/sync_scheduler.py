@@ -148,6 +148,16 @@ def _safe_ops_watch():
                           f'(대기 {st.get("pending")}건·처리 중 {st.get("processing")}건) — 구글 시트 지연 또는 워커 멈춤.')
     except Exception as exc:
         logger.warning(f'[SCHED] 운영 감시 실패: {exc}')
+    # 카톡 봇 폰 살아 있음 신호(12-03) — 위 점검이 실패해도 따로 돈다
+    try:
+        from dashboard.services.kakao_bridge import heartbeat_alerts
+        from dashboard.utils.redis_client import get_redis_client
+        for key, text in heartbeat_alerts(get_redis_client().redis):
+            _notify_admin(key, text)
+        _fail_streak('kakao_watch', False, '')
+    except Exception as exc:
+        logger.warning(f'[SCHED] 카톡 봇 폰 감시 실패: {exc}')
+        _fail_streak('kakao_watch', True, '카톡 봇 폰 감시')
 
 
 _WIPE_CHECK_EVERY_SEC = 20

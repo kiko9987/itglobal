@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 폰↔서버 비밀값은 저장소 밖 secrets.properties(KAKAO_BRIDGE_TOKEN=…)에서 읽는다
+def secrets = new Properties()
+def secretsFile = rootProject.file('secrets.properties')
+if (secretsFile.exists()) { secretsFile.withInputStream { secrets.load(it) } }
+
+android {
+    namespace 'com.itgaircon.kakaobridge'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.itgaircon.kakaobridge'
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+        buildConfigField 'String', 'SERVER_URL', '"https://pm.itg-aircon.com"'
+        buildConfigField 'String', 'TOKEN', "\"${secrets.getProperty('KAKAO_BRIDGE_TOKEN', '')}\""
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

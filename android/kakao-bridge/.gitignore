@@ -1,0 +1,8 @@
+# 비밀값·내 PC 경로·빌드 결과는 저장소에 넣지 않는다
+secrets.properties
+local.properties
+.gradle/
+build/
+app/build/
+*.apk
+build.log

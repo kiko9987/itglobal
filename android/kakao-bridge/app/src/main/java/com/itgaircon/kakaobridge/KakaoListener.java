@@ -1,0 +1,155 @@
+package com.itgaircon.kakaobridge;
+
+import android.app.Notification;
+import android.app.Person;
+import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Parcelable;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import android.util.Base64;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+
+/**
+ * 카톡 알림을 읽어 줄(Outbox)에 넣고 서버로 보낸다. 1분마다 줄을 다시 보내 보고, 5분마다 살아 있음 신호.
+ * 알림에 여러 글이 묶여 오면(android.messages) 한 줄씩 꺼내고, 이미 본 글은 건너뛴다.
+ */
+public class KakaoListener extends NotificationListenerService {
+    static final String KAKAO = "com.kakao.talk";
+    private static final long TICK_MS = 60_000;
+    private static final int HB_EVERY_TICKS = 5;
+    private static final int MAX_SIDE = 1600;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int ticks = 0;
+    private boolean running = false;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            Sender.kick(KakaoListener.this);
+            if (++ticks % HB_EVERY_TICKS == 0) Sender.heartbeatAsync(KakaoListener.this, true);
+            handler.postDelayed(this, TICK_MS);
+        }
+    };
+
+    @Override
+    public void onListenerConnected() {
+        if (!running) {
+            running = true;
+            handler.postDelayed(tick, TICK_MS);
+        }
+        Sender.heartbeatAsync(this, true);
+        Sender.kick(this);
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        running = false;
+        handler.removeCallbacks(tick);
+        requestRebind(new ComponentName(this, KakaoListener.class));
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        if (!KAKAO.equals(sbn.getPackageName())) return;
+        Notification n = sbn.getNotification();
+        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        try {
+            handle(sbn, n);
+        } catch (Exception e) {
+            Sender.status(this, "알림 읽기 실패: " + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+    }
+
+    private void handle(StatusBarNotification sbn, Notification n) throws Exception {
+        Bundle ex = n.extras;
+        String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+        String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
+        String sub = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+        String conv = str(ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
+        boolean group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, !sub.isEmpty() || !conv.isEmpty());
+        String room = !conv.isEmpty() ? conv : (!sub.isEmpty() ? sub : title);
+
+        JSONObject hint = new JSONObject();
+        hint.put("title", title);
+        hint.put("sub", sub);
+        hint.put("conv", conv);
+
+        Bitmap picture = null;
+        Object pic = ex.get(Notification.EXTRA_PICTURE);
+        if (pic instanceof Bitmap) picture = (Bitmap) pic;
+        else if (pic instanceof Icon) picture = null;   // 아이콘 형태는 1단계에서 다루지 않음(글자만)
+
+        Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
+        boolean queued = false;
+        if (msgs != null && msgs.length > 0) {
+            for (int i = 0; i < msgs.length; i++) {
+                if (!(msgs[i] instanceof Bundle)) continue;
+                Bundle m = (Bundle) msgs[i];
+                String mt = str(m.getCharSequence("text"));
+                long time = m.getLong("time", sbn.getPostTime());
+                String sender = senderOf(m, title);
+                boolean last = i == msgs.length - 1;
+                queued |= enqueue(room, sender, mt, time, group, last ? picture : null, hint);
+            }
+        } else {
+            queued = enqueue(room, title, text, n.when > 0 ? n.when : sbn.getPostTime(), group, picture, hint);
+        }
+        if (queued) Sender.kick(this);
+    }
+
+    private boolean enqueue(String room, String sender, String text, long time, boolean group,
+                            Bitmap picture, JSONObject hint) throws Exception {
+        String key = room + "\u001f" + sender + "\u001f" + time + "\u001f" + text.hashCode() + "\u001f" + (picture != null);
+        if (Outbox.seen(this, key)) return false;
+        JSONObject item = new JSONObject();
+        item.put("room", room);
+        item.put("sender", sender);
+        item.put("text", text);
+        item.put("sent_at", time);
+        item.put("is_group", group);
+        item.put("hint", hint);
+        if (picture != null) {
+            item.put("image_b64", jpegBase64(picture));
+            item.put("image_mime", "image/jpeg");
+        }
+        Outbox.add(this, item);
+        Outbox.markSeen(this, key);   // 줄에 넣은 뒤에만 '본 글'로 — 넣다 실패하면 다음 알림 때 다시
+        return true;
+    }
+
+    private static String senderOf(Bundle m, String fallback) {
+        Object p = m.get("sender_person");
+        if (p instanceof Person) {
+            CharSequence name = ((Person) p).getName();
+            if (name != null && name.length() > 0) return name.toString();
+        }
+        CharSequence s = m.getCharSequence("sender");
+        return s != null && s.length() > 0 ? s.toString() : fallback;
+    }
+
+    private static String jpegBase64(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight();
+        int max = Math.max(w, h);
+        Bitmap use = b;
+        if (max > MAX_SIDE) {
+            float k = MAX_SIDE / (float) max;
+            use = Bitmap.createScaledBitmap(b, Math.round(w * k), Math.round(h * k), true);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        use.compress(Bitmap.CompressFormat.JPEG, 85, out);
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    }
+
+    private static String str(CharSequence cs) {
+        return cs == null ? "" : cs.toString();
+    }
+}

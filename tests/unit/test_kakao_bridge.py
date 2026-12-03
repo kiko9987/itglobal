@@ -1,0 +1,306 @@
+# -*- coding: utf-8 -*-
+"""카톡 봇 폰 → 슬랙 (1단계 받기·살아 있음 신호) — 2026-12-03."""
+import base64
+import json
+import sys
+
+import pytest
+from flask import Flask
+
+sys.path.insert(0, '.')
+
+import dashboard.blueprints.kakao_inbound as ki
+import dashboard.services.kakao_bridge as kb
+
+
+class FakeRedis:
+    def __init__(self):
+        self.kv, self.h, self.l = {}, {}, {}
+
+    def get(self, k):
+        return self.kv.get(k)
+
+    def set(self, k, v, nx=False, ex=None):
+        if nx and k in self.kv:
+            return None
+        self.kv[k] = str(v)
+        return True
+
+    def delete(self, k):
+        self.kv.pop(k, None)
+        self.h.pop(k, None)
+
+    def hset(self, name, key=None, value=None, mapping=None):
+        d = self.h.setdefault(name, {})
+        if mapping:
+            d.update({k: str(v) for k, v in mapping.items()})
+        if key is not None:
+            d[key] = str(value)
+
+    def hgetall(self, name):
+        return dict(self.h.get(name, {}))
+
+    def lpush(self, name, v):
+        self.l.setdefault(name, []).insert(0, v)
+
+    def llen(self, name):
+        return len(self.l.get(name, []))
+
+    def ltrim(self, name, a, b):
+        self.l[name] = self.l.get(name, [])[a:b + 1]
+
+    def expire(self, name, ttl):
+        pass
+
+
+class FakeSlack:
+    def __init__(self, fail=False):
+        self.posts, self.files, self.fail = [], [], fail
+
+    def chat_postMessage(self, **kw):
+        if self.fail:
+            raise RuntimeError('slack down')
+        self.posts.append(kw)
+
+    def files_upload_v2(self, **kw):
+        if self.fail:
+            raise RuntimeError('slack down')
+        self.files.append(kw)
+
+
+class _SlackErr(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.response = {'error': code}
+
+
+ELIM = 'LG엘림+아이티글로벌'
+NOW = 1_800_000_000.0
+
+
+def _msg(**kw):
+    base = {'room': ELIM, 'sender': '김과장', 'text': '내일 오전 출고 가능합니다', 'sent_at': int(NOW * 1000),
+            'is_group': True}
+    base.update(kw)
+    return base
+
+
+def test_posts_to_room_channel_and_dedups():
+    r, s = FakeRedis(), FakeSlack()
+    res = kb.ingest_message(r, _msg(), now=NOW, client=s)
+    assert res == {'status': 'posted', 'channel': 'C0CP8E77JEQ'}
+    assert s.posts[0]['channel'] == 'C0CP8E77JEQ'
+    assert '*김과장*' in s.posts[0]['text'] and '출고' in s.posts[0]['text']
+    assert kb.ingest_message(r, _msg(), now=NOW, client=s)['status'] == 'duplicate'
+    assert len(s.posts) == 1
+
+
+def test_same_text_different_time_is_not_duplicate():
+    r, s = FakeRedis(), FakeSlack()
+    kb.ingest_message(r, _msg(text='네'), now=NOW, client=s)
+    kb.ingest_message(r, _msg(text='네', sent_at=int(NOW * 1000) + 5000), now=NOW, client=s)
+    assert len(s.posts) == 2
+
+
+def test_room_name_spacing_normalized():
+    assert kb.channel_for('  SAMSUNG삼한+아이티글로벌   신규 ') == 'C0CPZ4BQMK2'
+
+
+def test_slack_failure_releases_claim_so_retry_posts():
+    r = FakeRedis()
+    with pytest.raises(kb.PostError):
+        kb.ingest_message(r, _msg(), now=NOW, client=FakeSlack(fail=True))
+    s = FakeSlack()
+    assert kb.ingest_message(r, _msg(), now=NOW, client=s)['status'] == 'posted'
+    assert len(s.posts) == 1
+
+
+def test_unmatched_room_kept_and_admin_notified():
+    r, s, sent = FakeRedis(), FakeSlack(), []
+    res = kb.ingest_message(r, _msg(room='바뀐 방 이름'), now=NOW, client=s,
+                            notify=lambda k, t: sent.append((k, t)))
+    assert res['status'] == 'kept'
+    assert not s.posts
+    kept = json.loads(r.l[kb.K_UNMATCHED][0])
+    assert kept['room'] == '바뀐 방 이름' and kept['text'].startswith('내일')
+    assert sent and '바뀐 방 이름' in sent[0][1]
+
+
+def test_one_to_one_chat_never_posted_to_room_channel():
+    r, s = FakeRedis(), FakeSlack()
+    res = kb.ingest_message(r, _msg(room=ELIM, is_group=False), now=NOW, client=s)
+    assert res['status'] == 'kept' and not s.posts
+
+
+def test_slack_markup_escaped():
+    r, s = FakeRedis(), FakeSlack()
+    kb.ingest_message(r, _msg(text='<!channel> 확인 <https://x|견적서>'), now=NOW, client=s)
+    t = s.posts[0]['text']
+    assert '<!channel>' not in t and '&lt;!channel&gt;' in t
+
+
+def test_image_uploaded_with_caption():
+    r, s = FakeRedis(), FakeSlack()
+    img = base64.b64encode(b'\x89PNG fake').decode()
+    kb.ingest_message(r, _msg(text='사진을 보냈습니다.', image_b64=img, image_mime='image/png'), now=NOW, client=s)
+    f = s.files[0]
+    assert f['channel'] == 'C0CP8E77JEQ' and f['file_uploads'][0]['filename'].endswith('.png')
+    assert '사진을 보냈습니다' not in f['initial_comment']      # 알림 글자는 빼고 보낸 사람만
+
+
+def test_media_only_text_gets_pending_note():
+    r, s = FakeRedis(), FakeSlack()
+    kb.ingest_message(r, _msg(text='사진 5장을 보냈습니다.'), now=NOW, client=s)
+    assert '준비 중' in s.posts[0]['text']
+
+
+def test_late_message_shows_original_time():
+    r, s = FakeRedis(), FakeSlack()
+    kb.ingest_message(r, _msg(sent_at=int((NOW - 3600) * 1000)), now=NOW, client=s)
+    assert '_카톡 ' in s.posts[0]['text']
+
+
+def test_broken_image_still_posts_text_with_warning():
+    r, s = FakeRedis(), FakeSlack()
+    res = kb.ingest_message(r, _msg(text='사진을 보냈습니다.', image_b64='!!!notbase64'), now=NOW, client=s)
+    assert res['status'] == 'posted' and not s.files
+    assert '사진 데이터가 깨짐' in s.posts[0]['text'] and '준비 중' not in s.posts[0]['text']
+
+
+def test_image_upload_failure_falls_back_to_text():
+    class ImgFail(FakeSlack):
+        def files_upload_v2(self, **kw):
+            raise RuntimeError('upload timeout')
+    r, s = FakeRedis(), ImgFail()
+    img = base64.b64encode(b'jpgdata').decode()
+    assert kb.ingest_message(r, _msg(image_b64=img), now=NOW, client=s)['status'] == 'posted'
+    assert '사진을 슬랙에 올리지 못함' in s.posts[0]['text']
+
+
+def test_permanent_slack_error_is_kept_not_retried():
+    class NotInChannel(FakeSlack):
+        def chat_postMessage(self, **kw):
+            raise _SlackErr('not_in_channel')
+    r, sent = FakeRedis(), []
+    res = kb.ingest_message(r, _msg(), now=NOW, client=NotInChannel(), notify=lambda k, t: sent.append(k))
+    assert res['status'] == 'kept'
+    assert json.loads(r.l[kb.K_UNMATCHED][0])['reason'] == '슬랙 오류 not_in_channel'
+    assert sent == ['kakao_slack_not_in_channel']
+    assert kb.ingest_message(r, _msg(), now=NOW, client=NotInChannel())['status'] == 'duplicate'
+
+
+def test_no_room_no_sender_is_kept():
+    r, sent = FakeRedis(), []
+    res = kb.ingest_message(r, _msg(room='', sender=''), now=NOW, client=FakeSlack(),
+                            notify=lambda k, t: sent.append(k))
+    assert res['status'] == 'kept' and sent == ['kakao_no_room']
+
+
+def test_empty_text_is_kept_quietly():
+    r = FakeRedis()
+    assert kb.ingest_message(r, _msg(text='  '), now=NOW, client=FakeSlack())['status'] == 'kept'
+    assert json.loads(r.l[kb.K_UNMATCHED][0])['reason'] == '빈 글'
+
+
+def test_lone_surrogate_does_not_crash():
+    r, s = FakeRedis(), FakeSlack()
+    assert kb.ingest_message(r, _msg(text='확인 \ud83d 부탁'), now=NOW, client=s)['status'] == 'posted'
+
+
+# ── 살아 있음 신호 ──
+
+def test_no_heartbeat_ever_is_quiet_without_tokens(monkeypatch):
+    monkeypatch.setenv('KAKAO_BRIDGE_TOKENS', '')
+    assert kb.heartbeat_alerts(FakeRedis(), now=NOW) == []
+
+
+def test_no_heartbeat_ever_alerts_when_configured(monkeypatch):
+    monkeypatch.setenv('KAKAO_BRIDGE_TOKENS', 'fold:x')
+    assert [k for k, _ in kb.heartbeat_alerts(FakeRedis(), now=NOW)] == ['kakao_hb_never']
+
+
+def test_heartbeat_replaces_old_fields():
+    r = FakeRedis()
+    kb.record_heartbeat(r, {'network': 'wifi', 'queue': 3, 'oldest_queued': int((NOW - 900) * 1000)}, 'fold', now=NOW)
+    kb.record_heartbeat(r, {'network': 'wifi', 'queue': 0}, 'fold', now=NOW)
+    assert 'oldest_queued' not in r.h[kb.K_HEARTBEAT]
+
+
+def test_stale_heartbeat_alerts():
+    r = FakeRedis()
+    kb.record_heartbeat(r, {'network': 'wifi', 'listener': 'true'}, 'fold', now=NOW - 20 * 60)
+    keys = [k for k, _ in kb.heartbeat_alerts(r, now=NOW)]
+    assert keys == ['kakao_hb_stale']
+
+
+def test_cellular_alert_once_until_back_on_wifi():
+    r = FakeRedis()
+    kb.record_heartbeat(r, {'network': 'cellular'}, 'fold', now=NOW)
+    assert [k for k, _ in kb.heartbeat_alerts(r, now=NOW)] == ['kakao_hb_cellular']
+    assert kb.heartbeat_alerts(r, now=NOW) == []
+    kb.record_heartbeat(r, {'network': 'wifi'}, 'fold', now=NOW)
+    kb.heartbeat_alerts(r, now=NOW)
+    kb.record_heartbeat(r, {'network': 'cellular'}, 'fold', now=NOW)
+    assert [k for k, _ in kb.heartbeat_alerts(r, now=NOW)] == ['kakao_hb_cellular']
+
+
+def test_listener_battery_queue_alerts():
+    r = FakeRedis()
+    kb.record_heartbeat(r, {'network': 'wifi', 'listener': 'false', 'battery': 15, 'charging': 'false',
+                            'queue': 4, 'oldest_queued': int((NOW - 900) * 1000)}, 'fold', now=NOW)
+    keys = {k for k, _ in kb.heartbeat_alerts(r, now=NOW)}
+    assert keys == {'kakao_hb_listener', 'kakao_hb_battery', 'kakao_hb_queue'}
+
+
+# ── 라우트 ──
+
+@pytest.fixture
+def client(monkeypatch):
+    r = FakeRedis()
+    monkeypatch.setenv('KAKAO_BRIDGE_TOKENS', 'fold:s3cret')
+    monkeypatch.setattr(ki, '_redis', lambda: r)
+    monkeypatch.setattr(ki, '_notify', lambda k, t: None)
+    app = Flask(__name__)
+    app.register_blueprint(ki.kakao_bp)
+    c = app.test_client()
+    c.fake_redis = r
+    return c
+
+
+def test_route_rejects_bad_token(client):
+    assert client.post('/kakao/inbound', json={'token': 'nope'}).status_code == 401
+
+
+def test_route_not_configured(client, monkeypatch):
+    monkeypatch.setenv('KAKAO_BRIDGE_TOKENS', '')
+    assert client.post('/kakao/inbound', json={'token': 's3cret'}).status_code == 503
+
+
+def test_route_slack_failure_is_503(client, monkeypatch):
+    monkeypatch.setattr(kb, '_slack_client', lambda: FakeSlack(fail=True))
+    resp = client.post('/kakao/inbound', json=dict(_msg(), token='s3cret'))
+    assert resp.status_code == 503
+
+
+def test_route_posts(client, monkeypatch):
+    s = FakeSlack()
+    monkeypatch.setattr(kb, '_slack_client', lambda: s)
+    resp = client.post('/kakao/inbound', json=dict(_msg(), token='s3cret'))
+    assert resp.status_code == 200 and resp.get_json()['status'] == 'posted'
+    assert len(s.posts) == 1
+
+
+def test_route_non_json_is_kept_on_phone(client):
+    assert client.post('/kakao/inbound', data='room=x', content_type='text/plain').status_code == 415
+
+
+def test_route_too_large_is_413(client):
+    client.application.config['MAX_CONTENT_LENGTH'] = 100
+    resp = client.post('/kakao/inbound', json=dict(_msg(), token='s3cret', image_b64='A' * 500))
+    assert resp.status_code == 413
+
+
+def test_route_heartbeat(client):
+    resp = client.post('/kakao/heartbeat', json={'token': 's3cret', 'network': 'wifi', 'battery': 80})
+    assert resp.status_code == 200
+    assert client.fake_redis.h[kb.K_HEARTBEAT]['device'] == 'fold'

@@ -368,6 +368,10 @@ class SecurityMiddleware:
         if request.path.startswith('/sms/'):
             return None
 
+        # 1.75. 카톡 봇 폰 수신(12-03) — 세션 없음. 기기별 토큰(KAKAO_BRIDGE_TOKENS)으로 kakao_inbound 가 자체 인증.
+        if request.path.startswith('/kakao/'):
+            return None
+
         # 1.8. 홈페이지 전화 클릭 비콘 우회 — 아임웹(외부 도메인) sendBeacon, 세션 없음.
         #      개인정보 없는 집계용 기록만 받고 call_track 라우트가 Origin·형식·중복을 자체 검증.
         #      rate limit(위 1번)은 그대로 적용.
@@ -475,6 +479,10 @@ class SecurityMiddleware:
         # SMS 인입 webhook 도 rate limit 예외 — 폰 포워딩은 기기 토큰으로 자체 인증,
         # 입금 몰릴 때 다건 연속 인입이 익명 제한(1000/시간)에 걸려 유실되면 안 됨.
         if request.path.startswith('/sms/'):
+            return True
+
+        # 카톡 봇 폰도 예외 — 서버가 멈췄다 돌아오면 폰에 쌓인 글을 한꺼번에 보낸다(기기 토큰 인증).
+        if request.path.startswith('/kakao/'):
             return True
 
         # 세콤매니저 전송도 예외 — 처음 켜면 지난 기록을 한꺼번에 보낼 수 있다(같은 PC만 받음).
