@@ -296,3 +296,22 @@ def test_product_line_tamper_rejected(db):
     o['lines'][0]['price_id'] = other
     with pytest.raises(eq.QuoteError):
         eq.save(no, {'version': d['estimate']['_version'], 'estimate': {}, 'options': [o]}, ADMIN, 'KK')
+
+
+def test_photo_csv_alternatives_and_duplicate_shot(raw):
+    """견적사진 세션 12-03 표시: 한 장에 '1안'·'2안'(합계 칸은 안별) → 안마다 자료 한 건, 같은 견적을 두 번 찍은 사진은 한 번만,
+    '합계 밖 대안' 줄은 받은 값으로 넣고 메모·자료에 표시."""
+    def row(photo, model, price, note='', total='1,000,000', day='2026-12-02'):
+        return {'사진': photo, '견적일': day, '합계(VAT포함)': total, '품명': '', '모델': model, '수량': '1', '단가': price, '비고': note}
+    rows = [row('q4', 'ARUN080', '5,000,000'), row('q4', 'ARNU07', '700,000'),
+            row('q4', 'ARNU15', '900,000', '합계 밖 대안(단상)'),
+            row('q5', 'ARUN080', '5,000,000', 'q4 와 같은 견적'), row('q5', 'ARNU07', '700,000'),
+            row('q6', 'ARNU07', '700,000', '1안', total='800,000'), row('q6', 'ARNU07', '861,000', '2안', total='900,000')]
+    with est._conn() as conn:
+        ph = ep.migrate_books(conn, '시험', photo_rows=rows)['photos']
+        keys = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT source_key, quote_total, note FROM est_price_source "
+                                                          "WHERE kind='quote_photo'")}
+    assert ph['same_quote_skipped'] == ['q5'] and ph['photos'] == 3 and ph['sources'] == 3 and ph['outside_total'] == 1
+    assert set(keys) == {'photo:q4', 'photo:q6:1안', 'photo:q6:2안'}
+    assert keys['photo:q6:1안'][0] == 800000 and keys['photo:q6:2안'][0] == 900000
+    assert '합계 밖 대안' in keys['photo:q4'][1]

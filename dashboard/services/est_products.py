@@ -385,6 +385,8 @@ _VOL_RE = re.compile(r'물량 할인가\s*([\d,]+)')
 _X123_RE = re.compile(r'([\d,]{5,})\s*\(1\.\d+배\)')
 ONLY_VOLUME_MARK = '물량 할인 견적에서만 본 값'
 CSV_ALIAS = {'430받침대': '430A', '730받침대': '730A'}
+_ALT_RE = re.compile(r'(?<![\d.])(\d)안')
+OUTSIDE_TOTAL_MARK = '합계 밖 대안'
 
 
 def _variant_of(it: dict) -> str:
@@ -540,8 +542,11 @@ def _migrate_photos(conn, actor, photo_rows, photo_dir, items, pid_by_item, rep)
         name = (r.get('사진') or '').strip()
         if not name:
             continue
-        ph = photos.setdefault(name, {'date': (r.get('견적일') or '').strip(), 'total': (r.get('합계(VAT포함)') or '').strip(),
-                                      'lines': {}})
+        # 한 장에 안이 둘(비고 '1안'·'2안', 합계 칸은 안별) → 안마다 받은 자료 한 건(견적사진 세션 12-03 표시)
+        alt = _ALT_RE.search(r.get('비고') or '')
+        key = f'{name}:{alt.group(1)}안' if alt else name
+        ph = photos.setdefault(key, {'name': name, 'alt': alt.group(1) if alt else '', 'date': (r.get('견적일') or '').strip(),
+                                     'total': (r.get('합계(VAT포함)') or '').strip(), 'lines': {}})
         raw = (r.get('모델') or '').strip()
         model = CSV_ALIAS.get(raw, re.sub(r'\((무광|유광)\)$', '', raw).strip())
         try:
@@ -555,8 +560,21 @@ def _migrate_photos(conn, actor, photo_rows, photo_dir, items, pid_by_item, rep)
         ln['qty'] += qty
         if (r.get('비고') or '').strip():
             ln['notes'].append(r['비고'].strip())
-    out = {'photos': len(photos), 'csv_rows': len(photo_rows), 'lines': 0, 'tiers': {t: 0 for t in TIERS}, 'unmatched': []}
-    for name, ph in photos.items():
+    out = {'photos': len({ph['name'] for ph in photos.values()}), 'sources': len(photos), 'csv_rows': len(photo_rows),
+           'lines': 0, 'tiers': {t: 0 for t in TIERS}, 'unmatched': [], 'same_quote_skipped': [], 'outside_total': 0}
+    # 같은 견적을 두 번 찍은 사진(예: 대안 줄 없는 판) — 같은 날·같은 합계이고 줄이 다른 사진 줄의 일부면 넣지 않는다
+    def _sig(ph):
+        return {(m, p, ln['qty']) for (m, p), ln in ph['lines'].items()}
+    for key, ph in sorted(photos.items()):
+        for k2, other in photos.items():
+            if k2 != key and other['date'] == ph['date'] and other['total'] == ph['total'] and k2 not in out['same_quote_skipped']                     and _sig(ph) <= _sig(other) and (_sig(ph) != _sig(other) or k2 < key):
+                out['same_quote_skipped'].append(key)
+                break
+    for name in out['same_quote_skipped']:
+        photos.pop(name)
+    out['sources'] = len(photos)
+    for key, ph in photos.items():
+        name = ph['name']
         prices = []
         for (model, price), ln in ph['lines'].items():
             it = by_model.get(model)
@@ -571,15 +589,19 @@ def _migrate_photos(conn, actor, photo_rows, photo_dir, items, pid_by_item, rep)
             tier, why = _tier_from_csv(price, ref, int(m.group(1).replace(',', '')) if m else None,
                                        ONLY_VOLUME_MARK in note, it['category'])
             nt = ' · '.join(x for x in [why] + list(dict.fromkeys(ln['notes'])) if x)
+            out['outside_total'] += int(any(OUTSIDE_TOTAL_MARK in x for x in ln['notes']))
             prices.append({'product_id': pid_by_item[it['id']], 'price': price, 'vat': 1, 'tier': tier, 'qty': ln['qty'],
                            'note': nt[:300]})
             out['tiers'][tier] += 1
         if not prices:
             continue
-        r = record_source(conn, {'source_key': f'photo:{name}', 'kind': 'quote_photo', 'vendor': '엘림', 'brand': 'LG',
-                                 'received_on': ph['date'], 'title': name,
+        r = record_source(conn, {'source_key': f'photo:{key}', 'kind': 'quote_photo', 'vendor': '엘림', 'brand': 'LG',
+                                 'received_on': ph['date'], 'title': f'{name} {ph["alt"]}안' if ph['alt'] else name,
                                  'file_ref': f'{photo_dir.rstrip("/")}/{name}.png' if photo_dir else f'{name}.png',
-                                 'quote_total': ph['total'] or None, 'note': '옮긴값.csv 에서 옮김'}, prices, actor)
+                                 'quote_total': ph['total'] or None,
+                                 'note': '옮긴값.csv 에서 옮김' + (' · 합계 밖 대안 줄 있음(견적 합계에 안 듦)'
+                                                               if any(OUTSIDE_TOTAL_MARK in x['note'] for x in prices) else '')},
+                          prices, actor)
         out['lines'] += r['prices']
         rep['prices_new'] += r['prices'] if r['created'] else 0
         rep['skipped_sources'] += 0 if r['created'] else 1

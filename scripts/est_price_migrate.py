@@ -66,8 +66,11 @@ def print_report(rep: dict) -> None:
               f'(쓰는 줄 {b["active"]}) → 제품 {b["products"]} · {how}')
     ph = rep.get('photos')
     if ph:
-        print(f'\n[사진] {ph["photos"]}장 · CSV {ph["csv_rows"]}줄 → 이력 {ph["lines"]}줄 · '
-              + ' · '.join(f'{ep.TIERS[t]} {c}' for t, c in ph['tiers'].items()))
+        print(f'\n[사진] {ph["photos"]}장(받은 자료 {ph["sources"]}건, 한 장에 안이 둘이면 안마다) · CSV {ph["csv_rows"]}줄 → '
+              f'이력 {ph["lines"]}줄 · ' + ' · '.join(f'{ep.TIERS[t]} {c}' for t, c in ph['tiers'].items()))
+        if ph['same_quote_skipped']:
+            print('  같은 견적을 두 번 찍어 넣지 않은 사진:', ', '.join(ph['same_quote_skipped']))
+        print(f'  합계 밖 대안 줄 {ph["outside_total"]}개 — 받은 값으로 넣고 메모에 표시')
         if ph['unmatched']:
             print(f'  못 맞춘 줄 {len(ph["unmatched"])}:', ', '.join(ph['unmatched'][:20]))
         if ph.get('models_only_in_book'):
