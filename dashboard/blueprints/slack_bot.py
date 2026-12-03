@@ -10788,6 +10788,19 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
     _kind = addr_note.get('kind', '')
     if _kind not in ('normalized', 'failed', 'note_only', 'estimated'):
         return
+    # 리드 등록 창에서 이 주소를 이미 물었으면(후보 고름·'적은 대로') 확인 메시지는 건너뛴다(12-03).
+    #   시/구가 바뀌는 정정은 오방문 위험이라 그대로 보내고, 옮긴 특이사항 안내는 남긴다.
+    if (_kind in ('normalized', 'failed', 'estimated')
+            and not (_kind == 'normalized' and addr_note.get('region_warn'))):
+        try:
+            from dashboard.services.lead_entry import take_addr_asked
+            if take_addr_asked(addr_note.get('original') or ''):
+                logger.info(f'[SLACK/방문] {lead_no} 주소 확인 메시지 건너뜀 — 등록 창에서 이미 물음')
+                if not (addr_note.get('moved_notes') or '').strip():
+                    return
+                _kind = 'note_only'
+        except Exception as exc:
+            logger.warning(f'[SLACK/방문] 주소 물음 표시 확인 실패 — 메시지 보냄 ({lead_no}): {exc}')
 
     # 등록자 slack user_id 확보
     target_uid = (user_id or '').strip()

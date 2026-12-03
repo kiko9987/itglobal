@@ -70,6 +70,31 @@ def lookup_partner_status_by_name(biz_name: str) -> Optional[dict]:
             'bno': (r[0] if len(r) > 0 else '').strip(),
             'status': (r[9] if len(r) > 9 else '').strip(),
         })
+    return _judge_status(matches)
+
+
+def lookup_partner_status_cached(biz_name: str) -> Optional[dict]:
+    """lookup_partner_status_by_name 과 같은 판정을 Redis 캐시(_STATUS_MAP_KEY, 10분마다 재구성)로 — 시트 안 읽음.
+
+    리드 등록 창은 제출 3초 안에 답해야 해 탭(3,600줄)을 통째로 읽을 수 없다(12-03 운영 시험: 매번 1.5초 초과).
+    캐시가 없거나 읽기 실패면 None(=알리지 않음). 법인 표기를 뺀 이름으로도 찾는다."""
+    key = _norm_name(biz_name)
+    if not key or key == '-':
+        return None
+    try:
+        import json as _json
+        from dashboard.utils.redis_client import get_redis_client
+        v = get_redis_client().redis.hget(_STATUS_MAP_KEY, key)
+        if not v:
+            return None
+        matches = _json.loads(v.decode() if isinstance(v, bytes) else v)
+    except Exception as exc:
+        logger.warning(f'[거래처상태] 캐시 조회 실패 ({biz_name}): {exc}')
+        return None
+    return _judge_status(matches)
+
+
+def _judge_status(matches: list) -> Optional[dict]:
     if not matches:
         return None
     flagged = [x for x in matches if _is_flagged_status(x['status'])]
@@ -197,6 +222,9 @@ _EMAIL_CACHE_KEY = 'partner_email_map'      # Redis hash: norm_biz -> email
 _NAME_BY_BNO_KEY = 'partner_name_by_bno'    # Redis hash: bno(10자리) -> 상호
 _NAME_SET_KEY = 'partner_name_set'          # Redis set: norm_biz (거래처 탭 존재 = 발행 가능)
 _INFO_MAP_KEY = 'partner_info_map'          # Redis hash: norm_biz -> {bno,name,ceo,addr,biz_type,biz_item,email}
+# Redis hash: 상호 키 -> [{bno,status}] — 리드 등록 창 폐업·휴업 확인용(12-03). 정규화 상호와 법인 표기 뺀 상호
+#   두 키로 넣는다(창의 거래처 목록은 법인 표기를 뺀 이름). 국세청 상태(J열)가 하나라도 있는 상호만.
+_STATUS_MAP_KEY = 'partner_status_map'
 
 
 def rebuild_partner_caches() -> dict:
@@ -209,17 +237,21 @@ def rebuild_partner_caches() -> dict:
     ② 번호→상호 (사업자등록증 OCR 역조회) — 사업자번호는 유일키라 모호성 없음.
        숫자 OCR(90%)로 번호만 뽑아 정답 상호를 얻는 용도.
 
+    ③ 상호→국세청 상태 목록 (리드 등록 창 폐업·휴업 알림) — 제출마다 탭을 통째로 읽지 않게 (12-03).
+
     Returns: {'email_cached', 'ambiguous', 'name_by_bno'}
     """
     m, sid = _sheet()
     vals = m.service.spreadsheets().values().get(
-        spreadsheetId=sid, range=f'{_TAB}!A1:G',
+        spreadsheetId=sid, range=f'{_TAB}!A1:J',
     ).execute().get('values', [])
     import json as _json
     name_emails: dict = {}   # norm_biz -> set(email)
     name_by_bno: dict = {}   # bno -> 상호
     name_set: set = set()    # norm_biz 전체 (거래처 탭에 존재 = 계산서 발행 가능 판정용)
     info_map: dict = {}      # norm_biz -> {bno,name,ceo,addr,biz_type,biz_item,email} (등록증 대체 댓글용)
+    status_map: dict = {}    # 상호 키 -> [{bno,status}] (리드 등록 창 폐업·휴업 확인용)
+    from dashboard.services.partner_names import short_name
     from dashboard.services.business_license_handler import is_placeholder_biz
     for r in vals:
         bno_raw = (r[0] if len(r) > 0 else '').strip()
@@ -239,6 +271,12 @@ def rebuild_partner_caches() -> dict:
                 'biz_item': (r[5] if len(r) > 5 else '').strip(),
                 'email': email,
             }
+        status = (r[9] if len(r) > 9 else '').strip()
+        if key and status:
+            ent = {'bno': bno_raw, 'status': status}
+            for sk in {key, _norm_name(short_name(name))} - {''}:
+                if ent not in status_map.setdefault(sk, []):
+                    status_map[sk].append(ent)
         if key and email and '@' in email:
             name_emails.setdefault(key, set()).add(email)
         if bno and name:
@@ -265,6 +303,9 @@ def rebuild_partner_caches() -> dict:
         pipe.delete(_INFO_MAP_KEY)
         if info_map:
             pipe.hset(_INFO_MAP_KEY, mapping={k: _json.dumps(v, ensure_ascii=False) for k, v in info_map.items()})
+        pipe.delete(_STATUS_MAP_KEY)
+        if status_map:
+            pipe.hset(_STATUS_MAP_KEY, mapping={k: _json.dumps(v, ensure_ascii=False) for k, v in status_map.items()})
         pipe.execute()
         if old_names:  # 처음 만들 때(빈 캐시)는 전부 '새 상호'라 제외
             added = name_set - old_names

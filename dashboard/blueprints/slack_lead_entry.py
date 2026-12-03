@@ -309,6 +309,8 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
 
     if meta.get('dedup') and vals.get('dedup'):
         vals['dedup_target'] = meta['dedup'].get('lead_no', '')
+    if vals.get('addr') and meta.get('addr_ok') == le.addr_key(vals['addr']):
+        le.mark_addr_asked(rc, vals['addr'])           # 창에서 이미 물음 — 카드 뒤 주소 확인 메시지는 건너뜀
     le.save_pending(rc, view_id, kind, vals, uid)      # 창을 바꾸기 전에 — 재시작돼도 원본이 남게
     ack(response_action='update', view=le.progress_view(kind))   # '등록하는 중' → 끝나면 번호·카드(업그레이드 6)
     # 백그라운드 먼저(단계 끝내기가 실패해도 등록은 진행). 등록자 이름 조회도 백그라운드에서(3초 안 줄이기)

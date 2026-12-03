@@ -27,7 +27,9 @@ class FakeRedis:
         return self.d.get(k)
 
     def delete(self, k):
-        self.d.pop(k, None)
+        if self.fail:
+            raise ConnectionError('redis down')
+        return 1 if self.d.pop(k, None) is not None else 0
 
     def scan_iter(self, match='*', count=None):
         import fnmatch
@@ -995,3 +997,79 @@ def test_closed_partner_warns_once(monkeypatch):
     le.run_checks('visit', vals, {'pflag_ok': le.addr_key('폐업상사')})
     assert called == []
     assert le.run_checks('visit', vals, {})['partner_flag'] == '' and called == ['폐업상사']
+
+
+# ── 12-03 운영 시험 뒤 — 폐업 확인은 캐시로, 창에서 물은 주소는 카드 뒤 확인 메시지 건너뜀 ──────────
+def test_partner_flag_reads_cache_not_sheet(monkeypatch):
+    import dashboard.services.partner_status_sync as ps
+    monkeypatch.setattr(ps, 'lookup_partner_status_by_name',
+                        lambda n: (_ for _ in ()).throw(AssertionError('시트를 읽으면 안 됨')))
+    monkeypatch.setattr(ps, 'lookup_partner_status_cached', lambda n: {'label': '폐업', 'ambiguous': False})
+    assert le.partner_flag('폐업상사') == '폐업'
+    monkeypatch.setattr(ps, 'lookup_partner_status_cached', lambda n: {'label': '휴업', 'ambiguous': True})
+    assert le.partner_flag('같은이름') == ''          # 같은 상호가 여럿이고 일부만이면 알리지 않음
+
+
+def test_status_cache_lookup_by_short_name(monkeypatch):
+    import json as _json
+    import dashboard.services.partner_status_sync as ps
+    import dashboard.utils.redis_client as rcm
+    data = {ps._norm_name('디자인애드올'): _json.dumps([{'bno': '1', 'status': '폐업자 (2025-01-01)'}])}
+
+    class R:
+        def hget(self, k, f):
+            assert k == ps._STATUS_MAP_KEY
+            return data.get(f)
+    monkeypatch.setattr(rcm, 'get_redis_client', lambda: type('C', (), {'redis': R()})())
+    hit = ps.lookup_partner_status_cached('디자인 애드올')
+    assert hit and hit['label'] == '폐업'
+    assert ps.lookup_partner_status_cached('없는상사') is None
+
+
+def test_addr_asked_marker_is_one_shot():
+    rc = FakeRedis()
+    le.mark_addr_asked(rc, '천안시  서북구 불당동')
+    assert le.take_addr_asked('천안시 서북구 불당동', rc=rc) is True     # 띄어쓰기 달라도 같은 주소
+    assert le.take_addr_asked('천안시 서북구 불당동', rc=rc) is False    # 한 번만
+    assert le.take_addr_asked('아무 주소', rc=FakeRedis(fail=True)) is False   # Redis 가 안 되면 메시지는 보냄
+    le.mark_addr_asked(FakeRedis(fail=True), '주소')                     # 표시 실패도 예외 없이
+
+
+def test_submit_marks_address_asked_only_when_window_asked(monkeypatch):
+    vals = {'kind': '거래처', 'partner': '알만', 'name': '알만', 'addr': '없는로 99999', 'start': '2026-12-05'}
+    rc = FakeRedis()
+    r, acks, _, _ = _submit(monkeypatch, 'visit', vals, rc=rc,
+                            checks=lambda k, v, m: {'addr_level': 'raw', 'candidate': None})
+    meta = json.loads(acks[0]['view']['private_metadata'])
+    r, _, _, started = _submit(monkeypatch, 'visit', vals, meta=meta, rc=rc,
+                               checks=lambda k, v, m: {'addr_level': None, 'candidate': None})
+    assert r == 'ok' and le.take_addr_asked('없는로 99999', rc=rc)
+    # 창이 묻지 못함(주소 확인 시간 초과 → addr_level None) → 표시 없음 → 기존 메시지 그대로
+    rc2 = FakeRedis()
+    r, _, _, _ = _submit(monkeypatch, 'visit', dict(vals, addr='다른로 1'), rc=rc2,
+                         checks=lambda k, v, m: {'addr_level': None, 'candidate': None})
+    assert r == 'ok' and not le.take_addr_asked('다른로 1', rc=rc2)
+
+
+def _ephemeral_sent(monkeypatch, addr_note, asked):
+    from dashboard.blueprints import slack_bot as sb
+    import dashboard.services.lead_entry as lem
+    monkeypatch.setattr(lem, 'take_addr_asked', lambda a, rc=None: asked)
+    sent = []
+    client = type('C', (), {'chat_postEphemeral': lambda self, **k: sent.append(k['text'])})()
+    sb._post_addr_note_ephemeral(client, visit_channel='C1', lead_no='L-1', user_id='U1', user_name='',
+                                 addr_note=addr_note)
+    return sent
+
+
+def test_addr_ephemeral_skipped_when_window_asked(monkeypatch):
+    failed = {'kind': 'failed', 'original': '천안시 서북구 불당동', 'normalized': ''}
+    assert _ephemeral_sent(monkeypatch, failed, asked=True) == []
+    assert len(_ephemeral_sent(monkeypatch, failed, asked=False)) == 1          # 창이 묻지 못했으면 지금처럼
+    # 시/구가 바뀌는 정정은 오방문 위험 — 창에서 물었어도 보낸다
+    region = {'kind': 'normalized', 'original': 'a', 'normalized': 'b', 'region_warn': True}
+    assert len(_ephemeral_sent(monkeypatch, region, asked=True)) == 1
+    # 옮긴 특이사항 안내는 남긴다(주소 확인 문구 없이)
+    moved = dict(failed, moved_notes='방문 전 연락')
+    out = _ephemeral_sent(monkeypatch, moved, asked=True)
+    assert len(out) == 1 and '인식하지 못했습니다' not in out[0] and '방문 전 연락' in out[0]
