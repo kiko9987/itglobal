@@ -226,12 +226,33 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
         meta.pop('addr_for', None)
     vals.pop('addrpick', None)
 
+    # 비슷한 거래처를 물은 뒤 — 같은 이름이면 고른 것을 적용(안 골랐으면 적은 대로), 이름을 고쳤으면 다시 확인
+    if meta.get('partner_sugg'):
+        if meta.get('partner_for') == le.addr_key(vals.get('name', '')):
+            pick = vals.get('partnerpick', '')
+            sugg = meta['partner_sugg']
+            if re.fullmatch(r'p\d', pick or '') and int(pick[1:]) < len(sugg):
+                logger.info(f"{_LOG} 거래처 이름 고름: \"{vals.get('name', '')}\" → \"{sugg[int(pick[1:])]}\"")
+                vals['name'] = sugg[int(pick[1:])]
+                meta['name_rev'] = le.addr_key(vals['name'])[:8]     # 다시 그릴 때 바뀐 이름이 보이게
+            meta['partner_ok'] = le.addr_key(vals.get('name', ''))     # 한 번만 묻는다
+        meta.pop('partner_sugg', None)
+        meta.pop('partner_for', None)
+    vals.pop('partnerpick', None)
+
     res = (checks or le.run_checks)(kind, vals, meta)
     ask = False
     cand = res.get('candidate')
     if cand and not meta.get('dedup'):
         meta['dedup'] = cand
         ask = True
+    psugg = res.get('partner_sugg') or []
+    if psugg:       # 업그레이드 5 — 거래처 목록과 표기만 다른 이름이면 한 번 묻기
+        meta['partner_sugg'] = psugg
+        meta['partner_for'] = le.addr_key(vals.get('name', ''))
+        ask = True
+    elif res.get('partner_sugg') is not None and vals.get('name'):
+        meta['partner_ok'] = le.addr_key(vals['name'])            # 비슷한 게 없었으면 다시 보지 않음
     lvl = res.get('addr_level')
     acands = res.get('addr_cands') or []
     if vals.get('addr') and acands and (len(acands) >= 2 or lvl not in le.OK_ADDR_LEVELS):

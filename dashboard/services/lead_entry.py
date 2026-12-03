@@ -36,6 +36,7 @@ KINDS = {'phone': CB_PHONE, 'visit': CB_VISIT}
 B_STATUS, B_KIND, B_NAME, B_PHONE, B_EMAIL = 'le_status', 'le_kind', 'le_name', 'le_phone', 'le_email'
 B_ADDR, B_START, B_END, B_CONSULT, B_KEYWORD = 'le_addr', 'le_start', 'le_end', 'le_consult', 'le_keyword'
 B_SELF, B_ASSIGNEE, B_DEDUP = 'le_self', 'le_assignee', 'le_dedup'
+B_PARTNER = 'le_partner'         # 비슷한 거래처 고르기 — block_id 는 le_partner:{이름 키}
 B_TIME = 'le_time'               # 방문 시각 — 시트 칸 없음, 상담 내용 첫 줄 '방문 시각 14:00' (12-03 부장님)
 B_ADDRPICK = 'le_addrpick'      # 주소 후보 고르기 — block_id 는 le_addrpick:{addr_key} (주소를 고치면 선택이 남지 않게)
 ADDR_RAW = 'raw'
@@ -221,8 +222,17 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
     else:
         title = '방문 요청 등록'
         blocks.append(_input(B_KIND, '방문 유형', _select(VISIT_KINDS, vals.get('kind', ''))))
-    blocks.append(_input(B_NAME, '고객명' if kind == 'phone' else '고객명(상호)',
+    # 거래처 이름을 골라 바꿨으면(name_rev) 칸 id 를 바꿔 바뀐 이름이 보이게(슬랙은 같은 id 면 적은 글 유지)
+    bid_name = f"{B_NAME}:{meta['name_rev']}" if meta.get('name_rev') else B_NAME
+    blocks.append(_input(bid_name, '고객명' if kind == 'phone' else '고객명(상호)',
                          _text(vals.get('name', ''), max_len=100), optional=True))
+    psugg = meta.get('partner_sugg') or []
+    if psugg:     # 업그레이드 5 — 알리기만. 안 고르면 적은 대로
+        blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
+                       ':office: 거래처 목록에 비슷한 이름이 있어요. 같은 곳이면 골라 주세요.'}]})
+        opts = [(x, f'p{i}') for i, x in enumerate(psugg)] + [('적은 대로 저장', ADDR_RAW)]
+        blocks.append(_input(f"{B_PARTNER}:{meta.get('partner_for', '')}", '거래처 이름', _radio(opts, vals.get('partnerpick', '')),
+                             optional=True, hint='고르지 않으면 적은 이름 그대로 저장해요.'))
     blocks.append(_input(B_PHONE, '연락처', _text(vals.get('phone', ''), placeholder='010-1234-5678', max_len=40),
                          optional=(kind != 'phone')))
     dedup = meta.get('dedup')
@@ -345,6 +355,10 @@ def read_values(view: dict) -> Dict[str, str]:
             keys[bid] = 'addrpick'
         elif bid.startswith(B_ADDR + ':'):    # 후보를 골라 주소를 바꾼 뒤엔 칸 id 가 바뀐다(아래 entry_view)
             keys[bid] = 'addr'
+        elif bid.startswith(B_PARTNER + ':'):
+            keys[bid] = 'partnerpick'
+        elif bid.startswith(B_NAME + ':'):
+            keys[bid] = 'name'
     out: Dict[str, str] = {'dedup': ''}
     for bid, key in keys.items():
         el = (st.get(bid) or {}).get(A) or {}
@@ -355,7 +369,7 @@ def read_values(view: dict) -> Dict[str, str]:
             v = el.get('selected_date')
         if v is None:
             v = el.get('selected_time')
-        if key in ('dedup', 'addrpick') and not v:
+        if key in ('dedup', 'addrpick', 'partnerpick') and not v:
             continue
         out[key] = (v or '').strip() if isinstance(v, str) else ''
     return out
@@ -527,6 +541,86 @@ def assignee_day_note(name: str, day_str: str, timeout: float = CHECK_TIMEOUT) -
     return f"{name} {day.month}/{day.day}({wd}): " + ' · '.join(parts)
 
 
+# ── 비슷한 거래처 (업그레이드 5, 12-03 부장님 (나)안) ───────────────────────────
+# 거래처 방문 요청의 고객명엔 거래처·담당자·현장이 섞인다(최근 300건: 거래처명 그대로 82, 거래처명+담당자 34,
+# 목록에 없음 164). 그래서 목록에서 고르게 하지 않고, 앞부분이 목록의 거래처와 '표기만 다를' 때 한 번 묻는다.
+# 고르면 앞부분만 거래처 이름으로 바꾸고 뒤(담당자·현장)는 그대로.
+_PARTNER_CACHE: Dict[str, Any] = {'at': 0.0, 'names': []}
+PARTNER_MIN = 3        # 띄어쓰기 뺀 글자 수 — 이보다 짧은 이름은 보지 않음
+PARTNER_HEAD_MIN = 4   # 앞 낱말로 권할 때 — '디자인'·'에스엘' 같은 세 글자 앞부분은 거래처가 너무 많이 걸림
+
+
+def _pnorm(x: str) -> str:
+    return re.sub(r'\s+', '', str(x or '')).lower()
+
+
+def partner_names() -> List[str]:
+    """공사 기록의 실제 거래처 이름(공사 많은 순) — /공사확정 거래처명 검색과 같은 출처. 5분 캐시."""
+    if time.time() - _PARTNER_CACHE['at'] < 300 and _PARTNER_CACHE['names']:
+        return _PARTNER_CACHE['names']
+    from dashboard.services.partner_names import known_partner_names
+    from dashboard.services.project_service import get_project_records
+    names = known_partner_names(get_project_records(stale_ok=True) or [])
+    if names:
+        _PARTNER_CACHE.update(at=time.time(), names=names)
+    else:
+        logger.warning(f'{_LOG} 거래처 목록이 비었음(공사 기록을 못 읽음) — 비슷한 거래처 묻기 건너뜀')
+    return names
+
+
+def _cut_after(name: str, n_chars: int) -> str:
+    """name 에서 띄어쓰기를 빼고 n_chars 글자를 지난 뒤의 나머지."""
+    seen = 0
+    for i, ch in enumerate(name):
+        if not ch.isspace():
+            seen += 1
+            if seen == n_chars:
+                return name[i + 1:]
+    return ''
+
+
+def similar_partners(name: str, names: Optional[List[str]] = None, limit: int = 3) -> List[str]:
+    """고칠 만한 이름 후보 ['리더스디자인그룹 강부장', …]. 이미 목록 표기 그대로면 []."""
+    from dashboard.services.partner_names import short_name
+    name = short_name((name or '').strip())          # '주식회사 엘아이엠' → '엘아이엠' (법인 표기로 엉뚱하게 걸리지 않게)
+    names = [short_name(x) for x in (names if names is not None else partner_names())]
+    nn = _pnorm(name)
+    if len(nn) < PARTNER_MIN:
+        return []
+    plist = [(p, _pnorm(p)) for p in names if len(_pnorm(p)) >= PARTNER_MIN]
+    exact = 0          # 목록 표기 그대로인 앞부분의 길이 — 그보다 긴 앞부분이 맞을 때만 권한다
+    for p, pn in plist:
+        if nn == pn:
+            return []                            # 거래처 이름 그대로
+        if name.startswith(p):
+            exact = max(exact, len(pn))
+    out: List[str] = []
+
+    def add(x: str) -> None:
+        x = re.sub(r'\s+', ' ', x).strip()
+        if x and x != name and x not in out:
+            out.append(x)
+    # (가) 띄어쓰기만 다른 앞부분: '박진영병원 수술실' ↔ '박진영 병원'
+    for p, pn in plist:
+        if nn.startswith(pn) and len(pn) > exact and not name.startswith(p):
+            add(f'{p} {_cut_after(name, len(pn))}')
+    # (나) 앞 낱말들이 거래처 이름의 앞부분: '리더스 디자인 강부장' ↔ '리더스디자인그룹' — 가장 긴 앞부분만.
+    #     거래처 이름이 그 자리에서 띄어 쓴 다른 낱말로 이어지면('우지커피 강북번동점'·'시마즈 사이언티픽 코리아')
+    #     지점·다른 곳일 수 있어 권하지 않는다.
+    toks = name.split()
+    for k in range(len(toks), 0, -1):
+        head = _pnorm(''.join(toks[:k]))
+        if len(head) < PARTNER_HEAD_MIN or len(head) <= exact:
+            break
+        hits = [p for p, pn in plist if pn.startswith(head) and pn != head
+                and not _cut_after(p, len(head))[:1].isspace()]
+        if hits:
+            for p in hits[:limit]:
+                add(' '.join([p, *toks[k:]]))
+            break
+    return out[:limit]
+
+
 _POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix='lead-entry-check')
 
 
@@ -536,7 +630,7 @@ def run_checks(kind: str, vals: Dict[str, str], meta: dict,
 
     반환: {'addr_level': str|None, 'candidate': dict|None, 'addr_cands': list|None}
     """
-    out: Dict[str, Any] = {'addr_level': None, 'candidate': None, 'addr_cands': None}
+    out: Dict[str, Any] = {'addr_level': None, 'candidate': None, 'addr_cands': None, 'partner_sugg': None}
     futs = {}
     addr = vals.get('addr', '')
     if addr and meta.get('addr_ok') != addr_key(addr):
@@ -544,6 +638,9 @@ def run_checks(kind: str, vals: Dict[str, str], meta: dict,
         futs['cands'] = _POOL.submit(address_candidates, addr)
     if kind == 'phone' and vals.get('phone') and not meta.get('dedup'):   # 번호를 고치면 호출자가 dedup 을 지움
         futs['cand'] = _POOL.submit(find_merge_candidate, vals['phone'])
+    name = vals.get('name', '')
+    if kind == 'visit' and vals.get('kind') == '거래처' and name and meta.get('partner_ok') != addr_key(name):
+        futs['partner'] = _POOL.submit(similar_partners, name)
     deadline = time.monotonic() + timeout
     for key, fut in futs.items():
         try:
@@ -555,6 +652,8 @@ def run_checks(kind: str, vals: Dict[str, str], meta: dict,
             out['addr_level'] = res[1]
         elif key == 'cands':
             out['addr_cands'] = res
+        elif key == 'partner':
+            out['partner_sugg'] = res
         else:
             out['candidate'] = res
     return out

@@ -72,7 +72,8 @@ def _state(view, vals):
     keymap = {le.B_STATUS: 'status', le.B_KIND: 'kind', le.B_NAME: 'name', le.B_PHONE: 'phone', le.B_EMAIL: 'email',
               le.B_ADDR: 'addr', le.B_START: 'start', le.B_END: 'end', le.B_CONSULT: 'consult',
               le.B_KEYWORD: 'keyword', le.B_SELF: 'self', le.B_ASSIGNEE: 'assignee', le.B_DEDUP: 'dedup',
-              le.B_ADDRPICK: 'addrpick', le.B_TIME: 'time'}
+              le.B_ADDRPICK: 'addrpick', le.B_TIME: 'time',
+              le.B_PARTNER: 'partnerpick'}
     st = {}
     for b in view['blocks']:
         if b.get('type') != 'input':
@@ -790,3 +791,66 @@ def test_name_time_message_points_to_time_field():
         "시각은 '방문 시각' 칸에서 골라 주세요."
     assert le.validate('phone', {'name': '홍길동 오후 1시', 'phone': '010-1234-5678', 'status': '유선 상담'})[le.B_NAME] == \
         "시각은 '상담 내용'에 적어 주세요."
+
+
+# ── 업그레이드 5: 비슷한 거래처를 제출 때 한 번 묻기 ((나)안) ──────────────────────
+_PN = ['리더스디자인그룹', '박진영 병원', '떡이다방', '에스엘원', '에스엘', '우지커피 강북번동점', '유닛블랙랩스',
+       '디자인성실한', '엠제이디앤엠']
+
+
+def test_similar_partners_rules():
+    sp = lambda n: le.similar_partners(n, _PN)                         # noqa: E731
+    assert sp('리더스 디자인 강부장') == ['리더스디자인그룹 강부장']       # 앞 낱말이 거래처 앞부분
+    assert sp('박진영병원 수술실 실장님') == ['박진영 병원 수술실 실장님']  # 띄어쓰기만 다름
+    assert sp('유닛블랙') == ['유닛블랙랩스']
+    assert sp('떡이다방영종도점') == []                                  # 거래처 이름 그대로 들어 있음
+    assert sp('리더스디자인그룹 강부장') == [] and sp('에스엘') == []
+    assert sp('에스엘 박실장님') == []                                   # 세 글자 앞부분으로는 권하지 않음
+    assert sp('디자인 삼월') == []
+    assert sp('우지커피') == []                                          # 지점 이름은 다른 곳일 수 있음
+    assert sp('주식회사 엠제이디앤') == ['엠제이디앤엠']                  # 법인 표기는 빼고 봄
+    assert sp('건물주님') == [] and sp('') == []
+
+
+def test_submit_partner_ask_once_then_apply(monkeypatch):
+    vals = {'kind': '거래처', 'name': '리더스 디자인 강부장', 'start': '2026-12-05'}
+    sugg = ['리더스디자인그룹 강부장']
+    r, acks, _, started = _submit(monkeypatch, 'visit', vals,
+                                  checks=lambda k, v, m: {'addr_level': None, 'candidate': None,
+                                                          'partner_sugg': sugg})
+    assert r == 'ask' and not started
+    view = acks[0]['view']
+    s = json.dumps(view, ensure_ascii=False)
+    assert '거래처 목록에 비슷한 이름이 있어요' in s and '적은 대로 저장' in s
+    meta = json.loads(view['private_metadata'])
+    # 고르면 이름이 바뀌고 다시 묻지 않음
+    seen = []
+
+    def checks(k, v, m):
+        seen.append(m.get('partner_ok') == le.addr_key(v['name']))
+        return {'addr_level': None, 'candidate': None, 'partner_sugg': None}
+    r, acks, _, started = _submit(monkeypatch, 'visit', {**vals, 'partnerpick': 'p0'}, meta=meta, checks=checks)
+    assert r == 'ok' and started[0][0][1]['name'] == '리더스디자인그룹 강부장' and seen == [True]
+    assert 'partnerpick' not in started[0][0][1]
+    # 안 고르면 적은 대로
+    r, acks, _, started = _submit(monkeypatch, 'visit', vals, meta=meta, checks=checks)
+    assert r == 'ok' and started[0][0][1]['name'] == '리더스 디자인 강부장'
+
+
+def test_partner_check_only_for_partner_kind(monkeypatch):
+    called = []
+    monkeypatch.setattr(le, 'similar_partners', lambda n: called.append(n) or [])
+    monkeypatch.setattr(le, 'resolve_addr_level', lambda a: ('', ''))
+    le.run_checks('visit', {'kind': '소개', 'name': '리더스 디자인'}, {})
+    le.run_checks('visit', {'kind': '거래처', 'name': '리더스 디자인'}, {'partner_ok': le.addr_key('리더스 디자인')})
+    assert called == []
+    out = le.run_checks('visit', {'kind': '거래처', 'name': '리더스 디자인'}, {})
+    assert called == ['리더스 디자인'] and out['partner_sugg'] == []
+
+
+def test_renamed_partner_redraws_with_new_block_id():
+    v = le.entry_view('visit', {'name': '리더스디자인그룹 강부장'}, {'name_rev': 'ab12'})
+    ids = [b.get('block_id') for b in v['blocks']]
+    assert f'{le.B_NAME}:ab12' in ids and le.B_NAME not in ids
+    st = {'values': {f'{le.B_NAME}:ab12': {'v': {'type': 'plain_text_input', 'value': '리더스디자인그룹 강부장'}}}}
+    assert le.read_values({'state': st})['name'] == '리더스디자인그룹 강부장'
