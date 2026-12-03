@@ -1,0 +1,432 @@
+"""리드 등록 창(워크플로 단계 → 우리 창) — 2026-12-03. 슬랙·시트·Redis 는 전부 가짜(운영에 닿지 않음)."""
+import json
+import os
+import time
+
+import pandas as pd
+import pytest
+
+from dashboard.services import lead_entry as le
+
+
+class FakeRedis:
+    def __init__(self, fail=False):
+        self.d, self.fail = {}, fail
+
+    def set(self, k, v, nx=False, ex=None):
+        if self.fail:
+            raise ConnectionError('redis down')
+        if nx and k in self.d:
+            return None
+        self.d[k] = v
+        return True
+
+    def get(self, k):
+        if self.fail:
+            raise ConnectionError('redis down')
+        return self.d.get(k)
+
+    def delete(self, k):
+        self.d.pop(k, None)
+
+    def scan_iter(self, match='*', count=None):
+        import fnmatch
+        return [k for k in list(self.d) if fnmatch.fnmatch(k, match)]
+
+
+@pytest.fixture(autouse=True)
+def _no_staff_db(monkeypatch):
+    monkeypatch.setattr(le, 'staff_names', lambda: ['고광일', '박정우'])
+
+
+# ── 검사 ──────────────────────────────────────────────────────────────
+@pytest.mark.parametrize('name', ['홍길동 오후 1시', '오전10시 김사장', '김철수 2시반', '이영희 13:30', '박 3시쯤',
+                                  '최사장 1시'])
+def test_name_with_time_is_caught(name):
+    assert le.name_has_time(name)
+
+
+@pytest.mark.parametrize('name', ['홍길동', '24시 편의점', '3시공 인테리어', '세븐일레븐 12호점', '', 'A동 101호'])
+def test_name_without_time_passes(name):
+    assert not le.name_has_time(name)
+
+
+def test_validate_rules():
+    ok = {'name': '홍길동', 'phone': '010-1234-5678'}
+    assert le.validate('phone', ok) == {}
+    assert le.B_NAME in le.validate('phone', {**ok, 'name': '홍길동 오후 1시'})
+    assert "상담 내용" in le.validate('phone', {**ok, 'name': '홍길동 오후 1시'})[le.B_NAME]
+    assert le.B_PHONE in le.validate('phone', {**ok, 'phone': '010-12ab'})
+    assert le.B_PHONE in le.validate('phone', {**ok, 'phone': '12345'})
+    assert le.validate('phone', {**ok, 'phone': '1588-1234'}) == {}     # 대표번호
+    assert le.validate('phone', {'name': '홍길동', 'phone': ''})[le.B_PHONE] == '연락처를 적어 주세요.'
+    assert le.validate('visit', {'name': '홍길동', 'phone': ''}) == {}  # 기타 방문은 연락처 없을 수 있음
+    assert le.B_NAME in le.validate('visit', {'name': '', 'phone': ''})  # 둘 다 비면 보정이 영원히 건너뜀
+    assert le.B_END in le.validate('visit', {'name': 'a', 'start': '2026-12-05', 'end': '2026-12-04'})
+    assert le.B_START in le.validate('visit', {'name': 'a', 'end': '2026-12-04'})
+
+
+# ── 창 ────────────────────────────────────────────────────────────────
+def _state(view, vals):
+    """entry_view 의 칸에 값 넣은 view_submission view."""
+    keymap = {le.B_STATUS: 'status', le.B_KIND: 'kind', le.B_NAME: 'name', le.B_PHONE: 'phone', le.B_EMAIL: 'email',
+              le.B_ADDR: 'addr', le.B_START: 'start', le.B_END: 'end', le.B_CONSULT: 'consult',
+              le.B_KEYWORD: 'keyword', le.B_SELF: 'self', le.B_ASSIGNEE: 'assignee', le.B_DEDUP: 'dedup'}
+    st = {}
+    for b in view['blocks']:
+        if b.get('type') != 'input':
+            continue
+        key = keymap[b['block_id'].split(':')[0]]
+        v = vals.get(key)
+        t = b['element']['type']
+        if t == 'plain_text_input':
+            st[b['block_id']] = {'v': {'type': t, 'value': v}}
+        elif t == 'datepicker':
+            st[b['block_id']] = {'v': {'type': t, 'selected_date': v}}
+        else:
+            st[b['block_id']] = {'v': {'type': t, 'selected_option': {'value': v} if v else None}}
+    return {**view, 'id': 'V1', 'state': {'values': st}}
+
+
+def test_views_shape_and_roundtrip():
+    for kind in ('phone', 'visit'):
+        v = le.entry_view(kind)
+        assert v['callback_id'] == le.KINDS[kind] and v['notify_on_close'] is True
+        assert len(v['title']['text']) <= 24 and json.loads(v['private_metadata'])['kind'] == kind
+        ids = [b.get('block_id') for b in v['blocks']]
+        assert len(ids) == len(set(ids))
+        assert le.B_DEDUP not in ids
+    ph = le.entry_view('phone')
+    assert le.B_STATUS in str(ph) and le.B_SELF not in str(ph)
+    vi = le.entry_view('visit')
+    assert le.B_KIND in str(vi) and le.B_EMAIL not in str(vi)
+    vals = {'status': '방문 예약', 'name': '홍길동', 'phone': '010-1234-5678', 'addr': '강남대로 213\n방문 전 연락',
+            'start': '2026-12-05', 'assignee': '박정우'}
+    got = le.read_values(_state(ph, vals))
+    for k, val in vals.items():
+        assert got[k] == val
+    assert got['end'] == '' and got['dedup'] == ''
+
+
+def test_redraw_keeps_values_and_asks():
+    vals = {'status': '유선 상담', 'name': '홍길동', 'phone': '010-1234-5678', 'consult': '오후 1시 통화'}
+    v = le.entry_view('phone', vals, {'dedup': {'lead_no': 'L-04670', 'name': '김씨', 'address': '검단 발산로 5'},
+                                      'addr_warn': True})
+    s = json.dumps(v, ensure_ascii=False)
+    assert 'L-04670(김씨, 방문 주소: 검단 발산로 5)이 같은 번호로 있어요. 이어서 적을까요?' in s
+    assert le.B_DEDUP in s and '지도에서 찾지 못했어요' in s
+    assert f'{le.B_DEDUP}:L-04670' in s                      # 후보마다 칸 id 가 달라 옛 선택이 남지 않음
+    names = {b['block_id']: b for b in v['blocks'] if b.get('type') == 'input'}
+    assert names[le.B_NAME]['element']['initial_value'] == '홍길동'
+    assert names[le.B_CONSULT]['element']['initial_value'] == '오후 1시 통화'
+    assert names[le.B_STATUS]['element']['initial_option']['value'] == '유선 상담'
+
+
+# ── 제출 ──────────────────────────────────────────────────────────────
+class Acks:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, *a, **k):
+        self.calls.append(k)
+
+
+def _submit(monkeypatch, kind, vals, meta=None, checks=None, rc=None):
+    from dashboard.blueprints import slack_lead_entry as sle
+    done, started = [], []
+    monkeypatch.setattr(sle, '_complete', lambda body: done.append(1))
+    view = _state(le.entry_view(kind, None, meta), vals)
+    ack = Acks()
+    r = sle.handle_submit(ack, {'user': {'id': 'U1'}}, view, client=None, rc=rc or FakeRedis(),
+                          start=lambda *a, **k: started.append((a, k)),
+                          checks=checks or (lambda kind, vals, meta: {'addr_level': None, 'candidate': None}))
+    return r, ack.calls, done, started
+
+
+def test_submit_errors_keep_modal_open(monkeypatch):
+    r, acks, done, started = _submit(monkeypatch, 'phone', {'status': '유선 상담', 'name': '홍길동 오후 1시',
+                                                            'phone': '010-1234-5678'})
+    assert r == 'errors' and acks[0]['response_action'] == 'errors' and le.B_NAME in acks[0]['errors']
+    assert not done and not started
+
+
+def test_submit_asks_same_number_then_merges(monkeypatch):
+    cand = {'lead_no': 'L-04670', 'name': '김씨', 'address': '검단 발산로 5', 'phone': '01012345678'}
+    vals = {'status': '방문 예약', 'name': '홍길동', 'phone': '010-1234-5678', 'addr': '인천 서구 발산로 5'}
+    r, acks, done, started = _submit(monkeypatch, 'phone', vals,
+                                     checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': cand})
+    assert r == 'ask' and acks[0]['response_action'] == 'update' and not started and not done
+    meta = json.loads(acks[0]['view']['private_metadata'])
+    assert meta['dedup'] == cand
+    # 다시 그린 창에서 '이어서 적기'를 고르고 제출 → 닫히고 백그라운드 시작, 고른 리드 번호가 넘어감
+    r, acks, done, started = _submit(monkeypatch, 'phone', {**vals, 'dedup': le.DEDUP_MERGE}, meta=meta,
+                                     checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None})
+    assert r == 'ok' and acks == [{}] and done == [1]
+    args, kw = started[0]
+    assert args[0] == 'phone' and args[1]['dedup'] == 'merge' and args[1]['dedup_target'] == 'L-04670'
+    assert callable(kw['dm']) and callable(kw['registrant_fn'])
+
+
+def test_phone_changed_after_ask_drops_old_candidate(monkeypatch):
+    """같은 번호 질문 뒤 연락처를 고치면 옛 후보(다른 고객 리드)에 합치지 않고 다시 조회."""
+    meta = {'dedup': {'lead_no': 'L-04800', 'name': '홍길동', 'address': '', 'phone': '01011112222'}}
+    vals = {'status': '유선 상담', 'name': '김철수', 'phone': '010-2222-3333', 'dedup': le.DEDUP_MERGE}
+    seen = []
+
+    def checks(k, v, m):
+        seen.append(m.get('dedup'))
+        return {'addr_level': None, 'candidate': None}
+    r, acks, _, started = _submit(monkeypatch, 'phone', vals, meta=meta, checks=checks)
+    assert seen == [None] and r == 'ok'
+    assert started[0][0][1]['dedup'] == '' and 'dedup_target' not in started[0][0][1]
+    # 새 번호에도 후보가 있으면 새 후보로 다시 묻는다(옛 선택은 새 칸 id 라 남지 않음)
+    new = {'lead_no': 'L-04900', 'name': '김씨', 'address': '', 'phone': '01022223333'}
+    r, acks, _, started = _submit(monkeypatch, 'phone', vals, meta=meta,
+                                  checks=lambda k, v, m: {'addr_level': None, 'candidate': new})
+    assert r == 'ask' and json.loads(acks[0]['view']['private_metadata'])['dedup']['lead_no'] == 'L-04900'
+    assert f'{le.B_DEDUP}:L-04900' in json.dumps(acks[0]['view'])
+
+
+def test_submit_unknown_address_warns_once(monkeypatch):
+    vals = {'kind': '거래처', 'name': '알만', 'addr': '없는로 99999'}
+    r, acks, _, started = _submit(monkeypatch, 'visit', vals, checks=lambda k, v, m: {'addr_level': 'raw',
+                                                                                      'candidate': None})
+    assert r == 'ask' and not started
+    meta = json.loads(acks[0]['view']['private_metadata'])
+    assert meta['addr_ok'] == le.addr_key('없는로 99999') and meta['addr_warn']
+    # 같은 주소로 다시 → run_checks 가 주소를 다시 보지 않음 → 통과(원본 주소 그대로 넘어감)
+    seen = []
+
+    def checks(k, v, m):
+        seen.append(m.get('addr_ok') == le.addr_key(v['addr']))
+        return {'addr_level': None, 'candidate': None}
+    r, acks, done, started = _submit(monkeypatch, 'visit', vals, meta=meta, checks=checks)
+    assert r == 'ok' and seen == [True] and started[0][0][1]['addr'] == '없는로 99999'
+
+
+def test_submit_twice_appends_once(monkeypatch):
+    rc = FakeRedis()
+    vals = {'status': '유선 상담', 'name': '홍길동', 'phone': '010-1234-5678'}
+    r1, _, _, s1 = _submit(monkeypatch, 'phone', vals, rc=rc)
+    assert 'lead_entry_pending:V1' in rc.d                  # 창을 닫기 전에 입력을 남김
+    r2, acks2, _, s2 = _submit(monkeypatch, 'phone', vals, rc=rc)
+    assert (r1, r2) == ('ok', 'dup') and len(s1) == 1 and s2 == [] and acks2 == [{}]
+    # Redis 가 안 되면 막지 않고 진행(보정의 같은 번호 중복 방어가 남음)
+    r3, _, _, s3 = _submit(monkeypatch, 'phone', vals, rc=FakeRedis(fail=True))
+    assert r3 == 'ok' and len(s3) == 1
+
+
+def test_run_checks_timeout_does_not_block(monkeypatch):
+    monkeypatch.setattr(le, 'resolve_addr_level', lambda a: time.sleep(1.0) or ('x', 'verified'))
+    monkeypatch.setattr(le, 'find_merge_candidate', lambda p: {'lead_no': 'L-1'})
+    t0 = time.monotonic()
+    res = le.run_checks('phone', {'addr': '강남대로 1', 'phone': '010-1234-5678'}, {}, timeout=0.2)
+    assert time.monotonic() - t0 < 0.8
+    assert res['addr_level'] is None and res['candidate'] == {'lead_no': 'L-1'}
+    # 카카오 오류도 막지 않음
+    monkeypatch.setattr(le, 'resolve_addr_level', lambda a: (_ for _ in ()).throw(RuntimeError('kakao 500')))
+    assert le.run_checks('visit', {'addr': '강남대로 1'}, {})['addr_level'] is None
+    # 이미 고른 번호·확인한 주소는 다시 보지 않음
+    called = []
+    monkeypatch.setattr(le, 'find_merge_candidate', lambda p: called.append(p))
+    le.run_checks('phone', {'addr': 'a', 'phone': '010'}, {'dedup': {'lead_no': 'L-1'}, 'addr_ok': le.addr_key('a')})
+    assert called == []
+
+
+def test_find_merge_candidate_same_rules_as_sync():
+    now = pd.Timestamp.now().strftime('%Y.%m.%d. %H:%M')
+    df = pd.DataFrame([
+        {'리드 No': 'L-00001', '상담 시간': now, '고객 연락처': '010-1111-2222', '상태': '방문 예약',
+         '고객명': '김씨', '방문 주소': '강남대로 1', '상담 내용': ''},
+        {'리드 No': 'L-00002', '상담 시간': now, '고객 연락처': '010-3333-4444', '상태': '공사 확정',
+         '고객명': '이씨', '방문 주소': '', '상담 내용': ''},
+    ])
+    assert le.find_merge_candidate('01011112222', df)['lead_no'] == 'L-00001'
+    assert le.find_merge_candidate('010-3333-4444', df) is None      # 공사 확정엔 합치지 않음
+    assert le.find_merge_candidate('010-9999-9999', df) is None
+
+
+# ── 창 열기(워크플로 단계) ─────────────────────────────────────────────
+class _WC:
+    opened, boom = [], False
+
+    def __init__(self, token):
+        self.token = token
+
+    def views_open(self, **kw):
+        if _WC.boom:
+            raise RuntimeError('invalid_interactivity_pointer')
+        _WC.opened.append((self.token, kw['interactivity_pointer'], kw['view']['title']['text']))
+
+
+def test_open_step(monkeypatch):
+    from dashboard.blueprints import slack_lead_entry as sle
+    monkeypatch.setattr(sle, '_staff_denied', lambda uid: None if uid == 'U_STAFF' else ':lock: 사무실 직원만')
+    _WC.opened, _WC.boom = [], False
+    fails = []
+    body = {'event': {'bot_access_token': 'xwfp-1'}}
+    inp = lambda uid: {'interactivity': {'interactivity_pointer': 'P', 'interactor': {'id': uid}}}
+    assert sle.open_step('phone', body, inp('U_STAFF'), lambda error: fails.append(error), _WC)
+    assert _WC.opened == [('xwfp-1', 'P', '전화 문의 등록')] and fails == []   # 열고 나서 단계를 끝내지 않음
+    assert not sle.open_step('visit', body, inp('U_FIELD'), lambda error: fails.append(error), _WC)
+    assert _WC.opened[-1][2] == '사무실 직원 전용' and len(fails) == 1
+    _WC.boom = True                                                          # 포인터 만료 등 — 누른 사람이 알게
+    assert not sle.open_step('phone', body, inp('U_STAFF'), lambda error: fails.append(error), _WC)
+    assert '다시 눌러 주세요' in fails[-1]
+
+
+def test_handlers_and_manifest():
+    from pathlib import Path
+    from slack_bolt import App
+    from dashboard.blueprints import slack_lead_entry as sle
+    app = App(token='xoxb-test', signing_secret='s', token_verification_enabled=False)
+    sle.register_lead_entry_handlers(app)
+    sle._complete({'no': 'function_data'})                 # 워크플로 창이 아니면 조용히 아무것도 안 함
+    assert len(app._listeners) >= 4
+    man = (Path(__file__).resolve().parents[2] / 'docs' / 'slack_lead_entry_manifest.yml').read_text(encoding='utf-8')
+    assert f'  {le.FN_PHONE}:' in man and f'  {le.FN_VISIT}:' in man and '/slack/lead-entry-events' in man
+
+
+# ── 백그라운드: 시트 행·실패 안내·보정 ────────────────────────────────
+def test_build_row_matches_workflow_shape():
+    from datetime import datetime
+    from dashboard.services.lead_service import LEAD_COLUMN_ORDER
+    row = le.build_row('phone', {'status': '방문 예약', 'name': '홍길동', 'phone': '01012345678',
+                                 'addr': '강남대로213\n방문 전 연락', 'start': '2026-12-05', 'end': '2026-12-06',
+                                 'assignee': '박정우'}, '고광일', datetime(2026, 12, 3, 14, 5))
+    assert row['리드 No'] == '' and row['플랫폼'] == '전화' and row['상태'] == '방문 예약'
+    assert row['상담 시간'] == '2026.12.03. 14:05' and row['방문 예정일'] == '2026-12-05~2026-12-06'
+    assert row['고객 연락처'] == '010-1234-5678' and row['방문 주소'] == '강남대로213\n방문 전 연락'  # 원본 그대로
+    assert row['온라인 상담자'] == '고광일' and row['영업 담당자'] == '박정우' and row['문의 내용'] == '-'
+    assert set(row) <= set(LEAD_COLUMN_ORDER)
+    v = le.build_row('visit', {'kind': '기타', 'name': '알만', 'start': '2026-12-05', 'end': '2026-12-05',
+                               'self': '본인 방문 필수'}, '고광일')
+    assert v['플랫폼'] == '기타' and v['상태'] == '방문 예약' and v['방문 예정일'] == '2026-12-05'
+    assert v['본인 방문 여부'] == '본인 방문 필수' and v['고객 연락처'] == ''
+
+
+def test_register_entry_append_fails_keeps_original(monkeypatch):
+    calls, dms, slept = [], [], []
+    monkeypatch.setattr(le, 'append_row', lambda row: calls.append(row) or (_ for _ in ()).throw(TimeoutError('503')))
+    monkeypatch.setattr(le, 'row_already_there', lambda row: False)
+    monkeypatch.setattr(le, 'run_sync_now', lambda: pytest.fail('행이 없으면 보정을 부르지 않음'))
+    rc = FakeRedis()
+    vals = {'status': '방문 예약', 'name': '홍길동', 'phone': '010-1234-5678', 'addr': '경기도 부천시 오정동 810-1 4층'}
+    le.save_pending(rc, 'V9', 'phone', vals, 'U1')
+    ok = le.register_entry('phone', vals, 'U1', 'V9', dm=lambda u, t: dms.append((u, t)), rc=rc,
+                           sleep=slept.append, registrant_fn=lambda u: '고광일')
+    assert ok is False and len(calls) == 2 and slept == [2] and 'lead_entry_pending:V9' not in rc.d
+    assert dms and dms[0][0] == 'U1' and '경기도 부천시 오정동 810-1 4층' in dms[0][1]
+    saved = json.loads(rc.d['lead_entry_failed:V9'])
+    assert saved['vals']['addr'] == vals['addr'] and saved['registrant'] == '고광일'
+
+
+def test_register_entry_success_saves_intent_and_syncs(monkeypatch):
+    rows, synced = [], []
+    monkeypatch.setattr(le, 'append_row', rows.append)
+    monkeypatch.setattr(le, 'run_sync_now', lambda: synced.append(1) or {'processed': 1})
+    rc = FakeRedis()
+    vals = {'status': '유선 상담', 'name': '홍길동', 'phone': '010-1234-5678', 'dedup': 'new', 'dedup_target': 'L-1'}
+    le.save_pending(rc, 'V1', 'phone', vals, 'U1')
+    assert le.register_entry('phone', vals, 'U1', 'V1', rc=rc, sleep=lambda s: None,
+                             registrant_fn=lambda u: '고광일')
+    assert rows[0]['온라인 상담자'] == '고광일' and 'lead_entry_pending:V1' not in rc.d
+    key = le.intent_key('010-1234-5678', rows[0]['상담 시간'])
+    assert json.loads(rc.d[key]) == {'choice': 'new', 'target': 'L-1'} and synced == [1]
+    # 보정이 읽어도 지우지 않음(행 처리 실패 뒤 다시 잡을 때도 선택 유지)
+    assert le.read_intent(rc, '01012345678', rows[0]['상담 시간'])['choice'] == 'new' and key in rc.d
+    assert le.read_intent(FakeRedis(fail=True), '010', 'x') is None
+
+
+def test_register_entry_ambiguous_failure_not_appended_twice(monkeypatch):
+    """첫 append 가 응답만 실패하고 실제로는 붙었으면 다시 붙이지 않는다(방문 요청은 중복 방어가 없음)."""
+    calls = []
+    monkeypatch.setattr(le, 'append_row', lambda row: calls.append(1) or (_ for _ in ()).throw(TimeoutError('502')))
+    monkeypatch.setattr(le, 'row_already_there', lambda row: True)
+    monkeypatch.setattr(le, 'run_sync_now', lambda: {'processed': 1})
+    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V2', rc=FakeRedis(),
+                             sleep=lambda s: None)
+    assert calls == [1]
+
+
+def test_register_entry_never_raises(monkeypatch):
+    dms = []
+    monkeypatch.setattr(le, 'build_row', lambda *a: (_ for _ in ()).throw(ImportError('boom')))
+    rc = FakeRedis()
+    assert le.register_entry('phone', {'name': '홍길동', 'phone': '010-1234-5678'}, 'U1', 'V3', rc=rc,
+                             dm=lambda u, t: dms.append(t)) is False
+    assert 'lead_entry_failed:V3' in rc.d and '010-1234-5678' in dms[0]
+
+
+def test_recover_stale_pending_dms_once():
+    rc, dms = FakeRedis(), []
+    le.save_pending(rc, 'VOLD', 'visit', {'kind': '기타', 'name': '알만', 'addr': '고양 덕양구 중앙로 118'}, 'U7')
+    le.save_pending(rc, 'VNEW', 'phone', {'name': '홍길동'}, 'U8')
+    old = json.loads(rc.d['lead_entry_pending:VOLD'])
+    old['ts'] -= 600
+    rc.d['lead_entry_pending:VOLD'] = json.dumps(old)
+    assert le.recover_stale_pending(rc, lambda u, t: dms.append((u, t))) == 1
+    assert dms[0][0] == 'U7' and '고양 덕양구 중앙로 118' in dms[0][1] and '다시 시작' in dms[0][1]
+    assert 'lead_entry_pending:VOLD' not in rc.d and 'lead_entry_failed:VOLD' in rc.d
+    assert 'lead_entry_pending:VNEW' in rc.d                 # 방금 것(처리 중)은 건드리지 않음
+    assert le.recover_stale_pending(rc, lambda u, t: dms.append((u, t))) == 0
+
+
+def test_run_sync_now_guards_and_retry(monkeypatch):
+    from dashboard.services import lead_sync, sync_scheduler
+    monkeypatch.setattr(lead_sync, 'sync_workflow_phone_leads', lambda: pytest.fail('부르면 안 됨'))
+    monkeypatch.delenv('PHONE_WORKFLOW_SYNC_ENABLED', raising=False)
+    assert le.run_sync_now(retry_wait=0) == {'skipped': 'disabled'}
+    monkeypatch.setenv('PHONE_WORKFLOW_SYNC_ENABLED', 'true')
+    monkeypatch.setattr(sync_scheduler, '_redis_healthy', lambda: False)
+    assert le.run_sync_now(retry_wait=0) == {'skipped': 'redis_down'}   # 락·원자 발번 없이 돌지 않음
+    monkeypatch.setattr(sync_scheduler, '_redis_healthy', lambda: True)
+    seq = [{'skipped_locked': True}, {'processed': 1}]
+    monkeypatch.setattr(lead_sync, 'sync_workflow_phone_leads', lambda: seq.pop(0))
+    assert le.run_sync_now(retry_wait=0) == {'processed': 1}
+
+
+# ── 보정 쪽: 매니저 선택 얹기 ──────────────────────────────────────────
+def _df():
+    return pd.DataFrame([
+        {'리드 No': 'L-00010', '상태': '방문 예약', '상담 내용': '', '고객 연락처': '010-1234-5678'},
+        {'리드 No': 'L-00011', '상태': '공사 확정', '상담 내용': '', '고객 연락처': '010-1234-5678'},
+        {'리드 No': 'L-00012', '상태': '유선 상담', '상담 내용': '', '고객 연락처': '01012345678'},
+        {'리드 No': 'L-00013', '상태': '유선 상담', '상담 내용': '', '고객 연락처': '010-9999-0000'},
+    ])
+
+
+P = '010-1234-5678'
+
+
+def test_apply_entry_intent():
+    from dashboard.services.lead_sync import _apply_entry_intent
+    conflict = {'existing_lead_no': 'L-00010'}
+    auto = ('L-00010', 2)
+    assert _apply_entry_intent({'choice': 'new'}, auto, conflict, _df(), P) == (None, None)
+    # 주소가 달라 자동으로는 안 합치던 것도, 매니저가 보고 고르면 합침
+    assert _apply_entry_intent({'choice': 'merge', 'target': 'L-00012'}, None, conflict, _df(), P) == \
+        (('L-00012', 4), None)
+    # 그사이 공사 확정 → 새 리드로
+    assert _apply_entry_intent({'choice': 'merge', 'target': 'L-00011'}, auto, None, _df(), P) == (None, None)
+    # 시트에 없으면 자동 판단 그대로
+    assert _apply_entry_intent({'choice': 'merge', 'target': 'L-99999'}, auto, conflict, _df(), P) == \
+        (auto, conflict)
+    assert _apply_entry_intent({'choice': '??'}, auto, conflict, _df(), P) == (auto, conflict)
+    # 고른 리드 번호가 이 행 번호와 다르면(질문 뒤 번호를 고친 경우 등) 합치지 않고 자동 판단
+    assert _apply_entry_intent({'choice': 'merge', 'target': 'L-00013'}, auto, conflict, _df(), P) == \
+        (auto, conflict)
+
+
+def test_pop_entry_intent_normalizes_time(monkeypatch):
+    from dashboard.services import lead_sync
+    rc = FakeRedis()
+    le.save_intent(rc, '010-1234-5678', '2026.12.03. 14:05', 'merge', 'L-1')
+
+    class _RC:
+        redis = rc
+    import dashboard.utils.redis_client as rcm
+    monkeypatch.setattr(rcm, 'get_redis_client', lambda: _RC)
+    assert lead_sync._pop_entry_intent('01012345678', '2026.12.03. 14:05') == {'choice': 'merge', 'target': 'L-1'}
+    assert lead_sync._pop_entry_intent('01012345678', '') is None
+    assert lead_sync._pop_entry_intent('01099999999', '2026.12.03. 14:05') is None

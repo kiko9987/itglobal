@@ -81,6 +81,10 @@ _EAPPROVAL_SIGNING_SECRET = os.getenv('SLACK_EAPPROVAL_SIGNING_SECRET', '')
 # 휴가 봇 (별도 토큰/secret, 2026-11-05) — 휴가 신청·JW→YG 승인 DM·#휴가_일정 알림 (blueprints/slack_leave.py)
 _LEAVE_BOT_TOKEN = os.getenv('SLACK_LEAVE_BOT_TOKEN', '')
 _LEAVE_SIGNING_SECRET = os.getenv('SLACK_LEAVE_SIGNING_SECRET', '')
+# 리드 등록 봇 (별도 토큰/secret, 2026-12-03) — 전화 문의·방문 요청 워크플로 단계 → 우리 창 (blueprints/slack_lead_entry.py)
+#   토큰이 없으면 통째로 꺼짐. 카드는 지금처럼 메인 봇·방문 봇이 올린다(보정이 함).
+_LEAD_ENTRY_BOT_TOKEN = os.getenv('SLACK_LEAD_ENTRY_BOT_TOKEN', '')
+_LEAD_ENTRY_SIGNING_SECRET = os.getenv('SLACK_LEAD_ENTRY_SIGNING_SECRET', '')
 
 _slack_app = None
 _slack_handler = None
@@ -100,6 +104,8 @@ _eapproval_slack_app = None
 _eapproval_slack_handler = None
 _leave_slack_app = None
 _leave_slack_handler = None
+_lead_entry_slack_app = None
+_lead_entry_slack_handler = None
 
 def _init_slack_app():
     """slack_bolt App 지연 초기화 (환경변수 누락 시 안전하게 비활성화)"""
@@ -343,6 +349,38 @@ def _init_leave_slack_app():
         return True
     except Exception as exc:
         logger.error(f"[SLACK/휴가] 초기화 실패: {exc}", exc_info=True)
+        return False
+
+
+def _init_lead_entry_slack_app():
+    """리드 등록 봇 — 별도 Bolt App. 워크플로 단계 → 전화 문의·방문 요청 창 (blueprints/slack_lead_entry.py)."""
+    global _lead_entry_slack_app, _lead_entry_slack_handler
+
+    if not _BOT_ENABLED:
+        return False
+    if not _LEAD_ENTRY_BOT_TOKEN or not _LEAD_ENTRY_SIGNING_SECRET:
+        logger.info("[SLACK/리드 등록] SLACK_LEAD_ENTRY_BOT_TOKEN/SIGNING_SECRET 미설정 — 비활성화")
+        return False
+    try:
+        from slack_bolt import App
+        from slack_bolt.adapter.flask import SlackRequestHandler
+        from dashboard.blueprints.slack_lead_entry import register_lead_entry_handlers
+
+        _lead_entry_slack_app = App(
+            token=_LEAD_ENTRY_BOT_TOKEN,
+            signing_secret=_LEAD_ENTRY_SIGNING_SECRET,
+            process_before_response=True,
+        )
+        _lead_entry_slack_handler = SlackRequestHandler(_lead_entry_slack_app)
+        install_staff_gate(_lead_entry_slack_app, '리드 등록', '리드 등록')   # 고객 연락처를 다룸
+        register_lead_entry_handlers(_lead_entry_slack_app)
+        from dashboard.blueprints.slack_lead_entry import recover_on_boot
+        recover_on_boot()   # 재시작으로 끊긴 등록이 있으면 등록자에게 내용 DM
+        _verify_bot_token(_lead_entry_slack_app.client, '리드등록봇')
+        logger.info("[SLACK/리드 등록] 초기화 완료 ✅")
+        return True
+    except Exception as exc:
+        logger.error(f"[SLACK/리드 등록] 초기화 실패: {exc}", exc_info=True)
         return False
 
 
@@ -8303,6 +8341,22 @@ def slack_leave_events():
         return jsonify({"ok": True, "dedup": True}), 200
 
     return _leave_slack_handler.handle(request)
+
+
+@slack_bp.route("/lead-entry-events", methods=["POST"])
+def slack_lead_entry_events():
+    """슬랙 → 리드 등록 봇 전용 endpoint (워크플로 단계·창 제출·닫힘)"""
+    if _lead_entry_slack_handler is None:
+        body = request.get_json(silent=True) or {}
+        if isinstance(body, dict) and body.get('type') == 'url_verification':
+            return jsonify({"challenge": str(body.get('challenge', ''))}), 200
+        if not _init_lead_entry_slack_app():
+            return jsonify({"error": "Lead entry Slack bot not configured"}), 503
+
+    if _is_slack_retry_duplicate():
+        return jsonify({"ok": True, "dedup": True}), 200
+
+    return _lead_entry_slack_handler.handle(request)
 
 
 @slack_bp.route("/list-assignee", methods=["POST"])
@@ -19099,6 +19153,7 @@ _init_payment_slack_app()
 _init_docview_slack_app()
 _init_eapproval_slack_app()
 _init_leave_slack_app()
+_init_lead_entry_slack_app()
 # 공사봇·A/S봇도 부팅 때 — 첫 요청 때 초기화하면 재시작 직후 첫 버튼(공사 취소 등)의 trigger_id(3초)가
 # 초기화 중에 만료돼 창이 안 열림 (2026-10-28 13:19 expired_trigger_id)
 _init_project_slack_app()

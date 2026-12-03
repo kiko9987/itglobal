@@ -1,0 +1,623 @@
+"""리드 등록 창 — 워크플로 양식 대신 우리 창(2026-12-03 부장님 결정).
+
+#온라인_문의 「전화문의 등록하기」·#방문_일정 「거래처 (기타) 방문요청 등록」 워크플로 버튼은 채널에 그대로
+두고, 워크플로 안의 '양식'·'스프레드시트에 추가' 단계만 이 앱의 사용자 지정 단계로 바꾼다.
+설계: docs/designs/lead-entry-modal-design-2026-12-03.md
+
+이 모듈은 슬랙을 모른다(창 모양·검사·시트 행·의도 키). 슬랙 핸들러는 blueprints/slack_lead_entry.py.
+
+1단계는 시트 임시 행 경로를 재사용한다 — 창은 지금 양식과 같은 모양의 행(리드 No 빈칸)을 붙이고 곧바로
+lead_sync.sync_workflow_phone_leads 를 부른다. 발번·합치기·주소 변환·카드·캔버스1 은 전부 그 보정이 한다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+_LOG = '[리드 등록]'
+
+# 워크플로 단계 키 — docs/slack_lead_entry_manifest.yml functions 와 같게
+FN_PHONE = 'lead_entry_phone'
+FN_VISIT = 'lead_entry_visit'
+CB_PHONE = 'lead_entry_phone_submit'
+CB_VISIT = 'lead_entry_visit_submit'
+KINDS = {'phone': CB_PHONE, 'visit': CB_VISIT}
+
+# 칸 block_id (action_id 는 모두 'v')
+B_STATUS, B_KIND, B_NAME, B_PHONE, B_EMAIL = 'le_status', 'le_kind', 'le_name', 'le_phone', 'le_email'
+B_ADDR, B_START, B_END, B_CONSULT, B_KEYWORD = 'le_addr', 'le_start', 'le_end', 'le_consult', 'le_keyword'
+B_SELF, B_ASSIGNEE, B_DEDUP = 'le_self', 'le_assignee', 'le_dedup'
+A = 'v'
+
+# 지금 양식의 선택지(코드·매니저 가이드 근거). 화면을 받으면 이름·순서만 맞춘다(설계 D2).
+PHONE_STATUSES = ['유선 상담', '방문 예약', '견적 요청', '견적 제출', '부재중', '문의 드랍']
+VISIT_KINDS = ['거래처', '소개', '기타']
+SELF_VISIT = ['본인 방문 필수', '아무나 방문 가능']
+DEDUP_MERGE, DEDUP_NEW = 'merge', 'new'
+
+CHECK_TIMEOUT = 1.5          # 제출 3초 안 — 주소 변환·리드 조회를 함께 돌리고 이 시간에 끊는다
+INTENT_TTL = 6 * 60 * 60   # 시트 장애로 보정이 밀려도 선택이 남게
+SUBMIT_TTL = 60 * 60
+FAILED_TTL = 7 * 24 * 60 * 60
+PENDING_TTL = 7 * 24 * 60 * 60
+PENDING_STALE_SEC = 120     # 창을 닫고 이만큼 지나도 시트에 못 붙인 것 = 재시작 등으로 끊김
+OK_ADDR_LEVELS = ('verified', 'jibun_poi')
+
+
+# ── 검사 ────────────────────────────────────────────────────────────────
+_TIME_RES = (
+    re.compile(r'(오전|오후|아침|저녁|점심|낮|밤)\s*\d{1,2}\s*시'),
+    # 1~12시 + 분/반/쯤/경/에/까지/이후/이전/끝 — '24시 편의점'·'3시공' 은 시각 아님
+    re.compile(r'(?<!\d)(?:[1-9]|1[0-2])\s*시\s*(?:\d{1,2}\s*분|반|쯤|경|에|까지|이후|이전|$)'),
+    re.compile(r'(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)'),
+)
+
+
+def name_has_time(name: str) -> bool:
+    """고객명에 시각이 섞였나 (2026-12 L-04740 '오후 1시')."""
+    s = (name or '').strip()
+    return bool(s) and any(r.search(s) for r in _TIME_RES)
+
+
+def phone_error(phone: str) -> Optional[str]:
+    """연락처 형식 — 비었으면 None(필수 여부는 호출자가). 이상하면 안내 문구."""
+    from dashboard.services.lead_helpers import _PHONE_ONLY_RE, is_valid_phone
+    p = (phone or '').strip()
+    if not p:
+        return None
+    digits = re.sub(r'\D', '', p)
+    if not _PHONE_ONLY_RE.match(p) or (not is_valid_phone(p) and not re.fullmatch(r'1[568]\d{6}', digits)):
+        return '연락처는 010-1234-5678 처럼 숫자로 적어 주세요.'
+    return None
+
+
+def validate(kind: str, vals: Dict[str, str]) -> Dict[str, str]:
+    """제출 전 검사 — {block_id: 안내}. 빈 dict 면 통과."""
+    errs: Dict[str, str] = {}
+    name, phone = vals.get('name', ''), vals.get('phone', '')
+    if name_has_time(name):
+        errs[B_NAME] = "시각은 '상담 내용'에 적어 주세요."
+    perr = phone_error(phone)
+    if perr:
+        errs[B_PHONE] = perr
+    elif kind == 'phone' and not phone:
+        errs[B_PHONE] = '연락처를 적어 주세요.'
+    if not name and not phone and B_PHONE not in errs:
+        errs[B_NAME] = '고객명이나 연락처 중 하나는 적어 주세요.'
+    start, end = vals.get('start', ''), vals.get('end', '')
+    if start and end and end < start:
+        errs[B_END] = '종료일이 시작일보다 앞이에요.'
+    if end and not start:
+        errs[B_START] = '시작일을 골라 주세요.'
+    return errs
+
+
+def addr_key(addr: str) -> str:
+    return hashlib.sha1(re.sub(r'\s+', ' ', (addr or '').strip()).encode('utf-8')).hexdigest()[:16]
+
+
+# ── 창 ──────────────────────────────────────────────────────────────────
+def _plain(t: str) -> dict:
+    return {'type': 'plain_text', 'text': t}
+
+
+def _opt(t: str, v: Optional[str] = None) -> dict:
+    return {'text': _plain(t[:75]), 'value': (v if v is not None else t)[:150]}
+
+
+def staff_names() -> List[str]:
+    """방문 담당자 고르기 — users.db 이름(캔버스 이니셜 지도와 같은 출처)."""
+    try:
+        from dashboard.services.visit_canvas_sync import _get_initial_map
+        return sorted(_get_initial_map().keys())[:100]
+    except Exception as exc:
+        logger.warning(f'{_LOG} 직원 목록 실패: {exc}')
+        return []
+
+
+def _input(block_id: str, label: str, element: dict, optional: bool = False, hint: str = '') -> dict:
+    b = {'type': 'input', 'block_id': block_id, 'label': _plain(label), 'element': element,
+         'optional': optional}
+    if hint:
+        b['hint'] = _plain(hint)
+    return b
+
+
+def _text(init: str = '', multiline: bool = False, placeholder: str = '', max_len: int = 0) -> dict:
+    e = {'type': 'plain_text_input', 'action_id': A, 'multiline': multiline}
+    if init:
+        e['initial_value'] = init
+    if placeholder:
+        e['placeholder'] = _plain(placeholder)
+    if max_len:
+        e['max_length'] = max_len
+    return e
+
+
+def _select(options: List[str], init: str = '', placeholder: str = '고르기') -> dict:
+    e = {'type': 'static_select', 'action_id': A, 'placeholder': _plain(placeholder),
+         'options': [_opt(o) for o in options]}
+    if init in options:
+        e['initial_option'] = _opt(init)
+    return e
+
+
+def _date(init: str = '') -> dict:
+    e = {'type': 'datepicker', 'action_id': A}
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', init or ''):
+        e['initial_date'] = init
+    return e
+
+
+def _radio(options: List[Tuple[str, str]], init: str = '') -> dict:
+    opts = [_opt(t, v) for t, v in options]
+    e = {'type': 'radio_buttons', 'action_id': A, 'options': opts}
+    for o in opts:
+        if o['value'] == init:
+            e['initial_option'] = o
+    return e
+
+
+def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[dict] = None) -> dict:
+    """전화 문의 등록·방문 요청 등록 창. vals·meta 가 있으면 다시 그리기(같은 번호 묻기·주소 안내)."""
+    vals, meta = vals or {}, dict(meta or {})
+    meta['kind'] = kind
+    blocks: List[dict] = []
+    if kind == 'phone':
+        title = '전화 문의 등록'
+        blocks.append(_input(B_STATUS, '상담 유형', _select(PHONE_STATUSES, vals.get('status', ''))))
+    else:
+        title = '방문 요청 등록'
+        blocks.append(_input(B_KIND, '방문 유형', _select(VISIT_KINDS, vals.get('kind', ''))))
+    blocks.append(_input(B_NAME, '고객명' if kind == 'phone' else '고객명(상호)',
+                         _text(vals.get('name', ''), max_len=100), optional=True))
+    blocks.append(_input(B_PHONE, '연락처', _text(vals.get('phone', ''), placeholder='010-1234-5678', max_len=40),
+                         optional=(kind != 'phone')))
+    dedup = meta.get('dedup')
+    if dedup:
+        addr = dedup.get('address') or '주소 없음'
+        who = f"{dedup.get('lead_no')}({dedup.get('name') or '이름 없음'}, 방문 주소: {addr})"
+        blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
+                       f':information_source: {_esc(who)}이 같은 번호로 있어요. 이어서 적을까요?'}]})
+        blocks.append(_input(f"{B_DEDUP}:{dedup.get('lead_no')}", '같은 번호 리드', _radio(
+            [(f"{dedup.get('lead_no')}에 이어서 적기", DEDUP_MERGE), ('새 리드로 등록', DEDUP_NEW)],
+            vals.get('dedup', ''))))
+    if kind == 'phone':
+        blocks.append(_input(B_EMAIL, '이메일', _text(vals.get('email', ''), max_len=100), optional=True))
+    blocks.append(_input(B_ADDR, '방문 주소', _text(vals.get('addr', ''), multiline=True, max_len=500),
+                         optional=True, hint='둘째 줄부터는 특이사항으로 옮겨 적어요.'))
+    if meta.get('addr_warn'):
+        blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
+                       ':warning: 주소를 지도에서 찾지 못했어요. 맞으면 [등록]을 한 번 더 눌러 주세요. '
+                       '적은 주소는 그대로 저장해요.'}]})
+    blocks.append(_input(B_START, '방문 시작일', _date(vals.get('start', '')), optional=True))
+    blocks.append(_input(B_END, '방문 종료일', _date(vals.get('end', '')), optional=True,
+                         hint='하루만 방문하면 비워 두세요.'))
+    blocks.append(_input(B_CONSULT, '상담 내용', _text(vals.get('consult', ''), multiline=True, max_len=2000),
+                         optional=True, hint='방문 시각·요청 사항은 여기에 적어 주세요.'))
+    blocks.append(_input(B_KEYWORD, '키워드', _text(vals.get('keyword', ''), max_len=100), optional=True))
+    if kind == 'visit':
+        blocks.append(_input(B_SELF, '본인 방문 여부', _radio([(o, o) for o in SELF_VISIT], vals.get('self', '')),
+                             optional=True))
+    staff = staff_names()
+    if staff:
+        blocks.append(_input(B_ASSIGNEE, '방문 담당자', _select(staff, vals.get('assignee', ''), '직원 고르기'),
+                             optional=True))
+    return {
+        'type': 'modal', 'callback_id': KINDS[kind], 'notify_on_close': True,
+        'title': _plain(title), 'submit': _plain('등록'), 'close': _plain('취소'),
+        'private_metadata': json.dumps(meta, ensure_ascii=False)[:2900],
+        'blocks': blocks,
+    }
+
+
+def _esc(s: str) -> str:
+    return str(s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def read_values(view: dict) -> Dict[str, str]:
+    """창 state → {status, kind, name, phone, email, addr, start, end, consult, keyword, self, assignee, dedup}."""
+    st = ((view or {}).get('state') or {}).get('values') or {}
+    keys = {B_STATUS: 'status', B_KIND: 'kind', B_NAME: 'name', B_PHONE: 'phone', B_EMAIL: 'email',
+            B_ADDR: 'addr', B_START: 'start', B_END: 'end', B_CONSULT: 'consult', B_KEYWORD: 'keyword',
+            B_SELF: 'self', B_ASSIGNEE: 'assignee', B_DEDUP: 'dedup'}
+    for bid in list(st):          # 같은 번호 칸은 후보마다 block_id 가 다르다(le_dedup:L-xxxxx)
+        if bid.startswith(B_DEDUP + ':'):
+            keys[bid] = 'dedup'
+    out: Dict[str, str] = {'dedup': ''}
+    for bid, key in keys.items():
+        el = (st.get(bid) or {}).get(A) or {}
+        v = el.get('value')
+        if v is None and el.get('selected_option'):
+            v = el['selected_option'].get('value')
+        if v is None:
+            v = el.get('selected_date')
+        if key == 'dedup' and not v:
+            continue
+        out[key] = (v or '').strip() if isinstance(v, str) else ''
+    return out
+
+
+def phone_digits(phone: str) -> str:
+    return re.sub(r'[^0-9]', '', phone or '')
+
+
+# ── 미리 확인(주소 변환·같은 번호) ───────────────────────────────────────
+def resolve_addr_level(addr: str) -> Tuple[str, str]:
+    """(변환 결과, 레벨). 보정과 같은 resolve_address. 첫 줄만(둘째 줄부터는 특이사항)."""
+    first = next((ln.strip() for ln in re.split(r'\r?\n', addr or '') if ln.strip()), '')
+    if not first:
+        return '', ''
+    from dashboard.services import address_resolver as _ar
+    from dashboard.services import lead_helpers as _lh
+    rx = _lh.extract_korean_address(first)
+    norm, level = _ar.resolve_address(first, rx[0] if rx else None, rx[1] if rx else '')
+    return norm or '', level or ''
+
+
+def find_merge_candidate(phone: str, main_df=None) -> Optional[dict]:
+    """보정이 자동으로 합칠 기존 리드 — 같은 번호·90일 안·방문 완료/공사 확정 아님 (lead_sync 와 같은 기준)."""
+    from dashboard.services.lead_helpers import consult_visit_done
+    from dashboard.services.lead_sync import _find_existing_lead_by_phone
+    if main_df is None:
+        from dashboard.services.lead_service import load_leads_data
+        main_df = load_leads_data()            # 캐시 — 제출 3초 안이라 강제 새로 읽기 안 함
+    if main_df is None or getattr(main_df, 'empty', True) or not phone:
+        return None
+    hit = _find_existing_lead_by_phone(main_df, phone, within_days=90)
+    if not hit:
+        return None
+    lead_no, sheet_row = hit
+    r = main_df.loc[sheet_row - 2]
+    status = str(r.get('상태', '') or '').strip()
+    if status in ('공사 확정', '방문 완료') or consult_visit_done(r.get('상담 내용')):
+        return None
+    return {'lead_no': lead_no, 'name': str(r.get('고객명', '') or '').strip(),
+            'address': str(r.get('방문 주소', '') or '').strip()[:120],
+            'phone': phone_digits(phone)}     # 물은 뒤 번호를 고치면 다시 조회하려고
+
+
+_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='lead-entry-check')
+
+
+def run_checks(kind: str, vals: Dict[str, str], meta: dict,
+               timeout: float = CHECK_TIMEOUT) -> Dict[str, Any]:
+    """주소 변환·같은 번호 조회를 함께 돌리고 timeout 에 끊는다. 늦거나 실패한 것은 None(=묻지 않음·막지 않음).
+
+    반환: {'addr_level': str|None, 'candidate': dict|None}
+    """
+    out: Dict[str, Any] = {'addr_level': None, 'candidate': None}
+    futs = {}
+    addr = vals.get('addr', '')
+    if addr and meta.get('addr_ok') != addr_key(addr):
+        futs['addr'] = _POOL.submit(resolve_addr_level, addr)
+    if kind == 'phone' and vals.get('phone') and not meta.get('dedup'):   # 번호를 고치면 호출자가 dedup 을 지움
+        futs['cand'] = _POOL.submit(find_merge_candidate, vals['phone'])
+    deadline = time.monotonic() + timeout
+    for key, fut in futs.items():
+        try:
+            res = fut.result(timeout=max(0.0, deadline - time.monotonic()))
+        except Exception as exc:     # 시간 초과·카카오 오류·시트 오류 — 막지 않는다(보정이 지금처럼 처리)
+            logger.warning(f'{_LOG} 미리 확인({key}) 건너뜀: {type(exc).__name__}: {exc}')
+            continue
+        if key == 'addr':
+            out['addr_level'] = res[1]
+        else:
+            out['candidate'] = res
+    return out
+
+
+# ── 시트 행·의도 키 ─────────────────────────────────────────────────────
+def build_row(kind: str, vals: Dict[str, str], registrant: str, now: Optional[datetime] = None) -> Dict[str, str]:
+    """지금 양식이 '스프레드시트에 추가'로 쓰던 것과 같은 모양의 행 — 리드 No 는 비워 보정이 발번."""
+    from dashboard.services.lead_helpers import tidy_phone_for_sheet
+    now = now or datetime.now()
+    start, end = vals.get('start', ''), vals.get('end', '')
+    visit_date = f'{start}~{end}' if start and end and end != start else start
+    phone = vals.get('phone', '')
+    return {
+        '리드 No': '',
+        '상담 시간': now.strftime('%Y.%m.%d. %H:%M'),
+        '플랫폼': '전화' if kind == 'phone' else vals.get('kind', ''),
+        '상태': vals.get('status', '') if kind == 'phone' else '방문 예약',
+        '방문 예정일': visit_date,
+        '고객 연락처': tidy_phone_for_sheet(phone) if phone else '',
+        '이메일': vals.get('email', ''),
+        '고객명': vals.get('name', ''),
+        '방문 주소': vals.get('addr', ''),          # 원본 그대로 — 변환·원본/변환 두 줄은 보정이 한다
+        '문의 내용': '-' if kind == 'phone' else '',
+        '상담 내용': vals.get('consult', ''),
+        '키워드': vals.get('keyword', ''),
+        '온라인 상담자': registrant,
+        '영업 담당자': vals.get('assignee', ''),
+        '본인 방문 여부': vals.get('self', ''),
+    }
+
+
+def intent_key(phone: str, consult_time: str) -> str:
+    return f"lead_entry_intent:{re.sub(r'[^0-9]', '', phone or '')}:{consult_time}"
+
+
+def save_intent(rc, phone: str, consult_time: str, choice: str, target: str) -> bool:
+    try:
+        rc.set(intent_key(phone, consult_time), json.dumps({'choice': choice, 'target': target}), ex=INTENT_TTL)
+        return True
+    except Exception as exc:
+        # '새 리드로'가 사라지면 보정이 기존 리드에 자동으로 합친다 — 관리자가 알게 ERROR
+        logger.error(f'{_LOG} 같은 번호 선택({choice}→{target or "-"}) 저장 실패 — 보정이 자동으로 정함 '
+                     f'(번호 {phone_digits(phone)[-4:]}): {exc}')
+        return False
+
+
+def read_intent(rc, phone: str, consult_time: str) -> Optional[dict]:
+    """보정이 그 행을 처리할 때 읽는다. 없거나 Redis 실패면 None(지금 동작 그대로).
+
+    지우지 않는다 — 그 행 처리가 중간에 실패해 다음 보정이 다시 잡아도 매니저 선택이 남아 있게(6시간 뒤 만료).
+    키에 번호와 상담 시간(분)이 같이 있어 다른 행에 걸리지 않는다."""
+    if rc is None or not phone or not consult_time:
+        return None
+    key = intent_key(phone, consult_time)
+    try:
+        raw = rc.get(key)
+        if not raw:
+            return None
+        data = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
+        return data if data.get('choice') in (DEDUP_MERGE, DEDUP_NEW) else None
+    except Exception as exc:
+        logger.warning(f'{_LOG} 같은 번호 선택 읽기 실패 — 자동으로 정함: {exc}')
+        return None
+
+
+def claim_submit(rc, view_id: str) -> bool:
+    """같은 제출 두 번(슬랙 재전송·두 번 누름) 막기. Redis 가 안 되면 True(진행 — 보정의 중복 방어가 남음)."""
+    if rc is None or not view_id:
+        return True
+    try:
+        return bool(rc.set(f'lead_entry_submit:{view_id}', '1', nx=True, ex=SUBMIT_TTL))
+    except Exception as exc:
+        logger.warning(f'{_LOG} 중복 제출 확인 실패 — 진행: {exc}')
+        return True
+
+
+def append_row(row: Dict[str, str]) -> None:
+    """시트 끝에 행 하나 — 실패하면 예외. lead_sync._append_leads_to_main_locked 와 같은 append 방식."""
+    from dashboard.services.lead_helpers import sheet_safe_row
+    from dashboard.services.lead_service import (
+        LEAD_COLUMN_ORDER, LEAD_SHEET_LAST_COL, _get_sheet_config, get_sheets_manager,
+    )
+    cfg = _get_sheet_config()
+    if not cfg:
+        raise RuntimeError('ONLINE_LEADS_SHEET_ID 미설정')
+    mgr = get_sheets_manager()
+    res = mgr.service.spreadsheets().values().append(
+        spreadsheetId=cfg['sheet_id'], range=f"'{cfg['sheet_name']}'!A1:{LEAD_SHEET_LAST_COL}1",
+        valueInputOption='USER_ENTERED', insertDataOption='INSERT_ROWS',
+        body={'values': [sheet_safe_row([row.get(c, '') for c in LEAD_COLUMN_ORDER])]},
+    ).execute()
+    upd = (res or {}).get('updates') or {}
+    if not upd.get('updatedRange') or upd.get('updatedRows', 0) < 1:
+        raise RuntimeError(f'시트 append 응답 이상: {res!r}')
+
+
+def failure_dm_text(kind: str, vals: Dict[str, str]) -> str:
+    """시트 쓰기가 끝내 실패했을 때 등록자에게 — 적은 내용 전체(원본을 버리지 않는다)."""
+    title = '전화 문의' if kind == 'phone' else '방문 요청'
+    lines = [f':warning: {title} 등록을 저장하지 못했어요. 아래 내용으로 다시 등록해 주세요.', '']
+    labels = [('status', '상담 유형'), ('kind', '방문 유형'), ('name', '고객명'), ('phone', '연락처'),
+              ('email', '이메일'), ('addr', '방문 주소'), ('start', '방문 시작일'), ('end', '방문 종료일'),
+              ('consult', '상담 내용'), ('keyword', '키워드'), ('self', '본인 방문 여부'), ('assignee', '방문 담당자')]
+    for key, label in labels:
+        if vals.get(key):
+            lines.append(f'• {label}: {_esc(vals[key])}')
+    return '\n'.join(lines)
+
+
+def row_already_there(row: Dict[str, str]) -> bool:
+    """append 응답이 애매하게 실패(502·시간 초과)했는데 사실은 붙었는지 — 다시 붙이기 전에 확인.
+
+    같은 상담 시간·연락처 숫자·고객명·등록자이고 리드 No 가 빈(또는 이미 발번된) 행이 있으면 붙은 것으로 본다.
+    읽기 실패면 False(다시 붙임 — 전화는 보정의 같은 번호 방어가 남음)."""
+    from dashboard.services.lead_service import LEAD_COLUMN_MAPPING, _get_sheet_config, get_sheets_manager
+    try:
+        cfg = _get_sheet_config()
+        mgr = get_sheets_manager()
+        res = mgr.service.spreadsheets().values().get(
+            spreadsheetId=cfg['sheet_id'], range=f"'{cfg['sheet_name']}'!A:M",
+            valueRenderOption='FORMATTED_VALUE').execute()
+    except Exception as exc:
+        logger.warning(f'{_LOG} 붙었는지 확인 실패 — 다시 붙임: {exc}')
+        return False
+    col = {k: ord(v) - ord('A') for k, v in LEAD_COLUMN_MAPPING.items() if len(v) == 1 and v <= 'M'}
+
+    def cell(r, k):
+        i = col[k]
+        return str(r[i]).strip() if i < len(r) else ''
+    want = (row['상담 시간'], phone_digits(row['고객 연락처']), row['고객명'].strip(), row['온라인 상담자'].strip())
+    for r in ((res or {}).get('values') or [])[-60:]:
+        if (cell(r, '상담 시간'), phone_digits(cell(r, '고객 연락처')), cell(r, '고객명'),
+                cell(r, '온라인 상담자')) == want:
+            return True
+    return False
+
+
+def run_sync_now(retry_wait: float = 3.0) -> Dict[str, Any]:
+    """보정 바로 부르기 — 스케줄러와 같은 안전장치(설정 꺼짐·Redis 다운이면 안 부름: 락·원자 발번이 없어
+    같은 L번호가 날 수 있음). 다른 보정이 락을 잡고 있으면 retry_wait 뒤 한 번 더. 그래도 안 되면 10초 주기가 줍는다."""
+    import os
+    if os.getenv('PHONE_WORKFLOW_SYNC_ENABLED', 'false').lower() != 'true':
+        logger.warning(f'{_LOG} PHONE_WORKFLOW_SYNC_ENABLED 꺼짐 — 보정을 바로 부르지 않음(행은 시트에 있음)')
+        return {'skipped': 'disabled'}
+    from dashboard.services.sync_scheduler import _redis_healthy
+    if not _redis_healthy():
+        logger.error(f'{_LOG} Redis 다운 — 보정을 바로 부르지 않음(복구 뒤 10초 주기가 처리)')
+        return {'skipped': 'redis_down'}
+    from dashboard.services.lead_sync import sync_workflow_phone_leads
+    res = sync_workflow_phone_leads() or {}
+    if res.get('skipped_locked'):
+        time.sleep(retry_wait)
+        res = sync_workflow_phone_leads() or {}
+    return res
+
+
+def _pending_key(view_id: str) -> str:
+    return f'lead_entry_pending:{view_id}'
+
+
+def save_pending(rc, view_id: str, kind: str, vals: Dict[str, str], uid: str) -> bool:
+    """창을 닫기 전에 입력 전체를 남김 — 시트에 붙이기 전에 서버가 재시작돼도 원본이 남게."""
+    if rc is None or not view_id:
+        return False
+    try:
+        rc.set(_pending_key(view_id), json.dumps(
+            {'kind': kind, 'vals': vals, 'uid': uid, 'ts': time.time()}, ensure_ascii=False), ex=PENDING_TTL)
+        return True
+    except Exception as exc:
+        logger.warning(f'{_LOG} 입력 임시 보관 실패 ({view_id}) — 계속: {exc}')
+        return False
+
+
+def _drop_pending(rc, view_id: str) -> None:
+    if rc is None:
+        return
+    try:
+        rc.delete(_pending_key(view_id))
+    except Exception as exc:
+        logger.warning(f'{_LOG} 임시 보관 지우기 실패 ({view_id}): {exc}')
+
+
+def _keep_failed(rc, view_id: str, payload: dict) -> None:
+    if rc is None:
+        logger.error(f'{_LOG} 실패 내용(보관할 곳 없음, {view_id}): {payload!r}')
+        return
+    try:
+        rc.set(f'lead_entry_failed:{view_id}', json.dumps(payload, ensure_ascii=False), ex=FAILED_TTL)
+    except Exception as exc:
+        logger.error(f'{_LOG} 실패 내용 보관도 실패 ({view_id}): {exc} — 입력: {payload!r}')
+    _drop_pending(rc, view_id)
+
+
+def register_entry(kind: str, vals: Dict[str, str], uid: str, view_id: str,
+                   dm=None, rc=None, sleep=time.sleep, registrant_fn=None) -> bool:
+    """창을 닫은 뒤(백그라운드) — 의도 키 → 시트 행 → 보정. 시트 쓰기 실패면 Redis 보관 + 등록자 DM + ERROR.
+
+    dm: callable(uid, text) — 등록자에게 DM. registrant_fn: callable(uid) → 등록자 이름(M열).
+    반환: 시트에 행을 붙였나. 어떤 예외도 밖으로 내보내지 않는다(스레드에서 사라지지 않게 ERROR 로).
+    """
+    try:
+        return _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn)
+    except Exception as exc:
+        logger.error(f'{_LOG} 등록 처리 예외 ({kind}, {uid}, {view_id}) — 입력 보관·DM 시도: {exc}', exc_info=True)
+        _keep_failed(rc, view_id, {'kind': kind, 'vals': vals, 'uid': uid, 'error': str(exc)})
+        if dm is not None:
+            try:
+                dm(uid, failure_dm_text(kind, vals))
+            except Exception as exc2:
+                logger.error(f'{_LOG} 실패 안내 DM 도 실패 ({uid}, {view_id}): {exc2}')
+        return False
+
+
+def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn) -> bool:
+    registrant = ''
+    if registrant_fn is not None:
+        try:
+            registrant = registrant_fn(uid) or ''
+        except Exception as exc:
+            logger.warning(f'{_LOG} 등록자 이름 조회 예외 ({uid}): {exc}')
+    if not registrant:
+        lvl = 'error' if '본인 방문 필수' in vals.get('self', '') else 'warning'
+        getattr(logger, lvl)(f'{_LOG} 등록자 이름을 못 찾음 ({uid}) — 온라인 상담자 칸이 \'-\'로 들어감'
+                             + (" · '본인 방문 필수' 담당자 자동 지정 안 됨" if lvl == 'error' else ''))
+    row = build_row(kind, vals, registrant)
+    if kind == 'phone' and vals.get('dedup'):
+        if rc is None:
+            logger.error(f'{_LOG} Redis 없음 — 같은 번호 선택({vals["dedup"]})을 넘기지 못함, 보정이 자동으로 정함')
+        else:
+            save_intent(rc, vals.get('phone', ''), row['상담 시간'], vals['dedup'], vals.get('dedup_target', ''))
+    last_exc = None
+    for attempt in range(2):
+        try:
+            if attempt and row_already_there(row):
+                logger.warning(f'{_LOG} 첫 시도 응답은 실패였지만 행은 붙어 있음 — 다시 붙이지 않음 ({view_id})')
+            else:
+                append_row(row)
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(f'{_LOG} 시트 행 붙이기 실패({attempt + 1}/2, {view_id}): {exc}')
+            if attempt == 0:
+                sleep(2)
+    if last_exc is not None:
+        logger.error(f'{_LOG} 시트 저장 실패 — 입력은 lead_entry_failed:{view_id} 에 보관, 등록자에게 DM '
+                     f'({kind}, {uid}): {last_exc}')
+        _keep_failed(rc, view_id, {'kind': kind, 'vals': vals, 'registrant': registrant, 'uid': uid,
+                                   'at': datetime.now().isoformat(timespec='seconds')})
+        if dm is not None:
+            try:
+                dm(uid, failure_dm_text(kind, vals))
+            except Exception as exc:
+                logger.error(f'{_LOG} 실패 안내 DM 도 실패 ({uid}, {view_id}): {exc}')
+        return False
+    _drop_pending(rc, view_id)
+    logger.info(f"{_LOG} 시트 행 추가 ({row['플랫폼']}/{row['상태']}, 등록자 {registrant or '-'}, {view_id})")
+    try:
+        res = run_sync_now()
+        logger.info(f'{_LOG} 보정 바로 실행: {res}')
+    except Exception as exc:
+        logger.error(f'{_LOG} 보정 바로 실행 실패 — 10초 주기가 처리: {exc}', exc_info=True)
+    return True
+
+
+def stale_pending_text(kind: str, vals: Dict[str, str]) -> str:
+    title = '전화 문의' if kind == 'phone' else '방문 요청'
+    body = failure_dm_text(kind, vals).split('\n', 1)[1]
+    return (f':warning: 서버가 다시 시작되는 사이에 {title} 등록이 끊겼을 수 있어요. '
+            f'카드가 올라오지 않았으면 아래 내용으로 다시 등록해 주세요.\n{body}')
+
+
+def recover_stale_pending(rc, dm, now: Optional[float] = None) -> int:
+    """창은 닫혔는데 시트에 못 붙인 채 남은 입력(재시작으로 스레드가 끊김) — 등록자에게 내용 DM + 실패 보관.
+
+    다시 붙이지는 않는다: 붙인 직후·보관 지우기 전에 끊겼으면 두 번 등록된다. 매니저가 카드를 보고 판단."""
+    if rc is None:
+        return 0
+    now = now or time.time()
+    n = 0
+    try:
+        keys = list(rc.scan_iter(match='lead_entry_pending:*', count=200))
+    except Exception as exc:
+        logger.warning(f'{_LOG} 끊긴 등록 찾기 실패: {exc}')
+        return 0
+    for key in keys:
+        k = key.decode() if isinstance(key, bytes) else key
+        try:
+            raw = rc.get(k)
+            if not raw:
+                continue
+            data = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
+            if now - float(data.get('ts') or 0) < PENDING_STALE_SEC:
+                continue
+            view_id = k.split(':', 1)[1]
+            logger.error(f'{_LOG} 재시작으로 끊긴 등록 ({view_id}, {data.get("uid")}) — 등록자에게 내용 DM')
+            _keep_failed(rc, view_id, data)
+            if dm is not None:
+                dm(data.get('uid', ''), stale_pending_text(data.get('kind', 'phone'), data.get('vals') or {}))
+            n += 1
+        except Exception as exc:
+            logger.error(f'{_LOG} 끊긴 등록 처리 실패 ({k}): {exc}')
+    return n
+
+
+def start_background(*args, **kwargs) -> threading.Thread:
+    t = threading.Thread(target=register_entry, args=args, kwargs=kwargs, daemon=True)
+    t.start()
+    return t
