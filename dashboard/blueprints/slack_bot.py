@@ -10971,6 +10971,32 @@ def _highlight_addr_diff(original: str, converted: str) -> tuple:
     return ''.join(orig_parts), ''.join(conv_parts)
 
 
+# 방문 예약 + 본인 방문 필수로 등록하면 상담 내용 앞에 붙여 저장하는 꼬리표
+#   ':man-raising-hand: 본인 방문 필수(YG) — 내용' (옛 글은 ':raising_hand:', 시트에선 유니코드 🙋‍♂️/🙋 일 수 있음)
+_SELF_VISIT_PREFIX_RE = re.compile(
+    r'^\s*(?::man-raising-hand:|:raising_hand:|\U0001F64B️?(?:‍♂️?)?)'
+    r'[ \t]*본인 방문 필수[ \t]*(?:\((?P<ini>[^()\n]*)\))?'
+    r'[ \t]*(?:(?:—|–|-(?=\s))[ \t]*)?'
+)
+
+
+def _strip_self_visit_prefix_for_card(consultation: str, initial: str) -> str:
+    """카드 표시용 — 상담 내용 맨 앞 '🙋‍♂️ 본인 방문 필수(이니셜) — ' 꼬리표를 뗀다 (2026-12-03 부장님).
+
+    등록자 줄에 '(🙋‍♂️ 본인 방문 필수)' 가 이미 붙는 카드에서만 부른다(중복 표시 제거).
+    시트·캔버스·List 에 저장되는 글은 그대로 — 이 함수는 카드 글에만 쓴다.
+    꼬리표의 이니셜이 카드 등록자와 다르면(누가 가야 하는지가 꼬리표에만 있음) 떼지 않는다.
+    꼴이 안 맞으면 원문 그대로 돌려준다."""
+    text = consultation or ''
+    m = _SELF_VISIT_PREFIX_RE.match(text)
+    if not m:
+        return text
+    ini = (m.group('ini') or '').strip()
+    if ini and ini not in ('-', '본인') and ini.casefold() != (initial or '').strip().casefold():
+        return text
+    return text[m.end():].lstrip()
+
+
 def _build_visit_notice_blocks(lead_no: str, category_display: str, initial: str,
                                 visit_date: str, name: str, contact: str,
                                 visit_address: str, consultation: str,
@@ -11060,6 +11086,10 @@ def _build_visit_notice_blocks(lead_no: str, category_display: str, initial: str
                 consultation = (_entries[-1].get('content') or '').strip() or consultation
         except Exception:
             pass
+        # 등록자 줄에 본인 방문 필수가 붙으면 상담 내용 앞 같은 꼬리표는 표시에서만 뗌 (2026-12-03 부장님)
+        if self_visit_by:
+            consultation = _strip_self_visit_prefix_for_card(consultation, initial)
+    if consultation:
         lines.append(f">상담 내용 :")
         for raw in consultation[:500].split('\n'):
             wrapped = textwrap.fill(
