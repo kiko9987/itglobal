@@ -266,11 +266,12 @@ public class KakaoClicker extends AccessibilityService {
         for (AccessibilityNodeInfo n : all(root)) {
             String id = n.getViewIdResourceName();
             if (id != null && id.endsWith("toolbar_default_title_text")) {
-                String v = txt(n).isEmpty() ? desc(n) : txt(n);
-                return v.startsWith(room);
+                String v = (txt(n).isEmpty() ? desc(n) : txt(n)).trim();
+                // '슬랙 연동 개발 테스트4명'처럼 뒤에 인원만 붙는다 — 'A현장2' 같은 다른 방을 잘못 받아들이지 않게
+                return v.equals(room) || (v.startsWith(room) && v.substring(room.length()).trim().matches("\\d+\\s*명?"));
             }
         }
-        return findExact(root, room) != null;
+        return false;   // 제목 칸이 없으면(채팅 목록 등) 방 화면이 아니다
     }
 
     /** 조사용: id 가 같은(글자가 같은) 마지막 칸을 눌러 2.5초 뒤 화면을 남기고 뒤로. */

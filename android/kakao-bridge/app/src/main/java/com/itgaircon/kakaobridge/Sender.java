@@ -40,6 +40,17 @@ final class Sender {
         EXEC.execute(() -> drain(app));
     }
 
+    /** 조사 화면 기록 — 보내기 작업 줄을 막지 않게 이쪽 줄에서. */
+    static void probeAsync(Context c, JSONObject body) {
+        Context app = c.getApplicationContext();
+        EXEC.execute(() -> {
+            try {
+                post(app, "/kakao/probe/screen", body);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     static void heartbeatAsync(Context c, boolean fromListener) {
         Context app = c.getApplicationContext();
         EXEC.execute(() -> heartbeat(app, fromListener));
@@ -65,10 +76,12 @@ final class Sender {
                 } catch (Exception e) {
                     created = 0;
                 }
-                if (!RoomReader.releasable(c, item.optString("room"), created)) return;
+                String how = RoomReader.releaseState(c, item.optString("room"), created);
+                if (how == null) return;
                 JSONObject q = RoomReader.enrichment(c, item.optString("ikey"));
                 try {
                     if (q != null) item.put("reply_to", q);
+                    item.put("reply_lookup", how);   // ok / failed / timeout — 서버가 연달아 실패하면 경고
                 } catch (Exception ignored) {
                 }
             }
@@ -81,6 +94,7 @@ final class Sender {
                 return;                       // 연결이 안 되면 뒤 글도 안 된다 — 다음 번에
             }
             if (code == 200) {
+                RoomReader.rememberSent(c, item.optString("room"), item.optString("sender"), item.optString("text"));
                 f.delete();
                 status(c, "보냄 " + code);
             } else if (code == 413 && item.has("image_b64")) {

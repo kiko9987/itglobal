@@ -3,7 +3,9 @@ package com.itgaircon.kakaobridge;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -19,22 +21,28 @@ import java.util.Set;
  * 카톡 알림에는 '누구에게 단 답장인지·원래 글'이 없다(12-04 조사) → 단체방 글이 오면 잠깐 뒤 봇 폰이 그 방을 열어
  * 답장 말풍선의 원래 글을 읽고, 서버로 보낼 글에 붙인다(부장님 결정: 글이 올 때마다 열어도 됨 — 거래처엔 바로 읽음).
  *
- * 순서: 알림 → 글을 줄(Outbox)에 '잠시 대기(hold)'로 넣음 → 3초 모았다가 방 읽기(보내기와 같은 작업 줄) →
+ * 순서: 알림 → 글을 줄(Outbox)에 '잠시 대기(hold)'로 넣음 → 3초 뒤 방 읽기(보내기와 같은 작업 줄) →
  * 답장이면 원래 글을 기록(enrich) → 대기 풀기 → 서버로. 방을 못 읽어도 45초 뒤엔 원래 글 없이 그대로 보낸다.
+ *
+ * 카톡은 화면에 열려 있는 방의 새 글엔 알림을 띄우지 않는다 → 방을 연 사이에 온 글은 화면에서 읽어 '복구 글'로 넣는다.
  */
 final class RoomReader {
     static final String TEST_ROOM = "슬랙 연동 개발 테스트";
     static final long SETTLE_MS = 3_000;
     static final long HOLD_MS = 45_000;
     private static final int ENRICH_MAX = 200;
+    private static final int RECENT_MAX = 150;
+    private static final long RECOVER_DEDUP_MS = 5 * 60_000;
+    private static final int QUOTE_MAX_GAP_PX = 1200;   // 인용 칸과 답장 글 칸의 세로 거리 — 이보다 멀면 다른 말풍선
+    private static final long BIG_FILE = 300_000;        // 사진이 든 줄 파일 — 답장 짝짓기에서 건너뜀
     private static final String REPLY_PREFIX = "답장 메시지 ";
     private static final String PROFILE_SUFFIX = " 님의 프로필 보기";
 
     private static final Map<String, PendingIntent> opens = new HashMap<>();
-    private static final Map<String, Long> due = new HashMap<>();
+    private static final Map<String, Long> due = new HashMap<>();        // elapsedRealtime 기준(벽시계 바뀌어도 안전)
     private static final Map<String, String> tapFile = new HashMap<>();
     private static final Set<String> tapBundle = new HashSet<>();
-    private static volatile long lastHoldAt = 0;
+    private static volatile long lastHoldAt = 0;                          // elapsedRealtime
 
     private RoomReader() {}
 
@@ -45,102 +53,134 @@ final class RoomReader {
 
     static synchronized void request(String room, PendingIntent open, String text) {
         if (open == null) return;
+        long now = SystemClock.elapsedRealtime();
         opens.put(room, open);
-        due.put(room, System.currentTimeMillis() + SETTLE_MS);
-        lastHoldAt = System.currentTimeMillis();
+        // 처음 예약한 시각을 지킨다 — 글이 3초보다 촘촘히 이어져도 읽기가 끝없이 밀리지 않게
+        if (!due.containsKey(room)) due.put(room, now + SETTLE_MS);
+        lastHoldAt = now;
         if (TEST_ROOM.equals(room)) {   // 시험방만: 파일·묶음 말풍선을 눌러 본 화면 조사(저장 기능 만들기 전)
             if (text.startsWith("파일:")) tapFile.put(room, text.substring(3).trim());
             if (text.matches("^사진\\s*\\d+\\s*장.*")) tapBundle.add(room);
         }
     }
 
-    /** 대기 중인 글이 있는 동안 5초마다 보내기를 깨운다(대기 시간이 지난 글이 나가게). */
-    static boolean holdPending() {
-        return System.currentTimeMillis() - lastHoldAt < HOLD_MS + 15_000;
+    /** 앱이 다시 떴을 때 — 줄에 대기 글이 남아 있을 수 있으니 5초 깨우기를 다시 켠다. */
+    static void onStart() {
+        lastHoldAt = SystemClock.elapsedRealtime();
     }
 
-    /** 보내기 작업 줄(OutSender)에서 부른다 — 화면을 쓰는 일이 겹치지 않게. */
+    /** 대기 중인 글이 있는 동안 5초마다 보내기를 깨운다(대기 시간이 지난 글이 나가게). */
+    static boolean holdPending() {
+        return SystemClock.elapsedRealtime() - lastHoldAt < HOLD_MS + 15_000;
+    }
+
+    /** 보내기 작업 줄(OutSender)에서 부른다 — 화면을 쓰는 일이 겹치지 않게. 한 번에 한 방만(보내기 작업을 오래 막지 않게). */
     static void runPending(Context c) {
-        for (int i = 0; i < 3; i++) {
-            String room;
-            PendingIntent pi;
-            String file;
-            boolean bundle;
-            synchronized (RoomReader.class) {
-                room = null;
-                long now = System.currentTimeMillis();
-                for (Map.Entry<String, Long> e : due.entrySet()) {
-                    if (e.getValue() <= now) {
-                        room = e.getKey();
-                        break;
-                    }
+        String room;
+        PendingIntent pi;
+        String file;
+        boolean bundle;
+        synchronized (RoomReader.class) {
+            room = null;
+            long now = SystemClock.elapsedRealtime();
+            for (Map.Entry<String, Long> e : due.entrySet()) {
+                if (e.getValue() <= now) {
+                    room = e.getKey();
+                    break;
                 }
-                if (room == null) return;
-                due.remove(room);
-                pi = opens.remove(room);
-                file = tapFile.remove(room);
-                bundle = tapBundle.remove(room);
             }
-            readOne(c, room, pi, file, bundle);
+            if (room == null) return;
+            due.remove(room);
+            pi = opens.remove(room);
+            file = tapFile.remove(room);
+            bundle = tapBundle.remove(room);
         }
+        readOne(c, room, pi, file, bundle);
     }
 
     private static void readOne(Context c, String room, PendingIntent pi, String file, boolean bundle) {
         long started = System.currentTimeMillis();
-        KakaoClicker.Read rd = KakaoClicker.readRoomNodes(c, pi, room, file, bundle);
-        int quoted = 0;
-        if (rd.ok) {
-            try {
-                quoted = enrichHeld(c, room, parse(rd.nodes));
-            } catch (Exception e) {
-                OutSender.status(c, "답장 찾기 오류: " + e.getClass().getSimpleName());
+        KakaoClicker.Read rd = null;
+        int[] counts = {0, 0};   // {답장, 복구}
+        try {
+            rd = KakaoClicker.readRoomNodes(c, pi, room, file, bundle);
+            if (rd.ok) {
+                counts = enrichHeld(c, room, parse(rd.nodes));
+                OutSender.status(c, "방 읽음: " + room + " (답장 " + counts[0] + ", 복구 " + counts[1] + ")");
+            } else {
+                OutSender.status(c, "방 읽기 실패: " + rd.error);
             }
-            OutSender.status(c, "방 읽음: " + room + (quoted > 0 ? " (답장 " + quoted + ")" : ""));
-        } else {
-            OutSender.status(c, "방 읽기 실패: " + rd.error);
+        } catch (Throwable t) {
+            OutSender.status(c, "방 읽기 오류: " + t.getClass().getSimpleName());
+        } finally {
+            release(c, room, started, rd != null && rd.ok);
+            Sender.kick(c);
         }
-        release(c, room, started);
-        Sender.kick(c);
-        if (TEST_ROOM.equals(room) || !rd.ok) {   // 시험방 화면·실패 화면은 서버에 남겨 원인을 본다
-            try {
-                JSONObject body = new JSONObject();
-                body.put("token", BuildConfig.TOKEN);
-                body.put("room", room);
-                body.put("why", (rd.ok ? "읽음, 답장 " + quoted : "실패: " + rd.error));
+        try {
+            JSONObject body = new JSONObject();
+            body.put("token", BuildConfig.TOKEN);
+            body.put("room", room);
+            if (rd != null && rd.ok) body.put("why", "읽음, 답장 " + counts[0] + ", 복구 " + counts[1]);
+            else body.put("why", "실패: " + (rd == null ? "오류" : rd.error));
+            // 화면 글자(대화 내용)는 시험방만 남긴다 — 거래처 대화는 서버에 쌓지 않음
+            if (TEST_ROOM.equals(room) && rd != null) {
                 StringBuilder sc = new StringBuilder(rd.dump);
                 for (String t : rd.tapDumps) sc.append('\n').append(t);
                 body.put("screen", sc.toString());
-                OutSender.postJsonPublic("/kakao/probe/screen", body);
-            } catch (Exception ignored) {
             }
+            if (TEST_ROOM.equals(room) || rd == null || !rd.ok || counts[1] > 0) Sender.probeAsync(c, body);
+        } catch (Exception ignored) {
         }
     }
 
-    /** 방 화면 칸 → 말풍선 목록 {보낸 사람, 글, 답장 대상 이름, 원래 글}. 위에서 아래(오래된 → 새) 순. */
+    /** 말풍선 {보낸 사람, 글, 답장 대상 이름, 원래 글}. 위에서 아래(오래된 → 새) 순. */
     static List<String[]> parse(List<String[]> nodes) {
         List<String[]> out = new ArrayList<>();
         String cur = "", qn = null, qt = null;
+        int qTop = -1;
         for (String[] n : nodes) {
             String id = n[1], t = n[2], d = n[3];
+            int top;
+            try {
+                top = Integer.parseInt(n[0]);
+            } catch (Exception e) {
+                top = 0;
+            }
             switch (id) {
                 case "profile":
-                    if (d.endsWith(PROFILE_SUFFIX)) cur = d.substring(0, d.length() - PROFILE_SUFFIX.length());
+                    if (d.endsWith(PROFILE_SUFFIX)) {
+                        String who = d.substring(0, d.length() - PROFILE_SUFFIX.length());
+                        if (!who.equals(cur)) {   // 다른 사람 말풍선이 시작됨 — 앞에서 읽은 인용은 버린다
+                            qn = null;
+                            qt = null;
+                        }
+                        cur = who;
+                    }
                     break;
                 case "nickname":
                     if (!t.isEmpty()) cur = t;
                     break;
                 case "source_nickname":
                     qn = t.isEmpty() ? d : t;
+                    qTop = top;
                     break;
                 case "source_message":
                     qt = t.isEmpty() ? d : t;
+                    if (qTop < 0) qTop = top;
+                    break;
+                case "image":            // 사진 말풍선(사진으로 단 답장 등) — 인용이 다음 글에 잘못 붙지 않게 여기서 끊는다
+                    qn = null;
+                    qt = null;
+                    qTop = -1;
                     break;
                 case "message": {
                     String m = t.isEmpty() ? d : t;
                     if (m.startsWith(REPLY_PREFIX)) m = m.substring(REPLY_PREFIX.length());
-                    out.add(new String[]{cur, m, qn, qt});
+                    boolean near = qt != null && qTop >= 0 && top >= qTop && top - qTop <= QUOTE_MAX_GAP_PX;
+                    out.add(new String[]{cur, m, near ? qn : null, near ? qt : null});
                     qn = null;
                     qt = null;
+                    qTop = -1;
                     break;
                 }
                 default:
@@ -154,20 +194,35 @@ final class RoomReader {
         return s == null ? "" : s.replaceAll("\\s+", " ").trim();
     }
 
+    /** 비교용 — 파일 알림은 '파일: 이름', 말풍선은 '이름'만이라 앞머리를 뗀다. */
+    private static String core(String s) {
+        return norm(s).replaceFirst("^파일:\\s*", "");
+    }
+
     static boolean same(String a, String b) {
-        String x = norm(a), y = norm(b);
+        String x = core(a), y = core(b);
         if (x.isEmpty() || y.isEmpty()) return false;
         if (x.equals(y)) return true;
         // 긴 글은 말풍선에서 잘려 보일 수 있다 — 앞 15자 이상이 같으면 같은 글로
         return (y.length() >= 15 && x.startsWith(y)) || (x.length() >= 15 && y.startsWith(x));
     }
 
-    /** 이 방에서 대기 중인 글마다 같은 말풍선을 찾아, 답장이면 원래 글을 기록. 찾은 답장 수. */
-    private static int enrichHeld(Context c, String room, List<String[]> bubbles) throws Exception {
+    /** 우리 봇이 보낸 글('[이름] …')인지 — 봇 말풍선엔 이름 칸이 없어 앞 사람 글로 읽히므로 걸러낸다. */
+    static boolean looksOurs(String text) {
+        return norm(text).matches("^\\[[^\\]]{1,20}\\].*");
+    }
+
+    /**
+     * 이 방에서 대기 중인 글마다 같은 말풍선을 찾아 답장이면 원래 글을 기록한다.
+     * 그리고 짝지은 가장 아래 말풍선보다 더 아래에 있는데 받은 적 없는 글(방을 연 사이에 와서 알림이 안 뜬 글)은 복구 글로 줄에 넣는다.
+     * 돌려주는 값 {답장 수, 복구 수}.
+     */
+    private static int[] enrichHeld(Context c, String room, List<String[]> bubbles) throws Exception {
         boolean[] used = new boolean[bubbles.size()];
         File[] fs = Outbox.list(c);
-        int found = 0;
+        int found = 0, lowest = -1;
         for (int k = fs.length - 1; k >= 0; k--) {          // 새 글부터 — 아래 말풍선부터 짝짓기
+            if (fs[k].length() > BIG_FILE) continue;
             JSONObject it;
             try {
                 it = Outbox.read(fs[k]);
@@ -176,25 +231,127 @@ final class RoomReader {
             }
             if (!it.optBoolean("hold") || !room.equals(it.optString("room"))) continue;
             String sender = it.optString("sender"), text = it.optString("text");
+            int hit = -1, same = 0;
             for (int b = bubbles.size() - 1; b >= 0; b--) {
                 String[] bb = bubbles.get(b);
-                if (used[b] || !sender.equals(bb[0]) || !same(text, bb[1])) continue;
-                used[b] = true;
+                if (!sender.equals(bb[0]) || !same(text, bb[1])) continue;
+                same++;
+                if (hit < 0 && !used[b]) hit = b;
+            }
+            if (hit < 0) continue;
+            used[hit] = true;
+            lowest = Math.max(lowest, hit);
+            String[] bb = bubbles.get(hit);
+            // 같은 사람이 같은 글을 화면에 둘 이상 남겼으면(예: '네') 어느 답장인지 확실하지 않다 — 인용을 붙이지 않는다
+            if (same == 1 && bb[3] != null && !bb[3].isEmpty()) {
+                JSONObject q = new JSONObject();
+                q.put("nick", bb[2] == null ? "" : bb[2]);
+                q.put("text", bb[3]);
+                putEnrich(c, it.optString("ikey"), q);
+                found++;
+            }
+        }
+        int recovered = 0;
+        if (lowest >= 0) {
+            for (int b = lowest + 1; b < bubbles.size(); b++) {
+                String[] bb = bubbles.get(b);
+                if (used[b] || bb[0].isEmpty() || norm(bb[1]).isEmpty() || looksOurs(bb[1])) continue;
+                if (wasSent(c, room, bb[0], bb[1]) || inOutbox(c, room, bb[0], bb[1])) continue;
+                JSONObject item = new JSONObject();
+                item.put("room", room);
+                item.put("sender", bb[0]);
+                item.put("text", bb[1]);
+                item.put("sent_at", System.currentTimeMillis());
+                item.put("is_group", true);
+                JSONObject hint = new JSONObject();
+                hint.put("recovered", true);   // 알림 없이 방 화면에서 읽은 글
+                item.put("hint", hint);
                 if (bb[3] != null && !bb[3].isEmpty()) {
                     JSONObject q = new JSONObject();
                     q.put("nick", bb[2] == null ? "" : bb[2]);
                     q.put("text", bb[3]);
-                    putEnrich(c, it.optString("ikey"), q);
-                    found++;
+                    item.put("reply_to", q);
                 }
-                break;
+                Outbox.add(c, item);
+                rememberRecovered(c, room, bb[0], bb[1]);
+                recovered++;
             }
         }
-        return found;
+        return new int[]{found, recovered};
+    }
+
+    private static boolean inOutbox(Context c, String room, String sender, String text) {
+        for (File f : Outbox.list(c)) {
+            if (f.length() > BIG_FILE) continue;
+            try {
+                JSONObject it = Outbox.read(f);
+                if (room.equals(it.optString("room")) && sender.equals(it.optString("sender"))
+                        && same(text, it.optString("text"))) return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
     }
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("room_reader", Context.MODE_PRIVATE);
+    }
+
+    private static String sig(String room, String sender, String text) {
+        return room + "\u001f" + sender + "\u001f" + norm(text);
+    }
+
+    /** 서버로 보낸 글 기억(최근 150건) — 복구할 때 이미 보낸 글을 다시 넣지 않게. */
+    static synchronized void rememberSent(Context c, String room, String sender, String text) {
+        pushRecent(c, "sent", sig(room, sender, text));
+    }
+
+    private static synchronized void rememberRecovered(Context c, String room, String sender, String text) {
+        pushRecent(c, "recovered", System.currentTimeMillis() + "\u001e" + sig(room, sender, text));
+        pushRecent(c, "sent", sig(room, sender, text));
+    }
+
+    private static void pushRecent(Context c, String key, String v) {
+        try {
+            JSONArray arr = new JSONArray(prefs(c).getString(key, "[]"));
+            arr.put(v);
+            JSONArray keep = new JSONArray();
+            for (int i = Math.max(0, arr.length() - RECENT_MAX); i < arr.length(); i++) keep.put(arr.get(i));
+            prefs(c).edit().putString(key, keep.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static synchronized boolean wasSent(Context c, String room, String sender, String text) {
+        try {
+            String s = sig(room, sender, text);
+            JSONArray arr = new JSONArray(prefs(c).getString("sent", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String[] p = arr.getString(i).split("\u001f", 3);
+                if (p.length == 3 && p[0].equals(room) && p[1].equals(sender) && same(p[2], text)) return true;
+                if (arr.getString(i).equals(s)) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /** 방 화면에서 복구해 넣은 글에 뒤늦게 알림이 와도 두 번 넣지 않게(5분 안). */
+    static synchronized boolean recentlyRecovered(Context c, String room, String sender, String text) {
+        try {
+            long now = System.currentTimeMillis();
+            JSONArray arr = new JSONArray(prefs(c).getString("recovered", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String[] p = arr.getString(i).split("\u001e", 2);
+                if (p.length < 2) continue;
+                long at = Long.parseLong(p[0]);
+                if (Math.abs(now - at) > RECOVER_DEDUP_MS) continue;
+                String[] q = p[1].split("\u001f", 3);
+                if (q.length == 3 && q[0].equals(room) && q[1].equals(sender) && same(q[2], text)) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     private static synchronized void putEnrich(Context c, String ikey, JSONObject q) throws Exception {
@@ -216,23 +373,31 @@ final class RoomReader {
         }
     }
 
-    private static synchronized void release(Context c, String room, long startedMs) {
+    private static synchronized void release(Context c, String room, long startedMs, boolean ok) {
         try {
             JSONObject done = new JSONObject(prefs(c).getString("read_done", "{}"));
             done.put(room, startedMs);
-            prefs(c).edit().putString("read_done", done.toString()).commit();
+            JSONObject oks = new JSONObject(prefs(c).getString("read_ok", "{}"));
+            oks.put(room, ok);
+            prefs(c).edit().putString("read_done", done.toString()).putString("read_ok", oks.toString()).apply();
         } catch (Exception ignored) {
         }
     }
 
-    /** 대기 중인 글을 이제 보내도 되는지 — 그 글이 온 뒤 방을 한 번 읽었거나(성공·실패 모두) 45초가 지났으면. */
-    static synchronized boolean releasable(Context c, String room, long createdMs) {
-        if (System.currentTimeMillis() - createdMs >= HOLD_MS) return true;
+    /**
+     * 대기 중인 글을 이제 보내도 되는지. null = 아직 기다림, "ok"/"failed" = 그 글이 온 뒤 방을 읽음(성공/실패),
+     * "timeout" = 45초 지남. 폰 시계가 뒤로 가 파일 시각이 미래가 되면 바로 보낸다(줄이 막히지 않게).
+     */
+    static synchronized String releaseState(Context c, String room, long createdMs) {
+        long now = System.currentTimeMillis();
+        if (createdMs > now + 60_000) return "timeout";
         try {
             long done = new JSONObject(prefs(c).getString("read_done", "{}")).optLong(room, 0);
-            return done >= createdMs;
+            if (done >= createdMs)
+                return new JSONObject(prefs(c).getString("read_ok", "{}")).optBoolean(room, false) ? "ok" : "failed";
         } catch (Exception e) {
-            return true;
+            return "failed";
         }
+        return now - createdMs >= HOLD_MS ? "timeout" : null;
     }
 }

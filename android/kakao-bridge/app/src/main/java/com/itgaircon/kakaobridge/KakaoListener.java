@@ -54,6 +54,7 @@ public class KakaoListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
+        RoomReader.onStart();
         if (!running) {
             running = true;
             handler.postDelayed(tick, TICK_MS);
@@ -108,9 +109,7 @@ public class KakaoListener extends NotificationListenerService {
         hint.put("shortcut", n.getShortcutId() == null ? "" : n.getShortcutId());
         hint.put("label", label);
         hint.put("keys", textExtras(ex));
-        // 3단계 조사(0.7): 사진·파일 알림에 원본 주소(uri)가 실려 오는지, 답장 알림에 원래 글이 실려 오는지
-        // 서버에 남긴다 — 조사 기간에는 모든 알림(서버는 최근 30건만 보관)
-        hint.put("probe", probe(ex));
+        // (0.7 알림 속 조사는 끝 — 12-04 결과: 사진 1장만 uri, 묶음·파일·답장 원래 글은 없음. 거래처 글을 서버에 쌓지 않게 껐다)
 
         Bitmap picture = null;
         Object pic = ex.get(Notification.EXTRA_PICTURE);
@@ -148,6 +147,11 @@ public class KakaoListener extends NotificationListenerService {
         String key = room + "\u001f" + sender + "\u001f" + time + "\u001f" + text.hashCode() + "\u001f"
                 + (picture != null || uri != null);
         if (Outbox.seen(this, key)) return false;
+        // 봇이 방을 열어 둔 사이에 와서 화면에서 먼저 복구해 넣은 글 — 뒤늦은 알림으로 두 번 넣지 않게
+        if (group && RoomReader.recentlyRecovered(this, room, sender, text)) {
+            Outbox.markSeen(this, key);
+            return false;
+        }
         JSONObject item = new JSONObject();
         item.put("room", room);
         item.put("sender", sender);

@@ -335,3 +335,19 @@ def test_format_text_reply_quote(monkeypatch):
     out2 = kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': '아이티글로벌', 'text': '[광일] <테스트>'})
     assert '> ↪ 아이티글로벌에게 답장\n> [광일] &lt;테스트&gt;' in out2
     assert kb.format_text('윤현국', '네', 0, NOW, reply_to={'nick': 'x', 'text': ''}) == kb.format_text('윤현국', '네', 0, NOW)
+
+
+def test_reply_lookup_failures_warn_once_at_five(caplog):
+    class R:
+        def __init__(self): self.v = {}
+        def incr(self, k): self.v[k] = self.v.get(k, 0) + 1; return self.v[k]
+        def expire(self, k, s): pass
+        def delete(self, k): self.v.pop(k, None)
+    r = R()
+    import logging
+    with caplog.at_level(logging.ERROR):
+        for _ in range(6):
+            kb._track_reply_lookup(r, {'reply_lookup': 'failed'}, '방', '사람')
+    assert sum('연속 실패' in m for m in caplog.messages) == 1
+    kb._track_reply_lookup(r, {'reply_lookup': 'ok'}, '방', '사람')
+    assert kb.K_LOOKUP_FAIL not in r.v

@@ -151,6 +151,31 @@ def quote_lines(reply_to) -> list:
     return out
 
 
+K_LOOKUP_FAIL = 'kakao:reply_lookup_fail'   # 답장 원래 글 찾기(봇 폰 방 읽기) 연속 실패 수
+
+
+def _track_reply_lookup(r, payload, room, sender) -> None:
+    """앱 1.0: 봇 폰이 방을 못 읽고(failed) 넘기거나 45초가 지나(timeout) 원래 글 없이 보낸 글이 이어지면 경고.
+    방 화면에서 복구한 글(알림이 안 뜬 글)도 기록에 남긴다."""
+    hint = payload.get('hint') if isinstance(payload.get('hint'), dict) else {}
+    if hint.get('recovered'):
+        logger.warning(f'[KAKAO] 알림 없이 방 화면에서 복구한 글 (방={room!r}, 보낸 사람={sender!r})')
+    look = payload.get('reply_lookup')
+    if look not in ('ok', 'failed', 'timeout'):
+        return
+    try:
+        if look == 'ok':
+            r.delete(K_LOOKUP_FAIL)
+            return
+        n = int(r.incr(K_LOOKUP_FAIL))
+        r.expire(K_LOOKUP_FAIL, 86400)
+        if n in (5, 20) or n % 50 == 0:
+            logger.error(f'[KAKAO] 답장 원래 글 찾기 {n}번 연속 실패({look}) — 봇 폰 접근성 꺼짐·화면 잠금·카톡 화면 변경 확인 '
+                         f'(마지막 방={room!r})')
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 답장 찾기 실패 수 기록 실패: {exc}')
+
+
 def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=None) -> str:
     """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각, 답장이면 원래 글 인용."""
     head = f'*{_esc(sender or "(이름 없음)")}*'
@@ -228,6 +253,7 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
     image, image_problem = _decode_image(payload.get('image_b64'))
     rec = {'room': room, 'sender': sender, 'text': text, 'sent_at': sent_at_ms, 'is_group': is_group,
            'had_image': bool(payload.get('image_b64')), 'hint': payload.get('hint')}
+    _track_reply_lookup(r, payload, room, sender)
     # 3단계 조사(앱 0.7): 사진·파일 알림의 속 모양을 30건까지 7일 보관 — 원본 사진을 어디서 꺼낼지 정하려고
     if isinstance(rec['hint'], dict) and rec['hint'].get('probe'):
         try:
