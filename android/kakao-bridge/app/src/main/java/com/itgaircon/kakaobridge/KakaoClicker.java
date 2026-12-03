@@ -247,7 +247,7 @@ public class KakaoClicker extends AccessibilityService {
             res.dump = screenText(root, res.nodes);
             res.ok = true;
             if (tapFile != null) res.tapDumps.add("== 파일 누름: " + tapFile + "\n" + tapFileAndDump(s, tapFile));
-            if (tapBundle) res.tapDumps.add("== 묶음 칸(글자 없는 칸 포함)\n" + screenText(s.kakaoRoot(), null));
+            if (tapBundle) res.tapDumps.add("== 묶음 누름\n" + tapBundleAndDump(s));
             return res;
         } catch (Exception e) {
             res.error = "방 읽기 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
@@ -282,13 +282,73 @@ public class KakaoClicker extends AccessibilityService {
         if (root != null) for (AccessibilityNodeInfo n : all(root)) if ("다운로드".equals(txt(n)) && n.isClickable()) dl = n;
         if (dl != null && dl.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             sleep(4000);
-            AccessibilityNodeInfo after = s.getRootInActiveWindow();
-            String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
-            out.append("\n== 다운로드 누른 뒤 4초 package=").append(pkg).append('\n').append(screenText(after, null));
+            out.append("\n== 다운로드 누른 뒤 4초\n");
         }
+        backToRoom(s, out);
+        out.append("\n== 파일 옆 [공유]\n").append(tapForwardAfter(s, "message", name));
+        return out.toString();
+    }
+
+    /** 조사용: 묶음 말풍선을 눌러 본 화면, 그리고 묶음 옆 [공유]를 눌러 본 화면. */
+    private static String tapBundleAndDump(KakaoClicker s) {
+        StringBuilder out = new StringBuilder(tapAndDumpNoBack(s, "rcv", null));
+        backToRoom(s, out);
+        out.append("\n== 묶음 옆 [공유]\n").append(tapForwardAfter(s, "rcv", null));
+        return out.toString();
+    }
+
+    /** 방 화면이 아니면(뷰어·창) 뒤로를 눌러 돌아온다(최대 2번). */
+    private static void backToRoom(KakaoClicker s, StringBuilder out) {
+        for (int i = 0; i < 2; i++) {
+            AccessibilityNodeInfo r = s.kakaoRoot();
+            if (r != null && hasId(r, "chat_log_recycler_list")) return;
+            AccessibilityNodeInfo now = s.getRootInActiveWindow();
+            String pkg = now == null || now.getPackageName() == null ? "" : now.getPackageName().toString();
+            out.append("\n== 방 아님(package=").append(pkg).append(") — 뒤로\n").append(screenText(now, null));
+            s.performGlobalAction(GLOBAL_ACTION_BACK);
+            sleep(1500);
+        }
+    }
+
+    private static boolean hasId(AccessibilityNodeInfo root, String idTail) {
+        for (AccessibilityNodeInfo n : all(root)) {
+            String id = n.getViewIdResourceName();
+            if (id != null && id.endsWith("/" + idTail)) return true;
+        }
+        return false;
+    }
+
+    /** 조사용: 마지막 목표 칸 바로 뒤에 오는 [공유](chat_forward)를 눌러 2초 뒤 화면을 남기고 뒤로. */
+    private static String tapForwardAfter(KakaoClicker s, String idTail, String text) {
+        AccessibilityNodeInfo root = s.kakaoRoot();
+        if (root == null) return "(카톡 화면 아님)";
+        List<AccessibilityNodeInfo> ns = all(root);
+        int last = -1;
+        for (int i = 0; i < ns.size(); i++) {
+            String id = ns.get(i).getViewIdResourceName();
+            if (id != null && id.endsWith("/" + idTail) && (text == null || text.equals(txt(ns.get(i))))) last = i;
+        }
+        if (last < 0) return "(목표 칸 없음)";
+        AccessibilityNodeInfo fw = null;
+        for (int i = last + 1; i < ns.size(); i++) {
+            String id = ns.get(i).getViewIdResourceName();
+            if (id != null && id.endsWith("/chat_forward")) {
+                fw = ns.get(i);
+                break;
+            }
+        }
+        if (fw == null) return "(공유 칸 없음)";
+        AccessibilityNodeInfo b = clickable(fw);
+        if (b == null || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "(공유 누르기 실패)";
+        sleep(2000);
+        AccessibilityNodeInfo after = s.getRootInActiveWindow();
+        String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
+        String d = "package=" + pkg + "\n" + screenText(after, null);
         s.performGlobalAction(GLOBAL_ACTION_BACK);
         sleep(1200);
-        return out.toString();
+        StringBuilder tail = new StringBuilder();
+        backToRoom(s, tail);
+        return d + tail;
     }
 
     private static String tapAndDumpNoBack(KakaoClicker s, String idTail, String text) {
@@ -301,12 +361,17 @@ public class KakaoClicker extends AccessibilityService {
             if (text == null || text.equals(txt(n))) hit = n;
         }
         if (hit == null) return "(누를 칸 없음)";
-        AccessibilityNodeInfo b = clickable(hit);
-        if (b == null || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "(누르기 실패)";
+        // 묶음(rcv)은 그 자체가 눌리는 칸이 아니다 — 첫 사진 칸을 누른다
+        if ("rcv".equals(idTail) && hit.getChildCount() > 0 && hit.getChild(0) != null) hit = hit.getChild(0);
+        AccessibilityNodeInfo b = hit.isClickable() ? hit : clickable(hit);
+        if (b == null) return "(누를 칸 없음 — 눌리는 칸이 아님)";
+        String bid = b.getViewIdResourceName() == null ? "" : b.getViewIdResourceName();
+        if (bid.endsWith("/list_container")) return "(대화 목록 전체가 잡혀 누르지 않음)";
+        if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "(누르기 실패)";
         sleep(2500);
         AccessibilityNodeInfo after = s.getRootInActiveWindow();
         String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
-        return "package=" + pkg + "\n" + screenText(after, null);
+        return "누른 칸=" + bid + " package=" + pkg + "\n" + screenText(after, null);
     }
 
     private static String screenText(AccessibilityNodeInfo root, List<String[]> into) {
