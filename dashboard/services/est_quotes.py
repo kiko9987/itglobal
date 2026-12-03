@@ -63,7 +63,7 @@ MULTI_CATS = ('multi_out', 'multi_in', 'accessory')
 MULTI_SALE_RATE = {'multi_out': Decimal('0.95'), 'multi_in': Decimal('1.19'), 'accessory': Decimal('1.19')}
 MULTI_SALE_DRAFT = True
 _PIPE_REMARK_RE = re.compile(r'^\s*\d+(?:\.\d+)?\s*m 기준\s*$')
-# 고객용 견적서(갑지·내역)에 늘 같은 값 — 부장님 양식 머리·꼬리(2단계 내보내기가 쓴다). 입금 계좌는 .env EST_BANK_ACCOUNT.
+# 고객용 견적서(갑지·내역)에 늘 같은 값 — 부장님 양식 머리·꼬리(2단계 내보내기가 쓴다). 입금 계좌는 bank_info()(법인별 자동).
 FORM = {
     'supplier': {'name': '㈜ 아이티글로벌', 'ceo': '박정우', 'address': '경기 김포시 걸포로 134-84 4층',
                  'tel': '031) 904-1374', 'fax': '031) 904-1384'},
@@ -215,7 +215,9 @@ _DDL = [
 _ADD_COLUMNS = {
     'estimate': [('attn', "TEXT NOT NULL DEFAULT ''"), ('staff_name', "TEXT NOT NULL DEFAULT ''"),
                  ('staff_phone', "TEXT NOT NULL DEFAULT ''"),
-                 ('deleted_by', "TEXT NOT NULL DEFAULT ''"), ('deleted_at', "TEXT NOT NULL DEFAULT ''")],
+                 ('deleted_by', "TEXT NOT NULL DEFAULT ''"), ('deleted_at', "TEXT NOT NULL DEFAULT ''"),
+                 # 입금 계좌를 이 견적에만 손으로 바꿈(관공서 건 하도급지킴이 등, 12-03). 비면 법인 계좌 자동
+                 ('bank_override', "TEXT NOT NULL DEFAULT ''")],
     # price_id(12-03 다시 잡기): 어느 받은 단가 이력 줄(est_product_price)을 썼나 — 단가 값은 줄에 그대로 굳어 있다
     'estimate_line': [('follow_key', "TEXT NOT NULL DEFAULT ''"), ('qty_rule', "TEXT NOT NULL DEFAULT ''"),
                       ('qty_manual', 'INTEGER NOT NULL DEFAULT 0'), ('price_id', 'INTEGER')],
@@ -1758,6 +1760,7 @@ def get(est_no: str) -> dict:
         e, opts, lines, labor = _load(conn, est_no)
         bas = basis(conn)
         newer = newer_prices(conn, lines)
+        bank = bank_info(conn, e)
         events = _rows(conn.execute('SELECT actor, at, action, detail FROM estimate_event WHERE estimate_id=? '
                                     'ORDER BY id DESC LIMIT 50', (e['id'],)))
     e = dict(e)
@@ -1777,21 +1780,68 @@ def get(est_no: str) -> dict:
                 l['newer'] = newer[l['id']]
             if l.get('key') in notes:
                 l['compare'] = notes[l['key']]
-    miss = form_missing(e) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
+    e['bank'] = bank
+    miss = form_missing(e, bank) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
     return {'estimate': e, 'options': views, 'basis': bas, 'events': events, 'form_missing': miss,
             'delete_block': delete_block_reason(e, opts),
             'labor_manual': True}       # 도급 단가 직접 고침을 받는 서버(재시작 전 서버면 JS 가 단가 칸을 잠근다)
 
 
-def form_missing(e: dict) -> List[str]:
+# ── 입금 계좌(12-03 부장님 "네, 자동으로") ─────────────────────────────
+# 견적의 공급자 법인 → 입출금 장부 계좌 표(bank_accounts, 자금일보 계좌 — 운영에서 쓰는 것은 DB 표이고 SEED_ACCOUNTS 는
+# 처음 한 번 넣는 값)에서 그 법인의 '고객 입금 문자가 자동으로 잡히는 계좌'(sms=1) 하나. 계좌번호를 여기 다시 적지 않는다.
+# 예금주 = 전자결재 법인 간 이체의 받는 통장 이름(e_approval.ENTITY_PAYEE payee_name) — 법인 정식 이름이 코드에 있는 유일한 곳.
+# supplier_entity 가 비면 FORM['supplier'](견적서 머리 공급자 = ㈜ 아이티글로벌)의 법인 G 로 본다(머리와 계좌가 어긋나지 않게).
+# .env EST_BANK_ACCOUNT 는 더 읽지 않는다(무시) — 운영 .env 에 그 줄이 없고, 계좌를 두 곳에 두면 한쪽만 고쳐 틀리기 쉽다.
+FORM_ENTITY = 'G'
+BANK_ENTITIES = ('G', 'R')
+
+
+def _entity_names() -> Dict[str, str]:
+    from dashboard.services.e_approval import ENTITY_PAYEE      # 무거운 모듈 — 쓸 때만
+    return {k: v.get('payee_name', '') for k, v in ENTITY_PAYEE.items()}
+
+
+def bank_info(conn, e: dict) -> dict:
+    """견적서에 찍을 입금 계좌. 돌려줌 {entity, text, auto, manual, problem}. text = manual(손으로 바꿈) 또는 auto(법인 계좌).
+    자동 값을 못 정하면 auto 는 ''·problem 에 까닭 — text 가 비면 form_missing 이 '확인할 것'에 남긴다(빈 채로 내보내지 않게)."""
+    ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
+    out = {'entity': ent, 'text': '', 'auto': '', 'manual': (e.get('bank_override') or '').strip(), 'problem': ''}
+    if ent not in BANK_ENTITIES:
+        out['problem'] = '공급자 법인을 정하지 않았어요'
+    else:
+        try:
+            rows = _rows(conn.execute("SELECT bank, number FROM bank_accounts WHERE entity=? AND sms=1 ORDER BY sort, id", (ent,)))
+        except sqlite3.OperationalError as ex:
+            if 'no such table' not in str(ex):
+                raise
+            rows = None
+        holder = ''
+        try:
+            holder = _entity_names().get(ent, '')
+        except ImportError:
+            logger.error('[견적서] 예금주 이름을 읽지 못했어요(e_approval)', exc_info=True)
+        if rows is None:
+            out['problem'] = '계좌 표를 읽지 못했어요'
+        elif len(rows) != 1:
+            out['problem'] = f'법인 계좌가 {len(rows)}개라 하나로 정하지 못했어요'
+        elif not holder:
+            out['problem'] = '예금주 이름을 찾지 못했어요'
+        else:
+            out['auto'] = f'{rows[0]["bank"]} {rows[0]["number"]} {holder}'
+    out['text'] = out['manual'] or out['auto']          # problem 은 자동 값의 문제 — 손으로 바꿨다 되돌리면 다시 보이게 남긴다
+    return out
+
+
+def form_missing(e: dict, bank: Optional[dict] = None) -> List[str]:
     """고객용 견적서(B 양식 갑지·내역)를 낼 때 비어 있으면 안 되는 칸. 2단계 내보내기가 막는 기준과 같게 쓴다."""
     miss = []
     if not (e.get('customer') or '').strip():
         miss.append('수신 업체명(고객)')
     if not (e.get('staff_name') or '').strip() or not (e.get('staff_phone') or '').strip():
         miss.append('담당자 연락처')
-    if not os.getenv('EST_BANK_ACCOUNT'):
-        miss.append('입금 계좌(.env EST_BANK_ACCOUNT)')
+    if bank is None or not bank.get('text'):
+        miss.append('입금 계좌' + (f'({bank["problem"]})' if bank and bank.get('problem') else ''))
     return miss
 
 
@@ -1861,18 +1911,19 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                 'memo': _text(head.get('memo', e['memo']), '메모', 1000), 'status': status,
                 'owner_initial': e['owner_initial'], 'attn': _text(head.get('attn', e['attn']), '수신자', 40),
                 'staff_name': _text(head.get('staff_name', e['staff_name']), '담당자', 40),
-                'staff_phone': _text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40)}
+                'staff_phone': _text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40),
+                'bank_override': _text(head.get('bank_override', e.get('bank_override') or ''), '입금 계좌', 80)}
         if _admin(user) and head.get('owner_initial'):
             newh['owner_initial'] = _text(head['owner_initial'], '담당', 8).upper()
         if newh['lead_no'] and not re.fullmatch(r'L-\d{3,6}', newh['lead_no']):
             raise QuoteError('리드 번호는 L-04321 처럼 적어 주세요.')
         changed = {k: [e[k], v] for k, v in newh.items() if e[k] != v}
         conn.execute('UPDATE estimate SET customer=?, contact=?, site_address=?, lead_no=?, memo=?, status=?, owner_initial=?, '
-                     'attn=?, staff_name=?, staff_phone=?, updated_by=?, updated_at=?, _version=_version+1 '
+                     'attn=?, staff_name=?, staff_phone=?, bank_override=?, updated_by=?, updated_at=?, _version=_version+1 '
                      'WHERE id=? AND _version=?',
                      (newh['customer'], newh['contact'], newh['site_address'], newh['lead_no'], newh['memo'],
                       newh['status'], newh['owner_initial'], newh['attn'], newh['staff_name'], newh['staff_phone'],
-                      actor, now, e['id'], ver))
+                      newh['bank_override'], actor, now, e['id'], ver))
         keep_opt_ids = set()
         summary = []
         for sort, ro in enumerate(raw_opts, start=1):

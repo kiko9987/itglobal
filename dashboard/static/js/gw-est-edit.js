@@ -1238,7 +1238,7 @@
       var l = lineForText(o, x);
       var btn = l ? ' <button type="button" class="gw-ex-link" data-line="' + esc(l.key) + '">고치기</button>'
         : (/^도급 /.test(x) ? ' <button type="button" class="gw-ex-link" data-open-cost="1">원가에서 보기</button>'
-          : (/^견적서 칸/.test(x) && !/\.env|계좌/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="1">넣기</button>' : ''));
+          : (/^견적서 칸/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="' + (/입금 계좌/.test(x) ? 'bank' : '1') + '">넣기</button>' : ''));
       return '<li>' + esc(x) + btn + '</li>';
     }
     if (!inc.length && !unk.length) { box.hidden = true; box.innerHTML = ''; return; }
@@ -1251,7 +1251,10 @@
     if (!b) return;
     if (b.getAttribute('data-line')) openLine(b.getAttribute('data-line'), b);
     else if (b.getAttribute('data-open-cost')) { $('exCost').open = true; $('exCost').scrollIntoView({ block: 'nearest' }); var f = $('exCostBody').querySelector('input'); if (f) f.focus(); }
-    else if (b.getAttribute('data-info')) openInfo(b);
+    else if (b.getAttribute('data-info')) {
+      openInfo(b);
+      if (b.getAttribute('data-info') === 'bank') { var bf = $('exDrawerBody').querySelector('[data-f="bank_override"]'); if (bf) bf.focus(); }
+    }
   });
 
   // ── 오른쪽 창(줄 고치기·고객 정보·미리 보기) ──────────────────
@@ -1380,6 +1383,7 @@
     var act = a.getAttribute('data-act');
     if (act === 'delete-est') { deleteEstimate(); return; }
     if (act === 'auto-title') { opt().title_manual = false; afterChange(true); openInfo(opener); return; }
+    if (act === 'bank-auto') { S.est.bank_override = ''; setDirty(true); bankCheck(); openInfo(opener); var bf = $('exDrawerBody').querySelector('[data-f="bank_override"]'); if (bf) bf.focus(); return; }
     var l = drawerLine();
     if (!l) return;
     if (act === 'base') { l.unit_price = l.base_price; l.price_overridden = false; afterChange(true); refreshLineDrawer('unit_price'); }
@@ -1417,6 +1421,29 @@
         return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(s.name + ' · ' + s.phone) + '</option>';
       }).join('') + '</select></label>';
   }
+  // 입금 계좌(12-03): 비우면 공급자 법인 계좌가 자동으로(서버 bank_info). 손으로 바꾸면 '고침 · 기준 …' 표시
+  function bankState() {
+    var b = S.est.bank || (S.est.bank = { auto: '', manual: '', problem: '', text: '' });
+    b.manual = String(S.est.bank_override || '').trim();
+    b.text = b.manual || b.auto || '';
+    return b;
+  }
+  function bankFld() {
+    var b = bankState();
+    var mark = b.manual ? ' <span class="own">고침' + (b.auto ? ' · 기준 ' + esc(b.auto) : '') + '</span> <button type="button" class="gw-ex-link" data-act="bank-auto">되돌리기</button>'
+      : (b.auto ? ' <span class="hint">(법인 계좌 자동)</span>' : '');
+    return '<label class="wide">입금 계좌' + mark +
+      '<input class="form-control form-control-sm" data-f="bank_override" value="' + esc(b.manual) + '" maxlength="80" autocomplete="off" spellcheck="false"' +
+      ' placeholder="' + esc(b.auto || '법인 계좌를 읽지 못했어요 — 은행 계좌번호 예금주를 적어 주세요') + '">' +
+      '<span class="hint">' + (b.auto ? '비워 두면 칸에 흐리게 보이는 법인 계좌가 들어가요. 관공서 건은 하도급지킴이 계좌를 적어 주세요.'
+        : esc('자동으로 넣지 못했어요' + (b.problem ? '(' + b.problem + ')' : '') + '. 직접 적거나 관리자에게 알려 주세요.')) + '</span></label>';
+  }
+  function bankCheck() {
+    var b = bankState();
+    S.formMissing = (S.formMissing || []).filter(function (x) { return !/^입금 계좌/.test(x); });
+    if (!b.text) S.formMissing.push('입금 계좌' + (b.problem ? '(' + b.problem + ')' : ''));
+    renderCheck();
+  }
   var ACTION = { create: '만듦', save: '저장', delete: '지움' };
   function infoHtml() {
     var e = S.est, o = opt(), manual = (S.meta.manual_status || []).indexOf(e.status) !== -1;
@@ -1431,7 +1458,7 @@
         fld('현장 주소', 'site_address', e.site_address, 'maxlength="200"', true) +
         fld('리드 번호', 'lead_no', e.lead_no, 'maxlength="20" placeholder="L-04321" spellcheck="false"') +
         (ADMIN ? fld('담당', 'owner_initial', e.owner_initial, 'maxlength="8" spellcheck="false"') : ro('담당', esc(e.owner_initial || '-'))) +
-        staffSelect(e) + st +
+        staffSelect(e) + st + bankFld() +
         '<label class="wide">견적명 · ' + esc(o.label || '이 안') + (o.title_manual ? ' <span class="own">직접 적음</span> <button type="button" class="gw-ex-link" data-act="auto-title">자동으로</button>' : ' <span class="hint">(자동)</span>') +
           '<input class="form-control form-control-sm" data-f="title" value="' + esc(o.title) + '" maxlength="200"></label>' +
         '<label class="wide">메모(고객에게 안 보임)<input class="form-control form-control-sm" data-f="memo" value="' + esc(e.memo) + '" maxlength="1000" autocomplete="off"></label>' +
@@ -1454,6 +1481,16 @@
   function infoInput(ev) {
     var f = ev.target.getAttribute('data-f');
     if (INFO_F[f]) { S.est[f] = ev.target.value; setDirty(true); renderHead(); return; }
+    if (f === 'bank_override') {
+      var had = !!bankState().manual;
+      S.est.bank_override = ev.target.value; setDirty(true); bankCheck();
+      if (had !== !!bankState().manual) {           // 고침 표시가 생기거나 없어질 때만 칸 머리를 다시 그림(쓰는 중 칸은 그대로)
+        var lab = ev.target.closest('label'), pos = ev.target.selectionStart;
+        if (lab) { var tmp = document.createElement('div'); tmp.innerHTML = bankFld(); lab.replaceWith(tmp.firstChild);
+          var nf = $('exDrawerBody').querySelector('[data-f="bank_override"]'); if (nf) { nf.focus(); try { nf.setSelectionRange(pos, pos); } catch (x) { /* 무시 */ } } }
+      }
+      return;
+    }
     if (f === 'title') { var o = opt(); o.title = ev.target.value; o.title_manual = true; $('exTitle').textContent = o.title; setDirty(true); }
   }
   function infoChange(ev) {
@@ -1482,7 +1519,8 @@
         '<dt>수신</dt><dd>' + esc(e.customer || '(고객 없음)') + (e.attn ? ' ' + esc(e.attn) + '님' : '') + '</dd>' +
         '<dt>현장</dt><dd>' + esc(e.site_address || '-') + '</dd><dt>견적명</dt><dd>' + esc(o.title) + '</dd>' +
         '<dt>합계 금액</dt><dd>' + (inc.length ? '<span class="gw-ex-unk">덜 된 줄이 있어요</span>' : esc(t.amount_text || '')) + '</dd>' +
-        '<dt>담당자</dt><dd>' + esc((e.staff_name || '-') + (e.staff_phone ? ' / ' + e.staff_phone : '')) + '</dd></dl>' +
+        '<dt>담당자</dt><dd>' + esc((e.staff_name || '-') + (e.staff_phone ? ' / ' + e.staff_phone : '')) + '</dd>' +
+        '<dt>입금 계좌</dt><dd>' + (bankState().text ? esc(bankState().text) : '<span class="gw-ex-unk">확인할 것 — 입금 계좌</span>') + '</dd></dl>' +
       '<div class="gw-ex-tablewrap"><table><thead><tr><th scope="col">번호</th><th scope="col">품명</th><th scope="col">규격</th><th scope="col">수량</th><th scope="col">단위</th>' +
         '<th scope="col">단가</th><th scope="col">금액</th><th scope="col">비고</th></tr></thead><tbody>' + rows + '</tbody>' +
         '<tfoot><tr><td colspan="6">공급가</td><td class="num">' + won(t.supply) + '</td><td></td></tr>' +
@@ -1622,7 +1660,8 @@
     post(URL_BASE + '/save', {
       version: S.version,
       estimate: { customer: e.customer, contact: e.contact, site_address: e.site_address, lead_no: e.lead_no, memo: e.memo,
-        status: e.status, owner_initial: e.owner_initial, attn: e.attn, staff_name: e.staff_name, staff_phone: e.staff_phone },
+        status: e.status, owner_initial: e.owner_initial, attn: e.attn, staff_name: e.staff_name, staff_phone: e.staff_phone,
+        bank_override: String(e.bank_override || '').trim() },
       options: S.opts.map(payload)
     }).then(function (j) {
       S.saving = false;
