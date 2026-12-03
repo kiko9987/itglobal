@@ -5395,7 +5395,7 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 .gw-eqs-table th.num { text-align: center; }
 .gw-eqs-no { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gw-eqs-site { max-width: 22rem; }
-.gw-eqs-help { margin: 0 0 12px; color: #4e5968; font-size: 0.875rem; }
+.gw-eqs-help { margin: 0 0 12px; color: #4e5968; font-size: 0.875rem; word-break: keep-all; }
 .gw-eqs-lbl { display: block; margin: 10px 0 4px; font-size: 0.8125rem; font-weight: 600; color: #333d4b; }
 .gw-eqs-all { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 0.8125rem; color: #4e5968; }
 .gw-eqs-leads { max-height: 40vh; overflow: auto; border: 1px solid #e5e8eb; border-radius: 8px; margin: 6px 0 12px; }
@@ -5406,7 +5406,22 @@ html body .gw-ck .gw-stats .gw-ck-stat .v.gw-pc-v-text { font-size: 0.9375rem; f
 .gw-eqs-leadlist button:focus-visible { outline: 2px solid #3182f6; outline-offset: -2px; }
 .gw-eqs-leadlist span { display: block; color: #4e5968; font-size: 0.8125rem; }
 .gw-eqs-leadlist .gw-eqs-linked { color: #92400e; }
-.gw-eqs-picked { margin: 0 0 4px; font-size: 0.875rem; }
+/* 선택한 리드 카드(12-03) — 옅은 주황 바탕 + 왼쪽 굵은 띠, 아래 [견적 쓰기 시작](주황)과 같은 계열. 이름은 기본 글자색 */
+.gw-eqs-pickcard { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 12px; padding: 12px 12px 12px 14px;
+  background: var(--s-accent-soft, #fff1e8); border: 1px solid #fed7aa; border-left: 4px solid var(--s-accent, #c2410c);
+  border-radius: 8px; color: #191f28; }
+.gw-eqs-pickcard[hidden], .gw-eqs-leads[hidden] { display: none; }
+.gw-eqs-pickcard-main { flex: 1; min-width: 0; font-size: 0.875rem; }
+.gw-eqs-pickcard-k { display: block; margin-bottom: 2px; font-size: 0.75rem; font-weight: 700; color: var(--s-accent-text, #c2410c); }
+.gw-eqs-pickcard-t { margin: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.gw-eqs-pickcard-main > span:not(.gw-eqs-pickcard-k) { display: block; margin-top: 2px; color: #4e5968; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.gw-eqs-pickcard-main > span.gw-eqs-linked { color: #92400e; }
+.gw-eqs-unpick { flex: none; min-height: 36px; white-space: nowrap; background: #fff; }
+.gw-eqs-unpick:focus-visible { outline: 2px solid var(--s-accent, #c2410c); outline-offset: 2px; }
+/* 옛 남색 테마(?theme=b) — 주 버튼이 남색이라 카드도 남색 계열로 */
+html.gw-tb:not(.gw-soft) .gw-eqs-pickcard { background: var(--tb-head, #f4f6f9); border-color: var(--tb-line, #d5dce6); border-left-color: var(--tb-ink, #0f1e36); border-radius: 4px; }
+html.gw-tb:not(.gw-soft) .gw-eqs-pickcard-k { color: var(--tb-ink, #0f1e36); }
+html.gw-tb:not(.gw-soft) .gw-eqs-unpick:focus-visible { outline-color: var(--tb-ink, #0f1e36); }
 .gw-eqs-form .btn-primary { margin-top: 14px; min-height: 44px; }
 
 .gw-page.gw-eq { max-width: 1600px; margin-left: auto; margin-right: auto; }
