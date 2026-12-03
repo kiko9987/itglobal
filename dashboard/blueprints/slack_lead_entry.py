@@ -111,6 +111,72 @@ def _dm(to: str, text: str, token_env: str = 'SLACK_BOT_TOKEN') -> None:
     wc.chat_postMessage(channel=ch, text=text)
 
 
+# 등록 결과 카드 — 전화 문의는 #온라인_문의 카드, 방문 요청은 #방문_일정 카드 (PM 슬랙 바로가기와 같은 키)
+_CARD_KEYS = {'phone': ('lead_card_msg', 'visit_notice_msg'), 'visit': ('visit_notice_msg',)}
+
+
+def _s(v) -> str:
+    return v.decode('utf-8') if isinstance(v, bytes) else (v or '')
+
+
+def card_link(kind: str, lead_no: str, rc=None, wait: float = 8.0, sleep=None) -> str:
+    """카드 바로가기 — 보정이 카드를 올리며 남긴 'channel|ts' 를 잠깐 기다려 permalink 로. 못 찾으면 ''."""
+    import time
+    sleep = sleep or time.sleep
+    rc = rc if rc is not None else _redis()
+    if rc is None or not lead_no:
+        return ''
+    loc = ''
+    for i in range(int(wait) + 1):
+        for prefix in _CARD_KEYS[kind]:
+            try:
+                loc = _s(rc.get(f'{prefix}:{lead_no}'))
+            except Exception as exc:
+                logger.warning(f'{_LOG} 카드 위치 조회 실패 ({lead_no}): {exc}')
+                return ''
+            if '|' in loc:
+                break
+        if '|' in loc:
+            break
+        if i < int(wait):
+            sleep(1)
+    if '|' not in loc:
+        logger.info(f'{_LOG} 카드 위치를 아직 못 찾음 ({lead_no}) — 번호만 보여 줌')
+        return ''
+    ch, ts = loc.split('|', 1)
+    from slack_sdk import WebClient
+    for env in (_TOKEN_ENV[kind], *[e for e in _TOKEN_ENV.values() if e != _TOKEN_ENV[kind]]):
+        tok = os.getenv(env, '').strip()
+        if not tok:
+            continue
+        try:
+            link = WebClient(token=tok).chat_getPermalink(channel=ch, message_ts=ts).get('permalink', '')
+        except Exception as exc:
+            logger.info(f'{_LOG} 카드 바로가기 실패 ({env}, {lead_no}): {exc}')
+            link = ''
+        if link:
+            return link
+    return ''
+
+
+def show_result(kind: str, view_id: str, rc=None, link_fn=None, client=None):
+    """등록이 끝나면 창을 결과로 바꾸는 on_done. 창을 이미 닫았으면 views.update 가 실패 — 정보 로그만."""
+    def _done(res: dict) -> None:
+        link = ''
+        if res.get('ok') and res.get('lead_no'):
+            link = (link_fn or card_link)(kind, res['lead_no'], rc)
+        view = le.result_view(kind, res, link)
+        try:
+            wc = client
+            if wc is None:
+                from slack_sdk import WebClient
+                wc = WebClient(token=os.getenv(_TOKEN_ENV[kind], '').strip())
+            wc.views_update(view_id=view_id, view=view)
+        except Exception as exc:
+            logger.info(f'{_LOG} 결과 창 바꾸기 못 함(창을 닫았을 수 있음, {view_id}): {exc}')
+    return _done
+
+
 def recover_on_boot(delay: float = 90.0) -> None:
     """부팅 뒤 — 재시작으로 끊긴 등록(창은 닫혔는데 시트에 못 붙임)을 등록자에게 알림."""
     def _bg():
@@ -194,11 +260,11 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
 
     if meta.get('dedup') and vals.get('dedup'):
         vals['dedup_target'] = meta['dedup'].get('lead_no', '')
-    le.save_pending(rc, view_id, kind, vals, uid)      # 창을 닫기 전에 — 재시작돼도 원본이 남게
-    ack()
+    le.save_pending(rc, view_id, kind, vals, uid)      # 창을 바꾸기 전에 — 재시작돼도 원본이 남게
+    ack(response_action='update', view=le.progress_view(kind))   # '등록하는 중' → 끝나면 번호·카드(업그레이드 6)
     # 백그라운드 먼저(단계 끝내기가 실패해도 등록은 진행). 등록자 이름 조회도 백그라운드에서(3초 안 줄이기)
     (start or le.start_background)(kind, vals, uid, view_id, dm=dm or _dm_with(_TOKEN_ENV[kind]), rc=rc,
-                                   registrant_fn=_registrant)
+                                   registrant_fn=_registrant, on_done=show_result(kind, view_id, rc=rc))
     _complete(body)
     return 'ok'
 
@@ -285,4 +351,9 @@ def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
     @app.view_closed(re.compile(f'^({cbs})$'))
     def handle_lead_entry_closed(ack, body):
         ack()
-        _complete(body)
+        try:
+            done = json.loads(((body.get('view') or {}).get('private_metadata')) or '{}').get('done')
+        except Exception:
+            done = False
+        if not done:          # 등록 중·결과 창은 제출 때 이미 단계를 끝냈다
+            _complete(body)

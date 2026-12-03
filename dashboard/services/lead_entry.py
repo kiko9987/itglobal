@@ -276,6 +276,41 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
     }
 
 
+# ── 등록 결과 창 (업그레이드 6) ─────────────────────────────────────────────
+_CARD_CHANNEL = {'phone': '#온라인_문의', 'visit': '#방문_일정'}
+
+
+def _note_view(kind: str, text: str, done: bool) -> dict:
+    title = '전화 문의 등록' if kind == 'phone' else '방문 요청 등록'
+    return {
+        'type': 'modal', 'callback_id': KINDS[kind], 'notify_on_close': True,
+        'title': _plain(title), 'close': _plain('닫기'),
+        # done: 단계는 제출 때 이미 끝냈다 — 닫힘에서 다시 끝내지 않게
+        'private_metadata': json.dumps({'kind': kind, 'done': 1, 'final': int(done)}),
+        'blocks': [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}}],
+    }
+
+
+def progress_view(kind: str) -> dict:
+    return _note_view(kind, ':hourglass_flowing_sand: 등록하는 중이에요. 창을 닫아도 등록은 이어서 돼요.', False)
+
+
+def result_view(kind: str, res: Dict[str, Any], link: str = '') -> dict:
+    """제출 뒤 결과 — 번호·카드 바로가기. 번호를 못 찾았으면 카드에서 확인하라고."""
+    if not res.get('ok'):
+        text = ':warning: 시트에 저장하지 못했어요. 적은 내용을 DM으로 보냈으니 다시 등록해 주세요.'
+    elif res.get('lead_no'):
+        ln = _esc(res['lead_no'])
+        text = (f':white_check_mark: {ln}에 이어서 적었어요.' if res.get('merged')
+                else f':white_check_mark: {ln}로 등록했어요.')
+        if link:
+            text += chr(10) + f'<{link}|카드 보기>'
+    else:
+        text = (':white_check_mark: 등록했어요. 리드 번호는 잠시 뒤 '
+                f'{_CARD_CHANNEL[kind]} 카드에서 확인해 주세요.')
+    return _note_view(kind, text, True)
+
+
 def _esc(s: str) -> str:
     return str(s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
@@ -611,32 +646,59 @@ def failure_dm_text(kind: str, vals: Dict[str, str]) -> str:
     return '\n'.join(lines)
 
 
-def row_already_there(row: Dict[str, str]) -> bool:
-    """append 응답이 애매하게 실패(502·시간 초과)했는데 사실은 붙었는지 — 다시 붙이기 전에 확인.
-
-    같은 상담 시간·연락처 숫자·고객명·등록자이고 리드 No 가 빈(또는 이미 발번된) 행이 있으면 붙은 것으로 본다.
-    읽기 실패면 False(다시 붙임 — 전화는 보정의 같은 번호 방어가 남음)."""
+def find_row(row: Dict[str, str]) -> Optional[Dict[str, str]]:
+    """시트 끝 60행에서 같은 상담 시간·연락처 숫자·고객명·등록자 행 → {'리드 No': …}. 없으면 None.
+    읽기 실패는 예외 그대로(호출자가 정함)."""
     from dashboard.services.lead_service import LEAD_COLUMN_MAPPING, _get_sheet_config, get_sheets_manager
-    try:
-        cfg = _get_sheet_config()
-        mgr = get_sheets_manager()
-        res = mgr.service.spreadsheets().values().get(
-            spreadsheetId=cfg['sheet_id'], range=f"'{cfg['sheet_name']}'!A:M",
-            valueRenderOption='FORMATTED_VALUE').execute()
-    except Exception as exc:
-        logger.warning(f'{_LOG} 붙었는지 확인 실패 — 다시 붙임: {exc}')
-        return False
+    cfg = _get_sheet_config()
+    mgr = get_sheets_manager()
+    res = mgr.service.spreadsheets().values().get(
+        spreadsheetId=cfg['sheet_id'], range=f"'{cfg['sheet_name']}'!A:M",
+        valueRenderOption='FORMATTED_VALUE').execute()
     col = {k: ord(v) - ord('A') for k, v in LEAD_COLUMN_MAPPING.items() if len(v) == 1 and v <= 'M'}
 
     def cell(r, k):
         i = col[k]
         return str(r[i]).strip() if i < len(r) else ''
     want = (row['상담 시간'], phone_digits(row['고객 연락처']), row['고객명'].strip(), row['온라인 상담자'].strip())
-    for r in ((res or {}).get('values') or [])[-60:]:
+    for r in reversed(((res or {}).get('values') or [])[-60:]):
         if (cell(r, '상담 시간'), phone_digits(cell(r, '고객 연락처')), cell(r, '고객명'),
                 cell(r, '온라인 상담자')) == want:
-            return True
-    return False
+            return {'리드 No': cell(r, '리드 No')}
+    return None
+
+
+def row_already_there(row: Dict[str, str]) -> bool:
+    """append 응답이 애매하게 실패(502·시간 초과)했는데 사실은 붙었는지 — 다시 붙이기 전에 확인.
+
+    같은 상담 시간·연락처 숫자·고객명·등록자이고 리드 No 가 빈(또는 이미 발번된) 행이 있으면 붙은 것으로 본다.
+    읽기 실패면 False(다시 붙임 — 전화는 보정의 같은 번호 방어가 남음)."""
+    try:
+        return find_row(row) is not None
+    except Exception as exc:
+        logger.warning(f'{_LOG} 붙었는지 확인 실패 — 다시 붙임: {exc}')
+        return False
+
+
+def assigned_lead_no(row: Dict[str, str], vals: Dict[str, str], sleep=time.sleep, tries: int = 3,
+                     wait: float = 3.0) -> str:
+    """등록 결과 번호 (업그레이드 6). '이어서 적기'면 고른 리드, 아니면 보정이 발번한 그 행의 리드 No.
+    보정이 아직 안 돌았으면(락·꺼짐) 잠깐 기다려 다시 본다. 그래도 없으면 ''(보정이 같은 번호에 스스로
+    합쳐 행이 사라진 경우 포함 — 창엔 '카드에서 확인'으로)."""
+    if vals.get('dedup') == DEDUP_MERGE and vals.get('dedup_target'):
+        return vals['dedup_target']
+    for i in range(tries):
+        try:
+            hit = find_row(row)
+        except Exception as exc:
+            logger.warning(f'{_LOG} 등록 번호 확인 실패({i + 1}/{tries}): {exc}')
+            hit = None
+        ln = (hit or {}).get('리드 No', '')
+        if re.fullmatch(r'L-\d+', ln or ''):
+            return ln
+        if i < tries - 1:
+            sleep(wait)
+    return ''
 
 
 def run_sync_now(retry_wait: float = 3.0) -> Dict[str, Any]:
@@ -696,14 +758,20 @@ def _keep_failed(rc, view_id: str, payload: dict) -> None:
 
 
 def register_entry(kind: str, vals: Dict[str, str], uid: str, view_id: str,
-                   dm=None, rc=None, sleep=time.sleep, registrant_fn=None) -> bool:
+                   dm=None, rc=None, sleep=time.sleep, registrant_fn=None, on_done=None) -> bool:
     """창을 닫은 뒤(백그라운드) — 의도 키 → 시트 행 → 보정. 시트 쓰기 실패면 Redis 보관 + 등록자 DM + ERROR.
 
     dm: callable(uid, text) — 등록자에게 DM. registrant_fn: callable(uid) → 등록자 이름(M열).
+    on_done: callable({'ok': bool, 'lead_no': str, 'merged': bool}) — 창에 결과 보여 주기(업그레이드 6).
     반환: 시트에 행을 붙였나. 어떤 예외도 밖으로 내보내지 않는다(스레드에서 사라지지 않게 ERROR 로).
     """
+    result = {'ok': False, 'lead_no': '', 'merged': False}
     try:
-        return _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn)
+        # 번호 찾기(시트 읽기)는 결과를 보여 줄 곳이 있을 때만
+        ok = _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn,
+                             result if on_done is not None else None)
+        result['ok'] = ok
+        return ok
     except Exception as exc:
         logger.error(f'{_LOG} 등록 처리 예외 ({kind}, {uid}, {view_id}) — 입력 보관·DM 시도: {exc}', exc_info=True)
         _keep_failed(rc, view_id, {'kind': kind, 'vals': vals, 'uid': uid, 'error': str(exc)})
@@ -713,9 +781,15 @@ def register_entry(kind: str, vals: Dict[str, str], uid: str, view_id: str,
             except Exception as exc2:
                 logger.error(f'{_LOG} 실패 안내 DM 도 실패 ({uid}, {view_id}): {exc2}')
         return False
+    finally:
+        if on_done is not None:
+            try:
+                on_done(result)
+            except Exception as exc:
+                logger.warning(f'{_LOG} 등록 결과 창 알림 실패 ({view_id}): {exc}')
 
 
-def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn) -> bool:
+def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn, result=None) -> bool:
     registrant = ''
     if registrant_fn is not None:
         try:
@@ -764,6 +838,11 @@ def _register_entry(kind, vals, uid, view_id, dm, rc, sleep, registrant_fn) -> b
         logger.info(f'{_LOG} 보정 바로 실행: {res}')
     except Exception as exc:
         logger.error(f'{_LOG} 보정 바로 실행 실패 — 10초 주기가 처리: {exc}', exc_info=True)
+    if result is not None:
+        result['merged'] = vals.get('dedup') == DEDUP_MERGE and bool(vals.get('dedup_target'))
+        result['lead_no'] = assigned_lead_no(row, vals, sleep=sleep)
+        if not result['lead_no']:
+            logger.info(f'{_LOG} 등록 번호를 아직 못 찾음 — 창엔 카드에서 확인하라고 안내 ({view_id})')
     return True
 
 

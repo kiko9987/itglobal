@@ -170,7 +170,8 @@ def test_submit_asks_same_number_then_merges(monkeypatch):
     # 다시 그린 창에서 '이어서 적기'를 고르고 제출 → 닫히고 백그라운드 시작, 고른 리드 번호가 넘어감
     r, acks, done, started = _submit(monkeypatch, 'phone', {**vals, 'dedup': le.DEDUP_MERGE}, meta=meta,
                                      checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None})
-    assert r == 'ok' and acks == [{}] and done == [1]
+    assert r == 'ok' and done == [1] and acks[0]['response_action'] == 'update'
+    assert json.loads(acks[0]['view']['private_metadata'])['done'] == 1     # '등록하는 중' 창(업그레이드 6)
     args, kw = started[0]
     assert args[0] == 'phone' and args[1]['dedup'] == 'merge' and args[1]['dedup_target'] == 'L-04670'
     assert callable(kw['dm']) and callable(kw['registrant_fn'])
@@ -664,3 +665,99 @@ def test_assignee_pick_shows_note(monkeypatch):
     s = json.dumps(calls[0]['view'], ensure_ascii=False)
     assert '박정우 2026-12-05: 방문 예약 1건' in s
     assert json.loads(calls[0]['view']['private_metadata'])['sched'] == '박정우 2026-12-05: 방문 예약 1건'
+
+
+# ── 업그레이드 6: 등록 결과를 창에서 바로 ──────────────────────────────────────
+def test_assigned_lead_no(monkeypatch):
+    row = {'상담 시간': 't', '고객 연락처': '010', '고객명': 'a', '온라인 상담자': 'b'}
+    assert le.assigned_lead_no(row, {'dedup': 'merge', 'dedup_target': 'L-04670'}) == 'L-04670'
+    seq = iter([None, {'리드 No': ''}, {'리드 No': 'L-04900'}])
+    monkeypatch.setattr(le, 'find_row', lambda r: next(seq))
+    waits = []
+    assert le.assigned_lead_no(row, {'dedup': 'new'}, sleep=waits.append) == 'L-04900' and len(waits) == 2
+
+    def boom(r):
+        raise RuntimeError('502')
+    monkeypatch.setattr(le, 'find_row', boom)
+    assert le.assigned_lead_no(row, {}, sleep=lambda s: None) == ''        # 못 찾으면 '' — 창은 카드 안내
+
+
+def test_result_view_texts():
+    ok = json.dumps(le.result_view('phone', {'ok': True, 'lead_no': 'L-04900'}, 'https://x/p1'), ensure_ascii=False)
+    assert 'L-04900로 등록했어요.' in ok and '<https://x/p1|카드 보기>' in ok
+    mg = json.dumps(le.result_view('phone', {'ok': True, 'lead_no': 'L-04670', 'merged': True}), ensure_ascii=False)
+    assert 'L-04670에 이어서 적었어요.' in mg and '카드 보기' not in mg
+    nn = json.dumps(le.result_view('visit', {'ok': True, 'lead_no': ''}), ensure_ascii=False)
+    assert '#방문_일정 카드에서 확인해 주세요' in nn
+    bad = json.dumps(le.result_view('visit', {'ok': False}), ensure_ascii=False)
+    assert 'DM으로 보냈으니' in bad
+    for v in (le.progress_view('phone'), le.result_view('visit', {'ok': True})):
+        assert 'submit' not in v and json.loads(v['private_metadata'])['done'] == 1
+
+
+def test_register_entry_reports_result(monkeypatch):
+    monkeypatch.setattr(le, 'append_row', lambda row: None)
+    monkeypatch.setattr(le, 'run_sync_now', lambda: {'processed': 1})
+    monkeypatch.setattr(le, 'assigned_lead_no', lambda row, vals, sleep=None: 'L-04901')
+    got = []
+    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만', 'start': '2026-12-05'}, 'U1', 'V3',
+                             rc=FakeRedis(), sleep=lambda s: None, on_done=got.append)
+    assert got == [{'ok': True, 'lead_no': 'L-04901', 'merged': False}]
+    # 시트 저장 실패도 창에 알림
+    monkeypatch.setattr(le, 'append_row', lambda row: (_ for _ in ()).throw(TimeoutError('502')))
+    monkeypatch.setattr(le, 'row_already_there', lambda row: False)
+    got.clear()
+    assert not le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V4', rc=FakeRedis(),
+                                 sleep=lambda s: None, on_done=got.append, dm=lambda u, t: None)
+    assert got[0]['ok'] is False
+    # 결과 알림이 터져도 등록 결과는 그대로
+    monkeypatch.setattr(le, 'append_row', lambda row: None)
+    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V5', rc=FakeRedis(),
+                             sleep=lambda s: None, on_done=lambda r: 1 / 0)
+
+
+def test_show_result_and_card_link(monkeypatch):
+    from dashboard.blueprints import slack_lead_entry as sle
+    calls = []
+
+    class C:
+        def views_update(self, **k):
+            calls.append(k)
+    sle.show_result('phone', 'V9', rc=FakeRedis(), link_fn=lambda k, ln, rc: 'https://x/p',
+                    client=C())({'ok': True, 'lead_no': 'L-1', 'merged': False})
+    assert calls[0]['view_id'] == 'V9' and '<https://x/p|카드 보기>' in json.dumps(calls[0]['view'], ensure_ascii=False)
+
+    class Gone:
+        def views_update(self, **k):
+            raise RuntimeError('not_found')
+    sle.show_result('visit', 'V9', client=Gone(), link_fn=lambda *a: '')({'ok': True, 'lead_no': ''})  # 예외 없음
+    # 카드 위치가 아직 없으면 기다렸다가 '' — 번호만
+    waits = []
+    assert sle.card_link('visit', 'L-1', rc=FakeRedis(), wait=2, sleep=waits.append) == '' and len(waits) == 2
+    rc = FakeRedis()
+    rc.set('visit_notice_msg:L-2', 'C1|1.2')
+
+    class WC:
+        def __init__(self, token):
+            pass
+
+        def chat_getPermalink(self, channel, message_ts):
+            return {'permalink': f'https://s/{channel}/{message_ts}'}
+    import slack_sdk
+    monkeypatch.setattr(slack_sdk, 'WebClient', WC)
+    monkeypatch.setenv('SLACK_VISIT_BOT_TOKEN', 'xoxb-v')
+    assert sle.card_link('visit', 'L-2', rc=rc, wait=0) == 'https://s/C1/1.2'
+
+
+def test_closed_after_submit_does_not_complete_again(monkeypatch):
+    from slack_bolt import App
+    from dashboard.blueprints import slack_lead_entry as sle
+    done = []
+    monkeypatch.setattr(sle, '_complete', lambda body: done.append(1))
+    app = App(token='xoxb-test', signing_secret='s', token_verification_enabled=False)
+    sle.register_lead_entry_handlers(app, kinds=('visit',))
+    fn = next(lis.ack_function for lis in app._listeners if lis.ack_function.__name__ == 'handle_lead_entry_closed')
+    fn(ack=lambda: None, body={'view': le.result_view('visit', {'ok': True})})
+    assert done == []
+    fn(ack=lambda: None, body={'view': le.entry_view('visit')})
+    assert done == [1]
