@@ -176,7 +176,7 @@
 .gw-ex-lab { display: grid; grid-template-columns: minmax(0, 1fr) 48px 88px 24px; gap: 4px 6px; align-items: center; font-size: 13px; padding: 8px 0;
   border-top: 1px solid var(--x-line2); }
 .gw-ex-lab > .nm { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-.gw-ex-lab > .sub { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.gw-ex-lab > .sub { min-width: 0; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gw-ex-lab small { display: block; color: var(--x-ink3); font-size: 12px; }
 .gw-ex-lab small.own { color: var(--x-acc); }
 .gw-ex-lab .form-control, .gw-ex-lab .form-select { height: 28px; font-size: 13px; padding: 0 6px; }
@@ -247,9 +247,13 @@
 .gw-px-act .btn { min-height: 36px; }
 
 /* 최근 받은 자료 띠 */
-.gw-px-recv { display: flex; gap: 10px; margin: 0 0 14px; overflow-x: auto; padding-bottom: 2px; }
-.gw-px-rcard { flex: none; min-width: 210px; padding: 11px 14px; background: #fff; border-radius: 12px; font-size: 13px; color: var(--x-ink2); }
-.gw-px-rcard b { display: block; color: var(--x-ink); font-size: 13.5px; margin-bottom: 2px; }
+.gw-px-recv { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 10px; margin: 0 0 14px; align-items: stretch; }
+.gw-px-rcard { min-width: 0; padding: 11px 14px; background: #fff; border-radius: 12px; font-size: 13px; color: var(--x-ink2); }
+.gw-px-rcard b { display: block; color: var(--x-ink); font-size: 13.5px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gw-px-rmore { grid-column: -2 / -1; grid-row: 1; align-self: center; min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--x-ink2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.gw-px-rmore:hover { color: var(--x-ink); }
+.gw-px-rmore:focus-visible { outline: 2px solid #3182f6; outline-offset: 2px; }
 .gw-px-rmeta { display: block; font-variant-numeric: tabular-nums; }
 .gw-px-rst { display: block; font-size: 12px; color: var(--x-ink3); }
 .gw-px-rst.todo { color: var(--x-warn); font-weight: 600; }

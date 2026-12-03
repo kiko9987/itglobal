@@ -91,16 +91,21 @@
     if (g.pending) { st = '확인 전 ' + g.pending + '줄'; todo = true; }
     else if (g.vat_unknown) { st = 'VAT 포함 여부 모름 ' + g.vat_unknown + '줄'; todo = true; }
     else if (g.kind === 'monthly' && daysAgo(g.received_on) > STALE_DAYS) st = '한 달 지남 · 새 표 물어보기';
-    else st = /스크립트/.test(g.created_by || '') ? '처음 옮긴 값' : (g.created_by ? g.created_by + ' 넣음' : g.kind_label);
+    else st = /스크립트/.test(g.created_by || '') ? '예전 단가표에서 옮김' : (g.created_by ? g.created_by + ' 넣음' : g.kind_label);
     return '<div class="gw-px-rcard"><b>' + esc(title) + '</b><span class="gw-px-rmeta">' + esc(md(g.received_on)) + ' · ' +
       esc(g.prices) + '줄</span><span class="gw-px-rst' + (todo ? ' todo' : '') + '">' + esc(st) + '</span></div>';
   }
+  var RECV_FIRST = 4;
   function renderRecv() {
     var box = $('pxRecv');
     if (!box) return;
     var src = (S.prod && S.prod.sources) || [];
     box.hidden = !src.length;
-    box.innerHTML = src.map(recvCard).join('');
+    // 한 줄에 RECV_FIRST 건만(시안 '최근 몇 건만 한눈에') — 나머지는 [더 보기]로 펼침. 가로 스크롤 없음(12-03 총괄 검수)
+    var more = src.length - RECV_FIRST, open = S.recvOpen && more > 0;
+    box.innerHTML = src.slice(0, open ? src.length : RECV_FIRST).map(recvCard).join('') +
+      (more > 0 ? '<button type="button" class="gw-px-rmore" data-act="recv-more" aria-expanded="' + open + '">' +
+        (open ? '접기' : '더 보기 ' + more + '건') + '</button>' : '');
   }
   function prodRows() {
     var f = S.f.products, q = norm(f.q);
@@ -780,6 +785,14 @@
   }
 
   // ── 사건 ──
+  var recvBox = $('pxRecv');
+  if (recvBox) recvBox.addEventListener('click', function (ev) {
+    if (!ev.target.closest('[data-act="recv-more"]')) return;
+    S.recvOpen = !S.recvOpen;
+    renderRecv();
+    var b = recvBox.querySelector('[data-act="recv-more"]');
+    if (b) b.focus();
+  });
   $('pxRows').addEventListener('click', function (ev) {
     var tr = ev.target.closest('tr[data-id]');
     if (tr) { var id = Number(tr.getAttribute('data-id')); if (id === S.sel) unpick(); else pick(id); }

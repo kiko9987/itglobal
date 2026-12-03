@@ -54,7 +54,7 @@ def test_manual_override_and_revert(bdb):
 
 
 @pytest.mark.parametrize('setup,why', [
-    ('drop', '계좌 표를 읽지 못했어요'),
+    ('drop', '계좌 목록을 읽지 못했어요'),
     ('two', '2개'),
     ('none', '0개'),
     ('entity', '공급자 법인'),
@@ -73,7 +73,8 @@ def test_cannot_read_goes_to_check_list(bdb, setup, why):
     b = _bank(supplier_entity=ent)
     assert b['text'] == '' and why in b['problem']
     miss = eq.form_missing({'customer': '고객', 'staff_name': '김', 'staff_phone': '010'}, b)
-    assert miss == [f'입금 계좌({b["problem"]})']
+    assert miss == [f'입금 계좌를 자동으로 넣지 못했어요({b["problem"]}) — 계좌를 적어 주세요']
+    assert 'bank_accounts' not in miss[0] and '.env' not in miss[0]            # 개발자 말 없이
     b2 = _bank(supplier_entity=ent, bank_override='농협 123-45 홍길동상회')   # 손으로 적으면 '확인할 것'에서 빠짐
     assert eq.form_missing({'customer': '고객', 'staff_name': '김', 'staff_phone': '010'}, b2) == []
 

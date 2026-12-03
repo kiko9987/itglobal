@@ -295,7 +295,7 @@ def test_copy_option_and_brand_switch(db):
     o1 = s['options'][0]
     sw = eq.brand_switch(no, dict(o1), '삼성')
     p = sw['lines'][0]
-    assert sw['brand'] == '삼성' and p['spec'] == 'AC072BS4PBH7SY' and '모델 확인' in p['remark']
+    assert sw['brand'] == '삼성' and p['spec'] == 'AC072BS4PBH7SY' and p['remark'] == '4Way / 18평형' and p['check_note'].startswith('브랜드를 바꿔')
     assert p['unit_price'] == 1340000 and p['qty'] == 2                  # 1,410,000 × 0.95 천 원 올림
     assert sw['title'].startswith('삼성 천장형')
     # 맞는 평형이 없으면 '모델 고르기 필요' — 금액 0, 합계 덜 됨

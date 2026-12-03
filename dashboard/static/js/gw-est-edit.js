@@ -1071,17 +1071,20 @@
         }).join('') + '</select>'
       : esc(w.name || '항목 없음') + (w.spec ? ' ' + esc(w.spec) : '');
     var src = w.from_line_key ? lineByKey(w.from_line_key) : null;
-    var sub = [w.labor_remark, src ? src.name + ' 몫' + (w.rule === 'pipe' ? ' · 배관 m − 15m × 대수' : '') : '따로 넣은 도급', w.note]
-      .filter(Boolean).join(' · ');
+    // 설명은 한 줄(어느 줄 몫인지)만 — 조건(마력·대수)과 계산식은 마우스를 올리면, 확인할 말(note)은 '맞는지 봐 주세요'로(12-03 총괄 검수)
+    var sub = src ? src.name + ' 몫' : '따로 넣은 도급';
+    var tip = [w.labor_remark, w.rule === 'pipe' ? '배관 m − 15m × 대수' : ''].filter(Boolean).join(' · ');
     var base = laborBase(w);
     var own = w.price_manual && base != null
       ? '<small class="own">고침 · 기준 ' + won(base) + '원 <button type="button" class="gw-ex-link" data-act="base-price">되돌리기</button></small>' : '';
-    return '<div class="gw-ex-lab" data-k="' + esc(w.key) + '"><span class="nm">' + nm + own + '</span><small class="sub">' + esc(sub) + '</small>' +
+    return '<div class="gw-ex-lab" data-k="' + esc(w.key) + '"><span class="nm">' + nm + own + '</span><small class="sub"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + esc(sub) + '</small>' +
       '<input class="form-control' + (w.qty_manual ? ' own' : '') + '" data-f="qty" inputmode="decimal" value="' + esc(qtyText(w.qty)) + '" aria-label="' + esc((w.name || '도급') + ' 수량') + '">' +
       '<input class="form-control' + (w.price_manual ? ' own' : '') + '" data-f="unit_price" inputmode="numeric" value="' + esc(w.unit_price == null ? '' : won(w.unit_price)) +
         '" placeholder="단가" aria-label="' + esc((w.name || '도급') + ' 도급 단가(이 견적에만)') + '">' +
       '<button type="button" class="gw-ex-x" data-act="del" aria-label="' + esc((w.name || '도급 줄') + ' 빼기') + '">' + X_ICON + '</button></div>';
   }
+  // 15m 안쪽이라 0m 인 배관 도급 줄은 숨긴다(배관 m 가 늘면 저절로 수량이 생겨 다시 보임). 손으로 고친 줄은 그대로 보임
+  function laborShown(w) { return !(w.rule === 'pipe' && !w.qty_manual && !w.price_manual && !(Number(w.qty) > 0)); }
   function renderCost() {
     var o = opt(), t = o.totals || {};
     renderMargin();
@@ -1099,7 +1102,7 @@
     $('exCostBody').innerHTML = '<dl id="exCostDl">' + costDl(t) + '</dl>' +
       '<h3>도급 줄 <button type="button" class="gw-ex-link" data-act="suggest">다시 제안</button>' +
         '<button type="button" class="gw-ex-link" data-act="labor-open">+ 도급 줄</button></h3>' +
-      '<div id="exLaborList">' + (o.labor.length ? o.labor.map(laborRow).join('')
+      '<div id="exLaborList">' + (o.labor.length ? o.labor.filter(laborShown).map(laborRow).join('')
         : '<p class="gw-ex-lempty">아직 도급 줄이 없어요. 기기를 넣으면 표준설치·배관 도급이 함께 들어가요.</p>') + '</div>' + add +
       (t.margin_warn ? '<p class="gw-ex-warn">마진율이 ' + esc(S.meta.margin_warn_pct) + '%보다 낮아요.</p>' : '');
   }
@@ -1108,7 +1111,7 @@
     renderMargin();
     var re = o.laborRepicked;
     delete o.laborRepicked;
-    if (re) msg('설치 대수가 바뀌어 표준설치 도급을 ' + re + '(으)로 바꿨어요.', 'ok');
+    if (re) msg('기기가 바뀌어 도급 줄을 ' + re + '(으)로 바꿨어요.', 'ok');
     var box = $('exCostBody');
     if (re || !box.contains(document.activeElement)) { renderCost(); return; }
     var dl = $('exCostDl');
@@ -1235,6 +1238,9 @@
   function renderCheck() {
     var o = opt(), t = o.totals || {}, box = $('exCheck');
     var inc = (t.incomplete || []).slice(), unk = (t.unknown || []).slice();
+    // 맞는지만 보면 되는 줄('가까운 평형 값을 넣었어요' 등) — 비고(고객 견적서) 대신 여기. [맞아요]를 누르면 사라짐
+    var chk = o.lines.filter(function (l) { return l.check_note; });
+    var chkW = o.labor.filter(function (w) { return w.note && laborShown(w); });
     var src = o.multi_source || {};
     if (receivedLines(o).length && (!(src.vendor || '').trim() || !src.received_on)) inc.unshift('멀티: 거래처 견적 사진의 거래처·견적 날짜를 넣어 주세요(저장에 필요)');
     (S.formMissing || []).forEach(function (x) { if (!/: 덜 된 줄/.test(x)) inc.push('견적서 칸: ' + x); });
@@ -1245,15 +1251,38 @@
           : (/^견적서 칸/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="' + (/입금 계좌/.test(x) ? 'bank' : '1') + '">넣기</button>' : ''));
       return '<li>' + esc(x) + btn + '</li>';
     }
-    if (!inc.length && !unk.length) { box.hidden = true; box.innerHTML = ''; return; }
+    function ck(l) {
+      var label = [l.name, l.spec].filter(Boolean).join(' ') || '이름 없는 줄';
+      return '<li>' + esc(label + ': ' + l.check_note) + ' <button type="button" class="gw-ex-link" data-line="' + esc(l.key) + '">고치기</button>' +
+        ' <button type="button" class="gw-ex-link" data-ack="' + esc(l.key) + '">맞아요</button></li>';
+    }
+    function ckW(w) {
+      return '<li>' + esc('도급 ' + [w.name, w.spec].filter(Boolean).join(' ') + ': ' + w.note) +
+        ' <button type="button" class="gw-ex-link" data-open-cost="1">원가에서 보기</button>' +
+        ' <button type="button" class="gw-ex-link" data-ack-w="' + esc(w.key) + '">맞아요</button></li>';
+    }
+    var hadFocus = box.contains(document.activeElement);     // [맞아요]를 누른 뒤 다시 그려도 포커스가 '확인할 것' 안에 남게
+    if (!inc.length && !unk.length && !chk.length && !chkW.length) { box.hidden = true; box.innerHTML = ''; if (hadFocus) $('exSave').focus(); return; }
     box.hidden = false;
-    box.innerHTML = (inc.length ? '<h2 id="exCheckH">견적서를 내려면 ' + inc.length + '가지를 채워 주세요</h2><ol>' + inc.map(li).join('') + '</ol>' : '') +
-      (unk.length ? '<h2' + (inc.length ? '' : ' id="exCheckH"') + '>마진을 내려면 ' + unk.length + '가지를 채워 주세요</h2><ol>' + unk.map(li).join('') + '</ol>' : '');
+    var first = true;
+    function h2(text) { var r = '<h2' + (first ? ' id="exCheckH" tabindex="-1"' : '') + '>' + text + '</h2>'; first = false; return r; }
+    box.innerHTML = (inc.length ? h2('견적서를 내려면 ' + inc.length + '가지를 채워 주세요') + '<ol>' + inc.map(li).join('') + '</ol>' : '') +
+      (unk.length ? h2('마진을 내려면 ' + unk.length + '가지를 채워 주세요') + '<ol>' + unk.map(li).join('') + '</ol>' : '') +
+      (chk.length + chkW.length ? h2('맞는지 봐 주세요 ' + (chk.length + chkW.length) + '가지') + '<ol>' + chk.map(ck).join('') + chkW.map(ckW).join('') + '</ol>' : '');
+    if (hadFocus) { var hf = $('exCheckH'); if (hf) hf.focus(); }
   }
   $('exCheck').addEventListener('click', function (ev) {
     var b = ev.target.closest('button');
     if (!b) return;
     if (b.getAttribute('data-line')) openLine(b.getAttribute('data-line'), b);
+    else if (b.getAttribute('data-ack-w')) {
+      var aw = opt().labor.filter(function (w) { return w.key === b.getAttribute('data-ack-w'); })[0];
+      if (aw) { aw.note = ''; afterChange(false); renderCheck(); renderCost(); var hw = $('exCheckH'); if (hw) hw.focus(); }
+    }
+    else if (b.getAttribute('data-ack')) {
+      var al = lineByKey(b.getAttribute('data-ack'));
+      if (al) { al.check_note = ''; afterChange(false); renderCheck(); var h = $('exCheckH'); if (h) h.focus(); }
+    }
     else if (b.getAttribute('data-open-cost')) { $('exCost').open = true; $('exCost').scrollIntoView({ block: 'nearest' }); var f = $('exCostBody').querySelector('input'); if (f) f.focus(); }
     else if (b.getAttribute('data-info')) {
       openInfo(b);
@@ -1613,6 +1642,11 @@
       if (l.kind === 'product' || !l.cost_manual) l.cost_unit = x.cost_unit;
       if (l.qty_rule && !l.qty_manual) l.qty = x.qty;
       if (l.item_code === 'pipe' && (!l.remark || /^\s*\d+(\.\d+)?\s*m 기준\s*$/.test(l.remark))) l.remark = x.remark;
+      // 서버가 옛 비고의 내부 말을 '확인할 것'으로 옮겼거나(비고도 함께 바뀜), 단가를 직접 넣어 안내가 끝났을 때
+      if ((x.check_note || '') !== (l.check_note || '')) {
+        if (x.check_note && (x.remark || '') !== (l.remark || '')) l.remark = x.remark;
+        l.check_note = x.check_note || '';
+      }
       if (x.compare && !(l.compare && l.compare.kind === 'none')) l.compare = x.compare;
     });
     var order = (r.lines || []).map(function (x) { return x.key; });
@@ -1628,6 +1662,7 @@
       w.amount = x.amount;
       if (!w.price_manual) w.unit_price = x.unit_price;
       else if (x.price_manual === false && x.unit_price === w.unit_price) w.price_manual = false;
+      if (x.note === '' && w.note) w.note = '';            // 서버가 항목을 다시 골라 안내가 끝남(서버는 지우기만 함)
       if (!w.qty_manual) w.qty = x.qty;
       if (!w.item_manual && !w.price_manual && x.labor_item_id !== w.labor_item_id) {
         ['labor_item_id', 'name', 'spec', 'unit', 'labor_remark', 'alt_ids', 'rule'].forEach(function (k) { w[k] = x[k]; });
