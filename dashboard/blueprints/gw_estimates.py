@@ -345,6 +345,18 @@ def api_est_catalog():
     return jsonify({'success': True, **c})
 
 
+@gw_estimates_bp.route('/api/estimates/multi-catalog', methods=['GET'])
+@gw_page
+def api_est_multi_catalog():
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    try:
+        c = eq.multi_catalog_for(request.args.get('brand', ''))
+    except Exception as e:
+        return _est_err(e, '멀티 모델 목록')
+    return jsonify({'success': True, **c})
+
+
 @gw_estimates_bp.route('/api/estimates/<est_no>', methods=['GET'])
 @gw_page
 def api_est_get(est_no: str):
@@ -382,6 +394,14 @@ def api_est_add_product(est_no: str):
     return _opt_call(est_no, '제품 넣기', lambda b: eq.add_product(
         est_no, b.get('item_id'), b.get('qty'), b.get('discount_pct'), [str(x) for x in (b.get('existing') or [])][:50],
         tier=str(b.get('tier') or 'normal')))
+
+
+@gw_estimates_bp.route('/api/estimates/<est_no>/add-multi', methods=['POST'])
+@gw_page
+def api_est_add_multi(est_no: str):
+    return _opt_call(est_no, '멀티 넣기', lambda b: eq.add_multi(
+        est_no, b.get('rows'), [str(x) for x in (b.get('existing') or [])][:50],
+        b.get('lines') if isinstance(b.get('lines'), list) else []))
 
 
 @gw_estimates_bp.route('/api/estimates/<est_no>/pick-model', methods=['POST'])
