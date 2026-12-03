@@ -189,20 +189,38 @@ public class KakaoClicker extends AccessibilityService {
         }
     }
 
-    /** 알림의 '열기'로 카톡방을 열고 화면 글자(위치 포함)를 돌려준다 — 3단계 조사용. 끝나면 홈으로. */
-    static String readRoom(Context c, android.app.PendingIntent open, String room) {
-        StringBuilder out = new StringBuilder();
+    /** 방 화면 한 칸: {top, id, text, desc}. */
+    static final class Read {
+        boolean ok;
+        String error = "";
+        final List<String[]> nodes = new ArrayList<>();
+        String dump = "";
+        final List<String> tapDumps = new ArrayList<>();
+    }
+
+    /**
+     * 알림의 '열기'로 카톡방을 열어 화면 칸을 읽는다(답장 원래 글 찾기). 끝나면 홈으로.
+     * tapFile·tapBundle 은 시험방 조사용 — 파일·묶음 말풍선을 눌러 본 화면을 남기고 뒤로.
+     */
+    static Read readRoomNodes(Context c, android.app.PendingIntent open, String room, String tapFile, boolean tapBundle) {
+        Read res = new Read();
         KakaoClicker s = instance;
-        if (s == null) return "접근성(카톡 연결)이 꺼져 있음";
+        if (s == null) {
+            res.error = "접근성(카톡 연결)이 꺼져 있음";
+            return res;
+        }
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         @SuppressWarnings("deprecation")
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
                 | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kakaobridge:read");
-        wl.acquire(30_000);
+        wl.acquire(60_000);
         try {
-            sleep(800);
+            sleep(600);
             KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) return "화면 잠금이 걸려 있음";
+            if (km != null && km.isKeyguardLocked()) {
+                res.error = "화면 잠금이 걸려 있음";
+                return res;
+            }
             android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
             if (android.os.Build.VERSION.SDK_INT >= 34)
                 o.setPendingIntentBackgroundActivityStartMode(
@@ -210,33 +228,30 @@ public class KakaoClicker extends AccessibilityService {
             open.send(s, 0, null, null, null, null, o.toBundle());
             AccessibilityNodeInfo root = null;
             long start = System.currentTimeMillis();
+            boolean inRoom = false;
             while (System.currentTimeMillis() - start < 8_000) {
-                sleep(700);
+                sleep(600);
                 root = s.kakaoRoot();
-                if (root != null && findExact(root, room) != null) break;
+                if (root != null && titleIs(root, room)) {
+                    inRoom = true;
+                    break;
+                }
             }
-            sleep(800);   // 말풍선·미리보기가 다 그려지게
+            if (!inRoom) {
+                res.error = "카톡방이 열리지 않음";
+                res.dump = screenText(s.kakaoRoot(), null);
+                return res;
+            }
+            sleep(700);   // 말풍선이 다 그려지게
             root = s.kakaoRoot();
-            if (root == null) return "카톡 화면이 열리지 않음";
-            int lines = 0;
-            for (AccessibilityNodeInfo n : all(root)) {
-                String t = txt(n), d = desc(n);
-                if (t.isEmpty() && d.isEmpty()) continue;
-                android.graphics.Rect r = new android.graphics.Rect();
-                n.getBoundsInScreen(r);
-                String cls = n.getClassName() == null ? "" : n.getClassName().toString();
-                cls = cls.substring(cls.lastIndexOf('.') + 1);
-                String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
-                id = id.substring(id.lastIndexOf('/') + 1);
-                out.append(r.top).append(',').append(r.left).append('|').append(cls).append('|').append(id).append('|')
-                        .append(t.length() > 80 ? t.substring(0, 80) : t).append('|')
-                        .append(d.length() > 80 ? d.substring(0, 80) : d)
-                        .append(n.isClickable() ? "|클릭" : "").append(n.isLongClickable() ? "|길게" : "").append('\n');
-                if (++lines >= 300) break;
-            }
-            return out.toString();
+            res.dump = screenText(root, res.nodes);
+            res.ok = true;
+            if (tapFile != null) res.tapDumps.add("== 파일 누름: " + tapFile + "\n" + tapAndDump(s, "message", tapFile));
+            if (tapBundle) res.tapDumps.add("== 묶음 누름\n" + tapAndDump(s, "image", null));
+            return res;
         } catch (Exception e) {
-            return out + "\n오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
+            res.error = "방 읽기 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
+            return res;
         } finally {
             try {
                 s.performGlobalAction(GLOBAL_ACTION_HOME);
@@ -244,6 +259,63 @@ public class KakaoClicker extends AccessibilityService {
             }
             if (wl.isHeld()) wl.release();
         }
+    }
+
+    /** 방 제목 칸이 이 방 이름으로 시작하는지('슬랙 연동 개발 테스트4명'처럼 인원이 붙음). */
+    private static boolean titleIs(AccessibilityNodeInfo root, String room) {
+        for (AccessibilityNodeInfo n : all(root)) {
+            String id = n.getViewIdResourceName();
+            if (id != null && id.endsWith("toolbar_default_title_text")) {
+                String v = txt(n).isEmpty() ? desc(n) : txt(n);
+                return v.startsWith(room);
+            }
+        }
+        return findExact(root, room) != null;
+    }
+
+    /** 조사용: id 가 같은(글자가 같은) 마지막 칸을 눌러 2.5초 뒤 화면을 남기고 뒤로. */
+    private static String tapAndDump(KakaoClicker s, String idTail, String text) {
+        AccessibilityNodeInfo root = s.kakaoRoot();
+        if (root == null) return "(카톡 화면 아님)";
+        AccessibilityNodeInfo hit = null;
+        for (AccessibilityNodeInfo n : all(root)) {
+            String id = n.getViewIdResourceName();
+            if (id == null || !id.endsWith("/" + idTail)) continue;
+            if (text == null || text.equals(txt(n))) hit = n;   // 마지막(가장 아래) 것
+        }
+        if (hit == null) return "(누를 칸 없음)";
+        AccessibilityNodeInfo b = clickable(hit);
+        if (b == null || !b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "(누르기 실패)";
+        sleep(2500);
+        AccessibilityNodeInfo after = s.getRootInActiveWindow();
+        String pkg = after == null || after.getPackageName() == null ? "" : after.getPackageName().toString();
+        String d = "package=" + pkg + "\n" + screenText(after, null);
+        s.performGlobalAction(GLOBAL_ACTION_BACK);
+        sleep(1200);
+        return d;
+    }
+
+    private static String screenText(AccessibilityNodeInfo root, List<String[]> into) {
+        if (root == null) return "(화면 없음)";
+        StringBuilder out = new StringBuilder();
+        int lines = 0;
+        for (AccessibilityNodeInfo n : all(root)) {
+            String t = txt(n), d = desc(n);
+            if (t.isEmpty() && d.isEmpty()) continue;
+            android.graphics.Rect r = new android.graphics.Rect();
+            n.getBoundsInScreen(r);
+            String cls = n.getClassName() == null ? "" : n.getClassName().toString();
+            cls = cls.substring(cls.lastIndexOf('.') + 1);
+            String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
+            id = id.substring(id.lastIndexOf('/') + 1);
+            if (into != null) into.add(new String[]{String.valueOf(r.top), id, t, d});
+            out.append(r.top).append(',').append(r.left).append('|').append(cls).append('|').append(id).append('|')
+                    .append(t.length() > 80 ? t.substring(0, 80) : t).append('|')
+                    .append(d.length() > 80 ? d.substring(0, 80) : d)
+                    .append(n.isClickable() ? "|클릭" : "").append(n.isLongClickable() ? "|길게" : "").append('\n');
+            if (++lines >= 300) break;
+        }
+        return out.toString();
     }
 
     private AccessibilityNodeInfo kakaoRoot() {

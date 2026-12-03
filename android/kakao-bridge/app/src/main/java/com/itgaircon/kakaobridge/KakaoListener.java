@@ -37,6 +37,8 @@ public class KakaoListener extends NotificationListenerService {
         @Override
         public void run() {
             OutSender.poll(KakaoListener.this);
+            // 방 읽기를 기다리는 글이 있으면 자주 깨운다 — 대기 시간이 지난 글은 원래 글 없이라도 나가게
+            if (RoomReader.holdPending()) Sender.kick(KakaoListener.this);
             handler.postDelayed(this, POLL_MS);
         }
     };
@@ -129,19 +131,20 @@ public class KakaoListener extends NotificationListenerService {
                 Object u = m.get("uri");
                 String ut = str(m.getCharSequence("type"));
                 android.net.Uri uri = (u instanceof android.net.Uri && ut.startsWith("image")) ? (android.net.Uri) u : null;
-                queued |= enqueue(room, sender, mt, time, group, last ? picture : null, uri, hint);
+                queued |= enqueue(room, sender, mt, time, group, last ? picture : null, uri, hint, n.contentIntent != null);
             }
         } else {
-            queued = enqueue(room, title, text, n.when > 0 ? n.when : sbn.getPostTime(), group, picture, null, hint);
+            queued = enqueue(room, title, text, n.when > 0 ? n.when : sbn.getPostTime(), group, picture, null, hint,
+                    n.contentIntent != null);
         }
         if (queued) {
+            if (RoomReader.willRead(group)) RoomReader.request(room, n.contentIntent, text);
             Sender.kick(this);
-            RoomProbe.request(room, n.contentIntent, text);
         }
     }
 
     private boolean enqueue(String room, String sender, String text, long time, boolean group,
-                            Bitmap picture, android.net.Uri uri, JSONObject hint) throws Exception {
+                            Bitmap picture, android.net.Uri uri, JSONObject hint, boolean canOpen) throws Exception {
         String key = room + "\u001f" + sender + "\u001f" + time + "\u001f" + text.hashCode() + "\u001f"
                 + (picture != null || uri != null);
         if (Outbox.seen(this, key)) return false;
@@ -152,6 +155,9 @@ public class KakaoListener extends NotificationListenerService {
         item.put("sent_at", time);
         item.put("is_group", group);
         item.put("hint", hint);
+        item.put("ikey", key);
+        // 단체방 글은 봇 폰이 방을 읽어 답장 원래 글을 붙일 때까지(최대 45초) 잠시 대기
+        if (RoomReader.willRead(group) && canOpen) item.put("hold", true);
         String[] fromUri = uri == null ? null : imageFromUri(uri);   // {base64, mime} 또는 null
         if (fromUri != null) {
             item.put("image_b64", fromUri[0]);

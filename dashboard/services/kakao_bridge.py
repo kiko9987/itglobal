@@ -129,13 +129,35 @@ def _kst_hm(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime('%m-%d %H:%M')
 
 
-def format_text(sender, text, sent_at_ms, now: float, has_image=False) -> str:
-    """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각."""
+QUOTE_MAX_LINES = 4
+QUOTE_MAX_CHARS = 300
+
+
+def quote_lines(reply_to) -> list:
+    """카톡 답장의 원래 글 → 슬랙 인용 줄. 봇 폰이 방 화면에서 읽어 온 것(12-04, 앱 1.0)."""
+    if not isinstance(reply_to, dict):
+        return []
+    q = str(reply_to.get('text') or '').strip()
+    if not q:
+        return []
+    nick = str(reply_to.get('nick') or '').strip()
+    who = mention_staff('@' + nick) if nick else ''
+    if who.startswith('@'):
+        who = _esc(nick)              # 우리 직원이 아니면 이름 그대로
+    q = q[:QUOTE_MAX_CHARS] + ('…' if len(q) > QUOTE_MAX_CHARS else '')
+    rows = [r for r in q.splitlines() if r.strip()][:QUOTE_MAX_LINES]
+    out = [f'> ↪ {who}에게 답장' if who else '> ↪ 답장']
+    out += ['> ' + _esc(r) for r in rows]
+    return out
+
+
+def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=None) -> str:
+    """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각, 답장이면 원래 글 인용."""
     head = f'*{_esc(sender or "(이름 없음)")}*'
     if sent_at_ms and now - sent_at_ms / 1000 > LATE_NOTE_SEC:
         head += f'  _카톡 {_kst_hm(sent_at_ms / 1000)}_'
     body = str(text or '').strip()
-    lines = [head]
+    lines = [head] + quote_lines(reply_to)
     if body and not (has_image and _MEDIA_ONLY_RE.match(body)):
         lines.append(mention_staff(_esc(body)))
     if not has_image and body and _MEDIA_ONLY_RE.match(body):
@@ -273,7 +295,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
     """슬랙에 올리기. 사진 실패면 글만이라도 올리고, 영구 오류는 보관(kept), 일시 오류는 PostError."""
     c = client or _slack_client()
     # 사진이 있거나(또는 깨졌거나) 하면 '사진을 보냈습니다' 같은 알림 글자는 빼고 보낸 사람만
-    msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem))
+    msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem),
+                      reply_to=payload.get('reply_to'))
     try:
         if image:
             mime = str(payload.get('image_mime') or '')
@@ -289,7 +312,7 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
                     raise
                 logger.error(f'[KAKAO] 사진 올리기 실패 — 글만 올림: {code or exc}')
                 image_problem = '사진을 슬랙에 올리지 못함'
-                msg = format_text(sender, text, sent_at_ms, now, True)
+                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=payload.get('reply_to'))
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
         # 12-04 실시간 방식으로 바꿔 [답장] 버튼은 붙이지 않는다(채널에 바로 쓰면 카톡으로 감)

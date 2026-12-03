@@ -41,7 +41,7 @@ final class OutSender {
         EXEC.execute(() -> {
             try {
                 try {
-                    RoomProbe.runPending(app);   // 시험방 화면 조사(0.9) — 같은 줄에서 돌려 보내기와 화면이 겹치지 않게
+                    RoomReader.runPending(app);   // 방 읽기(답장 원래 글) — 같은 줄에서 돌려 보내기와 화면이 겹치지 않게
                 } catch (Exception e) {
                     status(app, "방 화면 조사 오류: " + e.getClass().getSimpleName());
                 }

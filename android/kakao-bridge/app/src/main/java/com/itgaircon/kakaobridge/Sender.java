@@ -57,6 +57,21 @@ final class Sender {
                 status(c, "깨진 줄 파일 옮김: " + f.getName());
                 continue;
             }
+            // 방 읽기(답장 원래 글)를 기다리는 글 — 아직이면 여기서 멈춘다(뒤 글이 앞지르지 않게 순서 유지)
+            if (item.optBoolean("hold")) {
+                long created;
+                try {
+                    created = Long.parseLong(f.getName().split("_")[0]);
+                } catch (Exception e) {
+                    created = 0;
+                }
+                if (!RoomReader.releasable(c, item.optString("room"), created)) return;
+                JSONObject q = RoomReader.enrichment(c, item.optString("ikey"));
+                try {
+                    if (q != null) item.put("reply_to", q);
+                } catch (Exception ignored) {
+                }
+            }
             int code;
             try {
                 item.put("token", BuildConfig.TOKEN);
