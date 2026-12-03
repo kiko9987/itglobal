@@ -75,13 +75,22 @@ public class KakaoListener extends NotificationListenerService {
         String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
         String sub = str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
         String conv = str(ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
-        boolean group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, !sub.isEmpty() || !conv.isEmpty());
-        String room = !conv.isEmpty() ? conv : (!sub.isEmpty() ? sub : title);
+        String summary = str(ex.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+        String hidden = str(ex.getCharSequence("android.hiddenConversationTitle"));
+        boolean group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,
+                !sub.isEmpty() || !conv.isEmpty() || !summary.isEmpty() || !hidden.isEmpty());
+        // 카톡 버전·안드로이드 버전마다 방 이름이 들어가는 칸이 다르다 — 있는 칸부터 차례로
+        String room = firstNonEmpty(conv, hidden, summary, sub);
+        if (room.isEmpty()) room = title;   // 1:1 대화는 상대 이름이 곧 방 이름
 
         JSONObject hint = new JSONObject();
         hint.put("title", title);
         hint.put("sub", sub);
         hint.put("conv", conv);
+        hint.put("summary", summary);
+        hint.put("hidden", hidden);
+        hint.put("shortcut", n.getShortcutId() == null ? "" : n.getShortcutId());
+        hint.put("keys", textExtras(ex));
 
         Bitmap picture = null;
         Object pic = ex.get(Notification.EXTRA_PICTURE);
@@ -147,6 +156,29 @@ public class KakaoListener extends NotificationListenerService {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         use.compress(Bitmap.CompressFormat.JPEG, 85, out);
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    }
+
+    private static String firstNonEmpty(String... xs) {
+        for (String x : xs) if (x != null && !x.isEmpty()) return x;
+        return "";
+    }
+
+    /** 알림에 실린 글자 칸 목록(방 이름 칸을 못 찾을 때 서버 보관함에서 보려고) — 칸마다 60자까지. */
+    private static JSONObject textExtras(Bundle ex) {
+        JSONObject o = new JSONObject();
+        for (String k : ex.keySet()) {
+            try {
+                Object v = ex.get(k);
+                if (v instanceof CharSequence) {
+                    String s = v.toString();
+                    o.put(k, s.length() > 60 ? s.substring(0, 60) : s);
+                } else if (v instanceof Boolean) {
+                    o.put(k, v);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return o;
     }
 
     private static String str(CharSequence cs) {
