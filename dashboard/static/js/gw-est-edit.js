@@ -1072,7 +1072,7 @@
     var base = laborBase(w);
     var own = w.price_manual && base != null
       ? '<small class="own">고침 · 기준 ' + won(base) + '원 <button type="button" class="gw-ex-link" data-act="base-price">되돌리기</button></small>' : '';
-    return '<div class="gw-ex-lab" data-k="' + esc(w.key) + '"><span>' + nm + '<small>' + esc(sub) + '</small>' + own + '</span>' +
+    return '<div class="gw-ex-lab" data-k="' + esc(w.key) + '"><span class="nm">' + nm + own + '</span><small class="sub">' + esc(sub) + '</small>' +
       '<input class="form-control' + (w.qty_manual ? ' own' : '') + '" data-f="qty" inputmode="decimal" value="' + esc(qtyText(w.qty)) + '" aria-label="' + esc((w.name || '도급') + ' 수량') + '">' +
       '<input class="form-control' + (w.price_manual ? ' own' : '') + '" data-f="unit_price" inputmode="numeric" value="' + esc(w.unit_price == null ? '' : won(w.unit_price)) +
         '" placeholder="단가" aria-label="' + esc((w.name || '도급') + ' 도급 단가(이 견적에만)') + '">' +
@@ -1152,7 +1152,7 @@
     if (old) old.remove();
     var base = laborBase(w);
     if (w.price_manual && base != null) {
-      row.firstChild.insertAdjacentHTML('beforeend', '<small class="own">고침 · 기준 ' + won(base) +
+      row.querySelector('.nm').insertAdjacentHTML('beforeend', '<small class="own">고침 · 기준 ' + won(base) +
         '원 <button type="button" class="gw-ex-link" data-act="base-price">되돌리기</button></small>');
     }
   }
@@ -1238,7 +1238,7 @@
       var l = lineForText(o, x);
       var btn = l ? ' <button type="button" class="gw-ex-link" data-line="' + esc(l.key) + '">고치기</button>'
         : (/^도급 /.test(x) ? ' <button type="button" class="gw-ex-link" data-open-cost="1">원가에서 보기</button>'
-          : (/^견적서 칸/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="1">넣기</button>' : ''));
+          : (/^견적서 칸/.test(x) && !/\.env|계좌/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="1">넣기</button>' : ''));
       return '<li>' + esc(x) + btn + '</li>';
     }
     if (!inc.length && !unk.length) { box.hidden = true; box.innerHTML = ''; return; }

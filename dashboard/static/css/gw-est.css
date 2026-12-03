@@ -173,13 +173,14 @@
 .gw-ex-costbody dl .sum { border-top: 1px solid var(--x-line2); margin-top: 4px; padding-top: 7px; font-weight: 600; }
 .gw-ex-costbody h3 { font-size: 13px; margin: 14px 0 6px; color: var(--x-ink2); font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .gw-ex-costbody h3 .gw-ex-link:first-of-type { margin-left: auto; }
-.gw-ex-lab { display: grid; grid-template-columns: 1fr 44px 84px 24px; gap: 6px; align-items: center; font-size: 13px; padding: 6px 0;
+.gw-ex-lab { display: grid; grid-template-columns: minmax(0, 1fr) 48px 88px 24px; gap: 4px 6px; align-items: center; font-size: 13px; padding: 8px 0;
   border-top: 1px solid var(--x-line2); }
-.gw-ex-lab > span { min-width: 0; overflow-wrap: anywhere; }
+.gw-ex-lab > .nm { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.gw-ex-lab > .sub { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .gw-ex-lab small { display: block; color: var(--x-ink3); font-size: 12px; }
 .gw-ex-lab small.own { color: var(--x-acc); }
 .gw-ex-lab .form-control, .gw-ex-lab .form-select { height: 28px; font-size: 13px; padding: 0 6px; }
-.gw-ex-lab .form-select { padding-right: 22px; background-position: right 4px center; margin-bottom: 2px; }
+.gw-ex-lab .form-select { padding-right: 22px; background-position: right 6px center; width: 100%; }
 .gw-ex-lab .form-control { text-align: right; font-variant-numeric: tabular-nums; }
 .gw-ex-lab .form-control.own { border-color: var(--x-acc); }
 .gw-ex-lab .gw-ex-x { width: 24px; height: 24px; }
