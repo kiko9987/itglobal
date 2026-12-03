@@ -249,8 +249,9 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
                            ':warning: 주소를 지도에서 찾지 못했어요. 맞으면 [등록]을 한 번 더 눌러 주세요. '
                            '적은 주소는 그대로 저장해요.'}]})
     if 'start' in shown:
-        blocks.append(_input(B_START, '방문 시작일', _date(vals.get('start', '')),
-                             optional=not needs_visit_date(kind, vals)))
+        sb = _input(B_START, '방문 시작일', _date(vals.get('start', '')), optional=not needs_visit_date(kind, vals))
+        sb['dispatch_action'] = True     # 고르면 담당자 그날 일정 알림(업그레이드 4)
+        blocks.append(sb)
     if 'end' in shown:
         blocks.append(_input(B_END, '방문 종료일', _date(vals.get('end', '')), optional=True,
                              hint='하루만 방문하면 비워 두세요.'))
@@ -262,8 +263,11 @@ def entry_view(kind: str, vals: Optional[Dict[str, str]] = None, meta: Optional[
                              optional=True))
     staff = staff_names() if 'assignee' in shown else []
     if staff:
-        blocks.append(_input(B_ASSIGNEE, '방문 담당자', _select(staff, vals.get('assignee', ''), '직원 고르기'),
-                             optional=True))
+        asg = _input(B_ASSIGNEE, '방문 담당자', _select(staff, vals.get('assignee', ''), '직원 고르기'), optional=True)
+        asg['dispatch_action'] = True    # 고르면 그날 일정 알림(업그레이드 4)
+        blocks.append(asg)
+        if meta.get('sched'):
+            blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': _esc(meta['sched'])}]})
     return {
         'type': 'modal', 'callback_id': KINDS[kind], 'notify_on_close': True,
         'title': _plain(title), 'submit': _plain('등록'), 'close': _plain('취소'),
@@ -407,6 +411,66 @@ def apply_addr_pick(vals: Dict[str, str], meta: dict) -> bool:
     vals['addr'] = chr(10).join(lines).strip()
     logger.info(f'{_LOG} 주소 후보 고름: "{first}" → "{new_first}"')
     return True
+
+
+# ── 담당자 그날 일정 (업그레이드 4) — 알리기만, 막지 않음 ──────────────────────
+def _names_in(cell) -> List[str]:
+    return [n for n in re.split(r'[,/·\s@]+', str(cell or '')) if n]
+
+
+def booked_visits(name: str, day, main_df=None) -> int:
+    """그날 그 담당자에게 잡힌 방문 — 리드 캐시의 상태 '방문 예약' + 방문 예정일(범위 포함) + 영업 담당자."""
+    from dashboard.services.visit_assignment_sync import _parse_visit_date_end, _parse_visit_date_start
+    if main_df is None:
+        from dashboard.services.lead_service import load_leads_data
+        main_df = load_leads_data()
+    if main_df is None or getattr(main_df, 'empty', True):
+        raise RuntimeError('리드 데이터 없음')
+    n = 0
+    for _, r in main_df.iterrows():
+        if str(r.get('상태', '') or '').strip() != VISIT_STATUS or name not in _names_in(r.get('영업 담당자')):
+            continue
+        st = _parse_visit_date_start(r.get('방문 예정일'))
+        en = _parse_visit_date_end(r.get('방문 예정일')) or st
+        if st and st <= day <= en:
+            n += 1
+    return n
+
+
+def leave_on(name: str, day) -> str:
+    """그날 휴가 — '연차'·'연차(신청 중)' 또는 ''."""
+    from dashboard.services import leave as lv
+    rows = lv.overlaps(name, day, day)
+    if not rows:
+        return ''
+    r = rows[0]
+    label = lv.type_label(r.get('ltype', ''), r.get('sub', '') or '')
+    return label if r.get('status') == lv.APPROVED else f'{label}(신청 중)'
+
+
+def assignee_day_note(name: str, day_str: str, timeout: float = CHECK_TIMEOUT) -> str:
+    """'박정우 12/5(금): 휴가(연차) · 방문 예약 2건'. 조회가 늦거나 실패한 것은 빼고, 둘 다 안 되면 ''.
+    실패는 경고 로그(조용히 삼키지 않음)."""
+    if not name or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day_str or ''):
+        return ''
+    day = datetime.strptime(day_str, '%Y-%m-%d').date()
+    futs = {'leave': _POOL.submit(leave_on, name, day), 'visits': _POOL.submit(booked_visits, name, day)}
+    deadline = time.monotonic() + timeout
+    got: Dict[str, Any] = {}
+    for key, fut in futs.items():
+        try:
+            got[key] = fut.result(timeout=max(0.0, deadline - time.monotonic()))
+        except Exception as exc:
+            logger.warning(f'{_LOG} 담당자 일정({key}) 건너뜀 ({name} {day_str}): {type(exc).__name__}: {exc}')
+    parts = []
+    if got.get('leave'):
+        parts.append(f":palm_tree: 휴가 {got['leave']}")
+    if 'visits' in got:
+        parts.append(f"방문 예약 {got['visits']}건" if got['visits'] else '잡힌 방문 없음')
+    if not parts:
+        return ''
+    wd = '월화수목금토일'[day.weekday()]
+    return f"{name} {day.month}/{day.day}({wd}): " + ' · '.join(parts)
 
 
 _POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix='lead-entry-check')

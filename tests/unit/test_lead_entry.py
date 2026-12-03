@@ -295,7 +295,7 @@ def test_handlers_and_manifest():
     sle.register_lead_entry_handlers(main, kinds=('phone',))
     sle.register_lead_entry_handlers(visit, kinds=('visit',))
     sle._complete({'no': 'function_data'})                 # 워크플로 창이 아니면 조용히 아무것도 안 함
-    assert len(main._listeners) == 4 and len(visit._listeners) == 3   # 메인 봇엔 상담 유형 고르기(업그레이드 1)
+    assert len(main._listeners) == 6 and len(visit._listeners) == 5   # 상담 유형(전화만)·담당자·방문일 고르기(업그레이드 1·4)
     man = yaml.safe_load((Path(__file__).resolve().parents[2] / 'docs' / 'slack_lead_entry_manifest.yml')
                          .read_text(encoding='utf-8'))
     assert list(man['온라인 문의 알림 봇']['functions']) == [le.FN_PHONE]
@@ -597,3 +597,70 @@ def test_picked_address_redraws_with_new_block_id():
     assert f'{le.B_ADDR}:abcd1234' in ids and le.B_ADDR not in ids
     st = {'values': {f'{le.B_ADDR}:abcd1234': {'v': {'type': 'plain_text_input', 'value': '바뀐 주소'}}}}
     assert le.read_values({'state': st})['addr'] == '바뀐 주소'
+
+
+# ── 업그레이드 4: 담당자 그날 일정 (알리기만) ────────────────────────────────────
+def test_booked_visits_counts_ranges_and_names():
+    from datetime import date
+    df = pd.DataFrame([
+        {'상태': '방문 예약', '영업 담당자': '박정우', '방문 예정일': '2026-12-05'},
+        {'상태': '방문 예약', '영업 담당자': '@박용구,박정우', '방문 예정일': '2026-12-04~06'},
+        {'상태': '방문 예약', '영업 담당자': '박용구', '방문 예정일': '2026-12-05'},
+        {'상태': '방문 완료', '영업 담당자': '박정우', '방문 예정일': '2026-12-05'},
+        {'상태': '방문 예약', '영업 담당자': '박정우', '방문 예정일': ''},
+    ])
+    assert le.booked_visits('박정우', date(2026, 12, 5), df) == 2
+    assert le.booked_visits('박정우', date(2026, 12, 7), df) == 0
+    with pytest.raises(RuntimeError):
+        le.booked_visits('박정우', date(2026, 12, 5), pd.DataFrame())
+
+
+def test_assignee_day_note(monkeypatch):
+    monkeypatch.setattr(le, 'leave_on', lambda n, d: '연차')
+    monkeypatch.setattr(le, 'booked_visits', lambda n, d: 2)
+    assert le.assignee_day_note('박정우', '2026-12-04') == '박정우 12/4(금): :palm_tree: 휴가 연차 · 방문 예약 2건'
+    monkeypatch.setattr(le, 'leave_on', lambda n, d: '')
+    monkeypatch.setattr(le, 'booked_visits', lambda n, d: 0)
+    assert le.assignee_day_note('박정우', '2026-12-04') == '박정우 12/4(금): 잡힌 방문 없음'
+
+    def boom(n, d):
+        raise RuntimeError('시트 오류')
+    monkeypatch.setattr(le, 'leave_on', boom)
+    monkeypatch.setattr(le, 'booked_visits', boom)
+    assert le.assignee_day_note('박정우', '2026-12-04') == ''          # 둘 다 실패 → 알림만 빠짐
+    assert le.assignee_day_note('', '2026-12-04') == '' and le.assignee_day_note('박정우', '') == ''
+
+
+def test_leave_on_uses_holding_requests(monkeypatch):
+    from datetime import date
+    from dashboard.services import leave as lv
+    monkeypatch.setattr(lv, 'overlaps', lambda n, s, e: [{'ltype': 'annual', 'sub': '', 'status': lv.WAIT_1}])
+    monkeypatch.setattr(lv, 'type_label', lambda t, s='': '연차')
+    assert le.leave_on('박정우', date(2026, 12, 4)) == '연차(신청 중)'
+    monkeypatch.setattr(lv, 'overlaps', lambda n, s, e: [])
+    assert le.leave_on('박정우', date(2026, 12, 4)) == ''
+
+
+def test_assignee_pick_shows_note(monkeypatch):
+    from slack_bolt import App
+    from dashboard.blueprints import slack_lead_entry as sle
+    monkeypatch.setattr(le, 'staff_names', lambda: ['박정우', '박용구'])
+    monkeypatch.setattr(le, 'assignee_day_note', lambda n, d: f'{n} {d}: 방문 예약 1건' if n and d else '')
+    v = le.entry_view('visit', {'start': '2026-12-05'})
+    ids = {b.get('block_id'): b for b in v['blocks']}
+    assert ids[le.B_ASSIGNEE]['dispatch_action'] is True and ids[le.B_START]['dispatch_action'] is True
+    calls = []
+
+    class C:
+        def views_update(self, **k):
+            calls.append(k)
+    view = _state(v, {'start': '2026-12-05'})
+    body = {'view': view, 'actions': [{'selected_option': {'value': '박정우'}}]}
+    app = App(token='xoxb-test', signing_secret='s', token_verification_enabled=False)
+    sle.register_lead_entry_handlers(app, kinds=('visit',))
+    # 등록된 담당자 핸들러를 직접 찾아 부른다
+    fn = next(lis.ack_function for lis in app._listeners if lis.ack_function.__name__ == 'handle_assignee_pick')
+    fn(ack=lambda: None, body=body, client=C())
+    s = json.dumps(calls[0]['view'], ensure_ascii=False)
+    assert '박정우 2026-12-05: 방문 예약 1건' in s
+    assert json.loads(calls[0]['view']['private_metadata'])['sched'] == '박정우 2026-12-05: 방문 예약 1건'

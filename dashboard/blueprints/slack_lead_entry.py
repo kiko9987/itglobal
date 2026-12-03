@@ -203,7 +203,7 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
     return 'ok'
 
 
-def redraw(body, client, picked: dict | None = None) -> bool:
+def redraw(body, client, picked: dict | None = None, with_meta=None) -> bool:
     """창 안에서 고른 값에 맞춰 다시 그리기(views.update). 실패해도 창은 그대로 쓸 수 있다 — 칸만 안 바뀜.
     picked: {값 이름: 값} — 방금 고른 값(상태 값에 아직 안 들어온 경우 대비)."""
     view = body.get('view') or {}
@@ -212,6 +212,8 @@ def redraw(body, client, picked: dict | None = None) -> bool:
         kind = meta.get('kind') if meta.get('kind') in le.KINDS else 'phone'
         vals = le.read_values(view)
         vals.update({k: v for k, v in (picked or {}).items() if v is not None})
+        if with_meta:
+            with_meta(vals, meta)
         client.views_update(view_id=view.get('id', ''), hash=view.get('hash'),
                             view=le.entry_view(kind, vals, meta))
         return True
@@ -247,6 +249,24 @@ def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
             """상담 유형을 고르면 방문 칸을 보이거나 감춤 (업그레이드 1)."""
             ack()
             redraw(body, client, {'status': _picked_value(body)})
+
+    def _sched(vals, meta):
+        note = le.assignee_day_note(vals.get('assignee', ''), vals.get('start', ''))
+        if note:
+            meta['sched'] = note
+        else:
+            meta.pop('sched', None)
+
+    @app.action({'block_id': le.B_ASSIGNEE, 'action_id': le.A})
+    def handle_assignee_pick(ack, body, client):
+        """담당자를 고르면 그날 휴가·잡힌 방문 건수를 칸 아래에(업그레이드 4, 알리기만)."""
+        ack()
+        redraw(body, client, {'assignee': _picked_value(body)}, with_meta=_sched)
+
+    @app.action({'block_id': le.B_START, 'action_id': le.A})
+    def handle_start_pick(ack, body, client):
+        ack()
+        redraw(body, client, {'start': _picked_value(body)}, with_meta=_sched)
 
     @app.view(re.compile(f'^({cbs})$'))
     def handle_lead_entry_submit(ack, body, view, client):
