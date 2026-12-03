@@ -558,7 +558,7 @@ def test_apply_addr_pick_keeps_detail_and_notes():
     meta = {'addr_cands': ['인천광역시 서구 발산로 5 (불로동)', '인천광역시 서구 발산로5번길 8 (불로동)']}
     v = {'addr': '서구 발산로 5 (불로동) 상가 2층\n방문 전 연락', 'addrpick': 'c0'}
     assert le.apply_addr_pick(v, meta)
-    assert v['addr'] == '인천광역시 서구 발산로 5 (불로동) 상가 2층\n방문 전 연락' and 'addrpick' not in v
+    assert v['addr'] == '인천 서구 발산로 5 상가 2층\n방문 전 연락' and 'addrpick' not in v   # 시트 표기(축약)로
     raw = {'addr': '서구 발산로 5', 'addrpick': le.ADDR_RAW}
     assert le.apply_addr_pick(raw, meta) is False and raw['addr'] == '서구 발산로 5'   # 적은 대로
     assert le.apply_addr_pick({'addr': 'x', 'addrpick': 'c9'}, meta) is False
@@ -579,7 +579,7 @@ def test_submit_address_candidates_flow(monkeypatch):
     # 둘째 후보를 골라 등록 → 번지 뒤 '2층' 유지, 다시 묻지 않음
     r, acks, _, started = _submit(monkeypatch, 'visit', {**vals, 'addrpick': 'c1'}, meta=meta,
                                   checks=lambda k, v, m: {'addr_level': None, 'candidate': None, 'addr_cands': None})
-    assert r == 'ok' and started[0][0][1]['addr'] == '부산광역시 강서구 발산로 5 (대저동) 2층'
+    assert r == 'ok' and started[0][0][1]['addr'] == '부산 강서구 발산로 5 2층'
     assert 'addrpick' not in started[0][0][1]
 
 
@@ -836,12 +836,19 @@ def test_error_on_hidden_field_redraws_instead(monkeypatch):
     assert le.B_START in [b.get('block_id') for b in ack.calls[0]['view']['blocks']]
 
 
+def test_addr_pick_stores_short_form_like_sheet():
+    # 12-03 L-04761: 유선 상담은 보정이 주소를 다듬지 않아 고른 풀네임이 시트에 그대로 남았다
+    meta = {'addr_cands': ['서울특별시 중구 세종대로 110 (태평로1가)']}
+    v = {'addr': '서울 중구 세종대로 110', 'addrpick': 'c0'}
+    assert le.apply_addr_pick(v, meta) and v['addr'] == '중구 세종대로 110'
+
+
 def test_addr_pick_keeps_text_written_before_road():
     meta = {'addr_cands': ['충청남도 천안시 서북구 불당대로 123 (불당동)']}
     v = {'addr': 'OO상가 1층 불당대로 123', 'addrpick': 'c0'}
-    assert le.apply_addr_pick(v, meta) and v['addr'] == '충청남도 천안시 서북구 불당대로 123 (불당동) OO상가 1층'
+    assert le.apply_addr_pick(v, meta) and v['addr'] == '충남 천안 서북구 불당대로 123 OO상가 1층'
     v = {'addr': '천안 서북구 불당대로 123 2층', 'addrpick': 'c0'}
-    assert le.apply_addr_pick(v, meta) and v['addr'] == '충청남도 천안시 서북구 불당대로 123 (불당동) 2층'
+    assert le.apply_addr_pick(v, meta) and v['addr'] == '충남 천안 서북구 불당대로 123 2층'
 
 
 def test_address_candidates_transient_is_logged(monkeypatch, caplog):
