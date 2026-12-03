@@ -270,13 +270,14 @@
     box.hidden = false;
     document.body.classList.add('gw-drawer-open');
     $('eqsDrawerBody').innerHTML =
-      '<p class="gw-eqs-help">리드를 고르면 고객·연락처·현장이 채워져요. 리드가 없으면 아래 칸에 바로 적어 주세요.</p>' +
+      '<p class="gw-eqs-help">리드를 선택하면 고객·연락처·현장이 채워져요. 리드가 없으면 아래 칸에 바로 적어 주세요.</p>' +
       '<label class="gw-eqs-lbl" for="eqsLeadQ">리드 찾기</label>' +
       '<input type="search" class="form-control" id="eqsLeadQ" autocomplete="off" spellcheck="false" placeholder="리드 번호·이름·연락처·주소…">' +
       '<label class="gw-eqs-all"><input type="checkbox" id="eqsLeadAll"> 다른 사람 리드도 찾기</label>' +
+      // 선택한 리드 카드(12-03 부장님 '너무 눈에 안 띈다') — 고르면 목록을 접고 이 자리에 보여 줌. 다시 찾으면 목록은 카드 아래로 열림
+      '<div class="gw-eqs-pickcard" id="eqsPickCard" role="group" aria-label="선택한 리드" hidden></div>' +
       '<div class="gw-eqs-leads" id="eqsLeads" aria-live="polite"><p class="text-muted">불러오는 중…</p></div>' +
       '<div class="gw-eqs-form">' +
-        '<p class="gw-eqs-picked" id="eqsPicked">고른 리드 없음</p>' +
         '<label class="gw-eqs-lbl" for="eqsCust">고객(상호·이름)</label><input class="form-control" id="eqsCust" maxlength="200" autocomplete="off">' +
         '<label class="gw-eqs-lbl" for="eqsContact">연락처</label><input class="form-control" id="eqsContact" maxlength="40" autocomplete="off" inputmode="tel">' +
         '<label class="gw-eqs-lbl" for="eqsAddr">현장 주소</label><input class="form-control" id="eqsAddr" maxlength="200" autocomplete="off">' +
@@ -297,27 +298,51 @@
   function searchLeads(q) {
     var seq = ++leadSeq;
     var all = $('eqsLeadAll') && $('eqsLeadAll').checked ? '1' : '';
+    if ($('eqsLeads')) $('eqsLeads').hidden = false;   // 리드를 선택해 접어 둔 목록도 다시 찾으면 연다
     api('/leads/api/search-for-project?' + new URLSearchParams({ q: q, all: all, limit: '20' }).toString()).then(function (j) {
       if (seq !== leadSeq || !$('eqsLeads')) return;
       var d = j.data || j;
       leadRows = d.leads || [];
       $('eqsLeads').innerHTML = leadRows.length ? '<ul class="gw-eqs-leadlist">' + leadRows.map(function (l, i) {
         return '<li><button type="button" data-lead="' + i + '"><b>' + esc(l.lead_no) + '</b> ' + esc(l.name || '') +
-          '<span>' + esc([l.address, l.status, l.platform].filter(Boolean).join(' · ')) + '</span>' +
-          (l.linked_codes && l.linked_codes.length ? '<span class="gw-eqs-linked">이미 공사 ' + esc(l.linked_codes.join(', ')) + '</span>' : '') +
-          '</button></li>';
-      }).join('') + '</ul>' : '<p class="text-muted">' + (q ? '맞는 리드가 없어요.' : '최근 방문·견적 단계 리드가 없어요.') + '</p>';
+          leadInfo(l) + '</button></li>';
+      }).join('') + '</ul>' : '<p class="text-muted">' + (q ? '맞는 리드가 없어요.' +
+        // 문의 드랍 리드는 검색에서 뺀다(12-03) — 드랍 건만 맞았으면 '없는 리드'로 오해하지 않게 알려 줌
+        (d.hidden_dropped > 0 ? ' 문의 드랍 리드 ' + Number(d.hidden_dropped) + '건은 빼고 찾았어요. 리드 번호를 끝까지 치면 나와요.' : '')
+        : '최근 방문·견적 단계 리드가 없어요.') + '</p>';
     }).catch(function (e) {
       if (seq !== leadSeq || !$('eqsLeads')) return;
       $('eqsLeads').innerHTML = '<p class="gw-vh-msg err">' + esc(e.message) + '</p>';
     });
   }
+  // 목록 줄과 카드가 같이 쓰는 둘째 줄(주소·상태·플랫폼) + 이미 붙은 공사
+  function leadInfo(l) {
+    return '<span>' + esc([l.address, l.status, l.platform].filter(Boolean).join(' · ')) + '</span>' +
+      (l.linked_codes && l.linked_codes.length ? '<span class="gw-eqs-linked">이미 공사 ' + esc(l.linked_codes.join(', ')) + '</span>' : '');
+  }
   function pickLead(l) {
+    if (!l) return;
     creating.lead = l;
-    $('eqsPicked').innerHTML = '고른 리드 <b>' + esc(l.lead_no) + '</b> <button type="button" class="btn btn-link btn-sm p-0" id="eqsUnpick">빼기</button>';
+    var card = $('eqsPickCard');
+    if (card) {
+      card.innerHTML = '<div class="gw-eqs-pickcard-main"><span class="gw-eqs-pickcard-k">선택한 리드</span>' +
+        '<p class="gw-eqs-pickcard-t"><b>' + esc(l.lead_no) + '</b> ' + esc(l.name || '') + '</p>' + leadInfo(l) + '</div>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary gw-eqs-unpick" id="eqsUnpick" aria-label="' +
+        esc(l.lead_no) + ' 선택 해제">선택 해제</button>';
+      card.hidden = false;
+    }
+    if ($('eqsLeads')) $('eqsLeads').hidden = true;
     $('eqsCust').value = l.name || '';
     $('eqsContact').value = l.phone || '';
     $('eqsAddr').value = l.address || '';
+  }
+  // 선택 해제 — 리드만 풀고 채워진 고객·연락처·현장 칸은 그대로 둔다(옛 '빼기'와 같음). 초점은 찾기 칸으로
+  function unpickLead() {
+    if (creating) creating.lead = null;
+    var card = $('eqsPickCard');
+    if (card) { card.hidden = true; card.innerHTML = ''; }
+    if ($('eqsLeads')) $('eqsLeads').hidden = false;
+    if ($('eqsLeadQ')) $('eqsLeadQ').focus();
   }
   function create() {
     if (!creating || creating.busy) return;
@@ -341,7 +366,7 @@
       if (ev.target.closest('[data-close]')) { closeDrawer(); return; }
       var b = ev.target.closest('[data-lead]');
       if (b) { pickLead(leadRows[Number(b.getAttribute('data-lead'))]); $('eqsCust').focus(); return; }
-      if (ev.target.id === 'eqsUnpick') { creating.lead = null; $('eqsPicked').textContent = '고른 리드 없음'; return; }
+      if (ev.target.closest('#eqsUnpick')) { unpickLead(); return; }
       if (ev.target.id === 'eqsCreate') create();
     });
     box.addEventListener('input', function (ev) {

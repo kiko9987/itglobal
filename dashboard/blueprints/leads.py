@@ -479,6 +479,9 @@ def api_search_leads_for_project():
       - 빈 검색어: 상태 = '방문 예약' / '견적 제출' 최근 리드만 (현재 파이프라인)
         · 이미 공사가 붙은 리드는 빼서 기본 목록을 미등록 건만 남김
       - 검색어 있음: 상태 무관 전체 리드에서 매칭 (몇 달 전 문의 재개 케이스 지원)
+        · 단 '문의 드랍' 리드는 뺀다 — 리드 번호를 끝까지 쳤을 때만 보여 줌 (2026-12-03 부장님).
+          드랍 고객이 다시 연락하면 슬랙 [✏️ 재상담]으로 상태부터 바뀌므로 드랍 상태로 견적·공사를
+          만들 일이 거의 없는데, 주소만 겹친 드랍 건이 결과에 섞였음. 뺀 건수는 hidden_dropped 로 알려 줌.
         · 이미 공사가 붙은 리드도 보여 주되 점수를 깎아 뒤로 밀고 linked_codes 를 담음
           (2026-11-16: 입찰이 2건으로 쪼개진 롯데홈쇼핑 L-04421 처럼 리드 하나에 공사가
            여럿 붙는 정상 경우가 있는데, 전부 빼 버려서 번호를 그대로 쳐도 안 나왔음.
@@ -555,6 +558,11 @@ def api_search_leads_for_project():
         # 빈 query 기본 노출은 현재 파이프라인만 (스크롤 폭탄 방지)
         # 세척·A/S 등 다른 상태는 검색어로 조회 (고객명/리드 No/연락처)
         PIPELINE_STATUSES = {'방문 예약', '견적 제출'}
+        # 리드 번호를 끝까지 친 검색어인지 — 'L-01883'·'01883'·'1883' 모두 L-01883 의 번호(1883)로 읽음.
+        # ('04' 처럼 번호 일부만 친 것은 아님: 드랍 건 예외는 번호를 아는 경우로만 좁힘)
+        _q_lead_m = _re.fullmatch(r'(?:l-?)?0*(\d+)', q.replace(' ', ''))
+        q_lead_num = int(_q_lead_m.group(1)) if _q_lead_m else None
+        hidden_dropped = 0
         matched = []
         for lead in all_leads:
             lead_no = str(lead.get('리드 No') or '').strip()
@@ -634,6 +642,14 @@ def api_search_leads_for_project():
                 sort_key = int(lead_no.split('-')[1])
             except Exception:
                 sort_key = 0
+
+            # '문의 드랍' 리드는 검색 결과에서 뺀다 — 리드 번호를 끝까지 쳤을 때만 예외 (2026-12-03).
+            # 표기 흔들림('문의드랍')도 같은 상태로 본다. 빈 상태·다른 상태는 그대로 둔다.
+            # (담당자 필터 뒤에서 세서, 뺀 건수는 원래 이 사람에게 보였을 건만 셈)
+            if q and _re.sub(r'\s+', '', status) == '문의드랍':
+                if not (sort_key > 0 and q_lead_num == sort_key):
+                    hidden_dropped += 1
+                    continue
             matched.append({
                 'score': score,
                 'sort_key': sort_key,
@@ -659,7 +675,8 @@ def api_search_leads_for_project():
         ]
 
         _attach_folder_links(result)
-        return APIResponse.success(data={'leads': result, 'count': len(result)})
+        return APIResponse.success(data={'leads': result, 'count': len(result),
+                                         'hidden_dropped': hidden_dropped})
 
     except Exception as exc:
         logger.error(f"[API] 프로젝트용 리드 검색 실패: {exc}", exc_info=True)
