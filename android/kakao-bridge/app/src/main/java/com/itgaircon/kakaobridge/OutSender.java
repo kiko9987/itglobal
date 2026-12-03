@@ -97,6 +97,16 @@ final class OutSender {
                     stillMine(id, attempt);
                     download(id, idx, out);
                     Uri u = SendFiles.uriFor(id, idx, name);
+                    if (isHeic(mime, name)) {
+                        // 갤럭시·아이폰 HEIC 사진은 카톡 방에서 회색 빈칸으로 보인다 — JPEG로 바꿔 보낸다
+                        String jpg = name.replaceAll("(?i)\\.(heic|heif)$", "") + ".jpg";
+                        if (toJpeg(out, new File(out.getParentFile(), jpg))) {
+                            u = SendFiles.uriFor(id, idx, jpg);
+                            mime = "image/jpeg";
+                        } else {
+                            mime = "application/octet-stream";   // 못 바꾸면 사진 말고 파일로(받는 쪽이 내려받아 볼 수 있게)
+                        }
+                    }
                     if (mime.startsWith("image/")) {
                         images.add(u);
                         imageMimes.add(mime);
@@ -289,6 +299,41 @@ final class OutSender {
             return null;
         } finally {
             if (con != null) con.disconnect();
+        }
+    }
+
+    static boolean isHeic(String mime, String name) {
+        String m = mime == null ? "" : mime.toLowerCase(java.util.Locale.ROOT);
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        return m.equals("image/heic") || m.equals("image/heif") || n.endsWith(".heic") || n.endsWith(".heif");
+    }
+
+    /** HEIC → JPEG(긴 변 최대 4000px, 품질 90). 사진 방향은 ImageDecoder 가 맞춰 준다. 실패하면 false. */
+    private static boolean toJpeg(File src, File dst) {
+        File tmp = new File(dst.getPath() + ".tmp");
+        try {
+            android.graphics.Bitmap bm = android.graphics.ImageDecoder.decodeBitmap(
+                    android.graphics.ImageDecoder.createSource(src), (dec, info, s) -> {
+                        dec.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                        int big = Math.max(w, h);
+                        if (big > 4000) dec.setTargetSize(w * 4000 / big, h * 4000 / big);
+                    });
+            boolean ok;
+            try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                ok = bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, fo);
+            } finally {
+                bm.recycle();
+            }
+            if (!ok || tmp.length() <= 0 || !tmp.renameTo(dst)) {
+                tmp.delete();
+                return false;
+            }
+            return true;
+        } catch (Throwable e) {   // OutOfMemoryError 포함
+            tmp.delete();
+            Log.w(TAG, "HEIC 바꾸기 실패: " + e);
+            return false;
         }
     }
 
