@@ -1579,6 +1579,20 @@
   // 캡처·복사에 같이 찍히면 안 되는 말(빈 칸·저장 안 함 안내, 복사 결과)은 종이 밖 위 띠에만. 빈 칸은 종이 안에서 노란 칸으로 두어 그대로 보내지 않게.
   // 금액·줄은 서버 계산 그대로(form_lines 와 같은 줄). 합계는 견본처럼 VAT 별도·VAT 포함 두 줄.
   var BRAND_LOGO = { '삼성': ['brand-samsung.png', 'SAMSUNG'], 'LG': ['brand-lg.png', 'LG'], '캐리어': ['brand-carrier.png', 'Carrier'] };
+  // 표 색은 브랜드마다 부장님 양식 원본 그대로(12-03 부장님 "LG 와 삼성을 색으로 구분해 놓은거야"). 색을 바꿀 땐 여기만.
+  //  head = 수신·발신 이름표, 표 머리, 합계 칸 / item = 제품·설치 줄 / shared = 전기·에어가이드·부속 줄. 할인 줄(#fff8e5·빨간 글자)은 세 양식 같음.
+  //  삼성 = 삼성 2025.01 양식(B), LG = 통합 자동 견적서 V3 23.03·LG 무지 장(엑셀 테마 색 80% 밝게 값).
+  //  캐리어 = 원본 '캐리어 무지' 장에서 머리·합계 색만 확인(삼성과 같음). 제품 줄 색은 원본에 없어 임시로 삼성 값 — 부장님 확인 전.
+  //  브랜드가 섞였거나 없는 안 = 로고와 같은 기준(pvBrand)으로 '' → 기본(삼성 2025.01, 지금 쓰는 최신 양식).
+  var PV_COLORS = {
+    '삼성': { head: '#deebf7', item: '#fbe5d6', shared: '#ededed' },
+    'LG': { head: '#fbe5d6', item: '#deebf7', shared: '#ededed' },
+    '캐리어': { head: '#deebf7', item: '#fbe5d6', shared: '#ededed' }
+  };
+  function pvColorStyle(brand) {
+    var c = PV_COLORS[brand] || PV_COLORS['삼성'];
+    return '--pp-head:' + c.head + ';--pp-item:' + c.item + ';--pp-shared:' + c.shared;
+  }
   function two(n) { return (n < 10 ? '0' : '') + n; }
   function pvDate() { var d = new Date(); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); }
   function pvBrand(o) {      // 안의 제품이 모두 한 브랜드일 때만 양식처럼 왼쪽 위에 브랜드 로고
@@ -1648,7 +1662,7 @@
         : (b.text ? '<li>1. 계좌 : ' + esc(b.text) + '</li>' : '<li>' + pvMiss('입금 계좌') + '</li>'));
     var staff = (e.staff_name || '').trim() && (e.staff_phone || '').trim() ? esc(e.staff_name + ' / ' + e.staff_phone) : pvMiss('담당자 연락처');
     var money = function (n) { return inc ? pvMiss('덜 된 줄') : '<span class="pp-w">₩</span>' + won(n); };
-    var paper = '<article class="gw-ex-paper" id="exPaper" aria-label="고객용 견적서">' +
+    var paper = '<article class="gw-ex-paper" id="exPaper" data-brand="' + esc(brand || '기본') + '" style="' + pvColorStyle(brand) + '" aria-label="고객용 견적서">' +
       '<header class="pp-top">' + (brand ? '<img class="pp-brand" src="/static/images/' + BRAND_LOGO[brand][0] + '" alt="' + esc(BRAND_LOGO[brand][1]) + '">' : '<span></span>') +
         '<img class="pp-logo" src="/static/images/logo-main.png" alt="IT GLOBAL INC"></header>' +
       '<p class="pp-date">Date : ' + pvDate() + '</p>' +
