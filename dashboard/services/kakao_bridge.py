@@ -276,7 +276,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
     msg = format_text(sender, text, sent_at_ms, now, bool(image) or bool(image_problem))
     try:
         if image:
-            ext = 'png' if str(payload.get('image_mime') or '').endswith('png') else 'jpg'
+            mime = str(payload.get('image_mime') or '')
+            ext = next((e for e in ('png', 'gif', 'webp') if mime.endswith(e)), 'jpg')
             try:
                 c.files_upload_v2(channel=channel, initial_comment=msg,
                                   file_uploads=[{'content': image, 'filename': f'kakao_{int(now)}.{ext}',

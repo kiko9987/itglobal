@@ -125,17 +125,22 @@ public class KakaoListener extends NotificationListenerService {
                 long time = m.getLong("time", sbn.getPostTime());
                 String sender = senderOf(m, title);
                 boolean last = i == msgs.length - 1;
-                queued |= enqueue(room, sender, mt, time, group, last ? picture : null, hint);
+                // 카톡은 사진 알림의 메시지 묶음에 원본 주소(uri, type=image/…)를 싣는다 — 이 앱이 열 수 있음(12-04 0.7 조사)
+                Object u = m.get("uri");
+                String ut = str(m.getCharSequence("type"));
+                android.net.Uri uri = (u instanceof android.net.Uri && ut.startsWith("image")) ? (android.net.Uri) u : null;
+                queued |= enqueue(room, sender, mt, time, group, last ? picture : null, uri, hint);
             }
         } else {
-            queued = enqueue(room, title, text, n.when > 0 ? n.when : sbn.getPostTime(), group, picture, hint);
+            queued = enqueue(room, title, text, n.when > 0 ? n.when : sbn.getPostTime(), group, picture, null, hint);
         }
         if (queued) Sender.kick(this);
     }
 
     private boolean enqueue(String room, String sender, String text, long time, boolean group,
-                            Bitmap picture, JSONObject hint) throws Exception {
-        String key = room + "\u001f" + sender + "\u001f" + time + "\u001f" + text.hashCode() + "\u001f" + (picture != null);
+                            Bitmap picture, android.net.Uri uri, JSONObject hint) throws Exception {
+        String key = room + "\u001f" + sender + "\u001f" + time + "\u001f" + text.hashCode() + "\u001f"
+                + (picture != null || uri != null);
         if (Outbox.seen(this, key)) return false;
         JSONObject item = new JSONObject();
         item.put("room", room);
@@ -144,9 +149,15 @@ public class KakaoListener extends NotificationListenerService {
         item.put("sent_at", time);
         item.put("is_group", group);
         item.put("hint", hint);
-        if (picture != null) {
+        String[] fromUri = uri == null ? null : imageFromUri(uri);   // {base64, mime} 또는 null
+        if (fromUri != null) {
+            item.put("image_b64", fromUri[0]);
+            item.put("image_mime", fromUri[1]);
+        } else if (picture != null) {
             item.put("image_b64", jpegBase64(picture));
             item.put("image_mime", "image/jpeg");
+        } else if (uri != null) {
+            hint.put("image_read_fail", true);   // 열지 못함 — 서버는 '준비 중' 안내로 글만 올림
         }
         Outbox.add(this, item);
         Outbox.markSeen(this, key);   // 줄에 넣은 뒤에만 '본 글'로 — 넣다 실패하면 다음 알림 때 다시
@@ -161,6 +172,43 @@ public class KakaoListener extends NotificationListenerService {
         }
         CharSequence s = m.getCharSequence("sender");
         return s != null && s.length() > 0 ? s.toString() : fallback;
+    }
+
+    private static final int RAW_KEEP_BYTES = 3 * 1024 * 1024;   // 이보다 작으면 원본 그대로(서버 한도 4MB)
+
+    /** 카톡 사진 주소를 읽어 {base64, mime}. 작으면 원본 그대로, 크면 1600px JPEG 로 줄임. 못 읽으면 null. */
+    private String[] imageFromUri(android.net.Uri uri) {
+        byte[] data;
+        try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            int r;
+            while ((r = in.read(buf)) > 0) {
+                out.write(buf, 0, r);
+                if (out.size() > 40_000_000) return null;   // 사진이 이렇게 클 리 없음 — 이상한 파일
+            }
+            data = out.toByteArray();
+        } catch (Exception e) {
+            Sender.status(this, "카톡 사진 읽기 실패: " + e.getClass().getSimpleName());
+            return null;
+        }
+        if (data.length == 0) return null;
+        String mime = sniff(data);
+        if (mime != null && data.length <= RAW_KEEP_BYTES)
+            return new String[]{Base64.encodeToString(data, Base64.NO_WRAP), mime};
+        Bitmap b = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+        if (b == null) return null;
+        return new String[]{jpegBase64(b), "image/jpeg"};
+    }
+
+    private static String sniff(byte[] d) {
+        if (d.length > 3 && (d[0] & 0xff) == 0xFF && (d[1] & 0xff) == 0xD8) return "image/jpeg";
+        if (d.length > 8 && (d[0] & 0xff) == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return "image/png";
+        if (d.length > 6 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F') return "image/gif";
+        if (d.length > 12 && d[0] == 'R' && d[1] == 'I' && d[2] == 'F' && d[3] == 'F'
+                && d[8] == 'W' && d[9] == 'E' && d[10] == 'B' && d[11] == 'P') return "image/webp";
+        return null;
     }
 
     private static String jpegBase64(Bitmap b) {
