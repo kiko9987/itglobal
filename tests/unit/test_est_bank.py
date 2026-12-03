@@ -120,3 +120,12 @@ def test_save_supplier_entity_switches_header_and_bank(bdb):
     assert g2['estimate']['bank']['text'].startswith(_seed('9012')[2]) and g2['estimate']['bank']['text'].endswith('(주)아이티글로벌그룹')
     with pytest.raises(eq.QuoteError):
         eq.save(no, {'version': g2['estimate']['_version'], 'estimate': {'supplier_entity': 'X'}, 'options': g2['options']}, ADMIN, 'KK')
+
+
+def test_parts_for_preview_two_lines(bdb):
+    """미리 보기 종이의 B 양식 꼬리 '1. 은행명 : 은행 / 번호' '2. 예금주 : 이름'(12-03) — 자동 값을 나눠서도 준다.
+    못 정하면 None(빈 은행명 줄을 그리지 않게)."""
+    g = _seed('1011')
+    p = _bank(supplier_entity='G')['parts']
+    assert p == {'bank': g[2], 'number': g[3], 'holder': '(주)아이티글로벌'}
+    assert _bank(supplier_entity='X')['parts'] is None

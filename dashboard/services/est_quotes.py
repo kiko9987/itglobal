@@ -1902,10 +1902,10 @@ def supplier_info(e: dict) -> dict:
 
 
 def bank_info(conn, e: dict) -> dict:
-    """견적서에 찍을 입금 계좌. 돌려줌 {entity, text, auto, manual, problem}. text = manual(손으로 바꿈) 또는 auto(법인 계좌).
+    """견적서에 찍을 입금 계좌. 돌려줌 {entity, text, auto, manual, problem, parts}(parts = 자동 값의 은행·번호·예금주, 없으면 None). text = manual(손으로 바꿈) 또는 auto(법인 계좌).
     자동 값을 못 정하면 auto 는 ''·problem 에 까닭 — text 가 비면 form_missing 이 '확인할 것'에 남긴다(빈 채로 내보내지 않게)."""
     ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
-    out = {'entity': ent, 'text': '', 'auto': '', 'manual': (e.get('bank_override') or '').strip(), 'problem': ''}
+    out = {'entity': ent, 'text': '', 'auto': '', 'manual': (e.get('bank_override') or '').strip(), 'problem': '', 'parts': None}
     if ent not in BANK_ENTITIES:
         out['problem'] = '공급자 법인이 정해지지 않았어요'
     else:
@@ -1928,6 +1928,8 @@ def bank_info(conn, e: dict) -> dict:
             out['problem'] = '예금주 이름을 찾지 못했어요'
         else:
             out['auto'] = f'{rows[0]["bank"]} {rows[0]["number"]} {holder}'
+            # 미리 보기·내보내기가 B 양식 꼬리처럼 '1. 은행명 : 은행 / 번호' '2. 예금주 : 이름' 두 줄로 쓰게 나눠서도 준다
+            out['parts'] = {'bank': rows[0]['bank'] or '', 'number': rows[0]['number'] or '', 'holder': holder}
     out['text'] = out['manual'] or out['auto']          # problem 은 자동 값의 문제 — 손으로 바꿨다 되돌리면 다시 보이게 남긴다
     return out
 

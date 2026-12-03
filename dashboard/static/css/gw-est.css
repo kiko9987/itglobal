@@ -212,15 +212,69 @@
 .gw-ex-dacts { display: flex; gap: 8px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
 .gw-ex-dacts .r { margin-left: auto; }
 .gw-ex-delwhy { font-size: 12.5px; color: var(--x-ink3); margin: 6px 0 0; }
-.gw-ex-pv { font-size: 13px; }
-.gw-ex-pv h3 { font-size: 18px; text-align: center; margin: 4px 0 14px; letter-spacing: .3em; }
-.gw-ex-pv .meta { display: grid; grid-template-columns: 90px 1fr; gap: 3px 10px; margin: 0 0 12px; }
-.gw-ex-pv .meta dt { color: var(--x-ink3); font-weight: 400; } .gw-ex-pv .meta dd { margin: 0; }
-.gw-ex-pv table { width: 100%; border-collapse: collapse; }
-.gw-ex-pv th { font-size: 12px; font-weight: 600; text-align: center; padding: 6px; border-top: 1px solid var(--x-ink); border-bottom: 1px solid var(--x-line); background: #fafbfc; }
-.gw-ex-pv td { padding: 6px; border-bottom: 1px solid var(--x-line2); }
-.gw-ex-pv tfoot td { font-weight: 700; border-top: 1px solid var(--x-ink); }
-.gw-ex-pv .notes { margin: 12px 0 0; padding-left: 18px; color: var(--x-ink2); }
+/* 견적서 미리 보기(12-03) — 위 띠(직원용, 캡처 밖) + 흰 종이(고객용, 부장님 B 양식 한 장). 종이는 테마와 상관없이 늘 흰 바탕·검은 글자 */
+.gw-ex-pvwrap { display: flex; flex-direction: column; gap: 12px; }
+.gw-ex-pvbar { border: 1px solid var(--x-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--x-ink2); background: var(--x-hover); }
+.gw-ex-pvbar.warn { border-color: #f3d48b; background: var(--x-warn-soft); color: var(--x-warn); }
+.gw-ex-pvtop { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.gw-ex-pvhint { color: var(--x-ink3); font-size: 12.5px; }
+.gw-ex-pvbar.warn .gw-ex-pvhint { color: inherit; }
+.gw-ex-pvh { margin: 8px 0 0; }
+.gw-ex-pvh.ok { color: var(--x-ok); font-weight: 600; }
+.gw-ex-pvh.err { color: var(--x-warn); font-weight: 600; }
+.gw-ex-pvmiss { margin: 6px 0 0; padding-left: 18px; }
+.gw-ex-pvmiss li + li { margin-top: 4px; }
+.gw-ex-pvmiss .staff label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
+.gw-ex-pvmiss .staff select { width: auto; min-width: 220px; }
+.gw-ex-pvbar .gw-ex-link { color: inherit; }
+/* 고객용 종이 — 지금까지 보내던 엑셀 캡처(B 양식) 모양. 테마와 상관없이 흰 바탕·검은 글자. 글꼴은 엑셀과 같은 맑은 고딕
+   (그림 복사가 SVG 로 그릴 때 웹 글꼴을 못 불러 — 화면과 그림을 같게). 규칙은 모두 .gw-ex-paper 아래에만(그림 복사가 이 규칙만 가져감) */
+.gw-ex-paper { background: #fff; color: #111; padding: 22px 24px 22px; font-size: 12.5px; line-height: 1.45; border: 1px solid #d1d6db;
+  font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; }
+.gw-ex-paper .pp-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+.gw-ex-paper .pp-brand { height: 34px; width: auto; display: block; }
+.gw-ex-paper .pp-logo { height: 34px; width: auto; display: block; }
+.gw-ex-paper .pp-date { margin: 8px 0 10px; font-weight: 700; font-size: 13px; }
+.gw-ex-paper .pp-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0 14px; }
+.gw-ex-paper .pp-party { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0 8px; align-items: stretch; }
+.gw-ex-paper .pp-plabel { margin: 0; display: flex; align-items: center; justify-content: center; background: #fbe4d5; border: 1px solid #333;
+  font-size: 13px; font-weight: 700; letter-spacing: .3em; text-indent: .3em; }
+.gw-ex-paper .pp-prows { display: flex; flex-direction: column; justify-content: center; }
+.gw-ex-paper .pp-kv { display: grid; grid-template-columns: 66px 12px minmax(0, 1fr); align-items: baseline; }
+.gw-ex-paper .pp-prows .pp-kv { border-bottom: 1px solid #333; padding: 2px 0 1px; }
+.gw-ex-paper .pp-k { text-align: justify; text-align-last: justify; white-space: nowrap; }
+.gw-ex-paper .pp-c { text-align: center; }
+.gw-ex-paper .pp-v { overflow-wrap: anywhere; }
+.gw-ex-paper .pp-title { font-size: 26px; font-weight: 700; text-align: center; letter-spacing: .35em; text-indent: .35em; margin: 16px 0 10px;
+  text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.gw-ex-paper .pp-sum { font-size: 13.5px; display: grid; gap: 4px; margin: 0 0 12px; }
+.gw-ex-paper .pp-sum .pp-kv { grid-template-columns: 50px 14px minmax(0, 1fr); }
+.gw-ex-paper .pp-sub { font-size: 11px; margin: 0 0 3px; }
+.gw-ex-paper table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.gw-ex-paper col.w-no { width: 38px; } .gw-ex-paper col.w-qty { width: 44px; } .gw-ex-paper col.w-unit { width: 42px; }
+.gw-ex-paper col.w-price { width: 92px; } .gw-ex-paper col.w-amt { width: 100px; } .gw-ex-paper col.w-rmk { width: 116px; }
+.gw-ex-paper th, .gw-ex-paper td { border: 1px solid #333; }
+.gw-ex-paper thead th { font-size: 12px; font-weight: 700; text-align: center; padding: 3px 2px; background: #fbe4d5; line-height: 1.3; }
+.gw-ex-paper thead th small { font-size: 10.5px; font-weight: 400; }
+.gw-ex-paper td { padding: 4px 4px; vertical-align: middle; overflow-wrap: anywhere; }
+.gw-ex-paper td.c { text-align: center; }
+.gw-ex-paper td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gw-ex-paper tbody td.t { background: #edf2f8; }
+.gw-ex-paper .pp-w { float: left; padding-right: 4px; }
+.gw-ex-paper tr.pp-disc td { background: #fff3d1; color: #b42318; font-weight: 700; }
+.gw-ex-paper tfoot td.pp-blank { border: 0; background: none; }
+.gw-ex-paper tfoot th { font-size: 12.5px; font-weight: 400; text-align: center; padding: 6px 4px; background: #fbe4d5; white-space: nowrap; }
+.gw-ex-paper tfoot td { padding: 6px 6px; }
+.gw-ex-paper tfoot td.pp-tot { font-size: 14px; font-weight: 700; background: #fbe4d5; }
+.gw-ex-paper tfoot td.c { font-size: 12px; text-align: center; white-space: nowrap; }
+.gw-ex-paper .pp-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 16px; margin-top: 14px; }
+.gw-ex-paper .pp-box { border: 1px solid #333; padding: 8px 10px; min-width: 0; flex: 0 1 380px; }
+.gw-ex-paper .pp-notes { list-style: none; margin: 0 0 8px; padding: 0; }
+.gw-ex-paper .pp-notes li::before { content: '\25B6\00A0'; font-size: 9px; vertical-align: 1px; }
+.gw-ex-paper .pp-bankh { margin: 0; }
+.gw-ex-paper .pp-bank { list-style: none; margin: 2px 0 0; padding: 0; }
+.gw-ex-paper .pp-staff { margin: 0 0 2px; font-size: 16px; font-weight: 700; letter-spacing: .04em; text-align: right; }
+.gw-ex-paper .pp-miss { background: #fef3c7; color: #92400e; outline: 1px dashed #b45309; outline-offset: -1px; border-radius: 3px; padding: 0 5px; font-weight: 700; }
 
 .gw-ex [inert] { opacity: .7; }
 @media (max-width: 1700px) {

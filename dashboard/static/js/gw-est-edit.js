@@ -1403,6 +1403,7 @@
   });
   $('exDrawerBody').addEventListener('change', function (ev) {
     if (S.drawer && S.drawer.type === 'info') return infoChange(ev);
+    if (S.drawer && S.drawer.type === 'preview') { if (ev.target.getAttribute('data-f') === 'staff') { infoChange(ev); refreshPreview(); } return; }
     var l = drawerLine();
     if (!l || ev.target.getAttribute('data-f') !== 'cost_kind') return;
     l.cost_kind = ev.target.value;
@@ -1416,6 +1417,15 @@
     var act = a.getAttribute('data-act');
     if (act === 'delete-est') { deleteEstimate(); return; }
     if (act === 'auto-title') { opt().title_manual = false; afterChange(true); openInfo(opener); return; }
+    if (act === 'pv-copy') { pvCopy(); return; }
+    if (act === 'pv-info') {
+      var to = a.getAttribute('data-to');
+      openInfo(opener);
+      var pf = $('exDrawerBody').querySelector('[data-f="' + (to === 'bank' ? 'bank_override' : to === 'title' ? 'title' : 'customer') + '"]');
+      if (pf) pf.focus();
+      return;
+    }
+    if (act === 'pv-lines') { closeDrawer(); var lt = $('exLines'); if (lt) lt.scrollIntoView({ block: 'start' }); return; }
     if (act === 'bank-auto') { S.est.bank_override = ''; setDirty(true); bankCheck(); openInfo(opener); var bf = $('exDrawerBody').querySelector('[data-f="bank_override"]'); if (bf) bf.focus(); return; }
     var l = drawerLine();
     if (!l) return;
@@ -1435,7 +1445,7 @@
   }
   function patchDrawer() {
     if (!S.drawer) return;
-    if (S.drawer.type === 'preview') { $('exDrawerBody').innerHTML = previewHtml(); return; }
+    if (S.drawer.type === 'preview') { refreshPreview(); return; }
     var l = drawerLine();
     if (!l) { if (S.drawer.type === 'line') closeDrawer(); return; }
     var a = $('exDrawerBody').querySelector('[data-amt]');
@@ -1481,6 +1491,12 @@
       ' placeholder="' + esc(b.auto || '법인 계좌를 읽지 못했어요 — 은행 계좌번호 예금주를 적어 주세요') + '">' +
       '<span class="hint">' + (b.auto ? '비워 두면 칸에 흐리게 보이는 법인 계좌가 들어가요. 관공서 건은 하도급지킴이 계좌를 적어 주세요.'
         : esc('자동으로 넣지 못했어요' + (b.problem ? '(' + b.problem + ')' : '') + '. 직접 적거나 관리자에게 알려 주세요.')) + '</span></label>';
+  }
+  function staffCheck() {      // 담당자를 고르면 저장 전에도 '확인할 것'에서 빠지게(form_missing 과 같은 문구)
+    var e = S.est;
+    S.formMissing = (S.formMissing || []).filter(function (x) { return x !== '담당자 연락처'; });
+    if (!(e.staff_name || '').trim() || !(e.staff_phone || '').trim()) S.formMissing.push('담당자 연락처');
+    renderCheck();
   }
   function bankCheck() {
     var b = bankState();
@@ -1543,7 +1559,7 @@
     else if (f === 'supplier_entity') {
       S.est.supplier_entity = ev.target.value;
       var ba = (S.est.bank_all || {})[ev.target.value];
-      if (ba) S.est.bank = { auto: ba.auto || '', problem: ba.problem || '', manual: '', text: '' };
+      if (ba) S.est.bank = { auto: ba.auto || '', problem: ba.problem || '', parts: ba.parts || null, manual: '', text: '' };
       setDirty(true);
       var bi = $('exDrawerBody').querySelector('[data-f="bank_override"]'), bl = bi && bi.closest('label');
       if (bl) { var tmpb = document.createElement('div'); tmpb.innerHTML = bankFld(); bl.replaceWith(tmpb.firstChild); }
@@ -1554,40 +1570,224 @@
       S.est.staff_name = i === -1 ? '' : v.slice(0, i);
       S.est.staff_phone = i === -1 ? '' : v.slice(i + 1);
       setDirty(true);
+      staffCheck();
     }
   }
 
-  // 견적서 미리 보기(고객에게 나가는 줄·금액 그대로)
+  // 견적서 미리 보기(12-03 부장님 "스샷을 찍어서 고객한테 많이 보내는데") — 흰 종이 부분이 지금까지 보내던 엑셀 캡처(부장님 B 양식) 한 장 그대로.
+  // 캡처·복사에 같이 찍히면 안 되는 말(빈 칸·저장 안 함 안내, 복사 결과)은 종이 밖 위 띠에만. 빈 칸은 종이 안에서 노란 칸으로 두어 그대로 보내지 않게.
+  // 금액·줄은 서버 계산 그대로(form_lines 와 같은 줄). 합계는 견본처럼 VAT 별도·VAT 포함 두 줄.
+  var BRAND_LOGO = { '삼성': ['brand-samsung.png', 'SAMSUNG'], 'LG': ['brand-lg.png', 'LG'], '캐리어': ['brand-carrier.png', 'Carrier'] };
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function pvDate() { var d = new Date(); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); }
+  function pvBrand(o) {      // 안의 제품이 모두 한 브랜드일 때만 양식처럼 왼쪽 위에 브랜드 로고
+    var b = o.brand || '';
+    if (!b || !BRAND_LOGO[b]) return '';
+    return o.lines.every(function (l) { var pk = l.product_key; return !pk || !pk.brand || pk.brand === b; }) ? b : '';
+  }
+  // 보내기 전에 채울 칸 — 종이에 노란 칸이 하나라도 생기는 경우는 모두 여기에도(띠가 '다 채웠어요'인데 종이가 비는 일이 없게)
+  function pvMissing(o, e, sp) {
+    var out = [], t = o.totals || {};
+    if (S.calcFailed) out.push({ k: 'calc', t: '금액을 다시 계산하지 못했어요 — 합계가 맞지 않을 수 있어요. 새로 고친 뒤 다시 열어 주세요' });
+    if (!(e.customer || '').trim()) out.push({ k: 'customer', t: '수신 업체명(고객)' });
+    if (!(o.title || '').trim()) out.push({ k: 'title', t: '견적명' });
+    if (!(e.staff_name || '').trim() || !(e.staff_phone || '').trim()) out.push({ k: 'staff', t: '담당자 연락처' });
+    if (!bankState().text) out.push({ k: 'bank', t: '입금 계좌' });
+    // 팩스는 R 법인 값이 아직 없어(부장님께 여쭘) 빈 칸으로 막지 않는다 — 종이에서는 'FAX' 없이 전화만
+    var spMiss = sp ? (sp.missing || []).filter(function (x) { return x !== '팩스'; }) : ['공급 법인'];
+    if (spMiss.length) out.push({ k: 'supplier', t: '발신(우리 회사) ' + spMiss.join('·') + ' — 관리자에게 알려 주세요' });
+    var noPrice = o.lines.filter(function (l) { return l.unit_price == null; }).length;
+    if ((t.incomplete || []).length || noPrice) out.push({ k: 'lines', t: '덜 된 줄(모델·단가)' });
+    else if (!(Number(t.supply) > 0)) out.push({ k: 'lines', t: '합계가 0원이에요' });
+    return out;
+  }
+  function pvMiss(t) { return '<span class="pp-miss">' + esc(t) + '</span>'; }
+  function pvRow(label, val) { return '<div class="pp-kv"><span class="pp-k">' + esc(label) + '</span><span class="pp-c">:</span><span class="pp-v">' + val + '</span></div>'; }
+  // 금액 칸 — 견본처럼 ₩ 는 왼쪽, 숫자는 오른쪽. 0원은 회계 서식처럼 '-', 빼는 금액은 '-₩'
+  function pvMoney(n) {
+    var v = Number(n) || 0;
+    return '<span class="pp-w">' + (v < 0 ? '-₩' : '₩') + '</span>' + (v ? won(Math.abs(v)) : '-');
+  }
+  function pvBar(miss) {
+    var h = '<div class="gw-ex-pvtop"><button type="button" class="btn btn-sm btn-primary" data-act="pv-copy" id="exPvCopy"' +
+      (miss.length ? ' disabled aria-describedby="exPvWhy"' : '') + '>' + (S.pvBusy ? '그림 만드는 중…' : '견적서 그림 복사') + '</button>' +
+      '<span class="gw-ex-pvhint" id="exPvWhy">' + (miss.length ? '노란 칸을 채우면 복사할 수 있어요.' : '흰 종이 부분만 그림으로 복사해요. 카톡 대화창에 붙여 넣으세요.') + '</span></div>';
+    if (S.pvMsg) h += '<p class="gw-ex-pvh ' + S.pvMsg.cls + '">' + esc(S.pvMsg.text) + '</p>';
+    if (miss.length) {
+      h += '<p class="gw-ex-pvh"><b>보내기 전에 채울 칸이 ' + miss.length + '개 있어요.</b> 견적서의 노란 칸이에요.</p><ul class="gw-ex-pvmiss">';
+      miss.forEach(function (m) {
+        if (m.k === 'staff') h += '<li class="staff">' + staffSelect(S.est) + '</li>';
+        else if (m.k === 'lines') h += '<li>' + esc(m.t) + ' <button type="button" class="gw-ex-link" data-act="pv-lines">견적서 줄에서 고치기</button></li>';
+        else if (m.k === 'customer' || m.k === 'bank' || m.k === 'title') h += '<li>' + esc(m.t) + ' <button type="button" class="gw-ex-link" data-act="pv-info" data-to="' + m.k + '">넣기</button></li>';
+        else h += '<li>' + esc(m.t) + '</li>';
+      });
+      h += '</ul>';
+    }
+    if (S.dirty) h += '<p class="gw-ex-pvh">저장하지 않은 값이 들어 있어요. 보내기 전에 [저장]을 눌러 주세요.</p>';
+    return '<div class="gw-ex-pvbar' + (miss.length || S.dirty || (S.pvMsg && S.pvMsg.cls === 'err') ? ' warn' : '') + '" role="status">' + h + '</div>';
+  }
   function previewHtml() {
-    var o = opt(), e = S.est, t = o.totals || {}, rows = '';
+    var o = opt(), e = S.est, t = o.totals || {}, rows = '', sp = supplierOf(e), b = bankState(), miss = pvMissing(o, e, sp);
+    var form = S.meta.form || {}, brand = pvBrand(o), inc = miss.some(function (m) { return m.k === 'lines' || m.k === 'calc'; });
+    sp = sp || {};
     o.lines.forEach(function (l, i) {
-      rows += '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(l.name) + '</td><td>' + esc(l.spec) + '</td><td class="c">' + esc(qtyText(l.qty)) +
-        '</td><td class="c">' + esc(l.unit) + '</td><td class="num">' + won(l.unit_price) + '</td><td class="num">' + won(l.amount) + '</td><td>' + esc(l.remark) + '</td></tr>';
+      rows += '<tr><td class="c">' + (i + 1) + '</td><td class="c t">' + esc(l.name) + '</td><td class="c t">' + esc(l.spec) + '</td><td class="c t">' + esc(qtyText(l.qty)) +
+        '</td><td class="c t">' + esc(l.unit) + '</td><td class="num t">' + (l.unit_price == null ? pvMiss('단가') : pvMoney(l.unit_price)) + '</td><td class="num t">' + pvMoney(l.amount) +
+        '</td><td class="c">' + esc(l.remark) + '</td></tr>';
     });
-    // 할인 줄은 0원이어도 둔다(부장님 양식 그대로). 0은 양식의 회계 서식처럼 '-'로 — '-0'이 찍히지 않게.
-    var disc = Number(o.discount_amount) || 0, discTxt = disc ? won(-disc) : '-';
-    rows += '<tr><td class="c">' + (o.lines.length + 1) + '</td><td>' + esc(o.discount_label || '할인') + '</td><td>NEGO</td><td class="c">1</td><td class="c">식</td>' +
-      '<td class="num">' + discTxt + '</td><td class="num">' + discTxt + '</td><td>현장 확인 후 협의</td></tr>';
-    var inc = t.incomplete || [];
-    return '<div class="gw-ex-pv"><h3>견 적 서</h3><dl class="meta">' +
-        '<dt>수신</dt><dd>' + esc(e.customer || '(고객 없음)') + (e.attn ? ' ' + esc(e.attn) + '님' : '') + '</dd>' +
-        '<dt>현장</dt><dd>' + esc(e.site_address || '-') + '</dd><dt>견적명</dt><dd>' + esc(o.title) + '</dd>' +
-        '<dt>합계 금액</dt><dd>' + (inc.length ? '<span class="gw-ex-unk">덜 된 줄이 있어요</span>' : esc(t.amount_text || '')) + '</dd>' +
-        '<dt>담당자</dt><dd>' + esc((e.staff_name || '-') + (e.staff_phone ? ' / ' + e.staff_phone : '')) + '</dd>' +
-        (supplierOf(e) ? '<dt>공급자</dt><dd>' + esc([supplierOf(e).name, supplierOf(e).biz_no ? '사업자번호 ' + supplierOf(e).biz_no : '',
-          supplierOf(e).ceo ? '대표 ' + supplierOf(e).ceo : ''].filter(Boolean).join(' · ')) + '</dd>' : '') +
-        '<dt>입금 계좌</dt><dd>' + (bankState().text ? esc(bankState().text) : '<span class="gw-ex-unk">확인할 것 — 입금 계좌</span>') + '</dd></dl>' +
-      '<div class="gw-ex-tablewrap"><table><thead><tr><th scope="col">번호</th><th scope="col">품명</th><th scope="col">규격</th><th scope="col">수량</th><th scope="col">단위</th>' +
-        '<th scope="col">단가</th><th scope="col">금액</th><th scope="col">비고</th></tr></thead><tbody>' + rows + '</tbody>' +
-        '<tfoot><tr><td colspan="6">공급가</td><td class="num">' + won(t.supply) + '</td><td></td></tr>' +
-        '<tr><td colspan="6">부가세</td><td class="num">' + won(t.vat) + '</td><td></td></tr>' +
-        '<tr><td colspan="6">합계</td><td class="num">' + won(t.total) + '</td><td></td></tr></tfoot></table></div>' +
-      (t.notes && t.notes.length ? '<ol class="notes">' + t.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ol>' : '') +
-      '<p class="gw-ex-delwhy">고객에게 나가는 줄과 금액 그대로예요. 회사 머리·도장은 내보낼 때 붙어요.' + (S.dirty ? ' 아직 저장하지 않은 값이에요.' : '') + '</p></div>';
+    // 할인 줄은 0원이어도 둔다(부장님 양식 그대로). 0은 양식의 회계 서식처럼 '-'. 견본처럼 줄을 옅게 칠해 눈에 띄게
+    var disc = Number(o.discount_amount) || 0;
+    rows += '<tr class="pp-disc"><td class="c">' + (o.lines.length + 1) + '</td><td class="c">' + esc(o.discount_label || '할인') + '</td><td class="c">NEGO</td><td class="c">1</td><td class="c">식</td>' +
+      '<td class="num">' + pvMoney(-disc) + '</td><td class="num">' + pvMoney(-disc) + '</td><td class="c">현장 확인 후 협의</td></tr>';
+    var tel = sp.tel ? esc(sp.tel) + (sp.fax ? ' / FAX : ' + esc(sp.fax) : '') : pvMiss('전화');
+    var bankLines = b.manual ? '<li>1. 계좌 : ' + esc(b.manual) + '</li>'
+      : (b.parts ? '<li>1. 은행명 : ' + esc(b.parts.bank + ' / ' + b.parts.number) + '</li><li>2. 예금주 : ' + esc(b.parts.holder) + '</li>'
+        : (b.text ? '<li>1. 계좌 : ' + esc(b.text) + '</li>' : '<li>' + pvMiss('입금 계좌') + '</li>'));
+    var staff = (e.staff_name || '').trim() && (e.staff_phone || '').trim() ? esc(e.staff_name + ' / ' + e.staff_phone) : pvMiss('담당자 연락처');
+    var money = function (n) { return inc ? pvMiss('덜 된 줄') : '<span class="pp-w">₩</span>' + won(n); };
+    var paper = '<article class="gw-ex-paper" id="exPaper" aria-label="고객용 견적서">' +
+      '<header class="pp-top">' + (brand ? '<img class="pp-brand" src="/static/images/' + BRAND_LOGO[brand][0] + '" alt="' + esc(BRAND_LOGO[brand][1]) + '">' : '<span></span>') +
+        '<img class="pp-logo" src="/static/images/logo-main.png" alt="IT GLOBAL INC"></header>' +
+      '<p class="pp-date">Date : ' + pvDate() + '</p>' +
+      '<div class="pp-parties"><section class="pp-party"><h4 class="pp-plabel">수신</h4><div class="pp-prows">' +
+          pvRow('업체명', (e.customer || '').trim() ? esc(e.customer) : pvMiss('수신 업체명')) +
+          pvRow('수신자', esc(((e.attn || '').trim() || '담당자') + (form.attn_suffix || '님'))) +
+          pvRow('납품처', esc(form.delivery_place || '귀사 지정장소')) + pvRow('납기', esc(form.due || '협의')) + '</div></section>' +
+        '<section class="pp-party"><h4 class="pp-plabel">발신</h4><div class="pp-prows">' +
+          pvRow('업체명', sp.name ? esc(sp.name) : pvMiss('상호')) + pvRow('대표자', sp.ceo ? esc(sp.ceo) : pvMiss('대표')) +
+          pvRow('사업자번호', sp.biz_no ? esc(sp.biz_no) : pvMiss('사업자번호')) +
+          pvRow('주소', sp.address ? esc(sp.address) : pvMiss('주소')) + pvRow('연락처', tel) + '</div></section></div>' +
+      '<h3 class="pp-title">견 적 서</h3>' +
+      '<div class="pp-sum">' + pvRow('견적명', (o.title || '').trim() ? esc(o.title) : pvMiss('견적명')) +
+        pvRow('금액', inc || !t.amount_text ? pvMiss('덜 된 줄이 있어 금액을 적지 못했어요') : esc(t.amount_text)) + '</div>' +
+      '<p class="pp-sub">세부 내역</p>' +
+      '<table><colgroup><col class="w-no"><col><col><col class="w-qty"><col class="w-unit"><col class="w-price"><col class="w-amt"><col class="w-rmk"></colgroup>' +
+        '<thead><tr><th scope="col">번 호<br><small>No.</small></th><th scope="col">품 명<br><small>Description</small></th><th scope="col">규 격<br><small>Gauge</small></th>' +
+        '<th scope="col">수 량<br><small>Qty</small></th><th scope="col">단 위<br><small>Unit</small></th><th scope="col">단 가<br><small>Unit Price</small></th>' +
+        '<th scope="col">금 액<br><small>Amount Price</small></th><th scope="col">비 고<br><small>Remark</small></th></tr></thead><tbody>' + rows + '</tbody>' +
+        '<tfoot><tr><td class="pp-blank" colspan="3"></td><th scope="row" colspan="2">합 계 / Total</th><td class="num pp-tot" colspan="2">' + money(t.supply) + '</td><td class="c">VAT 별도</td></tr>' +
+        '<tr><td class="pp-blank" colspan="3"></td><th scope="row" colspan="2">합 계 / Total</th><td class="num pp-tot" colspan="2">' + money(t.total) + '</td><td class="c">VAT 포함</td></tr></tfoot></table>' +
+      '<footer class="pp-foot"><div class="pp-box">' +
+        (t.notes && t.notes.length ? '<ul class="pp-notes">' + t.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
+        '<p class="pp-bankh">※ 입금 계좌 정보</p><ul class="pp-bank">' + bankLines + '</ul></div>' +
+        '<p class="pp-staff">담 당 자 : ' + staff + '</p></footer>' +
+      '</article>';
+    return '<div class="gw-ex-pvwrap">' + pvBar(miss) + paper + '</div>';
+  }
+  function refreshPreview() {
+    if (!S.drawer || S.drawer.type !== 'preview') return;
+    var body = $('exDrawerBody'), top = body.scrollTop, f = document.activeElement && document.activeElement.getAttribute('data-f');
+    body.innerHTML = previewHtml();
+    body.scrollTop = top;
+    if (f) { var n = body.querySelector('[data-f="' + f + '"]'); if (n) n.focus(); }
   }
   $('exPreviewBtn').addEventListener('click', function (ev) {
+    S.pvMsg = null;
     openDrawer({ type: 'preview' }, '견적서 미리 보기 · ' + (opt().label || ''), previewHtml(), true, ev.currentTarget);
   });
+
+  // ── 견적서 그림 복사(12-03 부장님 "버튼을 누르면 견적서가 캡쳐되고 클립보드에 복사") ─────────────
+  // 바깥 라이브러리 없이: 종이(#exPaper)를 복제해 SVG foreignObject 에 넣고(종이 CSS 규칙 + 로고는 data: 주소로 넣음) canvas 에 2배로 그려 PNG.
+  // 웹 글꼴(Pretendard, CDN)은 SVG 그림 안에서 불러지지 않아 종이 글꼴은 엑셀 양식과 같은 맑은 고딕(화면도 같음 — 화면과 그림이 같게).
+  // 클립보드에 못 쓰면(권한 거부·지원 안 함) 조용히 넘어가지 않고 PNG 파일로 내려받고 그렇게 알린다.
+  var PV_SCALE = 2;
+  function pvCss() {
+    var out = [];
+    Array.prototype.forEach.call(document.styleSheets, function (sh) {
+      var rules;
+      try { rules = sh.cssRules; } catch (x) { return; }      // 다른 주소의 CSS(글꼴 CDN)는 읽을 수 없음 — 종이 규칙은 gw-est.css 에만 있다
+      Array.prototype.forEach.call(rules || [], function (r) { if (r.selectorText && r.selectorText.indexOf('gw-ex-paper') !== -1) out.push(r.cssText); });
+    });
+    if (!out.length) throw new Error('견적서 모양을 읽지 못했어요');
+    return out.join('\n');
+  }
+  function pvDataUrl(src) {
+    return fetch(src, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('로고 그림을 읽지 못했어요(' + r.status + ')');
+      return r.blob();
+    }).then(function (blob) {
+      return new Promise(function (ok, no) {
+        var fr = new FileReader();
+        fr.onload = function () { ok(fr.result); };
+        fr.onerror = function () { no(new Error('로고 그림을 읽지 못했어요')); };
+        fr.readAsDataURL(blob);
+      });
+    });
+  }
+  function pvXml(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function pvBlob(paper) {
+    var w = Math.ceil(paper.offsetWidth), h = Math.ceil(paper.offsetHeight), css;
+    try { css = pvCss(); } catch (x) { return Promise.reject(x); }
+    var clone = paper.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.style.width = w + 'px';
+    clone.style.margin = '0';
+    return Promise.all(Array.prototype.map.call(clone.querySelectorAll('img'), function (img) {
+      return pvDataUrl(img.getAttribute('src')).then(function (d) { img.setAttribute('src', d); });
+    })).then(function () {
+      var html = new XMLSerializer().serializeToString(clone);
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w * PV_SCALE + '" height="' + h * PV_SCALE + '" viewBox="0 0 ' + w + ' ' + h + '">' +
+        '<foreignObject x="0" y="0" width="' + w + '" height="' + h + '"><div xmlns="http://www.w3.org/1999/xhtml">' +
+        '<style>' + pvXml('*{box-sizing:border-box}\n' + css) + '</style>' + html + '</div></foreignObject></svg>';
+      var img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      return img.decode().catch(function () { throw new Error('견적서를 그림으로 바꾸지 못했어요'); }).then(function () {
+        var cv = document.createElement('canvas');
+        cv.width = w * PV_SCALE; cv.height = h * PV_SCALE;
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        return new Promise(function (ok, no) {
+          try {
+            cv.toBlob(function (bl) { if (bl) ok(bl); else no(new Error('그림 파일을 만들지 못했어요')); }, 'image/png');
+          } catch (x) { no(new Error('그림 파일을 만들지 못했어요(' + x.name + ')')); }
+        });
+      });
+    });
+  }
+  function pvFileName() {
+    var e = S.est, o = opt();
+    var cust = String(e.customer || '').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+    return '견적서_' + (e.est_no || EST_NO) + (cust ? '_' + cust : '') + (S.opts.length > 1 ? '_' + String(o.label || '').replace(/[\\/:*?"<>|\s]+/g, '') : '') + '.png';
+  }
+  function pvDownload(blob, name) {
+    var a = document.createElement('a'), u = URL.createObjectURL(blob);
+    a.href = u; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+  function pvDone(cls, text) { S.pvBusy = false; S.pvMsg = { cls: cls, text: text }; refreshPreview(); var c = $('exPvCopy'); if (c) c.focus(); }
+  function pvCopy() {
+    if (S.pvBusy) return;
+    var o = opt(), miss = pvMissing(o, S.est, supplierOf(S.est));
+    if (miss.length) { refreshPreview(); return; }          // 버튼이 막혀 있지만, 계산 결과로 빈 칸이 막 생긴 경우도
+    // 저장 안 한 값은 막지 않고 묻는다 — 화면 값은 맞고 기록만 늦은 것. 보낸 그림과 저장된 견적이 달라지지 않게 먼저 저장을 권함
+    if (S.dirty && !window.confirm('저장하지 않은 값이 들어 있어요.\n저장하지 않은 채로 그림을 복사할까요?\n(보낸 견적과 저장된 견적이 달라질 수 있어요. [취소]를 누르고 저장한 뒤 복사하면 좋아요.)')) return;
+    var paper = $('exPaper');
+    if (!paper) return;
+    S.pvBusy = true; S.pvMsg = null;
+    var btn = $('exPvCopy');
+    if (btn) { btn.disabled = true; btn.textContent = '그림 만드는 중…'; }
+    var name = pvFileName(), blobP = pvBlob(paper);
+    var fallback = function (why) {
+      return blobP.then(function (bl) {
+        pvDownload(bl, name);
+        pvDone('err', '그림을 복사하지 못해(' + why + ') 파일로 내려받았어요: ' + name + '. 카톡에 파일로 보내 주세요.');
+      }, function (err) {
+        console.error('[견적서 그림] 만들기 실패', err);
+        pvDone('err', '견적서 그림을 만들지 못했어요(' + (err && err.message || '알 수 없는 오류') + '). 화면을 직접 캡처해 보내 주세요.');
+      });
+    };
+    if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) { fallback('이 브라우저는 그림 복사를 지원하지 않아요'); return; }
+    // ClipboardItem 에 Promise 를 넘겨 클릭 직후 바로 쓴다(그림을 다 만든 뒤 쓰면 '사용자 클릭' 조건이 풀리는 브라우저가 있음)
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP })]).then(function () {
+      pvDone('ok', '복사했어요. 카톡 대화창에 붙여 넣으세요(Ctrl+V).');
+    }).catch(function (err) {
+      console.warn('[견적서 그림] 클립보드 쓰기 실패', err);
+      fallback(err && err.name === 'NotAllowedError' ? '클립보드 권한이 없어요' : '클립보드에 쓰지 못했어요');
+    });
+  }
 
   // ── 견적 지우기 ────────────────────────────────────────────────
   function deleteEstimate() {
@@ -1636,6 +1836,7 @@
     $('exTot').classList.add('busy');
     return post(URL_BASE + '/calc', { option: payload(o) }).then(function (j) {
       if (seq !== S.calcSeq || S.opts[idx] !== o) return;
+      S.calcFailed = false;
       merge(o, j.result);
       if (idx !== S.cur) return;
       delete o.reordered;
@@ -1650,6 +1851,8 @@
     }).catch(function (e) {
       if (seq !== S.calcSeq) return;
       $('exTot').classList.remove('busy');
+      S.calcFailed = true;
+      patchDrawer();                     // 미리 보기가 열려 있으면 옛 합계 그대로 보내지 않게 위 띠에 알림
       msg('다시 계산하지 못했어요: ' + e.message + ' 합계가 맞지 않을 수 있어요.', 'err');
     });
   }
@@ -1735,7 +1938,8 @@
       S.savedAt = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
       setDirty(false);
       renderAll();
-      if (S.drawer && !keepOpen) closeDrawer();
+      if (S.drawer && S.drawer.type === 'preview') refreshPreview();
+      else if (S.drawer && !keepOpen) closeDrawer();
       else if (keepOpen) $('exDrawerBody').innerHTML = infoHtml();
       msg('저장했어요.', 'ok');
     }).catch(function (err) {
