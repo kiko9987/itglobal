@@ -3,6 +3,7 @@ package com.itgaircon.kakaobridge;
 import android.app.Notification;
 import android.app.Person;
 import android.content.ComponentName;
+import android.content.pm.ShortcutInfo;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
@@ -79,8 +80,10 @@ public class KakaoListener extends NotificationListenerService {
         String hidden = str(ex.getCharSequence("android.hiddenConversationTitle"));
         boolean group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,
                 !sub.isEmpty() || !conv.isEmpty() || !summary.isEmpty() || !hidden.isEmpty());
+        // 요즘 카톡은 알림에 방 이름을 싣지 않고 '대화 바로가기'(shortcut) 이름으로만 둔다 — 알림 읽기 앱은 그걸 볼 수 있다
+        String label = shortcutLabel(sbn);
         // 카톡 버전·안드로이드 버전마다 방 이름이 들어가는 칸이 다르다 — 있는 칸부터 차례로
-        String room = firstNonEmpty(conv, hidden, summary, sub);
+        String room = firstNonEmpty(conv, label, hidden, summary, sub);
         if (room.isEmpty()) room = title;   // 1:1 대화는 상대 이름이 곧 방 이름
 
         JSONObject hint = new JSONObject();
@@ -90,6 +93,7 @@ public class KakaoListener extends NotificationListenerService {
         hint.put("summary", summary);
         hint.put("hidden", hidden);
         hint.put("shortcut", n.getShortcutId() == null ? "" : n.getShortcutId());
+        hint.put("label", label);
         hint.put("keys", textExtras(ex));
 
         Bitmap picture = null;
@@ -156,6 +160,23 @@ public class KakaoListener extends NotificationListenerService {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         use.compress(Bitmap.CompressFormat.JPEG, 85, out);
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    }
+
+    /** 이 알림에 붙은 대화 바로가기의 이름(긴 이름 먼저). 못 읽으면 빈 글자. */
+    private String shortcutLabel(StatusBarNotification sbn) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 30) return "";
+            RankingMap rm = getCurrentRanking();
+            Ranking rk = new Ranking();
+            if (rm == null || !rm.getRanking(sbn.getKey(), rk)) return "";
+            ShortcutInfo si = rk.getConversationShortcutInfo();
+            if (si == null) return "";
+            CharSequence l = si.getLongLabel();
+            if (l == null || l.length() == 0) l = si.getShortLabel();
+            return l == null ? "" : l.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private static String firstNonEmpty(String... xs) {

@@ -193,7 +193,7 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
             res = keep('연결된 채널 없음', f'kakao_unmatched_{label}',
                        f':warning: 카톡 {where}에서 글이 왔는데 연결된 슬랙 채널이 없습니다. '
                        f'방 이름이 바뀌었거나 새 방이면 알려 주세요 — 글은 서버에 14일 보관합니다.\n'
-                       f'> {_esc(sender)}: {_esc(text[:200])}')
+                       f'> {_esc(sender)}: {_esc(text[:200])}', level='warning')   # DM 으로 알리니 에러 알림은 겹치지 않게
             r.set(dkey, 'done', ex=DEDUP_TTL)
             return res
 
