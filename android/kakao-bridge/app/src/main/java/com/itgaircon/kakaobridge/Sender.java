@@ -130,6 +130,62 @@ final class Sender {
 
     static final long PART_MAX = 5L * 1024 * 1024;   // 한 번에 보내는 합계(서버 본문 8MB 안쪽, base64 1.33배)
     static final int PART_FILES = 10;                // 슬랙 한 글에 붙는 파일 수
+    static final long SHRINK_OVER = 2L * 1024 * 1024; // 이보다 큰 사진은 긴 변 2560px 로 줄여 보낸다
+    private static final int SHRINK_SIDE = 2560;
+
+    /**
+     * 큰 사진을 긴 변 2560px·JPEG 85 로 줄인 새 파일(같은 폴더). 사진 방향(EXIF)은 돌려서 맞춘다.
+     * 못 줄이거나 오히려 커지면 null — 그때는 원본 그대로 보낸다.
+     */
+    private static File shrinkPhoto(File src) {
+        File out = new File(src.getParentFile(), "small_" + src.getName().replaceAll("\\.[A-Za-z0-9]{1,5}$", "") + ".jpg");
+        // 다시 보낼 때도 같은 파일을 쓰게(조각 나누기가 시도마다 달라지지 않게)
+        if (out.length() > 0 && out.length() < src.length()) return out;
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(src.getPath(), o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= SHRINK_SIDE) sample *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sample;
+            android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeFile(src.getPath(), o);
+            if (bm == null) return null;
+            float scale = (float) SHRINK_SIDE / Math.max(bm.getWidth(), bm.getHeight());
+            int deg = 0;
+            try {
+                int ori = new android.media.ExifInterface(src.getPath()).getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL);
+                deg = ori == android.media.ExifInterface.ORIENTATION_ROTATE_90 ? 90
+                        : ori == android.media.ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                        : ori == android.media.ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+            } catch (Exception ignored) {
+            }
+            if (scale < 1f || deg != 0) {
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                if (scale < 1f) m.postScale(scale, scale);
+                if (deg != 0) m.postRotate(deg);
+                android.graphics.Bitmap b2 = android.graphics.Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+                if (b2 != bm) bm.recycle();
+                bm = b2;
+            }
+            File tmp = new File(out.getPath() + ".tmp");   // 다 쓴 뒤에만 이름을 바꿔 반쯤 쓴 파일을 다시 쓰지 않게
+            boolean ok;
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) {
+                ok = bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fo);
+            } finally {
+                bm.recycle();
+            }
+            if (!ok || tmp.length() <= 0 || tmp.length() >= src.length() || !tmp.renameTo(out)) {
+                tmp.delete();
+                return null;
+            }
+            return out;
+        } catch (Throwable e) {   // OutOfMemoryError 포함 — 원본 그대로
+            return null;
+        }
+    }
 
     /**
      * 꺼낸 사진·파일을 서버로. 많으면 5MB·10개씩 나눠 보내고(part '2/3'), 보낸 조각 수를 줄 파일에 적어
@@ -152,6 +208,20 @@ final class Sender {
                 try {
                     x.put("name", "사진_" + (++photo) + (mime.endsWith("png") ? ".png" : ".jpg"));
                 } catch (Exception ignored) {
+                }
+            }
+            if (mime.startsWith("image/") && n > SHRINK_OVER) {   // 원본 사진(5MB 안팎)은 줄여서 한 글에 같이 가게
+                File small = shrinkPhoto(new File(x.optString("path")));
+                if (small != null) {
+                    try {
+                        x.put("path", small.getPath());
+                        x.put("mime", "image/jpeg");
+                        x.put("size", small.length());
+                        if (!x.optString("name").toLowerCase(Locale.ROOT).endsWith(".jpg"))
+                            x.put("name", x.optString("name").replaceAll("\\.[A-Za-z0-9]{1,5}$", "") + ".jpg");
+                        n = small.length();
+                    } catch (Exception ignored) {
+                    }
                 }
             }
             if (n > PART_MAX) {

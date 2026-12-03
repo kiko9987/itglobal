@@ -405,6 +405,24 @@ public class KakaoClicker extends AccessibilityService {
     }
 
     /**
+     * 알림의 파일 이름(전체)과 말풍선에 보이는 이름이 같은 파일인지. 카톡은 긴 이름을 가운데를 줄여
+     * '롯데홈쇼핑 냉난방 … 보수…인용).pdf' 처럼 보여 주므로, '…' 앞뒤가 전체 이름의 앞·끝과 맞으면 같다고 본다.
+     */
+    static boolean sameFileName(String full, String shown) {
+        if (full == null || shown == null) return false;
+        full = full.trim();
+        shown = shown.trim();
+        if (full.equals(shown)) return true;
+        String mark = shown.contains("…") ? "…" : shown.contains("...") ? "..." : null;
+        if (mark == null) return false;
+        int i = shown.indexOf(mark);
+        String head = shown.substring(0, i).trim();
+        String tail = shown.substring(i + mark.length()).trim();
+        if (head.length() < 4 || tail.length() < 4) return false;   // 너무 짧게 남으면 다른 파일과 헷갈림
+        return head.length() + tail.length() < full.length() && full.startsWith(head) && full.endsWith(tail);
+    }
+
+    /**
      * 꺼낼 말풍선 {글 칸(파일 이름·묶음 칸), 말풍선 칸}. 보낸 사람(프로필·이름 칸으로 따라감)이 같고
      * 왼쪽(남이 보낸 것)에 있는 것 중 아래에서 fromBottom 번째. 못 찾으면 null.
      */
@@ -428,7 +446,7 @@ public class KakaoClicker extends AccessibilityService {
                 if (!txt(n).isEmpty()) cur = txt(n);
                 continue;
             }
-            boolean kind = file ? idIs(n, "message") && t.name.equals(txt(n)) : idIs(n, "rcv");
+            boolean kind = file ? idIs(n, "message") && sameFileName(t.name, txt(n)) : idIs(n, "rcv");
             if (!kind || rect(n).left >= half) continue;
             if (!t.sender.isEmpty() && !t.sender.equals(cur)) continue;
             hits.add(n);
