@@ -2404,6 +2404,51 @@ def _batch_delete_sheet_rows(manager, cfg: dict, row_numbers: list) -> None:
     ).execute()
 
 
+def _pop_entry_intent(phone: str, consult_raw: str) -> Optional[dict]:
+    """새 창(리드 등록, services/lead_entry.py)이 남긴 같은 번호 선택 — 없거나 읽기 실패면 None(지금 동작 그대로)."""
+    if not phone or not consult_raw:
+        return None
+    try:
+        from dashboard.services import lead_entry as _le
+        from dashboard.utils.redis_client import get_redis_client
+        rc = get_redis_client().redis
+        return _le.read_intent(rc, phone, _normalize_workflow_datetime(consult_raw) or consult_raw)
+    except Exception as exc:
+        logger.warning(f'[SYNC/전화WF/DEDUP] 새 창 선택 읽기 실패 — 자동으로 정함: {exc}')
+        return None
+
+
+def _apply_entry_intent(intent: dict, existing, addr_conflict, main_df, phone: str):
+    """매니저가 새 창에서 고른 것을 자동 합치기 판단 위에 얹는다 → (existing, addr_conflict).
+
+    '새 리드로' → 합치지 않음(주소 충돌 안내도 없음 — 알고 고름).
+    '이어서 적기' → 고른 리드에 합침. 기존 주소를 보고 골랐으니 주소 충돌 가드는 건너뛴다. 그사이 그 리드가
+      방문 완료·공사 확정이 됐거나 시트에서 못 찾으면 자동 판단(existing) 그대로 둔다.
+    """
+    from dashboard.services.lead_helpers import consult_visit_done
+    choice, target = intent.get('choice'), str(intent.get('target') or '').strip()
+    if choice == 'new':
+        logger.info(f'[SYNC/전화WF/DEDUP] 새 창에서 새 리드로 선택 ({phone}) — 합치지 않음')
+        return None, None
+    if choice != 'merge' or not target:
+        return existing, addr_conflict
+    hits = main_df.index[main_df['리드 No'].astype(str).str.strip() == target]
+    if len(hits) == 0:
+        logger.warning(f'[SYNC/전화WF/DEDUP] 새 창에서 고른 {target} 을 시트에서 못 찾음 — 자동 판단 유지 ({phone})')
+        return existing, addr_conflict
+    trow = main_df.loc[hits[-1]]
+    if normalize_phone(str(trow.get('고객 연락처', '') or '')) != normalize_phone(phone):
+        # 다른 번호 리드에 합치면 그 고객의 연락처·이름·주소를 덮어쓴다 — 자동 판단으로
+        logger.error(f'[SYNC/전화WF/DEDUP] 새 창에서 고른 {target} 의 번호가 이 행 번호와 다름 — 합치지 않고 자동 판단 ({phone})')
+        return existing, addr_conflict
+    tstatus = str(trow.get('상태', '') or '').strip()
+    if tstatus in ('공사 확정', '방문 완료') or consult_visit_done(trow.get('상담 내용')):
+        logger.warning(f'[SYNC/전화WF/DEDUP] 새 창에서 고른 {target} 이 그사이 {tstatus or "방문 완료"} — 새 리드로 ({phone})')
+        return None, addr_conflict
+    logger.info(f'[SYNC/전화WF/DEDUP] 새 창에서 {target} 에 이어서 적기 선택 ({phone})')
+    return (target, int(hits[-1]) + 2), None
+
+
 # 10초마다 도는 보정이 매번 리드 시트 전체(5천 행·17칸)를 읽어 서버를 0.8초씩 붙잡았다(11-25 부장님 '그룹웨어가 느려').
 #   먼저 리드 No·플랫폼 두 칸(A·C)만 읽고, 번호를 매길 행이 있을 때만 전체를 읽는다. 두 칸 읽기가 실패하면 예전처럼 전체.
 WF_PLATFORMS = {'전화', '거래처', '기타', '소개'}
@@ -2626,6 +2671,21 @@ def sync_workflow_phone_leads() -> Dict[str, Any]:
                             f"('{_dst}') — 병합 skip, 신규 발번 (연락처: {_phone})"
                         )
                         existing = None
+                # 새 창(리드 등록)에서 매니저가 고른 '이어서 적기'·'새 리드로' (2026-12-03). 없으면 지금처럼 자동.
+                _entry_intent = _pop_entry_intent(_phone, str(row.get('상담 시간', '') or ''))
+                if _entry_intent:
+                    existing, _addr_conflict = _apply_entry_intent(
+                        _entry_intent, existing, _addr_conflict, main_df, _phone)
+                    if existing is not None:   # 고른 리드가 자동 후보와 다를 수 있음 — 아래 '문의 드랍' 판단용 상태를 다시
+                        _trow = main_df.loc[existing[1] - 2]
+                        _dst = str(_trow.get('상태', '') or '').strip()
+                        # 주소가 다른 리드에 이어 적으면 기존 방문 주소가 덮어써진다 — 상담 내용 회차에 이전 주소를 남김
+                        _old_a = str(_trow.get('방문 주소', '') or '').strip()
+                        _new_a = str(row.get('방문 주소', '') or '').strip()
+                        if _addr_core(_old_a) and _addr_core(_new_a) and _addr_core(_old_a) != _addr_core(_new_a):
+                            _cur_k = str(row.get('상담 내용', '') or '').strip()
+                            _cur_k = '' if _cur_k == '-' else _cur_k
+                            row['상담 내용'] = f'{_cur_k} (이전 방문 주소: {_old_a})'.strip()
                 if existing is not None:
                     existing_lead_no, existing_sheet_row = existing
                     _merged_addr_note = None

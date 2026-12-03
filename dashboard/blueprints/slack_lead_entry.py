@@ -1,0 +1,195 @@
+"""리드 등록 봇 — 워크플로 사용자 지정 단계 「전화 문의 등록 열기」·「방문 요청 등록 열기」 (2026-12-03).
+
+창 모양·검사·시트 행은 services/lead_entry.py. 이 파일은 슬랙 쪽(단계 → 창 열기, 제출 검사, 닫힘)만.
+앱: docs/slack_lead_entry_manifest.yml (/slack/lead-entry-events). 토큰이 없으면 통째로 꺼진다.
+
+제출 3초 안 순서: 칸 검사(errors) → 주소 변환·같은 번호 조회를 함께 1.8초까지(늦으면 막지 않음)
+→ 같은 번호면 묻고, 주소를 못 찾으면 한 번 알림(update) → 같은 제출 두 번 막기 → 창 닫기·단계 끝내기
+→ 백그라운드로 시트 행·보정.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+
+from dashboard.services import lead_entry as le
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+_LOG = '[SLACK/리드 등록]'
+
+_FN_KIND = {le.FN_PHONE: 'phone', le.FN_VISIT: 'visit'}
+_OPEN_FAIL = '창을 열지 못했어요. 잠시 뒤 다시 눌러 주세요.'
+
+
+def _redis():
+    try:
+        from dashboard.utils.redis_client import get_redis_client
+        return get_redis_client().redis
+    except Exception as exc:
+        logger.warning(f'{_LOG} Redis 연결 실패: {exc}')
+        return None
+
+
+def _registrant(uid: str) -> str:
+    """등록자(M열) — 누른 사람의 인사카드 이름. '@' 없는 실명."""
+    try:
+        from dashboard.services import hr
+        p = hr.find_by_slack(uid)
+        return (p or {}).get('name', '') or ''
+    except Exception as exc:
+        logger.warning(f'{_LOG} 등록자 이름 조회 실패 ({uid}): {exc}')
+        return ''
+
+
+def _staff_denied(uid: str):
+    from dashboard.blueprints.slack_bot import _slack_staff_denied
+    return _slack_staff_denied(uid, '리드 등록')
+
+
+def open_step(kind: str, body: dict, inputs: dict, fail, web_client_cls=None) -> bool:
+    """워크플로 단계 → 창 열기. 여기서 단계를 끝내지 않는다(끝내면 슬랙이 창 제출을 막음) —
+    닫힘(view_closed)·제출 성공 때 끝낸다. 실패하면 fail() 로 누른 사람이 알게."""
+    if web_client_cls is None:
+        from slack_sdk import WebClient as web_client_cls
+    inter = (inputs or {}).get('interactivity') or {}
+    pointer = inter.get('interactivity_pointer', '')
+    uid = (inter.get('interactor') or {}).get('id', '')
+    token = (body.get('event') or {}).get('bot_access_token', '')
+    try:
+        client = web_client_cls(token=token)
+        deny = _staff_denied(uid)
+        if deny:
+            from dashboard.blueprints.slack_bot import _locked_modal
+            client.views_open(interactivity_pointer=pointer, view=_locked_modal(deny))
+            # 직원 확인 자체가 실패한 경우('직원 확인에 실패했어요')도 그 문구 그대로 — 권한 없음으로 가리지 않게
+            fail(error=re.sub(r'^:[a-z_]+:\s*', '', deny))
+            return False
+        client.views_open(interactivity_pointer=pointer, view=le.entry_view(kind))
+        logger.info(f'{_LOG} 창 열림 ({kind}, {uid})')
+        return True
+    except Exception as exc:
+        logger.error(f'{_LOG} 워크플로 단계 창 열기 실패 ({kind}, {uid}): {exc}', exc_info=True)
+        try:
+            fail(error=_OPEN_FAIL)
+        except Exception as exc2:
+            logger.error(f'{_LOG} 단계 실패 알리기도 실패: {exc2}')
+        return False
+
+
+def _complete(body) -> None:
+    """워크플로 단계 끝내기 — 실패해도 등록엔 영향 없음(실행이 열린 채 남을 뿐)."""
+    try:
+        from dashboard.blueprints.slack_eapproval import _complete_step
+        _complete_step(body)
+    except Exception as exc:
+        logger.warning(f'{_LOG} 워크플로 단계 끝내기 실패: {exc}')
+
+
+def _dm(to: str, text: str) -> None:
+    """등록자 DM — 앱 자체 봇 토큰으로(창 제출의 client 는 단계 전용 토큰이라 단계가 끝나면 못 씀)."""
+    from slack_sdk import WebClient
+    token = os.getenv('SLACK_LEAD_ENTRY_BOT_TOKEN', '').strip()
+    if not token or not to:
+        raise RuntimeError('리드 등록 봇 토큰 또는 받는 사람 없음')
+    wc = WebClient(token=token)
+    ch = wc.conversations_open(users=to)['channel']['id']
+    wc.chat_postMessage(channel=ch, text=text)
+
+
+def recover_on_boot(delay: float = 90.0) -> None:
+    """부팅 뒤 — 재시작으로 끊긴 등록(창은 닫혔는데 시트에 못 붙임)을 등록자에게 알림."""
+    def _bg():
+        import time
+        time.sleep(delay)
+        try:
+            n = le.recover_stale_pending(_redis(), _dm)
+            if n:
+                logger.error(f'{_LOG} 재시작으로 끊긴 등록 {n}건 — 등록자에게 DM')
+        except Exception as exc:
+            logger.error(f'{_LOG} 끊긴 등록 점검 실패: {exc}', exc_info=True)
+    threading.Thread(target=_bg, daemon=True, name='lead-entry-recover').start()
+
+
+def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None) -> str:
+    """제출 처리. 반환값은 시험용 결과 이름(errors·ask·dup·ok)."""
+    meta = json.loads((view or {}).get('private_metadata') or '{}')
+    kind = meta.get('kind') if meta.get('kind') in le.KINDS else 'phone'
+    vals = le.read_values(view)
+    uid = (body.get('user') or {}).get('id', '')
+
+    # 같은 번호를 물은 뒤 연락처를 고쳤으면 옛 후보·선택을 버리고 다시 조회 — 다른 고객 리드에 합치지 않게
+    if meta.get('dedup') and meta['dedup'].get('phone') != le.phone_digits(vals.get('phone', '')):
+        logger.info(f"{_LOG} 같은 번호 질문 뒤 연락처 바뀜 — {meta['dedup'].get('lead_no')} 후보 버리고 다시 조회")
+        meta.pop('dedup', None)
+        vals['dedup'] = ''
+
+    errs = le.validate(kind, vals)
+    if errs:
+        ack(response_action='errors', errors=errs)
+        return 'errors'
+
+    res = (checks or le.run_checks)(kind, vals, meta)
+    ask = False
+    cand = res.get('candidate')
+    if cand and not meta.get('dedup'):
+        meta['dedup'] = cand
+        ask = True
+    lvl = res.get('addr_level')
+    if lvl is not None and lvl not in le.OK_ADDR_LEVELS and vals.get('addr'):
+        meta['addr_ok'] = le.addr_key(vals['addr'])      # 같은 주소로 다시 누르면 통과
+        meta['addr_warn'] = True
+        ask = True
+    elif lvl is not None:
+        meta.pop('addr_warn', None)
+    if ask:
+        ack(response_action='update', view=le.entry_view(kind, vals, meta))
+        logger.info(f"{_LOG} 다시 묻기 ({kind}, 같은 번호={bool(cand)}, 주소={lvl})")
+        return 'ask'
+
+    rc = rc if rc is not None else _redis()
+    view_id = (view or {}).get('id', '')
+    if not le.claim_submit(rc, view_id):
+        logger.warning(f'{_LOG} 같은 제출 두 번 — 행을 붙이지 않음 ({view_id}, {uid})')
+        ack()
+        return 'dup'
+
+    if meta.get('dedup') and vals.get('dedup'):
+        vals['dedup_target'] = meta['dedup'].get('lead_no', '')
+    le.save_pending(rc, view_id, kind, vals, uid)      # 창을 닫기 전에 — 재시작돼도 원본이 남게
+    ack()
+    # 백그라운드 먼저(단계 끝내기가 실패해도 등록은 진행). 등록자 이름 조회도 백그라운드에서(3초 안 줄이기)
+    (start or le.start_background)(kind, vals, uid, view_id, dm=_dm, rc=rc, registrant_fn=_registrant)
+    _complete(body)
+    return 'ok'
+
+
+def register_lead_entry_handlers(app) -> None:
+    for fn_key, kind in _FN_KIND.items():
+        def _make(k):
+            def _step(body, inputs, fail):
+                open_step(k, body, inputs, fail)
+            _step.__name__ = f'lead_entry_open_{k}'
+            return _step
+        app.function(fn_key)(_make(kind))
+
+    @app.view(re.compile(f'^({le.CB_PHONE}|{le.CB_VISIT})$'))
+    def handle_lead_entry_submit(ack, body, view, client):
+        acked = []
+
+        def _ack(*a, **k):
+            acked.append(1)
+            return ack(*a, **k)
+        try:
+            handle_submit(_ack, body, view, client=client)
+        except Exception as exc:
+            logger.error(f'{_LOG} 제출 처리 실패: {exc}', exc_info=True)
+            if not acked:   # 아직 답 전이면 창에 남겨 다시 누를 수 있게(입력은 창에 그대로)
+                ack(response_action='errors', errors={le.B_NAME: '등록 중 문제가 생겼어요. 잠시 뒤 다시 눌러 주세요.'})
+
+    @app.view_closed(re.compile(f'^({le.CB_PHONE}|{le.CB_VISIT})$'))
+    def handle_lead_entry_closed(ack, body):
+        ack()
+        _complete(body)

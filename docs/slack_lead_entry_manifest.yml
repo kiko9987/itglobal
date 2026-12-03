@@ -1,0 +1,54 @@
+# 리드 등록 봇 슬랙 앱 manifest (2026-12-03) — 휴가·전자결재와 따로. 코드: blueprints/slack_lead_entry.py, services/lead_entry.py
+# 설계: docs/designs/lead-entry-modal-design-2026-12-03.md (10. 부장님 설정 순서)
+# api.slack.com/apps → Create New App → From an app manifest → 워크스페이스 선택 → YAML 탭에 아래를 붙여넣기 → Create → Install.
+# 설치 후 .env 에:
+#   SLACK_LEAD_ENTRY_BOT_TOKEN=xoxb-...        (OAuth & Permissions 의 Bot User OAuth Token)
+#   SLACK_LEAD_ENTRY_SIGNING_SECRET=...        (Basic Information 의 Signing Secret)
+# → 서버 재시작 → 워크플로 빌더에서 단계 「전화 문의 등록 열기」·「방문 요청 등록 열기」.
+# 카드는 이 앱이 아니라 지금처럼 메인 봇(#온라인_문의)·방문 봇(#방문_일정)이 올린다. 이 앱은 창과 실패 안내 DM 만.
+display_information:
+  name: 리드 등록
+  description: 전화 문의·방문 요청을 등록하는 창을 엽니다.
+  background_color: "#1d4ed8"
+features:
+  bot_user:
+    display_name: leadentry   # 슬랙이 봇 표시 이름에 한글을 거부(앱 이름 name 은 한글 OK)
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - chat:write   # 시트 저장이 끝내 실패했을 때 등록자에게 적은 내용 DM
+      - im:write
+functions:   # 워크플로 사용자 지정 단계 — 키는 lead_entry.FN_PHONE·FN_VISIT 와 같게
+  lead_entry_phone:
+    title: 전화 문의 등록 열기
+    description: 전화 문의 등록 창을 엽니다
+    input_parameters:       # properties/required 로 감싸지 않는다(감싸면 저장 오류)
+      interactivity:
+        type: slack#/types/interactivity
+        title: 버튼 누른 사람
+        is_required: true
+        name: interactivity
+    output_parameters: {}
+  lead_entry_visit:
+    title: 방문 요청 등록 열기
+    description: 거래처·소개·기타 방문 요청 등록 창을 엽니다
+    input_parameters:
+      interactivity:
+        type: slack#/types/interactivity
+        title: 버튼 누른 사람
+        is_required: true
+        name: interactivity
+    output_parameters: {}
+settings:
+  event_subscriptions:
+    request_url: https://pm.itg-aircon.com/slack/lead-entry-events
+    bot_events:
+      - function_executed
+  function_runtime: remote
+  interactivity:
+    is_enabled: true
+    request_url: https://pm.itg-aircon.com/slack/lead-entry-events
+  org_deploy_enabled: true   # functions(워크플로 단계)에 필요
+  socket_mode_enabled: false
+  token_rotation_enabled: false
