@@ -73,7 +73,7 @@ def _state(view, vals):
               le.B_ADDR: 'addr', le.B_START: 'start', le.B_END: 'end', le.B_CONSULT: 'consult',
               le.B_KEYWORD: 'keyword', le.B_SELF: 'self', le.B_ASSIGNEE: 'assignee', le.B_DEDUP: 'dedup',
               le.B_ADDRPICK: 'addrpick', le.B_TIME: 'time',
-              le.B_PARTNER: 'partnerpick'}
+              le.B_PARTNER: 'partner'}
     st = {}
     for b in view['blocks']:
         if b.get('type') != 'input':
@@ -82,13 +82,13 @@ def _state(view, vals):
         v = vals.get(key)
         t = b['element']['type']
         if t == 'plain_text_input':
-            st[b['block_id']] = {'v': {'type': t, 'value': v}}
+            st[b['block_id']] = {b['element']['action_id']: {'type': t, 'value': v}}
         elif t == 'datepicker':
-            st[b['block_id']] = {'v': {'type': t, 'selected_date': v}}
+            st[b['block_id']] = {b['element']['action_id']: {'type': t, 'selected_date': v}}
         elif t == 'timepicker':
-            st[b['block_id']] = {'v': {'type': t, 'selected_time': v}}
+            st[b['block_id']] = {b['element']['action_id']: {'type': t, 'selected_time': v}}
         else:
-            st[b['block_id']] = {'v': {'type': t, 'selected_option': {'value': v} if v else None}}
+            st[b['block_id']] = {b['element']['action_id']: {'type': t, 'selected_option': {'value': v} if v else None}}
     return {**view, 'id': 'V1', 'state': {'values': st}}
 
 
@@ -205,7 +205,7 @@ def test_phone_changed_after_ask_drops_old_candidate(monkeypatch):
 
 
 def test_submit_unknown_address_warns_once(monkeypatch):
-    vals = {'kind': '거래처', 'name': '알만', 'addr': '없는로 99999', 'start': '2026-12-05'}
+    vals = {'kind': '거래처', 'partner': '알만', 'name': '알만', 'addr': '없는로 99999', 'start': '2026-12-05'}
     r, acks, _, started = _submit(monkeypatch, 'visit', vals, checks=lambda k, v, m: {'addr_level': 'raw',
                                                                                       'candidate': None})
     assert r == 'ask' and not started
@@ -303,7 +303,7 @@ def test_handlers_and_manifest():
     sle.register_lead_entry_handlers(main, kinds=('phone',))
     sle.register_lead_entry_handlers(visit, kinds=('visit',))
     sle._complete({'no': 'function_data'})                 # 워크플로 창이 아니면 조용히 아무것도 안 함
-    assert len(main._listeners) == 6 and len(visit._listeners) == 5   # 상담 유형(전화만)·담당자·방문일 고르기(업그레이드 1·4)
+    assert len(main._listeners) == 6 and len(visit._listeners) == 7   # 상담 유형(전화)·방문 유형·거래처 검색(방문)·담당자·방문일
     man = yaml.safe_load((Path(__file__).resolve().parents[2] / 'docs' / 'slack_lead_entry_manifest.yml')
                          .read_text(encoding='utf-8'))
     assert list(man['온라인 문의 알림 봇']['functions']) == [le.FN_PHONE]
@@ -378,7 +378,7 @@ def test_register_entry_ambiguous_failure_not_appended_twice(monkeypatch):
     monkeypatch.setattr(le, 'append_row', lambda row: calls.append(1) or (_ for _ in ()).throw(TimeoutError('502')))
     monkeypatch.setattr(le, 'row_already_there', lambda row: True)
     monkeypatch.setattr(le, 'run_sync_now', lambda: {'processed': 1})
-    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V2', rc=FakeRedis(),
+    assert le.register_entry('visit', {'kind': '거래처', 'partner': '알만', 'name': '알만'}, 'U1', 'V2', rc=FakeRedis(),
                              sleep=lambda s: None)
     assert calls == [1]
 
@@ -564,7 +564,7 @@ def test_apply_addr_pick_keeps_detail_and_notes():
 
 def test_submit_address_candidates_flow(monkeypatch):
     cands = ['인천광역시 서구 발산로 5 (불로동)', '부산광역시 강서구 발산로 5 (대저동)']
-    vals = {'kind': '거래처', 'name': '알만', 'addr': '발산로 5 2층', 'start': '2026-12-05'}
+    vals = {'kind': '거래처', 'partner': '알만', 'name': '알만', 'addr': '발산로 5 2층', 'start': '2026-12-05'}
     r, acks, _, started = _submit(monkeypatch, 'visit', vals,
                                   checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None,
                                                           'addr_cands': cands})
@@ -583,7 +583,7 @@ def test_submit_address_candidates_flow(monkeypatch):
 
 def test_submit_address_single_candidate_rules(monkeypatch):
     one = ['서울특별시 강남구 강남대로 213 (도곡동)']
-    vals = {'kind': '거래처', 'name': '알만', 'addr': '강남대로 213', 'start': '2026-12-05'}
+    vals = {'kind': '거래처', 'partner': '알만', 'name': '알만', 'addr': '강남대로 213', 'start': '2026-12-05'}
     # 지도에서 찾았고 후보도 하나 → 묻지 않음
     r, *_ = _submit(monkeypatch, 'visit', vals,
                     checks=lambda k, v, m: {'addr_level': 'verified', 'candidate': None, 'addr_cands': one})
@@ -708,7 +708,7 @@ def test_register_entry_reports_result(monkeypatch):
     monkeypatch.setattr(le, 'run_sync_now', lambda: {'processed': 1})
     monkeypatch.setattr(le, 'assigned_lead_no', lambda row, vals, sleep=None: 'L-04901')
     got = []
-    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만', 'start': '2026-12-05'}, 'U1', 'V3',
+    assert le.register_entry('visit', {'kind': '거래처', 'partner': '알만', 'name': '알만', 'start': '2026-12-05'}, 'U1', 'V3',
                              rc=FakeRedis(), sleep=lambda s: None, on_done=got.append)
     assert {k: got[0][k] for k in ('ok', 'lead_no', 'merged', 'appended')} == \
         {'ok': True, 'lead_no': 'L-04901', 'merged': False, 'appended': True}
@@ -716,12 +716,12 @@ def test_register_entry_reports_result(monkeypatch):
     monkeypatch.setattr(le, 'append_row', lambda row: (_ for _ in ()).throw(TimeoutError('502')))
     monkeypatch.setattr(le, 'row_already_there', lambda row: False)
     got.clear()
-    assert not le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V4', rc=FakeRedis(),
+    assert not le.register_entry('visit', {'kind': '거래처', 'partner': '알만', 'name': '알만'}, 'U1', 'V4', rc=FakeRedis(),
                                  sleep=lambda s: None, on_done=got.append, dm=lambda u, t: None)
     assert got[0]['ok'] is False
     # 결과 알림이 터져도 등록 결과는 그대로
     monkeypatch.setattr(le, 'append_row', lambda row: None)
-    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V5', rc=FakeRedis(),
+    assert le.register_entry('visit', {'kind': '거래처', 'partner': '알만', 'name': '알만'}, 'U1', 'V5', rc=FakeRedis(),
                              sleep=lambda s: None, on_done=lambda r: 1 / 0)
 
 
@@ -785,7 +785,7 @@ def test_visit_time_field():
 
 
 def test_visit_time_goes_into_consult():
-    row = le.build_row('visit', {'kind': '거래처', 'name': '알만', 'time': '14:00', 'consult': '2층 회의실'}, '고광일')
+    row = le.build_row('visit', {'kind': '거래처', 'partner': '알만', 'name': '알만', 'time': '14:00', 'consult': '2층 회의실'}, '고광일')
     assert row['상담 내용'] == '방문 시각 14:00\n2층 회의실'
     assert le.build_row('visit', {'kind': '거래처', 'time': '14:00'}, 'a')['상담 내용'] == '방문 시각 14:00'
     assert le.build_row('visit', {'kind': '거래처', 'consult': '메모'}, 'a')['상담 내용'] == '메모'   # 비우면 안 붙임
@@ -797,69 +797,6 @@ def test_name_time_message_points_to_time_field():
         "시각은 '방문 시각' 칸에서 골라 주세요."
     assert le.validate('phone', {'name': '홍길동 오후 1시', 'phone': '010-1234-5678', 'status': '유선 상담'})[le.B_NAME] == \
         "시각은 '상담 내용'에 적어 주세요."
-
-
-# ── 업그레이드 5: 비슷한 거래처를 제출 때 한 번 묻기 ((나)안) ──────────────────────
-_PN = ['리더스디자인그룹', '박진영 병원', '떡이다방', '에스엘원', '에스엘', '우지커피 강북번동점', '유닛블랙랩스',
-       '디자인성실한', '엠제이디앤엠']
-
-
-def test_similar_partners_rules():
-    sp = lambda n: le.similar_partners(n, _PN)                         # noqa: E731
-    assert sp('리더스 디자인 강부장') == ['리더스디자인그룹 강부장']       # 앞 낱말이 거래처 앞부분
-    assert sp('박진영병원 수술실 실장님') == ['박진영 병원 수술실 실장님']  # 띄어쓰기만 다름
-    assert sp('유닛블랙') == ['유닛블랙랩스']
-    assert sp('떡이다방영종도점') == []                                  # 거래처 이름 그대로 들어 있음
-    assert sp('리더스디자인그룹 강부장') == [] and sp('에스엘') == []
-    assert sp('에스엘 박실장님') == []                                   # 세 글자 앞부분으로는 권하지 않음
-    assert sp('디자인 삼월') == []
-    assert sp('우지커피') == []                                          # 지점 이름은 다른 곳일 수 있음
-    assert sp('주식회사 엠제이디앤') == ['엠제이디앤엠']                  # 법인 표기는 빼고 봄
-    assert sp('건물주님') == [] and sp('') == []
-
-
-def test_submit_partner_ask_once_then_apply(monkeypatch):
-    vals = {'kind': '거래처', 'name': '리더스 디자인 강부장', 'start': '2026-12-05'}
-    sugg = ['리더스디자인그룹 강부장']
-    r, acks, _, started = _submit(monkeypatch, 'visit', vals,
-                                  checks=lambda k, v, m: {'addr_level': None, 'candidate': None,
-                                                          'partner_sugg': sugg})
-    assert r == 'ask' and not started
-    view = acks[0]['view']
-    s = json.dumps(view, ensure_ascii=False)
-    assert '거래처 목록에 비슷한 이름이 있어요' in s and '적은 대로 저장' in s
-    meta = json.loads(view['private_metadata'])
-    # 고르면 이름이 바뀌고 다시 묻지 않음
-    seen = []
-
-    def checks(k, v, m):
-        seen.append(m.get('partner_ok') == le.addr_key(v['name']))
-        return {'addr_level': None, 'candidate': None, 'partner_sugg': None}
-    r, acks, _, started = _submit(monkeypatch, 'visit', {**vals, 'partnerpick': 'p0'}, meta=meta, checks=checks)
-    assert r == 'ok' and started[0][0][1]['name'] == '리더스디자인그룹 강부장' and seen == [True]
-    assert 'partnerpick' not in started[0][0][1]
-    # 안 고르면 적은 대로
-    r, acks, _, started = _submit(monkeypatch, 'visit', vals, meta=meta, checks=checks)
-    assert r == 'ok' and started[0][0][1]['name'] == '리더스 디자인 강부장'
-
-
-def test_partner_check_only_for_partner_kind(monkeypatch):
-    called = []
-    monkeypatch.setattr(le, 'similar_partners', lambda n: called.append(n) or [])
-    monkeypatch.setattr(le, 'resolve_addr_level', lambda a: ('', ''))
-    le.run_checks('visit', {'kind': '소개', 'name': '리더스 디자인'}, {})
-    le.run_checks('visit', {'kind': '거래처', 'name': '리더스 디자인'}, {'partner_ok': le.addr_key('리더스 디자인')})
-    assert called == []
-    out = le.run_checks('visit', {'kind': '거래처', 'name': '리더스 디자인'}, {})
-    assert called == ['리더스 디자인'] and out['partner_sugg'] == []
-
-
-def test_renamed_partner_redraws_with_new_block_id():
-    v = le.entry_view('visit', {'name': '리더스디자인그룹 강부장'}, {'name_rev': 'ab12'})
-    ids = [b.get('block_id') for b in v['blocks']]
-    assert f'{le.B_NAME}:ab12' in ids and le.B_NAME not in ids
-    st = {'values': {f'{le.B_NAME}:ab12': {'v': {'type': 'plain_text_input', 'value': '리더스디자인그룹 강부장'}}}}
-    assert le.read_values({'state': st})['name'] == '리더스디자인그룹 강부장'
 
 
 # ── 조용한 실패 점검 반영 ──────────────────────────────────────────────────
@@ -935,7 +872,7 @@ def test_exception_after_append_is_not_reported_as_failure(monkeypatch):
     monkeypatch.setattr(le, 'append_row', lambda row: None)
     monkeypatch.setattr(le, '_drop_pending', lambda rc, v: 1 / 0)
     dms, got = [], []
-    assert le.register_entry('visit', {'kind': '거래처', 'name': '알만'}, 'U1', 'V8', rc=FakeRedis(),
+    assert le.register_entry('visit', {'kind': '거래처', 'partner': '알만', 'name': '알만'}, 'U1', 'V8', rc=FakeRedis(),
                              sleep=lambda s: None, dm=lambda u, t: dms.append(t), on_done=got.append)
     assert dms == [] and got[0]['ok'] is True
 
@@ -964,3 +901,97 @@ def test_show_result_falls_back_and_completes(monkeypatch):
     sle.show_result('phone', 'V1', client=StepClient(), link_fn=lambda *a: '',
                     complete=lambda: done.append(1))({'ok': True, 'lead_no': 'L-1'})
     assert len(calls) == 1 and done == [1]
+
+
+# ── 업그레이드 5 가안: 거래처 고르기 (12-03 부장님 "새 프로젝트 등록하는 것처럼 자동완성") ──────────
+_PN = ['리더스디자인그룹', '위메이드', '메이드바이디자인', '박진영 병원', '에스엘원']
+
+
+def test_partner_field_only_for_partner_kind():
+    ids = lambda v: [b.get('block_id') for b in v['blocks']]           # noqa: E731
+    pv = le.entry_view('visit', {'kind': '거래처'})
+    assert le.B_PARTNER in ids(pv)
+    pb = next(b for b in pv['blocks'] if b.get('block_id') == le.B_PARTNER)
+    assert pb['element']['type'] == 'external_select' and pb['element']['action_id'] == le.A_PARTNER
+    assert pb['optional'] is False
+    nb = next(b for b in pv['blocks'] if b.get('block_id') == le.B_NAME)
+    assert nb['label']['text'] == '담당자·현장'
+    assert le.B_PARTNER not in ids(le.entry_view('visit', {'kind': '소개'}))
+    assert le.B_PARTNER not in ids(le.entry_view('phone'))
+    kb = next(b for b in le.entry_view('visit')['blocks'] if b.get('block_id') == le.B_KIND)
+    assert kb['dispatch_action'] is True
+    # 고른 거래처는 다시 그려도 남음
+    pv2 = le.entry_view('visit', {'kind': '거래처', 'partner': '리더스디자인그룹'})
+    pb2 = next(b for b in pv2['blocks'] if b.get('block_id') == le.B_PARTNER)
+    assert pb2['element']['initial_option']['value'] == '리더스디자인그룹'
+    got = le.read_values(_state(pv2, {'kind': '거래처', 'partner': '리더스디자인그룹', 'name': '강부장님'}))
+    assert got['partner'] == '리더스디자인그룹' and got['name'] == '강부장님'
+
+
+def test_partner_options_like_new_project():
+    texts = lambda q: [o['text']['text'] for o in le.partner_options(q, _PN)]   # noqa: E731
+    assert texts('디자인') == ['리더스디자인그룹', '메이드바이디자인', '새 거래처로 추가: 디자인']
+    assert texts('리더스 디자인') == ['리더스디자인그룹', '새 거래처로 추가: 리더스 디자인']   # 띄어쓰기 빼고 찾기
+    assert texts('리더스디자인그룹') == ['리더스디자인그룹']              # 똑같은 이름 있으면 새로 추가 안 보임
+    assert texts('새로운인테리어') == ['새 거래처로 추가: 새로운인테리어']
+    assert texts('메이드')[:2] == ['메이드바이디자인', '위메이드']                # 앞이 맞는 것 먼저
+    assert le.partner_options('', _PN) == []
+    new = le.partner_options('새로운인테리어', _PN)[-1]
+    assert new['value'] == '새로운인테리어'
+
+
+def test_partner_options_survive_list_failure(monkeypatch):
+    def boom():
+        raise RuntimeError('시트 오류')
+    monkeypatch.setattr(le, 'partner_names', boom)
+    assert [o['value'] for o in le.partner_options('새로운인테리어')] == ['새로운인테리어']   # 이름은 늘 넣을 수 있음
+
+
+def test_partner_required_and_customer_name():
+    assert le.B_PARTNER in le.validate('visit', {'kind': '거래처', 'name': '강부장', 'start': '2026-12-05'})
+    assert le.validate('visit', {'kind': '거래처', 'partner': '리더스디자인그룹', 'start': '2026-12-05'}) == {}
+    assert le.validate('visit', {'kind': '소개', 'name': '홍길동', 'start': '2026-12-05'}) == {}
+    row = le.build_row('visit', {'kind': '거래처', 'partner': '리더스디자인그룹', 'name': '강부장님'}, 'a')
+    assert row['고객명'] == '리더스디자인그룹 강부장님'
+    assert le.build_row('visit', {'kind': '거래처', 'partner': '리더스디자인그룹'}, 'a')['고객명'] == '리더스디자인그룹'
+    assert le.build_row('visit', {'kind': '거래처', 'partner': '메이드', 'name': '메이드 김실장'}, 'a')['고객명'] == '메이드 김실장'
+    assert '• 거래처: 리더스디자인그룹' in le.failure_dm_text('visit', {'partner': '리더스디자인그룹'})
+
+
+def test_partner_names_merges_records_and_tab(monkeypatch):
+    import json as _json
+    from dashboard.services import project_service, partner_status_sync
+    from dashboard.utils import redis_client
+    monkeypatch.setattr(le, '_PARTNER_CACHE', {'at': 0.0, 'names': []})
+    monkeypatch.setattr(project_service, 'get_project_records',
+                        lambda **k: [{'거래처명': '리더스디자인그룹'}, {'거래처명': '리더스디자인그룹'}, {'거래처명': '온라인'}])
+
+    class R:
+        def hgetall(self, key):
+            assert key == partner_status_sync._INFO_MAP_KEY
+            return {'a': _json.dumps({'name': '주식회사 리더스디자인그룹'}), 'b': _json.dumps({'name': '(주)칼만'})}
+
+    class C:
+        redis = R()
+    monkeypatch.setattr(redis_client, 'get_redis_client', lambda: C())
+    assert le.partner_names() == ['리더스디자인그룹', '칼만']          # 부르는 이름 먼저, 탭은 법인 표기 빼고·겹치면 한 번
+
+
+def test_closed_partner_warns_once(monkeypatch):
+    vals = {'kind': '거래처', 'partner': '폐업상사', 'name': '김대표', 'start': '2026-12-05'}
+    r, acks, _, started = _submit(monkeypatch, 'visit', vals,
+                                  checks=lambda k, v, m: {'addr_level': None, 'candidate': None, 'partner_flag': '폐업'})
+    assert r == 'ask' and not started
+    assert '거래처 탭에서 폐업로 나오는 사업자' in json.dumps(acks[0]['view'], ensure_ascii=False)
+    meta = json.loads(acks[0]['view']['private_metadata'])
+    assert meta['pflag_ok'] == le.addr_key('폐업상사')
+    r, *_ = _submit(monkeypatch, 'visit', vals, meta=meta,
+                    checks=lambda k, v, m: {'addr_level': None, 'candidate': None, 'partner_flag': None})
+    assert r == 'ok'
+    # run_checks: 같은 거래처면 다시 조회하지 않음
+    called = []
+    monkeypatch.setattr(le, 'partner_flag', lambda n: called.append(n) or '')
+    monkeypatch.setattr(le, 'resolve_addr_level', lambda a: ('', ''))
+    le.run_checks('visit', vals, {'pflag_ok': le.addr_key('폐업상사')})
+    assert called == []
+    assert le.run_checks('visit', vals, {})['partner_flag'] == '' and called == ['폐업상사']

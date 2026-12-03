@@ -7,6 +7,8 @@
 #   1) 맨 위 단계에 functions: 블록 추가
 #   2) settings.event_subscriptions.bot_events 에 function_executed 추가 (event_subscriptions 가 없으면 request_url 과 함께 새로)
 #   3) settings 에 org_deploy_enabled: true · function_runtime: remote
+#   4) (방문 일정 알림 봇만) settings.interactivity 에 message_menu_options_url — 거래처 검색 칸(12-03 가안).
+#      interactivity 의 is_enabled·request_url 은 이미 있는 값 그대로 두고 이 한 줄만 더한다.
 # 새 토큰·.env 변경 없음. 실패 안내 DM 은 각 봇의 기존 토큰(SLACK_BOT_TOKEN·SLACK_VISIT_BOT_TOKEN)으로 나간다.
 
 온라인 문의 알림 봇:          # 메인 봇 (SLACK_BOT_TOKEN) — #온라인_문의 「전화문의 등록하기」
@@ -46,5 +48,7 @@
       request_url: https://pm.itg-aircon.com/slack/visit-events
       bot_events:
         - function_executed
+    interactivity:            # 기존 is_enabled·request_url 은 그대로
+      message_menu_options_url: https://pm.itg-aircon.com/slack/visit-events
     function_runtime: remote
     org_deploy_enabled: true

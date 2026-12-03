@@ -266,33 +266,21 @@ def handle_submit(ack, body, view, client=None, rc=None, start=None, checks=None
         meta.pop('addr_for', None)
     vals.pop('addrpick', None)
 
-    # 비슷한 거래처를 물은 뒤 — 같은 이름이면 고른 것을 적용(안 골랐으면 적은 대로), 이름을 고쳤으면 다시 확인
-    if meta.get('partner_sugg'):
-        if meta.get('partner_for') == le.addr_key(vals.get('name', '')):
-            pick = vals.get('partnerpick', '')
-            sugg = meta['partner_sugg']
-            if re.fullmatch(r'p\d', pick or '') and int(pick[1:]) < len(sugg):
-                logger.info(f"{_LOG} 거래처 이름 고름: \"{vals.get('name', '')}\" → \"{sugg[int(pick[1:])]}\"")
-                vals['name'] = sugg[int(pick[1:])]
-                meta['name_rev'] = le.addr_key(vals['name'])[:8]     # 다시 그릴 때 바뀐 이름이 보이게
-            meta['partner_ok'] = le.addr_key(vals.get('name', ''))     # 한 번만 묻는다
-        meta.pop('partner_sugg', None)
-        meta.pop('partner_for', None)
-    vals.pop('partnerpick', None)
-
     res = (checks or le.run_checks)(kind, vals, meta)
     ask = False
     cand = res.get('candidate')
     if cand and not meta.get('dedup'):
         meta['dedup'] = cand
         ask = True
-    psugg = res.get('partner_sugg') or []
-    if psugg:       # 업그레이드 5 — 거래처 목록과 표기만 다른 이름이면 한 번 묻기
-        meta['partner_sugg'] = psugg
-        meta['partner_for'] = le.addr_key(vals.get('name', ''))
-        ask = True
-    elif res.get('partner_sugg') is not None and vals.get('name'):
-        meta['partner_ok'] = le.addr_key(vals['name'])            # 비슷한 게 없었으면 다시 보지 않음
+    pflag = res.get('partner_flag')
+    if pflag is not None and vals.get('partner'):
+        meta['pflag_ok'] = le.addr_key(vals['partner'])          # 한 번만 알린다(맞으면 다시 누르면 통과)
+        if pflag:
+            meta['pflag'] = pflag
+            ask = True
+            logger.info(f"{_LOG} 거래처 {pflag} 알림 ({vals['partner']})")
+        else:
+            meta.pop('pflag', None)
     lvl = res.get('addr_level')
     acands = res.get('addr_cands') or []
     if vals.get('addr') and acands and (len(acands) >= 2 or lvl not in le.OK_ADDR_LEVELS):
@@ -357,6 +345,14 @@ def _picked_value(body) -> str:
             or act.get('selected_date') or act.get('value') or '')
 
 
+def _warm_partners() -> None:
+    """첫 검색이 3초를 넘지 않게 거래처 목록을 미리 읽어 둔다."""
+    try:
+        le.partner_names()
+    except Exception as exc:
+        logger.warning(f'{_LOG} 거래처 목록 미리 읽기 실패: {exc}')
+
+
 def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
     """kinds 의 단계만 이 앱에 붙인다 — 메인 봇은 ('phone',), 방문 일정 봇은 ('visit',)."""
     cbs = '|'.join(le.KINDS[k] for k in kinds)
@@ -377,6 +373,24 @@ def register_lead_entry_handlers(app, kinds=('phone', 'visit')) -> None:
             """상담 유형을 고르면 방문 칸을 보이거나 감춤 (업그레이드 1)."""
             ack()
             redraw(body, client, {'status': _picked_value(body)})
+
+    if 'visit' in kinds:
+        @app.action({'block_id': le.B_KIND, 'action_id': le.A})
+        def handle_kind_pick(ack, body, client):
+            """방문 유형이 거래처면 거래처 고르기 칸을 보인다 (업그레이드 5)."""
+            ack()
+            redraw(body, client, {'kind': _picked_value(body)})
+
+        @app.options(le.A_PARTNER)
+        def handle_partner_options(ack, body):
+            """거래처 검색 — 3초 안. 목록을 못 읽어도 '새 거래처로 추가'는 돌려준다."""
+            try:
+                ack(options=le.partner_options(body.get('value') or ''))
+            except Exception as exc:
+                logger.warning(f'{_LOG} 거래처 검색 실패: {exc}', exc_info=True)
+                ack(options=[])
+
+        threading.Thread(target=_warm_partners, daemon=True, name='lead-entry-partners').start()
 
     def _sched(vals, meta):
         note = le.assignee_day_note(vals.get('assignee', ''), vals.get('start', ''))
