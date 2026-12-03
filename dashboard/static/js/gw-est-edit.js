@@ -1295,6 +1295,7 @@
   function openDrawer(kind, title, html, wide, from) {
     opener = from || document.activeElement;
     drawer.querySelector('.gw-drawer-panel').classList.toggle('gw-vh-panel', !!wide);
+    drawer.querySelector('.gw-drawer-panel').classList.toggle('gw-ex-pvpanel', !!(kind && kind.type === 'preview'));   // 미리 보기만 더 넓게(12-03 부장님)
     $('exDrawerH').textContent = title;
     $('exDrawerBody').innerHTML = html;
     drawer.hidden = false;
@@ -1601,6 +1602,7 @@
     else if (!(Number(t.supply) > 0)) out.push({ k: 'lines', t: '합계가 0원이에요' });
     return out;
   }
+  var PV_SHARED = { electric: 1, air_guide: 1, equip: 1 };   // est_quotes._SHARED_ORDER
   function pvMiss(t) { return '<span class="pp-miss">' + esc(t) + '</span>'; }
   function pvRow(label, val) { return '<div class="pp-kv"><span class="pp-k">' + esc(label) + '</span><span class="pp-c">:</span><span class="pp-v">' + val + '</span></div>'; }
   // 금액 칸 — 견본처럼 ₩ 는 왼쪽, 숫자는 오른쪽. 0원은 회계 서식처럼 '-', 빼는 금액은 '-₩'
@@ -1630,9 +1632,10 @@
     var o = opt(), e = S.est, t = o.totals || {}, rows = '', sp = supplierOf(e), b = bankState(), miss = pvMissing(o, e, sp);
     var form = S.meta.form || {}, brand = pvBrand(o), inc = miss.some(function (m) { return m.k === 'lines' || m.k === 'calc'; });
     sp = sp || {};
+    // 줄 색은 B 양식 엑셀 그대로: 기기·설치 줄 살구색, 안에 한 번 넣는 공통 줄(전기·에어가이드·장비) 회색
     o.lines.forEach(function (l, i) {
-      rows += '<tr><td class="c">' + (i + 1) + '</td><td class="c t">' + esc(l.name) + '</td><td class="c t">' + esc(l.spec) + '</td><td class="c t">' + esc(qtyText(l.qty)) +
-        '</td><td class="c t">' + esc(l.unit) + '</td><td class="num t">' + (l.unit_price == null ? pvMiss('단가') : pvMoney(l.unit_price)) + '</td><td class="num t">' + pvMoney(l.amount) +
+      rows += '<tr class="' + (PV_SHARED[l.item_code] ? 'pp-shared' : 'pp-item') + '"><td class="c">' + (i + 1) + '</td><td class="c">' + esc(l.name) + '</td><td class="c">' + esc(l.spec) + '</td><td class="c">' + esc(qtyText(l.qty)) +
+        '</td><td class="c">' + esc(l.unit) + '</td><td class="num">' + (l.unit_price == null ? pvMiss('단가') : pvMoney(l.unit_price)) + '</td><td class="num">' + pvMoney(l.amount) +
         '</td><td class="c">' + esc(l.remark) + '</td></tr>';
     });
     // 할인 줄은 0원이어도 둔다(부장님 양식 그대로). 0은 양식의 회계 서식처럼 '-'. 견본처럼 줄을 옅게 칠해 눈에 띄게
@@ -1661,7 +1664,7 @@
       '<div class="pp-sum">' + pvRow('견적명', (o.title || '').trim() ? esc(o.title) : pvMiss('견적명')) +
         pvRow('금액', inc || !t.amount_text ? pvMiss('덜 된 줄이 있어 금액을 적지 못했어요') : esc(t.amount_text)) + '</div>' +
       '<p class="pp-sub">세부 내역</p>' +
-      '<table><colgroup><col class="w-no"><col><col><col class="w-qty"><col class="w-unit"><col class="w-price"><col class="w-amt"><col class="w-rmk"></colgroup>' +
+      '<table><colgroup><col class="w-no"><col class="w-name"><col class="w-spec"><col class="w-qty"><col class="w-unit"><col class="w-price"><col class="w-amt"><col class="w-rmk"></colgroup>' +
         '<thead><tr><th scope="col">번 호<br><small>No.</small></th><th scope="col">품 명<br><small>Description</small></th><th scope="col">규 격<br><small>Gauge</small></th>' +
         '<th scope="col">수 량<br><small>Qty</small></th><th scope="col">단 위<br><small>Unit</small></th><th scope="col">단 가<br><small>Unit Price</small></th>' +
         '<th scope="col">금 액<br><small>Amount Price</small></th><th scope="col">비 고<br><small>Remark</small></th></tr></thead><tbody>' + rows + '</tbody>' +
