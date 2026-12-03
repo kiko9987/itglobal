@@ -146,7 +146,8 @@
       var cls = [on ? 'sel' : '', p.active ? '' : 'gw-ep-off'].filter(Boolean).join(' ');
       var times = p.n_prices + (p.n_pending ? '<small class="gw-px-vat">확인 전 ' + p.n_pending + '</small>' : '');
       var stale = daysAgo(p.last_received) > STALE_DAYS;
-      return '<tr tabindex="0" data-id="' + p.id + '"' + (cls ? ' class="' + cls + '"' : '') + ' aria-selected="' + on + '">' +
+      return '<tr tabindex="0" role="button" data-id="' + p.id + '"' + (cls ? ' class="' + cls + '"' : '') + ' aria-pressed="' + on + '"' +
+        ' aria-label="' + esc(p.model + (p.variant ? ' ' + p.variant : '') + ' 받은 기록 보기') + '">' +
         '<td class="c">' + esc(p.brand) + '</td><td class="c">' + esc(p.category_label) + '</td>' +
         '<td class="gw-px-mdl">' + modelHtml(p) + (p.active ? '' : ' <span class="gw-px-var">쓰지 않음</span>') + '</td>' +
         '<td>' + esc(kindText(p)) + '</td><td class="c">' + esc(p.pyeong_label) + '</td>' +
@@ -354,7 +355,7 @@
         '<button type="button" class="gw-ex-link" data-act="add-row">+ 줄 더하기</button>' +
         '<div class="gw-ep-form-actions"><button type="submit" class="btn btn-sm btn-primary" id="pxAddSubmit">넣기</button>' +
         '<button type="button" class="btn btn-sm btn-outline-secondary" data-close>닫기</button></div>' +
-        '<p class="gw-vh-foot">넣은 값은 덮어쓰지 않고 날짜별로 쌓여요. 같은 모델의 지난 값은 그대로 남고, 받은 날이 가장 최근인 값이 견적 기본값이 돼요. 이미 쓴 견적 금액은 바뀌지 않아요.</p>' +
+        '<p class="gw-vh-foot">넣은 값은 지난 값 위에 덮어쓰지 않고 날짜별로 쌓여요. 견적에는 받은 날이 가장 최근인 값을 쓰고, 이미 쓴 견적 금액은 그대로예요.</p>' +
       '</form>';
   }
   function addRowByK(k) { return ADD && ADD.rows.filter(function (r) { return r.k === k; })[0]; }
@@ -430,7 +431,7 @@
       adding = false;
       ADD = null;
       closeDrawer();
-      var text = j.duplicate ? '이미 넣은 자료예요(같은 창에서 두 번 눌림). 새로 넣지 않았어요.'
+      var text = j.duplicate ? '[넣기]가 두 번 눌려 한 번만 넣었어요.'
         : j.prices + '줄 넣었어요' + (j.products_new ? '(새 모델 ' + j.products_new + '개)' : '') + '.';
       msg(text, 'ok');
       return loadProducts().then(function () {
