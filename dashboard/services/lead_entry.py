@@ -514,7 +514,7 @@ def _cand_label(road: str) -> str:
 def apply_addr_pick(vals: Dict[str, str], meta: dict) -> bool:
     """고른 후보로 첫 줄의 '앞부분 + 도로명 번지'를 바꾼다. 번지 뒤(건물명·층·호)와 둘째 줄부터(특이사항)는
     적은 그대로 둔다. 한 줄로 두는 까닭: 합치기 경로(_normalize_merged_visit_address)는 여러 줄 주소를
-    변환하지 않아 '적은 주소:' 같은 줄을 붙이면 풀네임이 시트에 남는다. 축약·지번 규칙은 보정이 지금처럼 한다.
+    변환하지 않아 '적은 주소:' 같은 줄을 붙이면 풀네임이 시트에 남는다. 후보는 normalize_display 로 줄여 넣는다.
     적은 원래 줄은 로그에 남긴다. 바꿨으면 True."""
     pick = vals.pop('addrpick', '') or ''
     cands = meta.get('addr_cands') or []
@@ -535,7 +535,9 @@ def apply_addr_pick(vals: Dict[str, str], meta: dict) -> bool:
     head = first[:m.start()].strip() if m else ''
     keep = [t for t in head.split()
             if re.sub(r'(특별시|광역시|특별자치시|특별자치도|시|도|군|구|읍|면|동)$', '', t) not in road]
-    new_first = ' '.join(x for x in (road, tail, ' '.join(keep)) if x).strip()
+    # 후보(행안부 풀네임)는 시트 표기 규칙대로 줄여 넣는다 — 보정은 '방문 예약'만 주소를 다시 다듬으므로
+    # 유선 상담 등은 고른 값이 그대로 시트에 남는다(12-03 L-04761 '서울특별시 … (태평로1가)').
+    new_first = ' '.join(x for x in (_cand_label(road), tail, ' '.join(keep)) if x).strip()
     if new_first.replace(' ', '') == first.replace(' ', ''):
         return False
     lines[idx] = new_first
