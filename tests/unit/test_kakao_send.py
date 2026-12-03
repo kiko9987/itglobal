@@ -129,10 +129,11 @@ def _send_all(monkeypatch):
 
 # ── 글 모양 ──
 
-def test_given_name_and_prefix():
-    assert ks.given_name('김민재') == '민재'
-    assert ks.given_name('남궁민수') == '남궁민수'
-    assert ks.given_name('JW') == 'JW'
+def test_staff_label_and_prefix():
+    assert ks.staff_label({'name': '주영민', 'job_rank': '매니저'}) == '주영민 매니저'
+    assert ks.staff_label({'name': '박정우', 'job_rank': '대표이사', 'job_title': '실장'}) == '박정우 실장'
+    assert ks.staff_label({'name': '고광일', 'job_rank': '부장', 'job_title': None}) == '고광일 부장'
+    assert ks.staff_label({'name': '김민재'}) == '김민재'
     assert ks.kakao_text('민재', ' 출고 부탁드립니다 ') == '[민재] 출고 부탁드립니다'
     assert ks.kakao_text('민재', '  ') == ''
 
@@ -156,7 +157,7 @@ def test_phone_view_hides_slack_urls():
     job = _job(r, files=[{'id': 'F1', 'name': '도면.pdf', 'mimetype': 'application/pdf', 'size': 5,
                           'url_private': 'https://files.slack.com/secret'}])
     v = ks.phone_view(job)
-    assert v['text'] == '[민재] 내일 오전 출고 부탁드립니다'
+    assert v['text'] == '[김민재] 내일 오전 출고 부탁드립니다'
     assert v['files'] == [{'idx': 0, 'name': '도면.pdf', 'mime': 'application/pdf', 'size': 5}]
     assert 'secret' not in json.dumps(v)
 
@@ -344,13 +345,13 @@ def _submit(app, s, text='', files=None, channel=ELIM_CH, room=ELIM, user='U1', 
 
 
 def test_send_view_queues_and_posts_card(slack_app, monkeypatch):
-    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재')
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     s = FakeSlack()
     ack = _submit(slack_app, s, text='출고 부탁드립니다')
     assert ack.kw == {}
     assert slack_app.r.llen(ks.K_QUEUE) == 1
     job = ks.load_job(slack_app.r, slack_app.r.lindex(ks.K_QUEUE, 0))
-    assert job['kakao_text'] == '[민재] 출고 부탁드립니다' and job['card_ts'] == '1.1'
+    assert job['kakao_text'] == '[김민재 매니저] 출고 부탁드립니다' and job['card_ts'] == '1.1'
     assert s.posts[0]['channel'] == ELIM_CH
 
 
@@ -362,7 +363,7 @@ def test_send_view_rejects_non_staff(slack_app, monkeypatch):
 
 
 def test_send_view_rejects_empty_and_wrong_channel(slack_app, monkeypatch):
-    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재')
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     assert _submit(slack_app, FakeSlack(), text='  ').kw['response_action'] == 'errors'
     assert _submit(slack_app, FakeSlack(), text='hi', channel='COTHER').kw['response_action'] == 'errors'
     assert _submit(slack_app, FakeSlack(), text='hi', room='다른 방').kw['response_action'] == 'errors'
@@ -381,7 +382,7 @@ def test_compose_button_outside_linked_channel(slack_app):
 
 
 def test_resend_button(slack_app, monkeypatch):
-    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재')
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     r, s = slack_app.r, FakeSlack()
     a = _job(r)
     ks.take_next(r, NOW, client=s)
@@ -526,7 +527,7 @@ def test_orphan_queued_job_requeued_and_orphan_sending_unknown():
 
 def test_view_double_submit_queues_once(slack_app, monkeypatch):
     import threading
-    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재')
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
 
     class Now:
         def __init__(self, target, args=(), daemon=None):
@@ -577,7 +578,7 @@ def _ev(**kw):
 def staff(monkeypatch):
     r = FakeRedis()
     monkeypatch.setattr(sk, '_redis', lambda: r)
-    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재')
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     return r
 
 
@@ -585,7 +586,7 @@ def test_channel_message_queues_with_hourglass(staff):
     s = FakeSlack()
     sk.handle_channel_message(_ev(), s)
     job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
-    assert job['kakao_text'] == '[민재] 출고 부탁드립니다' and job['msg_ts'] == '100.1'
+    assert job['kakao_text'] == '[김민재 매니저] 출고 부탁드립니다' and job['msg_ts'] == '100.1'
     assert s.rx == {ks.RX_WAIT}
     sk.handle_channel_message(_ev(), s)            # 슬랙이 같은 글을 또 보내도 한 번만
     assert staff.llen(ks.K_QUEUE) == 1
@@ -611,7 +612,7 @@ def test_channel_message_with_files(staff):
     sk.handle_channel_message(_ev(subtype='file_share', text='', files=[
         {'id': 'F1', 'name': '도면.pdf', 'mimetype': 'application/pdf', 'size': 9, 'url_private': 'u'}]), s)
     job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
-    assert job['kakao_text'] == '[민재] 파일' and job['files'][0]['name'] == '도면.pdf'
+    assert job['kakao_text'] == '[김민재 매니저] 파일' and job['files'][0]['name'] == '도면.pdf'
 
 
 def test_kakao_text_names_file_only_posts():

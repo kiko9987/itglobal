@@ -84,6 +84,47 @@ def _esc(text) -> str:
     return slack_esc(text)
 
 
+# ── 카톡 '@주영민 매니저' → 슬랙 멘션(12-04 부장님) ──────────────────────────
+# 거래처가 카톡에서 우리 직원을 부르면 슬랙에서도 그 사람에게 알림이 가게.
+# 이름이 같은 직원이 둘 이상이면 누군지 모르므로 바꾸지 않는다.
+_TITLE_RE = r'(?:\s?(?:매니저|팀장|부장|과장|차장|대리|실장|이사|대표|주임|사원|기사)님?|님)?'
+_STAFF_CACHE = {'at': 0.0, 'ids': {}}
+_STAFF_TTL = 300
+
+
+def _staff_slack_ids() -> dict:
+    """{직원 이름: 슬랙 ID} — 재직·휴직 중이고 슬랙이 이어진 사람, 같은 이름이 하나뿐인 경우만. 5분 캐시."""
+    now = time.time()
+    if now - _STAFF_CACHE['at'] < _STAFF_TTL:
+        return _STAFF_CACHE['ids']
+    ids = {}
+    try:
+        from dashboard.services import hr
+        seen = {}
+        with hr._conn() as conn:
+            rows = conn.execute("SELECT name, slack_id FROM hr_people WHERE status != '퇴사'").fetchall()
+        for name, sid in rows:
+            name = (name or '').strip()
+            if name:
+                seen.setdefault(name, []).append((sid or '').strip())
+        ids = {n: s[0] for n, s in seen.items() if len(s) == 1 and s[0] and len(n) >= 2}
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 직원 이름 목록을 못 읽어 @멘션을 그대로 둠: {exc}')
+        return _STAFF_CACHE['ids']          # 예전 목록이라도 쓴다(첫 실패면 빈 목록)
+    _STAFF_CACHE.update(at=now, ids=ids)
+    return ids
+
+
+def mention_staff(text: str, ids: Optional[dict] = None) -> str:
+    """'@주영민 매니저' → '<@U…>'. 직함(매니저·팀장 …)은 슬랙 이름과 겹치니 뺀다. 모르는 이름은 그대로."""
+    ids = _staff_slack_ids() if ids is None else ids
+    if not ids or '@' not in (text or ''):
+        return text
+    names = sorted(ids, key=len, reverse=True)
+    pat = re.compile('@(' + '|'.join(re.escape(n) for n in names) + ')' + _TITLE_RE)
+    return pat.sub(lambda m: f'<@{ids[m.group(1)]}>', text)
+
+
 def _kst_hm(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime('%m-%d %H:%M')
 
@@ -96,7 +137,7 @@ def format_text(sender, text, sent_at_ms, now: float, has_image=False) -> str:
     body = str(text or '').strip()
     lines = [head]
     if body and not (has_image and _MEDIA_ONLY_RE.match(body)):
-        lines.append(_esc(body))
+        lines.append(mention_staff(_esc(body)))
     if not has_image and body and _MEDIA_ONLY_RE.match(body):
         lines.append('_사진 묶음·파일은 아직 슬랙으로 옮기지 못합니다(준비 중)._')
     return '\n'.join(lines)

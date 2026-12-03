@@ -67,12 +67,11 @@ def send_enabled(channel: str) -> bool:
     return channel in {c.strip() for c in raw.split(',') if c.strip()}
 
 
-def given_name(full: str) -> str:
-    """카톡 머리에 붙일 이름 — 세 글자 한국 이름이면 성을 뗀다(김민재 → 민재)."""
-    s = (full or '').strip()
-    if len(s) == 3 and all('가' <= ch <= '힣' for ch in s):
-        return s[1:]
-    return s
+def staff_label(card: dict) -> str:
+    """카톡 머리에 붙일 이름 — '주영민 매니저'. 직책(job_title)이 있으면 직책, 없으면 직급(job_rank)."""
+    name = (card.get('name') or '').strip()
+    title = (card.get('job_title') or card.get('job_rank') or '').strip()
+    return f'{name} {title}' if name and title else name
 
 
 def kakao_text(name: str, text: str, files: Optional[list] = None) -> str:
@@ -124,7 +123,7 @@ def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, file
     return {
         'id': uuid.uuid4().hex[:16],
         'channel': channel, 'room': room, 'user_id': user_id, 'name': name,
-        'text': (text or '').strip(), 'kakao_text': kakao_text(given_name(name), text, files),
+        'text': (text or '').strip(), 'kakao_text': kakao_text(name, text, files),
         'files': [{'id': f.get('id'), 'name': f.get('name') or f.get('title') or 'file',
                    'mime': f.get('mimetype') or 'application/octet-stream',
                    'size': int(f.get('size') or 0), 'url': f.get('url_private_download') or f.get('url_private')}

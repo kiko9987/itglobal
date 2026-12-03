@@ -304,3 +304,20 @@ def test_route_heartbeat(client):
     resp = client.post('/kakao/heartbeat', json={'token': 's3cret', 'network': 'wifi', 'battery': 80})
     assert resp.status_code == 200
     assert client.fake_redis.h[kb.K_HEARTBEAT]['device'] == 'fold'
+
+
+def test_mention_staff_turns_kakao_at_into_slack_mention():
+    ids = {'주영민': 'U1', '고광일': 'U2', '민재': 'U3'}
+    m = kb.mention_staff
+    assert m('@주영민 매니저 실외기 , 베이스만 출고해 드리면되나요?', ids) == '<@U1> 실외기 , 베이스만 출고해 드리면되나요?'
+    assert m('@주영민매니저님 확인 부탁', ids) == '<@U1> 확인 부탁'
+    assert m('@고광일 부장님 @주영민 매니저', ids) == '<@U2> <@U1>'
+    assert m('@남진열팀장 일정', ids) == '@남진열팀장 일정'        # 직원 아님 → 그대로
+    assert m('메일 a@b.com', ids) == '메일 a@b.com'
+    assert m('@주영민 매니저', {}) == '@주영민 매니저'
+
+
+def test_format_text_applies_mention(monkeypatch):
+    monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {'주영민': 'U1'})
+    out = kb.format_text('윤현국', '@주영민 매니저 확인 부탁 <b>', 0, NOW)
+    assert '<@U1> 확인 부탁 &lt;b&gt;' in out

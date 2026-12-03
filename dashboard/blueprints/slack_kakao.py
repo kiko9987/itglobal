@@ -46,7 +46,8 @@ def send_view(meta: dict) -> dict:
 
 
 def _staff_name(client, user_id: str):
-    """인사카드에 연결된 직원 이름만. 연결 안 된 계정은 '' (보내기 막음), 조회 자체가 실패하면 None."""
+    """카톡에 붙일 직원 이름 '주영민 매니저'(인사카드 이름 + 직책, 직책 없으면 직급) — 12-04 부장님.
+    인사카드에 연결 안 된 계정은 '' (보내기 막음), 조회 자체가 실패하면 None."""
     try:
         from dashboard.services import hr as _hr
         card = _hr.find_by_slack(user_id)
@@ -54,7 +55,7 @@ def _staff_name(client, user_id: str):
         logger.error(f'{_LOG} 인사카드 찾기 실패 ({user_id}): {exc}')
         return None
     if card and (card.get('name') or '').strip():
-        return card['name'].strip()
+        return ks.staff_label(card)
     return ''
 
 
