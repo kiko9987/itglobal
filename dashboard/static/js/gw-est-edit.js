@@ -1564,9 +1564,10 @@
       rows += '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(l.name) + '</td><td>' + esc(l.spec) + '</td><td class="c">' + esc(qtyText(l.qty)) +
         '</td><td class="c">' + esc(l.unit) + '</td><td class="num">' + won(l.unit_price) + '</td><td class="num">' + won(l.amount) + '</td><td>' + esc(l.remark) + '</td></tr>';
     });
-    var disc = Number(o.discount_amount) || 0;
+    // 할인 줄은 0원이어도 둔다(부장님 양식 그대로). 0은 양식의 회계 서식처럼 '-'로 — '-0'이 찍히지 않게.
+    var disc = Number(o.discount_amount) || 0, discTxt = disc ? won(-disc) : '-';
     rows += '<tr><td class="c">' + (o.lines.length + 1) + '</td><td>' + esc(o.discount_label || '할인') + '</td><td>NEGO</td><td class="c">1</td><td class="c">식</td>' +
-      '<td class="num">' + won(-disc) + '</td><td class="num">' + won(-disc) + '</td><td>현장 확인 후 협의</td></tr>';
+      '<td class="num">' + discTxt + '</td><td class="num">' + discTxt + '</td><td>현장 확인 후 협의</td></tr>';
     var inc = t.incomplete || [];
     return '<div class="gw-ex-pv"><h3>견 적 서</h3><dl class="meta">' +
         '<dt>수신</dt><dd>' + esc(e.customer || '(고객 없음)') + (e.attn ? ' ' + esc(e.attn) + '님' : '') + '</dd>' +

@@ -317,3 +317,37 @@ def test_legacy_pipe_line_deducts_only_legacy_installs(db):
     o['labor'] += [w for w in o2['labor'] if w['from_line_key'] in {l['key'] for l in o2['lines'][:5]}]
     r = eq.calc_option(o)
     assert {w['from_line_key']: w['qty'] for w in r['labor'] if w['rule'] == 'pipe'}[pipe['key']] == 15   # 60 − 15×3
+
+
+def test_nego_line_zero_is_plain_zero():
+    """할인이 0이어도 B 양식처럼 할인·NEGO 줄은 남고, 단가·금액은 0(음수 0이 아님 — 미리 보기 '-0' 방지, 12-03 총괄)."""
+    rows = eq.form_lines({'lines': [], 'discount_amount': 0})
+    nego = rows[-1]
+    assert (nego['name'], nego['spec'], nego['unit'], nego['qty'], nego['remark']) == ('할인', 'NEGO', '식', 1, '현장 확인 후 협의')
+    assert nego['unit_price'] == 0 and nego['amount'] == 0 and str(nego['amount']) == '0'
+    assert eq.form_lines({'lines': [], 'discount_amount': 50000})[-1]['amount'] == -50000
+
+
+@pytest.mark.parametrize('raw,want', [
+    ('01012345678', '010-1234-5678'), ('010-1234-5678', '010-1234-5678'), ('010 1234 5678', '010-1234-5678'),
+    ('0319041374', '031-904-1374'), ('1899-1377', '1899-1377'), ('', ''), (None, ''), ('문의 바람', '문의 바람'),
+])
+def test_staff_phone_text(raw, want):
+    assert eq.staff_phone_text(raw) == want
+
+
+def test_staff_phone_hyphenated_in_list_get_and_save(db):
+    """인사카드에 붙여 적힌 전화도 고르는 목록·견적 읽기·저장 모두 010-0000-0000 꼴(고객 견적서에 찍히는 값, 12-03 총괄)."""
+    with hr._conn() as conn:
+        conn.execute("INSERT INTO hr_people (name, phone, status) VALUES ('고광일', '01099998888', '재직')")
+    with eq._conn() as conn:
+        lst = eq.staff_contacts(conn)
+    assert {'name': '고광일', 'phone': '010-9999-8888'} in lst
+    no = eq.create(USER, 'KK', {'customer': '시험'}, 'tok-bform-phone')['est_no']
+    g = eq.get(no)
+    assert g['estimate']['staff_phone'] == '010-9999-8888'
+    s = eq.save(no, {'version': g['estimate']['_version'], 'estimate': {'staff_name': '고광일', 'staff_phone': '01011112222'},
+                     'options': g['options']}, USER, 'KK')
+    assert s['estimate']['staff_phone'] == '010-1111-2222'
+    with eq._conn() as conn:
+        assert conn.execute('SELECT staff_phone FROM estimate WHERE est_no=?', (no,)).fetchone()[0] == '010-1111-2222'

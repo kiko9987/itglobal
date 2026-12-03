@@ -1420,7 +1420,7 @@ def form_lines(o: dict) -> List[dict]:
                     'remark': l.get('remark') or ''})
     disc = int(o.get('discount_amount') or 0)
     out.append({'no': len(out) + 1, 'name': o.get('discount_label') or '할인', 'spec': 'NEGO', 'qty': 1, 'unit': '식',
-                'unit_price': -disc, 'amount': -disc, 'remark': '현장 확인 후 협의'})
+                'unit_price': -disc if disc else 0, 'amount': -disc if disc else 0, 'remark': '현장 확인 후 협의'})
     return out
 
 
@@ -1833,6 +1833,7 @@ def get(est_no: str) -> dict:
                                     'ORDER BY id DESC LIMIT 50', (e['id'],)))
     e = dict(e)
     e['status_label'] = STATUS.get(e['status'], e['status'])
+    e['staff_phone'] = staff_phone_text(e.get('staff_phone'))
     e.pop('client_token', None)
     for ev in events:
         try:
@@ -1956,9 +1957,17 @@ def staff_contacts(conn) -> List[dict]:
             raise
         logger.warning(f'[견적서] 인사 표가 없어 담당자 연락처는 대표번호만: {e}')
         rows = []
-    out = [{'name': r[0], 'phone': r[1]} for r in rows]
+    out = [{'name': r[0], 'phone': staff_phone_text(r[1])} for r in rows]
     out.append({'name': '대표번호', 'phone': FORM['main_phone']})
     return out
+
+
+def staff_phone_text(v) -> str:
+    """고객 견적서에 찍히는 담당자 전화 — 번호만 있는 바른 번호면 010-0000-0000 꼴로(인사카드에 붙여 적힌 번호도).
+    번호가 아니거나 모양이 이상하면 그대로 둔다."""
+    from dashboard.services.lead_helpers import tidy_phone_for_sheet
+    t = (v or '').strip() if isinstance(v, str) else ('' if v is None else str(v))
+    return tidy_phone_for_sheet(t) if t else ''
 
 
 def default_staff(conn, owner_initial: str) -> dict:
@@ -2011,7 +2020,7 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                 'memo': _text(head.get('memo', e['memo']), '메모', 1000), 'status': status,
                 'owner_initial': e['owner_initial'], 'attn': _text(head.get('attn', e['attn']), '수신자', 40),
                 'staff_name': _text(head.get('staff_name', e['staff_name']), '담당자', 40),
-                'staff_phone': _text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40),
+                'staff_phone': staff_phone_text(_text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40)),
                 'bank_override': _text(head.get('bank_override', e.get('bank_override') or ''), '입금 계좌', 80),
                 'supplier_entity': _text(head.get('supplier_entity', e.get('supplier_entity') or ''), '공급 법인', 4)}
         if newh['supplier_entity'] not in ('',) + BANK_ENTITIES:
