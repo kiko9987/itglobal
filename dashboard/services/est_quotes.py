@@ -1829,6 +1829,7 @@ def get(est_no: str) -> dict:
         bas = basis(conn)
         newer = newer_prices(conn, lines)
         bank = bank_info(conn, e)
+        bank_all = {k: bank_info(conn, dict(e, supplier_entity=k)) for k in BANK_ENTITIES}
         events = _rows(conn.execute('SELECT actor, at, action, detail FROM estimate_event WHERE estimate_id=? '
                                     'ORDER BY id DESC LIMIT 50', (e['id'],)))
     e = dict(e)
@@ -1849,6 +1850,10 @@ def get(est_no: str) -> dict:
             if l.get('key') in notes:
                 l['compare'] = notes[l['key']]
     e['bank'] = bank
+    e['supplier'] = supplier_info(e)
+    # 공급 법인을 화면에서 바꾸면 저장 전에도 그 법인 계좌가 보이게 두 법인 값을 함께 준다
+    e['bank_all'] = bank_all
+    e['supplier_all'] = {k: supplier_info(dict(e, supplier_entity=k)) for k in BANK_ENTITIES}
     miss = form_missing(e, bank) + [f'{v["label"] or "안"}: 덜 된 줄(모델·단가)' for v in views if v['totals']['incomplete']]
     return {'estimate': e, 'options': views, 'basis': bas, 'events': events, 'form_missing': miss,
             'delete_block': delete_block_reason(e, opts),
@@ -1868,6 +1873,32 @@ BANK_ENTITIES = ('G', 'R')
 def _entity_names() -> Dict[str, str]:
     from dashboard.services.e_approval import ENTITY_PAYEE      # 무거운 모듈 — 쓸 때만
     return {k: v.get('payee_name', '') for k, v in ENTITY_PAYEE.items()}
+
+
+# 공급 법인 → 회사 정보 키(증명서 발급과 같은 상수 certificates.COMPANIES 를 같이 쓴다 — 견적 코드에 다시 적지 않음)
+_CERT_KEY = {'G': 'itg', 'R': 'group'}
+ENTITY_LABELS = {'G': '(주)아이티글로벌', 'R': '(주)아이티글로벌그룹'}
+
+
+def supplier_info(e: dict) -> dict:
+    """견적서 머리 공급자(12-03 총괄). G 는 부장님 B 양식 값(FORM['supplier'] — 전화·팩스 포함)에 사업자번호만 회사 정보에서,
+    R 은 회사 정보(certificates.company('group'): 상호·대표·사업자번호·주소·전화)만. 거기 없는 값(R 팩스 등)은 지어내지 않고
+    빈 칸 + missing 에 이름을 남긴다. 업태·종목·도장 그림은 두 법인 모두 아직 출처가 없다."""
+    from dashboard.services import certificates as cert        # 무거운 모듈 아님 — 견적서 모듈이 늦게 읽게만
+    ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
+    if ent not in _CERT_KEY:
+        return {'entity': ent, 'name': '', 'ceo': '', 'biz_no': '', 'address': '', 'tel': '', 'fax': '',
+                'missing': ['공급 법인']}
+    c = cert.company(_CERT_KEY[ent])
+    if ent == FORM_ENTITY:
+        out = dict(FORM['supplier'], biz_no=c.get('biz_no') or '')
+    else:
+        out = {'name': c.get('name') or '', 'ceo': c.get('ceo') or '', 'biz_no': c.get('biz_no') or '',
+               'address': c.get('address') or '', 'tel': c.get('tel') or '', 'fax': ''}
+    out['entity'] = ent
+    out['missing'] = [lbl for k, lbl in (('name', '상호'), ('ceo', '대표'), ('biz_no', '사업자번호'), ('address', '주소'),
+                                         ('tel', '전화'), ('fax', '팩스')) if not out.get(k)]
+    return out
 
 
 def bank_info(conn, e: dict) -> dict:
@@ -1982,18 +2013,21 @@ def save(est_no: str, payload: dict, user: dict, me_initial: str) -> dict:
                 'owner_initial': e['owner_initial'], 'attn': _text(head.get('attn', e['attn']), '수신자', 40),
                 'staff_name': _text(head.get('staff_name', e['staff_name']), '담당자', 40),
                 'staff_phone': _text(head.get('staff_phone', e['staff_phone']), '담당자 연락처', 40),
-                'bank_override': _text(head.get('bank_override', e.get('bank_override') or ''), '입금 계좌', 80)}
+                'bank_override': _text(head.get('bank_override', e.get('bank_override') or ''), '입금 계좌', 80),
+                'supplier_entity': _text(head.get('supplier_entity', e.get('supplier_entity') or ''), '공급 법인', 4)}
+        if newh['supplier_entity'] not in ('',) + BANK_ENTITIES:
+            raise QuoteError('공급 법인을 다시 골라 주세요.')
         if _admin(user) and head.get('owner_initial'):
             newh['owner_initial'] = _text(head['owner_initial'], '담당', 8).upper()
         if newh['lead_no'] and not re.fullmatch(r'L-\d{3,6}', newh['lead_no']):
             raise QuoteError('리드 번호는 L-04321 처럼 적어 주세요.')
         changed = {k: [e[k], v] for k, v in newh.items() if e[k] != v}
         conn.execute('UPDATE estimate SET customer=?, contact=?, site_address=?, lead_no=?, memo=?, status=?, owner_initial=?, '
-                     'attn=?, staff_name=?, staff_phone=?, bank_override=?, updated_by=?, updated_at=?, _version=_version+1 '
+                     'attn=?, staff_name=?, staff_phone=?, bank_override=?, supplier_entity=?, updated_by=?, updated_at=?, _version=_version+1 '
                      'WHERE id=? AND _version=?',
                      (newh['customer'], newh['contact'], newh['site_address'], newh['lead_no'], newh['memo'],
                       newh['status'], newh['owner_initial'], newh['attn'], newh['staff_name'], newh['staff_phone'],
-                      newh['bank_override'], actor, now, e['id'], ver))
+                      newh['bank_override'], newh['supplier_entity'], actor, now, e['id'], ver))
         keep_opt_ids = set()
         summary = []
         for sort, ro in enumerate(raw_opts, start=1):
@@ -2246,7 +2280,8 @@ def editor_meta() -> dict:
             'default_discount_pct': est.DEFAULT_DISCOUNT_PCT, 'margin_warn_pct': MARGIN_WARN_PCT,
             'discount_warn_pct': DISCOUNT_WARN_PCT, 'status': STATUS, 'manual_status': list(MANUAL_STATUS),
             'cost_kinds': COST_KINDS, 'default_vendor': ep.DEFAULT_VENDOR,
-            'multi_sale': {k: float(v) for k, v in MULTI_SALE_RATE.items()}, 'multi_sale_draft': MULTI_SALE_DRAFT}
+            'multi_sale': {k: float(v) for k, v in MULTI_SALE_RATE.items()}, 'multi_sale_draft': MULTI_SALE_DRAFT,
+            'entities': [[k, ENTITY_LABELS[k]] for k in BANK_ENTITIES], 'form_entity': FORM_ENTITY}
 
 
 def multi_catalog_for(brand: str) -> dict:

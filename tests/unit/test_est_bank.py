@@ -94,3 +94,29 @@ def test_get_and_save_round_trip(bdb):
                  'options': g['options']}, ADMIN, 'KK')
     g2 = eq.get(no)
     assert g2['estimate']['bank']['text'].startswith('기업은행 452-047865') and g2['estimate']['bank']['manual']
+
+
+# ── 공급 법인 머리(12-03 총괄) — R 견적은 머리도 R. 값은 회사 정보 상수(certificates.COMPANIES) 하나만 쓴다 ──
+def test_supplier_header_by_entity(bdb):
+    from dashboard.services import certificates as cert
+    g = eq.supplier_info({'supplier_entity': ''})
+    r = eq.supplier_info({'supplier_entity': 'R'})
+    grp = cert.COMPANIES['group']
+    assert g['entity'] == 'G' and g['name'] == eq.FORM['supplier']['name'] and g['biz_no'] == cert.COMPANIES['itg']['biz_no']
+    assert (r['name'], r['ceo'], r['biz_no'], r['address']) == (grp['name'], grp['ceo'], grp['biz_no'], grp['address'])
+    assert r['fax'] == '' and '팩스' in r['missing']                 # 없는 값은 지어내지 않음(G 값으로 채우지 않음)
+    assert r['fax'] != eq.FORM['supplier']['fax']
+    assert eq.supplier_info({'supplier_entity': 'P'})['missing'] == ['공급 법인']
+
+
+def test_save_supplier_entity_switches_header_and_bank(bdb):
+    no = _new(customer='고객')
+    g = eq.get(no)
+    e = g['estimate']
+    assert e['supplier']['entity'] == 'G' and set(e['bank_all']) == {'G', 'R'} and set(e['supplier_all']) == {'G', 'R'}
+    eq.save(no, {'version': e['_version'], 'estimate': {'supplier_entity': 'R'}, 'options': g['options']}, ADMIN, 'KK')
+    g2 = eq.get(no)
+    assert g2['estimate']['supplier']['name'] == '(주)아이티글로벌그룹'
+    assert g2['estimate']['bank']['text'].startswith(_seed('9012')[2]) and g2['estimate']['bank']['text'].endswith('(주)아이티글로벌그룹')
+    with pytest.raises(eq.QuoteError):
+        eq.save(no, {'version': g2['estimate']['_version'], 'estimate': {'supplier_entity': 'X'}, 'options': g2['options']}, ADMIN, 'KK')

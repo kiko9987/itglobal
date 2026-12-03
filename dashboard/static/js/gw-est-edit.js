@@ -1454,6 +1454,17 @@
         return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(s.name + ' · ' + s.phone) + '</option>';
       }).join('') + '</select></label>';
   }
+  // 공급 법인(12-03 총괄): 견적서 머리(상호·대표·사업자번호·주소)와 입금 계좌가 함께 바뀐다. 비면 견적서 기본(G)
+  function entOf(e) { return (e || S.est).supplier_entity || S.meta.form_entity || 'G'; }
+  function supplierOf(e) { var all = (e || S.est).supplier_all || {}; return all[entOf(e)] || (e || S.est).supplier || null; }
+  function entitySelect(e) {
+    var ents = S.meta.entities || [];
+    if (!ents.length) return '';
+    var cur = entOf(e);
+    return '<label>공급 법인(견적서 머리·입금 계좌)<select class="form-select form-select-sm" data-f="supplier_entity">' +
+      ents.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === cur ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') +
+      '</select></label>';
+  }
   // 입금 계좌(12-03): 비우면 공급자 법인 계좌가 자동으로(서버 bank_info). 손으로 바꾸면 '고침 · 기준 …' 표시
   function bankState() {
     var b = S.est.bank || (S.est.bank = { auto: '', manual: '', problem: '', text: '' });
@@ -1474,7 +1485,7 @@
   function bankCheck() {
     var b = bankState();
     S.formMissing = (S.formMissing || []).filter(function (x) { return !/^입금 계좌/.test(x); });
-    if (!b.text) S.formMissing.push('입금 계좌' + (b.problem ? '(' + b.problem + ')' : ''));
+    if (!b.text) S.formMissing.push('입금 계좌를 자동으로 넣지 못했어요' + (b.problem ? '(' + b.problem + ')' : '') + ' — 계좌를 적어 주세요');
     renderCheck();
   }
   var ACTION = { create: '만듦', save: '저장', delete: '지움' };
@@ -1491,7 +1502,7 @@
         fld('현장 주소', 'site_address', e.site_address, 'maxlength="200"', true) +
         fld('리드 번호', 'lead_no', e.lead_no, 'maxlength="20" placeholder="L-04321" spellcheck="false"') +
         (ADMIN ? fld('담당', 'owner_initial', e.owner_initial, 'maxlength="8" spellcheck="false"') : ro('담당', esc(e.owner_initial || '-'))) +
-        staffSelect(e) + st + bankFld() +
+        staffSelect(e) + st + entitySelect(e) + bankFld() +
         '<label class="wide">견적명 · ' + esc(o.label || '이 안') + (o.title_manual ? ' <span class="own">직접 적음</span> <button type="button" class="gw-ex-link" data-act="auto-title">자동으로</button>' : ' <span class="hint">(자동)</span>') +
           '<input class="form-control form-control-sm" data-f="title" value="' + esc(o.title) + '" maxlength="200"></label>' +
         '<label class="wide">메모(고객에게 안 보임)<input class="form-control form-control-sm" data-f="memo" value="' + esc(e.memo) + '" maxlength="1000" autocomplete="off"></label>' +
@@ -1529,6 +1540,15 @@
   function infoChange(ev) {
     var f = ev.target.getAttribute('data-f');
     if (f === 'status') { S.est.status = ev.target.value; S.est.status_label = S.meta.status[ev.target.value] || ''; setDirty(true); renderHead(); }
+    else if (f === 'supplier_entity') {
+      S.est.supplier_entity = ev.target.value;
+      var ba = (S.est.bank_all || {})[ev.target.value];
+      if (ba) S.est.bank = { auto: ba.auto || '', problem: ba.problem || '', manual: '', text: '' };
+      setDirty(true);
+      var bi = $('exDrawerBody').querySelector('[data-f="bank_override"]'), bl = bi && bi.closest('label');
+      if (bl) { var tmpb = document.createElement('div'); tmpb.innerHTML = bankFld(); bl.replaceWith(tmpb.firstChild); }
+      bankCheck();
+    }
     else if (f === 'staff') {
       var v = ev.target.value, i = v.indexOf('|');
       S.est.staff_name = i === -1 ? '' : v.slice(0, i);
@@ -1553,6 +1573,8 @@
         '<dt>현장</dt><dd>' + esc(e.site_address || '-') + '</dd><dt>견적명</dt><dd>' + esc(o.title) + '</dd>' +
         '<dt>합계 금액</dt><dd>' + (inc.length ? '<span class="gw-ex-unk">덜 된 줄이 있어요</span>' : esc(t.amount_text || '')) + '</dd>' +
         '<dt>담당자</dt><dd>' + esc((e.staff_name || '-') + (e.staff_phone ? ' / ' + e.staff_phone : '')) + '</dd>' +
+        (supplierOf(e) ? '<dt>공급자</dt><dd>' + esc([supplierOf(e).name, supplierOf(e).biz_no ? '사업자번호 ' + supplierOf(e).biz_no : '',
+          supplierOf(e).ceo ? '대표 ' + supplierOf(e).ceo : ''].filter(Boolean).join(' · ')) + '</dd>' : '') +
         '<dt>입금 계좌</dt><dd>' + (bankState().text ? esc(bankState().text) : '<span class="gw-ex-unk">확인할 것 — 입금 계좌</span>') + '</dd></dl>' +
       '<div class="gw-ex-tablewrap"><table><thead><tr><th scope="col">번호</th><th scope="col">품명</th><th scope="col">규격</th><th scope="col">수량</th><th scope="col">단위</th>' +
         '<th scope="col">단가</th><th scope="col">금액</th><th scope="col">비고</th></tr></thead><tbody>' + rows + '</tbody>' +
@@ -1700,7 +1722,7 @@
       version: S.version,
       estimate: { customer: e.customer, contact: e.contact, site_address: e.site_address, lead_no: e.lead_no, memo: e.memo,
         status: e.status, owner_initial: e.owner_initial, attn: e.attn, staff_name: e.staff_name, staff_phone: e.staff_phone,
-        bank_override: String(e.bank_override || '').trim() },
+        bank_override: String(e.bank_override || '').trim(), supplier_entity: e.supplier_entity || '' },
       options: S.opts.map(payload)
     }).then(function (j) {
       S.saving = false;
