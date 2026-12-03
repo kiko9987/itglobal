@@ -25,7 +25,7 @@ import java.io.ByteArrayOutputStream;
 public class KakaoListener extends NotificationListenerService {
     static final String KAKAO = "com.kakao.talk";
     private static final long TICK_MS = 60_000;
-    private static final long POLL_MS = 15_000;   // 슬랙 → 카톡 보낼 작업 묻기
+    private static final long POLL_MS = 5_000;    // 슬랙 → 카톡 보낼 작업 묻기
     private static final int HB_EVERY_TICKS = 5;
     private static final int MAX_SIDE = 1600;
 

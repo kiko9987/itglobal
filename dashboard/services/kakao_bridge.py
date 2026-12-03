@@ -241,8 +241,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
                 msg = format_text(sender, text, sent_at_ms, now, True)
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
-        c.chat_postMessage(channel=channel, text=msg, blocks=reply_blocks(msg, sender, text),
-                           unfurl_links=False, unfurl_media=False)
+        # 12-04 실시간 방식으로 바꿔 [답장] 버튼은 붙이지 않는다(채널에 바로 쓰면 카톡으로 감)
+        c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
         return {'status': 'posted'}
     except PostError:
         raise

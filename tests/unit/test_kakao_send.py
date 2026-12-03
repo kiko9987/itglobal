@@ -91,6 +91,27 @@ class FakeSlack:
     def views_open(self, **kw):
         self.views.append(kw)
 
+    def reactions_add(self, **kw):
+        self.rx = getattr(self, 'rx', set())
+        if kw['name'] in self.rx:
+            raise _Err('already_reacted')
+        self.rx.add(kw['name'])
+
+    def reactions_remove(self, **kw):
+        self.rx = getattr(self, 'rx', set())
+        if kw['name'] not in self.rx:
+            raise _Err('no_reaction')
+        self.rx.discard(kw['name'])
+
+    def users_info(self, user):
+        return {'user': {'profile': {'display_name': '민재'}}}
+
+
+class _Err(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.response = {'error': code}
+
 
 def _job(r, text='내일 오전 출고 부탁드립니다', files=None, name='김민재', now=NOW, card=True):
     job = ks.new_job(channel=ELIM_CH, room=ELIM, user_id='U1', name=name, text=text, files=files or [],
@@ -284,6 +305,13 @@ class FakeApp:
     def view(self, cid):
         def deco(fn):
             self.views[cid] = fn
+            return fn
+        return deco
+
+    def event(self, name):
+        def deco(fn):
+            self.events = getattr(self, 'events', {})
+            self.events[name] = fn
             return fn
         return deco
 
@@ -535,3 +563,98 @@ def test_send_channels_gate(monkeypatch, slack_app):
     a = _job(r)
     assert ks.take_next(r, NOW, client=s) is None
     assert ks.load_job(r, a['id'])['status'] == ks.ST_FAILED
+
+
+# ── 실시간 방식: 채널에 바로 쓴 글 (12-04) ──
+
+def _ev(**kw):
+    e = {'type': 'message', 'channel': ELIM_CH, 'user': 'U1', 'ts': '100.1', 'text': '출고 부탁드립니다'}
+    e.update(kw)
+    return e
+
+
+@pytest.fixture
+def staff(monkeypatch):
+    r = FakeRedis()
+    monkeypatch.setattr(sk, '_redis', lambda: r)
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재')
+    return r
+
+
+def test_channel_message_queues_with_hourglass(staff):
+    s = FakeSlack()
+    sk.handle_channel_message(_ev(), s)
+    job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
+    assert job['kakao_text'] == '[민재] 출고 부탁드립니다' and job['msg_ts'] == '100.1'
+    assert s.rx == {ks.RX_WAIT}
+    sk.handle_channel_message(_ev(), s)            # 슬랙이 같은 글을 또 보내도 한 번만
+    assert staff.llen(ks.K_QUEUE) == 1
+
+
+def test_channel_message_skips_thread_bot_edit_and_disabled(staff, monkeypatch):
+    s = FakeSlack()
+    sk.handle_channel_message(_ev(thread_ts='99.0', ts='100.2'), s)
+    sk.handle_channel_message(_ev(bot_id='B1', ts='100.3'), s)
+    sk.handle_channel_message(_ev(subtype='message_changed', ts='100.4'), s)
+    sk.handle_channel_message(_ev(channel='COTHER', ts='100.5'), s)
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    sk.handle_channel_message(_ev(ts='100.6'), s)
+    assert staff.llen(ks.K_QUEUE) == 0
+    # 스레드 첫 글(thread_ts == ts)은 채널 글이다
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', '*')
+    sk.handle_channel_message(_ev(thread_ts='100.7', ts='100.7'), s)
+    assert staff.llen(ks.K_QUEUE) == 1
+
+
+def test_channel_message_with_files(staff):
+    s = FakeSlack()
+    sk.handle_channel_message(_ev(subtype='file_share', text='', files=[
+        {'id': 'F1', 'name': '도면.pdf', 'mimetype': 'application/pdf', 'size': 9, 'url_private': 'u'}]), s)
+    job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
+    assert job['kakao_text'] == '' and job['files'][0]['name'] == '도면.pdf'
+
+
+def test_channel_message_non_staff_gets_warning_thread(staff, monkeypatch):
+    monkeypatch.setattr(sk, '_staff_name', lambda c, u: '')
+    s = FakeSlack()
+    sk.handle_channel_message(_ev(), s)
+    assert staff.llen(ks.K_QUEUE) == 0
+    assert s.rx == {ks.RX_FAIL}
+    assert s.posts[-1]['thread_ts'] == '100.1' and '인사카드' in s.posts[-1]['text']
+
+
+def test_reactions_follow_status_and_resend_note(staff):
+    s = FakeSlack()
+    sk.handle_channel_message(_ev(), s)
+    jid = staff.lindex(ks.K_QUEUE, 0)
+    ks.take_next(staff, NOW, client=s)
+    fin(staff, jid, {'ok': False, 'pressed_send': True, 'error': '확인 못함'}, NOW, client=s)
+    assert s.rx == {ks.RX_UNKNOWN}
+    job = ks.load_job(staff, jid)
+    assert job['note_ts'] and s.posts[-1]['thread_ts'] == '100.1'
+    assert ks.resend(staff, jid, NOW) is None
+    ks.update_card(ks.load_job(staff, jid), s, staff)
+    ks.take_next(staff, NOW + 1, client=s)
+    fin(staff, jid, {'ok': True}, NOW + 2, client=s)
+    assert s.rx == {ks.RX_SENT}
+    assert '다시 보내서' in s.updates[-1]['text']
+
+
+def test_slack_to_plain():
+    s = FakeSlack()
+    assert sk.slack_to_plain('a &amp; b &lt;c&gt;') == 'a & b <c>'
+    assert sk.slack_to_plain('<https://x.com|여기>') == '여기 (https://x.com)'
+    assert sk.slack_to_plain('<https://x.com>') == 'https://x.com'
+    assert sk.slack_to_plain('<@U1> 확인', s) == '@민재 확인'
+    assert sk.slack_to_plain('<mailto:a@b.c|a@b.c>') == 'a@b.c'
+
+
+def test_pin_card_upgrade_from_button_version():
+    r, s = FakeRedis(), FakeSlack()
+    r.set(ks.K_PIN + 'C0CNZUB17LK', '1.5')       # 예전 버튼 카드
+    import os
+    os.environ['KAKAO_SEND_CHANNELS'] = 'C0CNZUB17LK'
+    ks.ensure_pin_cards(r, s)
+    assert not s.posts and s.updates[-1]['ts'] == '1.5' and 'actions' not in json.dumps(s.updates[-1]['blocks'])
+    ks.ensure_pin_cards(r, s)
+    assert len(s.updates) == 1

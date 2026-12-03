@@ -107,7 +107,7 @@ def save_job(r, job: dict) -> None:
 
 
 def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, files: list,
-            reply_to: Optional[dict], now: float) -> dict:
+            reply_to: Optional[dict], now: float, msg_ts: Optional[str] = None) -> dict:
     return {
         'id': uuid.uuid4().hex[:16],
         'channel': channel, 'room': room, 'user_id': user_id, 'name': name,
@@ -119,6 +119,8 @@ def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, file
         'reply_to': reply_to or None,
         'status': ST_QUEUED, 'created': int(now), 'queued_at': int(now), 'tries': 0,
         'done_steps': [], 'card_ts': None, 'error': '', 'screens': None, 'attempt': '',
+        'msg_ts': msg_ts,                # 채널에 바로 쓴 글(12-04 실시간 방식) — 상태는 그 글의 이모지로
+        'note_ts': None,                 # 실패 안내 스레드 댓글
     }
 
 
@@ -198,7 +200,7 @@ def _mark_unknown(r, job: dict, why: str, client=None) -> dict:
     if r.get(K_ACTIVE) == job['id']:
         r.delete(K_ACTIVE)
     logger.error(f"[KAKAO/보내기] 갔는지 모름 — {why} (작업={job['id']}, 방={job['room']!r})")
-    update_card(job, client)
+    update_card(job, client, r)
     return job
 
 
@@ -223,13 +225,13 @@ def take_next(r, now: float, client=None) -> Optional[dict]:
             job.update(status=ST_FAILED, error='연결표에 없는 방이거나 보내기가 꺼진 채널')   # 엉뚱한 방으로 가지 않게
             save_job(r, job)
             logger.error(f"[KAKAO/보내기] 연결표에 없는 방이라 보내지 않음 (작업={job_id}, 방={job['room']!r})")
-            update_card(job, client)
+            update_card(job, client, r)
             continue
         job.update(status=ST_SENDING, taken_at=int(now), tries=int(job.get('tries') or 0) + 1,
                    attempt=uuid.uuid4().hex[:12])
         r.set(K_ACTIVE, job['id'], ex=JOB_TTL)
         save_job(r, job)
-        update_card(job, client)
+        update_card(job, client, r)
         return job
 
 
@@ -251,7 +253,7 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
             job.update(status=ST_SENT, error='', finished=int(now))
             save_job(r, job)
             logger.warning(f"[KAKAO/보내기] 늦게 온 '보냄' — 전송으로 고침 (작업={job_id})")
-            update_card(job, client)
+            update_card(job, client, r)
         else:
             logger.warning(f"[KAKAO/보내기] 이미 끝난 작업의 결과가 또 옴 — 무시 (작업={job_id}, 상태={job.get('status')})")
         return job
@@ -279,7 +281,7 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
         logger.error(f"[KAKAO/보내기] 전송 실패 — {job['error']} (작업={job_id}, 방={job['room']!r})")
     if r.get(K_ACTIVE) == job_id:
         r.delete(K_ACTIVE)               # 상태를 저장한 뒤에 지운다 — 중간에 끊겨도 감시가 찾게
-    update_card(job, client)
+    update_card(job, client, r)
     return job
 
 
@@ -375,32 +377,93 @@ def post_card(job: dict, client) -> Optional[str]:
     return resp.get('ts')
 
 
-def update_card(job: dict, client=None) -> None:
-    """상태 카드 고치기 — 실패해도 보내기 흐름은 멈추지 않는다(로그만)."""
-    if not job.get('card_ts'):
-        return
+RX_WAIT, RX_SENT, RX_FAIL, RX_UNKNOWN = 'hourglass_flowing_sand', 'white_check_mark', 'warning', 'grey_question'
+
+
+def update_card(job: dict, client=None, r=None) -> None:
+    """상태 보이기 — 실패해도 보내기 흐름은 멈추지 않는다(로그만).
+    채널에 바로 쓴 글이면 그 글에 이모지(⏳ → ✅ / ⚠️ / ❔)와 실패 때 스레드 안내 + [다시 보내기],
+    예전 창 방식이면 상태 카드를 고친다."""
     try:
         c = client or kakao_client()
         if c is None:
             return
+        if job.get('msg_ts'):
+            _update_reactions(job, c, r)
+            return
+        if not job.get('card_ts'):
+            return
         text, blocks = card_blocks(job)
         c.chat_update(channel=job['channel'], ts=job['card_ts'], text=text, blocks=blocks)
     except Exception as exc:
-        logger.error(f"[KAKAO/보내기] 상태 카드 고치기 실패 (작업={job.get('id')}): {_slack_error_code(exc) or exc}")
+        logger.error(f"[KAKAO/보내기] 상태 표시 실패 (작업={job.get('id')}): {_slack_error_code(exc) or exc}")
+
+
+def _react(c, job, add=None, remove=()):
+    for name in remove:
+        try:
+            c.reactions_remove(channel=job['channel'], timestamp=job['msg_ts'], name=name)
+        except Exception as exc:
+            if _slack_error_code(exc) not in ('no_reaction', 'message_not_found'):
+                logger.warning(f"[KAKAO/보내기] 이모지 빼기 실패 {name}: {_slack_error_code(exc) or exc}")
+    if add:
+        try:
+            c.reactions_add(channel=job['channel'], timestamp=job['msg_ts'], name=add)
+        except Exception as exc:
+            if _slack_error_code(exc) != 'already_reacted':
+                raise
+
+
+def _note_text(job: dict) -> tuple:
+    st = job.get('status')
+    if st == ST_SENT:
+        return '✅ 다시 보내서 카톡으로 갔습니다.', None
+    if st in (ST_QUEUED, ST_SENDING):
+        return '⏳ 카톡으로 다시 보내는 중…', None
+    if st == ST_UNKNOWN:
+        head = (f"❔ 카톡으로 갔는지 확인하지 못했습니다 ({_esc(job.get('error') or '')}). "
+                "카톡 방을 먼저 보고, 안 갔으면 [다시 보내기]를 눌러 주세요.")
+    else:
+        head = f"⚠️ 카톡으로 보내지 못했습니다: {_esc(job.get('error') or '')}"
+    blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': head}},
+              {'type': 'actions', 'elements': [{'type': 'button', 'action_id': A_RESEND, 'value': job['id'],
+                                                'text': {'type': 'plain_text', 'text': '다시 보내기'}}]}]
+    return head, blocks
+
+
+def _update_reactions(job: dict, c, r=None) -> None:
+    st = job.get('status')
+    if st in (ST_QUEUED, ST_SENDING):
+        _react(c, job, add=RX_WAIT, remove=(RX_FAIL, RX_UNKNOWN))
+    elif st == ST_SENT:
+        _react(c, job, add=RX_SENT, remove=(RX_WAIT, RX_FAIL, RX_UNKNOWN))
+    elif st == ST_UNKNOWN:
+        _react(c, job, add=RX_UNKNOWN, remove=(RX_WAIT,))
+    else:
+        _react(c, job, add=RX_FAIL, remove=(RX_WAIT,))
+    # 실패 안내 스레드 — 실패·모름이면 올리고(또는 고치고), 그 뒤 다시 보내 성공하면 고쳐 둔다
+    if st in (ST_FAILED, ST_UNKNOWN) or job.get('note_ts'):
+        text, blocks = _note_text(job)
+        if job.get('note_ts'):
+            c.chat_update(channel=job['channel'], ts=job['note_ts'], text=text, blocks=blocks or [])
+        else:
+            job['note_ts'] = c.chat_postMessage(channel=job['channel'], thread_ts=job['msg_ts'], text=text,
+                                                blocks=blocks).get('ts')
+            if r is not None:
+                save_job(r, job)
 
 
 # ── 채널 고정 카드 ───────────────────────────────────────────────────────
 
+PIN_VERSION = '2'                      # 12-04 실시간 방식 — 버튼 없이 안내만
+
+
 def pin_card_blocks(room: str) -> tuple:
     text = (f"이 채널은 카톡 *{_esc(room)}* 방과 이어져 있습니다.\n"
-            "카톡으로 보낼 글과 파일은 아래 버튼으로 보내 주세요. 채널에 바로 쓴 글과 스레드 댓글은 카톡으로 가지 않습니다.")
-    blocks = [
-        {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
-        {'type': 'actions', 'elements': [{
-            'type': 'button', 'action_id': A_COMPOSE, 'style': 'primary', 'value': 'compose',
-            'text': {'type': 'plain_text', 'text': '카톡 보내기'}}]},
-    ]
-    return text, blocks
+            "채널에 쓴 글과 사진·파일은 카톡 방으로 그대로 갑니다(앞에 내 이름이 붙음). "
+            "스레드 댓글은 카톡으로 가지 않습니다.\n"
+            "⏳ 보내는 중 · ✅ 카톡 전송 · ⚠️ 실패(스레드에서 [다시 보내기])")
+    return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}}]
 
 
 def ensure_pin_cards(r, client) -> None:
@@ -409,16 +472,24 @@ def ensure_pin_cards(r, client) -> None:
         if not send_enabled(channel):
             continue
         try:
+            text, blocks = pin_card_blocks(room)
+            # 예전 판(버튼 카드)이 이미 있으면 글만 바꾼다
+            old = r.get(K_PIN + channel)
+            if old and old not in ('claim', 'posted') and r.get(K_PIN + channel + ':v') != PIN_VERSION:
+                client.chat_update(channel=channel, ts=old, text=text, blocks=blocks)
+                r.set(K_PIN + channel + ':v', PIN_VERSION)
+                logger.info(f'[KAKAO/보내기] 고정 카드 글 바꿈 — {room} → {channel}')
+                continue
             # 웹·스케줄러가 같이 켜져도 한 번만 — 먼저 자리를 잡은 쪽만 올린다
             if not r.set(K_PIN + channel, 'claim', nx=True, ex=600):
                 continue
-            text, blocks = pin_card_blocks(room)
             try:
                 ts = client.chat_postMessage(channel=channel, text=text, blocks=blocks).get('ts')
             except Exception:
                 r.delete(K_PIN + channel)
                 raise
             r.set(K_PIN + channel, ts or 'posted')
+            r.set(K_PIN + channel + ':v', PIN_VERSION)
             try:
                 client.pins_add(channel=channel, timestamp=ts)
             except Exception as exc:

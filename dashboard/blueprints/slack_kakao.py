@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""카카오톡 채팅 알림 봇 — 슬랙 → 카톡 보내기 버튼·창 (2단계, 2026-12-04).
+"""카카오톡 채팅 알림 봇 — 슬랙 → 카톡 보내기 (2단계, 2026-12-04).
 
-입구: 채널 고정 카드 [카톡 보내기] · 카톡에서 온 글마다 [답장].
-창에서 글·파일을 받아 보낼 줄에 넣고 채널에 상태 카드를 올린다. 실제 보내기는 봇 폰(services/kakao_send.py).
-보내기는 인사카드에 연결된 직원 계정만 — 거래처 방에 이름이 붙어 나가므로.
+실시간 방식(12-04 부장님 결정): 카톡 방과 이어진 채널에 **바로 쓴 글**(사진·파일 포함)은 그대로 카톡 방으로 간다.
+스레드 댓글·봇 글·고친 글은 가지 않는다. 상태는 그 글의 이모지(⏳ → ✅ / ⚠️ / ❔)로, 실패면 스레드에 [다시 보내기].
+처음 만든 버튼·창 방식([카톡 보내기]·[답장])의 처리는 이미 올라간 버튼이 눌려도 되게 남겨 둔다.
+실제 보내기는 봇 폰(services/kakao_send.py). 보내기는 인사카드에 연결된 직원 계정만 — 거래처 방에 이름이 붙어 나가므로.
 """
+import html
 import json
+import re
 
 from dashboard.services import kakao_send as ks
 from dashboard.utils.logging_config import get_logger
@@ -98,7 +101,85 @@ def _queue_job(client, channel, room, user, name, text, files, reply_to) -> None
         _ephemeral(client, channel, user, ':warning: 카톡 보내기를 접수하지 못했습니다. 잠시 뒤 다시 해 주세요.')
 
 
+_LINK_RE = re.compile(r'<([^<>|]+)(?:\|([^<>]*))?>')
+
+
+def slack_to_plain(text: str, client=None) -> str:
+    """슬랙 글 → 카톡에 보낼 보통 글. <주소|글자>·<@사람>·<#채널|이름>·&amp; 같은 슬랙 표기를 푼다."""
+    def sub(m):
+        target, label = m.group(1), m.group(2)
+        if target.startswith('@'):
+            name = ''
+            if client is not None:
+                try:
+                    prof = (client.users_info(user=target[1:]).get('user') or {}).get('profile') or {}
+                    name = prof.get('display_name') or prof.get('real_name') or ''
+                except Exception:
+                    name = ''
+            return '@' + (name or label or '')
+        if target.startswith('#'):
+            return '#' + (label or '')
+        if target.startswith('!'):
+            return '@' + (label or target[1:].split('^')[0])
+        if target.startswith('mailto:'):
+            return label or target[7:]
+        if label and label != target:
+            return f'{label} ({target})'
+        return target
+    return html.unescape(_LINK_RE.sub(sub, text or ''))
+
+
+# 카톡으로 보내지 않는 글 종류 — 봇 글·입장·고친 글·지운 글 등. 보통 글(None)과 파일 올림(file_share)만 보낸다.
+_SEND_SUBTYPES = (None, 'file_share')
+
+
+def handle_channel_message(event: dict, client) -> None:
+    """채널에 바로 쓴 글 → 카톡 보낼 줄. 조건에 안 맞으면 조용히 넘긴다(채널의 다른 글)."""
+    channel = event.get('channel') or ''
+    if event.get('subtype') not in _SEND_SUBTYPES or event.get('bot_id'):
+        return
+    if event.get('thread_ts') and event.get('thread_ts') != event.get('ts'):
+        return                                   # 스레드 댓글 — 내부용, 카톡으로 안 감
+    room = ks.room_for_channel(channel)
+    if not room or not ks.send_enabled(channel):
+        return
+    user = event.get('user') or ''
+    ts = event.get('ts') or ''
+    text = slack_to_plain(event.get('text') or '', client)
+    files = [f for f in (event.get('files') or []) if f.get('mode') != 'tombstone']
+    r = _redis()
+    # 같은 글로 두 번 만들지 않게(슬랙 재전송·서버 두 개) — 글 ts 로 자리 잡기
+    if not r.set(f'{ks.K_VIEW}msg:{channel}:{ts}', '1', nx=True, ex=86400):
+        return
+    name = _staff_name(client, user)
+    job = ks.new_job(channel=channel, room=room, user_id=user, name=name or '', text=text, files=files,
+                     reply_to=None, now=__import__('time').time(), msg_ts=ts)
+    problem = None if name else (_LOOKUP_FAIL if name is None else _NOT_STAFF)
+    problem = problem or ks.validate(text, files)
+    if problem:
+        job.update(status=ks.ST_FAILED, error=problem)
+        ks.save_job(r, job)
+        ks.update_card(job, client, r)
+        logger.warning(f'{_LOG} 채널 글을 카톡으로 보내지 않음 — {problem} ({user}, {channel})')
+        return
+    ks.enqueue(r, job)
+    ks.update_card(job, client, r)
+    logger.info(f"{_LOG} 채널 글 → 보낼 줄 — {name} → {room!r} (작업={job['id']}, 파일 {len(job['files'])}개)")
+
+
 def register_kakao_handlers(app) -> None:
+
+    @app.event('message')
+    def handle_message(event, client):
+        try:
+            handle_channel_message(event, client)
+        except Exception as exc:
+            logger.error(f'{_LOG} 채널 글 처리 실패 — 카톡으로 안 갔을 수 있음: {exc}', exc_info=True)
+            try:   # 글쓴이가 알 수 있게 ⚠️ 라도
+                client.reactions_add(channel=event.get('channel'), timestamp=event.get('ts'), name=ks.RX_FAIL)
+            except Exception:
+                pass
+
 
     @app.action(ks.A_COMPOSE)
     def handle_compose(ack, body, client):
@@ -180,7 +261,7 @@ def register_kakao_handlers(app) -> None:
                 return
             job = ks.load_job(r, job_id)
             if job:
-                ks.update_card(job, client)
+                ks.update_card(job, client, r)
         except Exception as exc:
             logger.error(f'{_LOG} 다시 보내기 실패: {exc}', exc_info=True)
             _ephemeral(client, channel, user, ':warning: 다시 보내기를 접수하지 못했습니다.')
