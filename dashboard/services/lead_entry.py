@@ -491,6 +491,8 @@ def address_candidates(addr: str, limit: int = 5) -> List[str]:
     out: List[str] = []
     try:
         found = _ar._juso_search_cached(first[:m.end()].strip()[:80])
+        if not found:
+            found = _building_fallback(first, m)
     except _ar._JusoTransientError:
         logger.warning(f'{_LOG} 도로명주소 검색 일시 장애 — 후보 묻기 건너뜀')
         return []
@@ -501,6 +503,26 @@ def address_candidates(addr: str, limit: int = 5) -> List[str]:
         if road and road not in out:
             out.append(road)
     return out[:limit]
+
+
+_BLD_GENERIC = {'아파트', '빌딩', '상가', '오피스텔', '타워', '건물', '단지', '지하', '근처', '앞'}
+
+
+def _building_fallback(first: str, m) -> tuple:
+    """번지로 못 찾으면 번지 뒤에 적은 건물명으로 다시 찾고, 같은 도로명인 것만 후보로 (12-03 L-04761:
+    '하늘별빛로 83 영종한라비발디 아파트' — 83 은 없는 번지, 한라비발디는 86). 숫자 든 말(층·호)과
+    '아파트' 같은 일반 낱말은 건물명으로 쓰지 않는다. 일시 장애는 호출부가 받는다."""
+    from dashboard.services import address_resolver as _ar
+    road_name = re.sub(r'\s+\d+(?:-\d+)?$', '', m.group(1)).replace(' ', '')
+    words = [w for w in re.split(r'[\s,()/]+', first[m.end():])
+             if len(w) >= 3 and not re.search(r'\d', w) and w not in _BLD_GENERIC]
+    for w in words[:2]:
+        hits = tuple(r for r in _ar._juso_search_cached(w[:40])
+                     if road_name and road_name in (r[0] or '').replace(' ', ''))
+        if hits:
+            logger.info(f'{_LOG} 번지로 못 찾아 건물명 "{w}"로 후보 찾음 ({len(hits)}건)')
+            return hits
+    return ()
 
 
 def _cand_label(road: str) -> str:
@@ -531,6 +553,12 @@ def apply_addr_pick(vals: Dict[str, str], meta: dict) -> bool:
     tail = first[m.end():].strip() if m else ''
     if '(' in road:                       # 후보에 법정동 괄호가 있으면 적은 쪽 맨 앞 괄호는 겹치므로 뺀다
         tail = re.sub(r'^\([^)]*\)\s*', '', tail)
+    _no = lambda s: (re.search(r'(\d+(?:-\d+)?)\s*$', s) or [None, ''])[1]
+    cm = _ar._ROAD_PATTERN.search(road)
+    if m and cm and _no(m.group(1)) != _no(cm.group(1)):
+        # 적은 번지와 다른 후보(건물명으로 찾은 후보 등) — 적은 건물명은 후보의 공식 건물명과 겹치거나
+        # 틀린 것이므로 층·호처럼 숫자 든 말만 남긴다 (12-03 L-04761)
+        tail = ' '.join(w for w in tail.split() if re.search(r'\d', w))
     # 도로명 앞에 적은 글 — 시·구·동처럼 후보에 이미 든 낱말은 빼고, 아닌 것('OO상가 1층')은 뒤에 남긴다
     head = first[:m.start()].strip() if m else ''
     keep = [t for t in head.split()
