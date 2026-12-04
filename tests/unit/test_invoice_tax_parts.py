@@ -88,6 +88,17 @@ def test_request_parts_none_when_project_unknown(monkeypatch):
     assert sb._invoice_request_tax_parts('G9001-XX', '잔금', '5000000', 'sep') is None
 
 
+def test_request_parts_counts_replaced_sheet(monkeypatch):
+    """수정발행: 대체할 장 금액은 아직 안 끊은 돈으로 되돌려 센다 — 받을 돈 1,000,005 재발행이 1,000,004 로 어긋나지 않게."""
+    rec = dict(SPLIT, **{'계약금 부담자': '본점 · 가나상사 · 1,000,005 · 계산서'})
+    _recs(monkeypatch, rec, issued={'total2': 1_000_005, 'issued_gross': 1_000_005, 'uncertain': False})
+    rep = [{'date': '2026-11-01', 'stage': '계약금', 'amt': '1000005', 'biz': '가나상사'},
+           {'date': '2026-11-02', 'stage': '잔금', 'amt': '500000', 'biz': '다라상사'}]   # 다른 사람 장은 빼고 셈
+    assert sb._invoice_request_tax_parts('G9001-XX', '계약금', '909095', 'sep', with_close=True, replace=rep) ==         ((909_095, 90_910, 1_000_005), True)
+    parts, closes = sb._invoice_request_tax_parts('G9001-XX', '계약금', '909095', 'sep', with_close=True)
+    assert parts == (909_095, 90_909, 1_000_004) and closes is False
+
+
 def test_request_parts_close_flag(monkeypatch):
     """발행 메모에 카드 합계를 쓰는 건 받을 돈과 딱 맞을 때만 — 총액2가 1.1배와 다른 공사는 예전 비율 환산."""
     _recs(monkeypatch, SPLIT, issued={'total2': 10_000_000, 'issued_gross': 0, 'uncertain': False})

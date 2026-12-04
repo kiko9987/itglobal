@@ -17956,11 +17956,12 @@ def _split_payer_license(code, biz):
         return None
 
 
-def _invoice_request_tax_parts(code, stage, amt_digits, vat_val, with_close=False):
+def _invoice_request_tax_parts(code, stage, amt_digits, vat_val, with_close=False, replace=None):
     """요청 카드용 (공급가액, 세액, 합계) — 그 사람(나눠 내는 공사면 그 칸)·그 공사의 아직 안 끊은 받을 돈에
     끝자리를 맞춘다(payer_split.invoice_tax_parts). 부가세 없는 공사·'현금 · 부가세 없음' 사람은 None(세액 없음).
     공사를 못 찾으면 None — 부가세 여부를 모르니 세액을 붙이지 않는다(카드는 그대로 나감 — 표시용).
-    with_close=True 면 (parts, closes) — closes = 합계가 아직 안 끊은 받을 돈과 딱 맞음(발행 메모에 그 합계를 써도 됨)."""
+    with_close=True 면 (parts, closes) — closes = 합계가 아직 안 끊은 받을 돈과 딱 맞음(발행 메모에 그 합계를 써도 됨).
+    replace: 이번 요청이 대체(수정발행)할 장 — 그 금액은 아직 안 끊은 돈으로 되돌려 센다(나눠 내는 공사는 그 칸 장만)."""
     from dashboard.services.payer_split import invoice_tax_parts, stage_payers
     none = (None, False) if with_close else None
     rec, left = None, 0
@@ -17985,6 +17986,9 @@ def _invoice_request_tax_parts(code, stage, amt_digits, vat_val, with_close=Fals
             left = int(iss.get('total2') or 0) - int(iss.get('issued_gross') or 0)
         elif not iss:
             left = int(payer['amount']) if payer else int(_bill_to_num(rec.get('총액 2')))
+        if iss and not iss.get('uncertain'):
+            left += sum(int(_bill_to_num(r.get('amt'))) for r in (replace or [])
+                        if isinstance(r, dict) and (not payer or r.get('stage') == stage))
     except Exception as exc:
         logger.warning(f'[SLACK/계산서] 세액 계산용 발행 요약 실패 ({code}) — 끝자리 보정 없이: {exc}')
     parts = invoice_tax_parts(amt_digits, vat_val, max(0, left))
@@ -18086,7 +18090,8 @@ def post_invoice_request(code, biz, addr, amt_digits, vat_val, email, memo,
     if not cash and amt_digits:
         try:
             tax_parts, tax_closes = _invoice_request_tax_parts(
-                code, stages_list[-1] if stages_list else '', amt_digits, vat_val, with_close=True)
+                code, stages_list[-1] if stages_list else '', amt_digits, vat_val, with_close=True,
+                replace=replace)
         except Exception as _tp_exc:   # 표시용 계산 — 실패해도 요청 카드는 나가야 함
             logger.warning(f'[SLACK/계산서] 세액 줄 계산 실패 ({code}) — 세액 줄 없이 보냄: {_tp_exc}')
             tax_parts, tax_closes = None, False
