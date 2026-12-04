@@ -73,6 +73,11 @@ def open_step(kind: str, body: dict, inputs: dict, fail, web_client_cls=None) ->
         logger.info(f'{_LOG} 창 열림 ({kind}, {uid})')
         return True
     except Exception as exc:
+        if 'token_revoked' in str(exc):
+            # 슬랙이 그 실행의 단계 토큰을 이미 거둬 감(연달아 누름 등) — 다시 누르면 열린다.
+            # 실패 알리기도 같은 토큰이라 안 되므로 경고만 남김 (12-04 14:30 한 번, 2초 뒤 다시 눌러 등록됨)
+            logger.warning(f'{_LOG} 창 열기 못 함 — 단계 토큰이 이미 취소됨 ({kind}, {uid})')
+            return False
         logger.error(f'{_LOG} 워크플로 단계 창 열기 실패 ({kind}, {uid}): {exc}', exc_info=True)
         try:
             fail(error=_OPEN_FAIL)

@@ -294,6 +294,26 @@ def test_open_step(monkeypatch):
     assert '다시 눌러 주세요' in fails[-1]
 
 
+def test_open_step_token_revoked_is_warning(monkeypatch, caplog):
+    """단계 토큰이 이미 취소됐으면 에러 알림 대신 경고 — 실패 알리기도 같은 토큰이라 부르지 않음."""
+    import logging
+    from dashboard.blueprints import slack_lead_entry as sle
+    monkeypatch.setattr(sle, '_staff_denied', lambda uid: None)
+
+    class _Revoked(_WC):
+        def views_open(self, **kw):
+            raise RuntimeError("The server responded with: {'ok': False, 'error': 'token_revoked'}")
+
+    fails = []
+    body = {'event': {'bot_access_token': 'xwfp-1'}}
+    inp = {'interactivity': {'interactivity_pointer': 'P', 'interactor': {'id': 'U_STAFF'}}}
+    with caplog.at_level(logging.WARNING):
+        assert not sle.open_step('visit', body, inp, lambda error: fails.append(error), _Revoked)
+    assert fails == []
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any('토큰이 이미 취소됨' in r.getMessage() for r in caplog.records)
+
+
 def test_handlers_and_manifest():
     """B안(12-03): 전화 단계는 메인 봇, 방문 단계는 방문 일정 봇 — 각 앱엔 자기 단계만."""
     from pathlib import Path
