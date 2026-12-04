@@ -428,6 +428,39 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
     return {'status': 'posted', 'channel': channel}
 
 
+SHARE_WAIT_S = 10
+
+
+def _wait_shared(c, resp, channel, timeout=SHARE_WAIT_S, sleep=time.sleep) -> bool:
+    """올린 파일 글이 채널에 실제로 보일 때까지 기다린다(최대 10초).
+    슬랙은 파일을 받은 뒤 채널 글을 따로 늦게 만들어서, 곧바로 올린 다음 글이 사진보다 위에 끼었다(12-04 실측).
+    폰은 응답을 받은 뒤에 다음 글을 보내므로 여기서 기다리면 카톡 순서대로 쌓인다. 확인을 못 하면 그냥 넘어간다."""
+    try:
+        files = (resp.get('files') if hasattr(resp, 'get') else None) or []
+        if not files and hasattr(resp, 'get') and resp.get('file'):
+            files = [resp.get('file')]
+        fid = (files[-1] or {}).get('id') if files else None
+    except Exception:
+        fid = None
+    if not fid:
+        return False
+    deadline = time.time() + timeout
+    while True:
+        try:
+            info = c.files_info(file=fid)
+            f = info.get('file') or {}
+            shares = f.get('shares') or {}
+            if any(channel in (shares.get(k) or {}) for k in ('public', 'private')):
+                return True
+        except Exception as exc:
+            logger.info(f'[KAKAO] 올린 파일 글 확인 못 함(순서만 어긋날 수 있음): {_slack_error_code(exc) or exc}')
+            return False
+        if time.time() >= deadline:
+            logger.info(f'[KAKAO] 올린 파일 글이 {timeout}초 안에 안 보임 — 다음 글로 넘어감')
+            return False
+        sleep(0.7)
+
+
 def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify,
           files=None, part='', media_note='') -> dict:
     """슬랙에 올리기. 사진 실패면 글만이라도 올리고, 영구 오류는 보관(kept), 일시 오류는 PostError."""
@@ -444,7 +477,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
     try:
         if uploads:
             try:
-                c.files_upload_v2(channel=channel, initial_comment=msg, file_uploads=uploads)
+                resp = c.files_upload_v2(channel=channel, initial_comment=msg, file_uploads=uploads)
+                _wait_shared(c, resp, channel)
                 return {'status': 'posted'}
             except Exception as exc:
                 code = _slack_error_code(exc)

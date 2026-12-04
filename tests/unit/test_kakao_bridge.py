@@ -443,3 +443,33 @@ def test_reply_lookup_failures_warn_once_at_five(caplog):
     assert sum('연속 실패' in m for m in caplog.messages) == 1
     kb._track_reply_lookup(r, {'reply_lookup': 'ok'}, '방', '사람')
     assert kb.K_LOOKUP_FAIL not in r.v
+
+
+def test_wait_shared_waits_until_file_message_is_in_channel():
+    """12-04: 파일 글이 늦게 떠서 다음 글이 사진 위에 끼던 것 — 채널에 보일 때까지 기다린다."""
+    calls = []
+
+    class C:
+        def files_info(self, file):
+            calls.append(file)
+            shares = {} if len(calls) < 3 else {'public': {'C1': [{'ts': '1.2'}]}}
+            return {'file': {'id': file, 'shares': shares}}
+
+    slept = []
+    assert kb._wait_shared(C(), {'files': [{'id': 'F1'}, {'id': 'F2'}]}, 'C1', sleep=slept.append) is True
+    assert calls == ['F2', 'F2', 'F2'] and len(slept) == 2
+
+
+def test_wait_shared_gives_up_quietly():
+    class Boom:
+        def files_info(self, file):
+            raise _SlackErr('missing_scope')
+
+    assert kb._wait_shared(Boom(), {'files': [{'id': 'F1'}]}, 'C1', sleep=lambda s: None) is False
+    assert kb._wait_shared(Boom(), None, 'C1') is False
+
+    class Never:
+        def files_info(self, file):
+            return {'file': {'shares': {}}}
+
+    assert kb._wait_shared(Never(), {'files': [{'id': 'F1'}]}, 'C1', timeout=0, sleep=lambda s: None) is False
