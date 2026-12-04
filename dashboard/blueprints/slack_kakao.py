@@ -168,7 +168,49 @@ def handle_channel_message(event: dict, client) -> None:
     logger.info(f"{_LOG} 채널 글 → 보낼 줄 — {name} → {room!r} (작업={job['id']}, 파일 {len(job['files'])}개)")
 
 
+def handle_reaction(event: dict, client) -> None:
+    """카톡에서 와 올라간 글에 직원이 이모지를 달면 → 봇 폰이 카톡의 그 말풍선에 공감을 남긴다(12-04 부장님).
+    한 방향만(카톡 공감은 알림이 오지 않아 슬랙으로 못 옮김). 글 하나에 한 번만 — 같은 공감을 또 누르면 카톡에선 취소된다.
+    이모지를 빼도 카톡 공감은 그대로 둔다."""
+    item = event.get('item') or {}
+    if item.get('type') != 'message':
+        return
+    channel, ts = item.get('channel') or '', item.get('ts') or ''
+    room = ks.room_for_channel(channel)
+    if not room or not ks.send_enabled(channel):
+        return
+    label = ks.reaction_label(event.get('reaction'))
+    if not label:
+        return                                   # 카톡에 없는 이모지 — 옮기지 않음
+    from dashboard.services import kakao_bridge as kb
+    r = _redis()
+    target = kb.posted_message(r, channel, ts)
+    if not target or target.get('room') != room:
+        return                                   # 카톡에서 온 글이 아님(직원 글·봇 안내 등)
+    user = event.get('user') or ''
+    if target.get('media') or not (target.get('text') or '').strip():
+        _ephemeral(client, channel, user, '사진·파일 글에는 아직 카톡 공감을 남길 수 없습니다. 글에만 남길 수 있습니다.')
+        return
+    if not r.set(f'{ks.K_REACTED}{channel}:{ts}', label, nx=True, ex=ks.JOB_TTL):
+        return                                   # 이미 남김 — 두 번 누르면 카톡에서 취소되므로
+    import time
+    job = ks.new_react_job(channel=channel, room=room, user_id=user, label=label, target=target, now=time.time())
+    ks.enqueue(r, job)
+    logger.info(f"{_LOG} 카톡 공감 줄에 넣음 — {label} → {room!r} (작업={job['id']})")
+
+
 def register_kakao_handlers(app) -> None:
+
+    @app.event('reaction_added')
+    def handle_reaction_added(event, client):
+        try:
+            handle_reaction(event, client)
+        except Exception as exc:
+            logger.error(f'{_LOG} 이모지 → 카톡 공감 처리 실패: {exc}', exc_info=True)
+
+    @app.event('reaction_removed')
+    def handle_reaction_removed(event):
+        return                                   # 카톡 공감은 빼지 않는다(받기만 해서 슬랙 경고가 안 뜨게)
 
     @app.event('message')
     def handle_message(event, client):

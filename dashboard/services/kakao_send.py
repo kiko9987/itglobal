@@ -139,6 +139,33 @@ def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, file
     }
 
 
+# 슬랙 이모지 → 카톡 공감(12-04 부장님). 카톡 공감은 여섯 가지뿐 — 비슷한 슬랙 이모지만 옮기고 나머지는 옮기지 않는다.
+KAKAO_REACTIONS = {
+    '하트': ('heart', 'hearts', 'heart_eyes', 'red_heart', 'sparkling_heart', 'two_hearts', 'heartpulse'),
+    '좋아요': ('+1', 'thumbsup', 'ok_hand', 'clap', 'pray', 'raised_hands', 'muscle'),
+    '체크': ('white_check_mark', 'heavy_check_mark', 'ballot_box_with_check', 'check'),
+    '웃음': ('laughing', 'joy', 'smile', 'grinning', 'smiley', 'rolling_on_the_floor_laughing', 'sweat_smile'),
+    '놀람': ('open_mouth', 'astonished', 'scream', 'hushed', 'exploding_head', 'flushed'),
+    '슬픔': ('cry', 'sob', 'disappointed', 'pensive', 'slightly_frowning_face', 'white_frowning_face'),
+}
+K_REACTED = 'kakao:reacted:'          # 슬랙 글 하나에 카톡 공감은 한 번만(같은 공감을 또 누르면 카톡에선 취소된다)
+
+
+def reaction_label(name: str) -> Optional[str]:
+    base = str(name or '').split('::')[0]          # 피부색 표시('+1::skin-tone-2') 떼기
+    for label, names in KAKAO_REACTIONS.items():
+        if base in names:
+            return label
+    return None
+
+
+def new_react_job(*, channel: str, room: str, user_id: str, label: str, target: dict, now: float) -> dict:
+    job = new_job(channel=channel, room=room, user_id=user_id, name='', text='', files=[], reply_to=None, now=now)
+    job.update(kind='react', react={'label': label, 'sender': target.get('sender') or '',
+                                    'text': target.get('text') or '', 'sent_at': target.get('sent_at') or 0})
+    return job
+
+
 def enqueue(r, job: dict, *, front: bool = False) -> None:
     save_job(r, job)
     (r.lpush if front else r.rpush)(K_QUEUE, job['id'])
@@ -162,6 +189,9 @@ def validate(text: str, files: list) -> Optional[str]:
 
 def phone_view(job: dict) -> dict:
     """폰에 넘기는 모양 — 슬랙 주소·토큰 같은 건 빼고. attempt = 이번 시도 표(결과에 그대로 돌려받음)."""
+    if job.get('kind') == 'react':
+        return {'id': job['id'], 'room': job['room'], 'kind': 'react', 'attempt': job.get('attempt') or '',
+                'react': job.get('react') or {}, 'text': '', 'files': [], 'done_steps': []}
     return {'id': job['id'], 'room': job['room'], 'text': job['kakao_text'], 'attempt': job.get('attempt') or '',
             'files': [{'idx': i, 'name': f['name'], 'mime': f['mime'], 'size': f['size']}
                       for i, f in enumerate(job['files'])],
@@ -267,7 +297,8 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
         if result.get('ok') and job.get('status') in (ST_UNKNOWN, ST_QUEUED):
             job.update(status=ST_SENT, error='', finished=int(now))
             save_job(r, job)
-            remember_recent(r, job['room'], '', job.get('kakao_text'))
+            if job.get('kind') != 'react':
+                remember_recent(r, job['room'], '', job.get('kakao_text'))
             logger.warning(f"[KAKAO/보내기] 늦게 온 '보냄' — 전송으로 고침 (작업={job_id})")
             update_card(job, client, r)
         else:
@@ -282,7 +313,8 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
     if result.get('ok'):
         job.update(status=ST_SENT, error='', finished=int(now))
         save_job(r, job)
-        remember_recent(r, job['room'], '', job.get('kakao_text'))   # 카톡에서 이 글에 답장하면 원문을 다 잇게
+        if job.get('kind') != 'react':
+            remember_recent(r, job['room'], '', job.get('kakao_text'))   # 카톡에서 이 글에 답장하면 원문을 다 잇게
         logger.info(f"[KAKAO/보내기] 카톡 전송 (작업={job_id}, 방={job['room']!r})")
     elif result.get('pressed_send'):
         job.update(status=ST_UNKNOWN, error=err or '보내기를 누른 뒤 확인하지 못함', finished=int(now))
@@ -405,6 +437,9 @@ def update_card(job: dict, client=None, r=None) -> None:
         c = client or kakao_client()
         if c is None:
             return
+        if job.get('kind') == 'react':
+            _react_notice(job, c, r)
+            return
         if job.get('msg_ts'):
             _update_reactions(job, c, r)
             return
@@ -414,6 +449,23 @@ def update_card(job: dict, client=None, r=None) -> None:
         c.chat_update(channel=job['channel'], ts=job['card_ts'], text=text, blocks=blocks)
     except Exception as exc:
         logger.error(f"[KAKAO/보내기] 상태 표시 실패 (작업={job.get('id')}): {_slack_error_code(exc) or exc}")
+
+
+def _react_notice(job: dict, c, r=None) -> None:
+    """카톡 공감은 잘 되면 조용히, 못 남겼으면 이모지를 단 사람에게만 한 번 알린다."""
+    st = job.get('status')
+    if st not in (ST_FAILED, ST_UNKNOWN) or job.get('noticed'):
+        return
+    who = (job.get('react') or {}).get('sender') or ''
+    if st == ST_UNKNOWN:
+        msg = (f"❔ {who}님 글에 남긴 카톡 공감이 들어갔는지 확인하지 못했습니다({_esc(job.get('error') or '')}). "
+               "카톡 방에서 확인해 주세요.")
+    else:
+        msg = f"⚠️ {who}님 글에 카톡 공감을 남기지 못했습니다: {_esc(job.get('error') or '')}"
+    c.chat_postEphemeral(channel=job['channel'], user=job['user_id'], text=msg)
+    job['noticed'] = True
+    if r is not None:
+        save_job(r, job)
 
 
 def _react(c, job, add=None, remove=()):

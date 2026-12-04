@@ -671,3 +671,75 @@ def test_pin_card_upgrade_from_button_version():
     assert not s.posts and s.updates[-1]['ts'] == '1.5' and 'actions' not in json.dumps(s.updates[-1]['blocks'])
     ks.ensure_pin_cards(r, s)
     assert len(s.updates) == 1
+
+
+# ── 슬랙 이모지 → 카톡 공감 (12-04) ──
+
+def _rx(**kw):
+    e = {'type': 'reaction_added', 'user': 'U1', 'reaction': '+1', 'item': {'type': 'message', 'channel': ELIM_CH, 'ts': '200.1'}}
+    e.update(kw)
+    return e
+
+
+def _posted(r, ts='200.1', text='12일 출고 가능합니다', media=False):
+    kb.remember_posted(r, ELIM_CH, ts, {'room': ELIM, 'sender': '윤현국', 'sent_at': 123}, text, media)
+
+
+def test_reaction_label_maps_kakao_six():
+    assert ks.reaction_label('+1') == '좋아요' and ks.reaction_label('+1::skin-tone-3') == '좋아요'
+    assert ks.reaction_label('heart') == '하트' and ks.reaction_label('white_check_mark') == '체크'
+    assert ks.reaction_label('eyes') is None
+
+
+def test_reaction_on_kakao_message_queues_once(staff):
+    s = FakeSlack()
+    _posted(staff)
+    sk.handle_reaction(_rx(), s)
+    sk.handle_reaction(_rx(user='U2', reaction='heart'), s)   # 두 번째 공감은 보내지 않는다(카톡에서 바뀜·취소)
+    assert staff.llen(ks.K_QUEUE) == 1
+    job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
+    v = ks.phone_view(job)
+    assert v['kind'] == 'react' and v['react'] == {'label': '좋아요', 'sender': '윤현국', 'text': '12일 출고 가능합니다', 'sent_at': 123}
+    assert not s.rx if hasattr(s, 'rx') else True             # 슬랙 글에 ⏳ 같은 상태 이모지를 달지 않는다
+
+
+def test_reaction_ignored_for_unknown_emoji_staff_post_and_disabled(staff, monkeypatch):
+    s = FakeSlack()
+    _posted(staff)
+    sk.handle_reaction(_rx(reaction='eyes'), s)
+    sk.handle_reaction(_rx(item={'type': 'message', 'channel': ELIM_CH, 'ts': '999.9'}), s)   # 카톡에서 온 글 아님
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    sk.handle_reaction(_rx(), s)
+    assert staff.llen(ks.K_QUEUE) == 0 and not s.eph
+
+
+def test_reaction_on_media_post_explains(staff):
+    s = FakeSlack()
+    _posted(staff, text='사진 3장을 보냈습니다', media=True)
+    sk.handle_reaction(_rx(), s)
+    assert staff.llen(ks.K_QUEUE) == 0 and '사진·파일' in s.eph[-1]['text']
+
+
+def test_reaction_job_failure_tells_reactor_once(staff):
+    s = FakeSlack()
+    _posted(staff)
+    sk.handle_reaction(_rx(), s)
+    jid = staff.lindex(ks.K_QUEUE, 0)
+    ks.take_next(staff, NOW, client=s)
+    fin(staff, jid, {'ok': False, 'pressed_send': True, 'error': '눌렀지만 확인 못함'}, NOW, client=s)
+    job = ks.load_job(staff, jid)
+    assert job['status'] == ks.ST_UNKNOWN and len(s.eph) == 1 and s.eph[0]['user'] == 'U1'
+    ks.update_card(job, s, staff)
+    assert len(s.eph) == 1 and not s.posts
+
+
+def test_reaction_job_ok_does_not_touch_recent(staff, monkeypatch):
+    called = []
+    monkeypatch.setattr(ks, 'remember_recent', lambda *a: called.append(a))
+    s = FakeSlack()
+    _posted(staff)
+    sk.handle_reaction(_rx(), s)
+    jid = staff.lindex(ks.K_QUEUE, 0)
+    ks.take_next(staff, NOW, client=s)
+    fin(staff, jid, {'ok': True}, NOW, client=s)
+    assert ks.load_job(staff, jid)['status'] == ks.ST_SENT and not called and not s.eph

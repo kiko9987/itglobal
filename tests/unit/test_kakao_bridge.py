@@ -473,3 +473,23 @@ def test_wait_shared_gives_up_quietly():
             return {'file': {'shares': {}}}
 
     assert kb._wait_shared(Never(), {'files': [{'id': 'F1'}]}, 'C1', timeout=0, sleep=lambda s: None) is False
+
+
+def test_shared_ts_returns_file_message_ts():
+    class C:
+        def files_info(self, file):
+            return {'file': {'shares': {'private': {'C1': [{'ts': '55.5'}]}}}}
+    assert kb._shared_ts(C(), {'files': [{'id': 'F1'}]}, 'C1', sleep=lambda s: None) == '55.5'
+
+
+def test_posted_text_message_is_remembered_for_reactions():
+    class R(dict):
+        def set(self, k, v, ex=None, nx=False):
+            self[k] = v
+            return True
+    r = R()
+    kb.remember_posted(r, 'C1', '1.2', {'room': '방', 'sender': '가', 'sent_at': 5}, '안녕', False)
+    r.get = dict.get.__get__(r)
+    assert kb.posted_message(r, 'C1', '1.2')['text'] == '안녕'
+    kb.remember_posted(r, 'C1', 'shared', {'room': '방'}, 'x', True)
+    assert kb.posted_message(r, 'C1', 'shared') is None

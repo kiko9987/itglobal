@@ -51,10 +51,18 @@ final class RoomReader {
         return group && KakaoClicker.enabled();
     }
 
+    /** 방마다 마지막으로 받은 알림의 '방 열기' — 슬랙 이모지를 카톡 공감으로 남길 때 방을 연다(앱이 다시 켜지면 비어 있음). */
+    private static final Map<String, PendingIntent> lastOpen = new HashMap<>();
+
+    static synchronized PendingIntent openFor(String room) {
+        return lastOpen.get(room);
+    }
+
     static synchronized void request(String room, PendingIntent open, String text) {
         if (open == null) return;
         long now = SystemClock.elapsedRealtime();
         opens.put(room, open);
+        lastOpen.put(room, open);
         // 처음 예약한 시각을 지킨다 — 글이 3초보다 촘촘히 이어져도 읽기가 끝없이 밀리지 않게
         if (!due.containsKey(room)) {
             due.put(room, now + SETTLE_MS);

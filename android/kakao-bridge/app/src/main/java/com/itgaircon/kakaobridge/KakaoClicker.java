@@ -383,6 +383,198 @@ public class KakaoClicker extends AccessibilityService {
         }
     }
 
+    /** 카톡 공감 여섯 가지 — 길게 누른 뒤 뜨는 공감 칸의 이름 후보(12-04, 첫 시험에서 실제 이름 확인). */
+    private static String[] reactionNames(String label) {
+        switch (label) {
+            case "하트": return new String[]{"하트"};
+            case "체크": return new String[]{"체크"};
+            case "웃음": return new String[]{"웃음", "웃겨요", "기뻐요"};
+            case "놀람": return new String[]{"놀람", "놀라워요"};
+            case "슬픔": return new String[]{"슬픔", "슬퍼요"};
+            default: return new String[]{"좋아요", "엄지", "최고"};
+        }
+    }
+
+    /**
+     * 슬랙 이모지 → 카톡 공감. 알림의 '방 열기'로 방을 열고, 그 글 말풍선을 길게 눌러 공감을 고른다. 끝나면 홈으로.
+     * 말풍선은 글자로 찾는다(아래에서 가장 가까운 것, 안 보이면 위로 5번까지 넘겨 봄).
+     * 공감을 누른 뒤에는 pressedSend — 서버가 다시 시도하지 않는다(두 번 누르면 취소되므로).
+     */
+    static Result react(Context c, android.app.PendingIntent open, String room, String sender, String text, String label) {
+        Result res = new Result();
+        KakaoClicker s = instance;
+        if (s == null) {
+            res.error = "접근성(카톡 연결)이 꺼져 있음";
+            return res;
+        }
+        if (open == null) {
+            res.error = "봇 폰이 다시 켜진 뒤 이 방 알림을 아직 받지 못해 방을 열 수 없음";
+            return res;
+        }
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        @SuppressWarnings("deprecation")
+        PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kakaobridge:react");
+        wl.acquire(60_000);
+        busyUntil = Long.MAX_VALUE;
+        try {
+            sleep(600);
+            KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) {
+                res.error = "화면 잠금이 걸려 있음";
+                return res;
+            }
+            boolean in = openRoom(s, open, room);
+            if (!in) {
+                s.performGlobalAction(GLOBAL_ACTION_HOME);
+                sleep(1200);
+                in = openRoom(s, open, room);
+            }
+            if (!in) {
+                res.error = "카톡방이 열리지 않음(앞 화면 " + activePkg(s) + ")";
+                return res;
+            }
+            sleep(700);
+            AccessibilityNodeInfo bubble = null;
+            for (int i = 0; i < 6; i++) {
+                bubble = findBubble(s.kakaoRoot(), text);
+                if (bubble != null || i == 5) break;
+                AccessibilityNodeInfo list = null;
+                AccessibilityNodeInfo root = s.kakaoRoot();
+                if (root != null) for (AccessibilityNodeInfo n : all(root)) if (idIs(n, "chat_log_recycler_list")) list = n;
+                if (list == null || !list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) break;
+                sleep(900);
+            }
+            if (bubble == null) {
+                res.error = "카톡 방에서 그 글 말풍선을 찾지 못함(오래됐거나 지워졌을 수 있음)";
+                return res;
+            }
+            if (!longPress(s, bubble)) {
+                res.error = "말풍선 길게 누르기 실패";
+                return res;
+            }
+            sleep(1300);
+            AccessibilityNodeInfo hit = null;
+            for (String name : reactionNames(label)) {
+                hit = findInWindows(s, name);
+                if (hit != null) break;
+            }
+            if (hit == null) {
+                dump(s.getRootInActiveWindow(), "길게 누른 뒤 화면(공감 칸 못 찾음)", res.screens);
+                s.performGlobalAction(GLOBAL_ACTION_BACK);
+                res.error = "공감(" + label + ") 칸을 찾지 못함";
+                return res;
+            }
+            AccessibilityNodeInfo b = hit.isClickable() ? hit : clickable(hit);
+            boolean pressed = b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            if (!pressed) pressed = tap(s, rect(hit));
+            res.screens.append("공감 칸: ").append(txt(hit)).append('|').append(desc(hit)).append(pressed ? " 누름" : " 못 누름").append('\n');
+            if (!pressed) {
+                s.performGlobalAction(GLOBAL_ACTION_BACK);
+                res.error = "공감 칸을 누르지 못함";
+                return res;
+            }
+            res.pressedSend = true;
+            sleep(1000);
+            res.ok = true;
+            return res;
+        } catch (Exception e) {
+            res.error = "공감 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
+            return res;
+        } finally {
+            try {
+                s.performGlobalAction(GLOBAL_ACTION_HOME);
+            } catch (Exception ignored) {
+            }
+            if (wl.isHeld()) wl.release();
+            busyUntil = 0;
+            workEnd = System.currentTimeMillis();
+        }
+    }
+
+    /** 글자가 같은 말풍선 중 가장 아래 것. 우리 봇이 보낸 '[이름] …' 글은 뺀다. */
+    private static AccessibilityNodeInfo findBubble(AccessibilityNodeInfo root, String text) {
+        if (root == null) return null;
+        AccessibilityNodeInfo hit = null;
+        int best = Integer.MIN_VALUE;
+        for (AccessibilityNodeInfo n : all(root)) {
+            if (!idIs(n, "message")) continue;
+            String t = txt(n);
+            if (RoomReader.looksOurs(t) || !RoomReader.same(text, t)) continue;
+            int top = rect(n).top;
+            if (top >= best) {
+                best = top;
+                hit = n;
+            }
+        }
+        return hit;
+    }
+
+    private static boolean longPress(KakaoClicker s, AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo cur = n;
+        for (int i = 0; cur != null && i < 6; i++) {
+            if (cur.isLongClickable()) {
+                String id = cur.getViewIdResourceName() == null ? "" : cur.getViewIdResourceName();
+                if (id.endsWith("/chat_log_recycler_list") || id.endsWith("/list_container")) break;
+                if (cur.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true;
+            }
+            cur = cur.getParent();
+        }
+        return press(s, rect(n), 900);   // 길게 누를 칸이 없으면 손가락처럼 눌러 본다
+    }
+
+    private static boolean tap(KakaoClicker s, android.graphics.Rect r) {
+        return press(s, r, 80);
+    }
+
+    /** 칸 가운데를 ms 동안 누른다(제스처). 끝날 때까지 기다린다. */
+    private static boolean press(KakaoClicker s, android.graphics.Rect r, long ms) {
+        if (r == null || r.isEmpty()) return false;
+        android.graphics.Path p = new android.graphics.Path();
+        p.moveTo(r.exactCenterX(), r.exactCenterY());
+        android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, ms)).build();
+        final boolean[] done = {false, false};
+        boolean sent = s.dispatchGesture(g, new GestureResultCallback() {
+            @Override
+            public void onCompleted(android.accessibilityservice.GestureDescription d) {
+                done[0] = true;
+                done[1] = true;
+            }
+
+            @Override
+            public void onCancelled(android.accessibilityservice.GestureDescription d) {
+                done[0] = true;
+            }
+        }, null);
+        if (!sent) return false;
+        long start = System.currentTimeMillis();
+        while (!done[0] && System.currentTimeMillis() - start < ms + 2000) sleep(100);
+        return done[1];
+    }
+
+    /** 모든 창(길게 누르면 뜨는 메뉴는 따로 창일 수 있다)에서 글자·설명이 name 인 칸. 말풍선 글은 뺀다. */
+    private static AccessibilityNodeInfo findInWindows(KakaoClicker s, String name) {
+        List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null && KakaoListener.KAKAO.contentEquals(r.getPackageName()))
+                    roots.add(0, r);   // 위에 뜬 창부터
+            }
+        } catch (Exception ignored) {
+        }
+        if (roots.isEmpty() && s.kakaoRoot() != null) roots.add(s.kakaoRoot());
+        for (AccessibilityNodeInfo root : roots) {
+            for (AccessibilityNodeInfo n : all(root)) {
+                if (idIs(n, "message")) continue;
+                String t = txt(n), d = desc(n);
+                if (name.equals(t) || name.equals(d) || d.startsWith(name + " ") || d.startsWith(name + ",")) return n;
+            }
+        }
+        return null;
+    }
+
     /** 방 제목 칸이 이 방 이름으로 시작하는지('슬랙 연동 개발 테스트4명'처럼 인원이 붙음). */
     private static boolean titleIs(AccessibilityNodeInfo root, String room) {
         for (AccessibilityNodeInfo n : all(root)) {

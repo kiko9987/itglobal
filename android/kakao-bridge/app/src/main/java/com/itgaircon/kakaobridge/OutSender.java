@@ -62,7 +62,44 @@ final class OutSender {
         });
     }
 
+    /** 슬랙 이모지 → 카톡 공감(12-04). 공감을 누른 뒤엔 다시 시도하지 않는다 — 같은 공감을 또 누르면 카톡에선 취소된다. */
+    private static void runReact(Context c, JSONObject job) throws Exception {
+        String id = job.getString("id");
+        String room = job.getString("room");
+        String attempt = job.optString("attempt", "");
+        JSONObject rc = job.optJSONObject("react");
+        if (rc == null) rc = new JSONObject();
+        status(c, "공감 남기는 중: " + room);
+        JSONObject result = new JSONObject();
+        result.put("job", id);
+        result.put("attempt", attempt);
+        KakaoClicker.Result r;
+        try {
+            stillMine(id, attempt);
+            r = KakaoClicker.react(c, RoomReader.openFor(room), room, rc.optString("sender"), rc.optString("text"),
+                    rc.optString("label"));
+        } catch (StepFail e) {
+            r = new KakaoClicker.Result();
+            r.error = e.getMessage();
+        } catch (Exception e) {
+            r = new KakaoClicker.Result();
+            r.error = "앱 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
+        }
+        result.put("ok", r.ok);
+        result.put("pressed_send", !r.ok && r.pressedSend);
+        result.put("done_steps", new JSONArray());
+        result.put("error", r.error);
+        result.put("screens", r.screens.toString());
+        status(c, r.ok ? "카톡 공감: " + room : "카톡 공감 실패: " + r.error);
+        Sender.prefs(c).edit().putString("pending_result", result.toString()).apply();
+        flushPendingResult(c);
+    }
+
     private static void run(Context c, JSONObject job) throws Exception {
+        if ("react".equals(job.optString("kind"))) {
+            runReact(c, job);
+            return;
+        }
         String id = job.getString("id");
         String room = job.getString("room");
         String attempt = job.optString("attempt", "");

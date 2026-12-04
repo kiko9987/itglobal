@@ -435,6 +435,11 @@ def _wait_shared(c, resp, channel, timeout=SHARE_WAIT_S, sleep=time.sleep) -> bo
     """올린 파일 글이 채널에 실제로 보일 때까지 기다린다(최대 10초).
     슬랙은 파일을 받은 뒤 채널 글을 따로 늦게 만들어서, 곧바로 올린 다음 글이 사진보다 위에 끼었다(12-04 실측).
     폰은 응답을 받은 뒤에 다음 글을 보내므로 여기서 기다리면 카톡 순서대로 쌓인다. 확인을 못 하면 그냥 넘어간다."""
+    return bool(_shared_ts(c, resp, channel, timeout=timeout, sleep=sleep))
+
+
+def _shared_ts(c, resp, channel, timeout=SHARE_WAIT_S, sleep=time.sleep) -> str:
+    """_wait_shared 와 같이 기다리고, 채널에 생긴 파일 글의 ts 를 돌려준다(못 찾으면 '')."""
     try:
         files = (resp.get('files') if hasattr(resp, 'get') else None) or []
         if not files and hasattr(resp, 'get') and resp.get('file'):
@@ -443,22 +448,54 @@ def _wait_shared(c, resp, channel, timeout=SHARE_WAIT_S, sleep=time.sleep) -> bo
     except Exception:
         fid = None
     if not fid:
-        return False
+        return ''
     deadline = time.time() + timeout
     while True:
         try:
             info = c.files_info(file=fid)
             f = info.get('file') or {}
             shares = f.get('shares') or {}
-            if any(channel in (shares.get(k) or {}) for k in ('public', 'private')):
-                return True
+            for k in ('public', 'private'):
+                got = (shares.get(k) or {}).get(channel)
+                if got is not None:
+                    try:
+                        return str(got[0].get('ts') or '') or 'shared'
+                    except Exception:
+                        return 'shared'
         except Exception as exc:
             logger.info(f'[KAKAO] 올린 파일 글 확인 못 함(순서만 어긋날 수 있음): {_slack_error_code(exc) or exc}')
-            return False
+            return ''
         if time.time() >= deadline:
             logger.info(f'[KAKAO] 올린 파일 글이 {timeout}초 안에 안 보임 — 다음 글로 넘어감')
-            return False
+            return ''
         sleep(0.7)
+
+
+# ── 슬랙 이모지 → 카톡 공감 (12-04 부장님) ─────────────────────────────────
+K_POSTED = 'kakao:posted:'            # string(JSON) — 카톡에서 와 슬랙에 올린 글(채널:ts) → 카톡 방·보낸 사람·글
+POSTED_TTL = 7 * 86400
+
+
+def remember_posted(r, channel, ts, rec: dict, text, media: bool) -> None:
+    """올린 글의 카톡 쪽 정보를 남긴다 — 직원이 슬랙에서 이모지를 달면 카톡의 그 말풍선을 찾게. 실패해도 올리기는 그대로."""
+    if not ts or ts == 'shared':
+        return
+    try:
+        r.set(f'{K_POSTED}{channel}:{ts}', json.dumps(
+            {'room': rec.get('room'), 'sender': rec.get('sender'), 'text': str(text or '')[:3000],
+             'sent_at': rec.get('sent_at'), 'media': bool(media)}, ensure_ascii=False), ex=POSTED_TTL)
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 올린 글 기록 실패(이 글엔 카톡 공감을 못 남김): {exc}')
+
+
+def posted_message(r, channel, ts) -> Optional[dict]:
+    raw = r.get(f'{K_POSTED}{channel}:{ts}')
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
 
 
 def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, payload, client, rec, notify,
@@ -478,7 +515,7 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
         if uploads:
             try:
                 resp = c.files_upload_v2(channel=channel, initial_comment=msg, file_uploads=uploads)
-                _wait_shared(c, resp, channel)
+                remember_posted(r, channel, _shared_ts(c, resp, channel), rec, text, True)
                 return {'status': 'posted'}
             except Exception as exc:
                 code = _slack_error_code(exc)
@@ -502,7 +539,13 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
         # 12-04 실시간 방식으로 바꿔 [답장] 버튼은 붙이지 않는다(채널에 바로 쓰면 카톡으로 감)
-        c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
+        resp = c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
+        try:
+            ts = resp.get('ts') if hasattr(resp, 'get') else None
+        except Exception:
+            ts = None
+        # 글만 올라간 사진·파일 글(꺼내기 실패 안내)은 말풍선이 글이 아니라 공감 대상에서 뺀다
+        remember_posted(r, channel, ts, rec, text, bool(image_problem) or bool(_NEEDS_FILE_RE.match(str(text or '').strip())))
         return {'status': 'posted'}
     except PostError:
         raise
