@@ -473,6 +473,29 @@ def _event_projects(eid: str, link) -> list:
     return out
 
 
+@gw_schedule_bp.route('/api/schedule/events/<event_id>/order', methods=['POST'])
+@gw_page
+def api_event_order(event_id):
+    """일정 발주 표시(12-04 부장님) — 사무실 직원 누구나(다른 사람이 '아직 발주 안 했어요'를 짚어 줄 수 있게).
+    body: state('done'|'todo'|'' 지움), expect(화면이 보던 상태 — 그사이 바뀌었으면 409 와 지금 표시), title(기록용)."""
+    from dashboard.services import schedule_orders as so
+    if _is_field():
+        return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
+    b = request.get_json(silent=True) or {}
+    exp = b.get('expect')
+    try:
+        r = so.set_state(event_id, str(b.get('state') or ''), _my_name(), _me(),
+                         title=str(b.get('title') or '')[:200], expect=None if exp is None else str(exp))
+    except so.ConflictError as e:
+        return jsonify({'success': False, 'message': str(e), 'order': e.current}), 409
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        logger.error(f'[일정 발주] 표시 저장 실패({event_id}): {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '발주 표시를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
+    return jsonify({'success': True, 'order': r})
+
+
 @gw_schedule_bp.route('/api/schedule/links/workload', methods=['POST'])
 @gw_page
 def api_link_workload():

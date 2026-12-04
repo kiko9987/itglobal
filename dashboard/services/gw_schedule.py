@@ -576,10 +576,22 @@ def clear_cache() -> None:
         _last_write = time.time()
 
 
+_side_ver = 0                       # 구글 밖 표시(발주 표시 등)를 바꾼 횟수 — 화면 새로 받기만 깨움(구글 캐시·세대는 그대로)
+
+
 def write_ver() -> int:
-    """일정 저장 횟수(서버 켠 뒤) — 화면이 짧게 물어보고 바뀌었으면 새로 받는다(구글은 읽지 않음, 12-02)."""
+    """일정 저장 횟수(서버 켠 뒤) — 화면이 짧게 물어보고 바뀌었으면 새로 받는다(구글은 읽지 않음, 12-02).
+    발주 표시처럼 구글 밖 표시가 바뀌어도 올라감(12-04 점검 — 다른 직원 화면에 5분 늦게 보였음)."""
     with _lock:
-        return _gen
+        return _gen + _side_ver
+
+
+def bump_side_ver() -> None:
+    """구글 일정은 그대로고 우리 DB 표시만 바뀌었을 때 — 다른 화면이 20초 안에 새로 받게. _gen 은 안 올림
+    (_gen 을 올리면 그사이 읽던 구글 결과를 캐시에 못 넣어 구글을 다시 읽음)."""
+    global _side_ver
+    with _lock:
+        _side_ver += 1
 
 
 def remember(event_id: str, ev: Optional[dict], made: bool = False) -> None:
@@ -818,6 +830,17 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
     for e in events:
         if projs.get(e['id']):
             e['projects'] = projs[e['id']]
+    # 발주 표시(12-04 부장님) — 못 읽으면 orders=False: 화면이 버튼·아이콘을 숨기고 한 줄로 알림('발주 전 없음'처럼 보이지 않게)
+    orders_ok = True
+    try:
+        from dashboard.services import schedule_orders as so
+        marks = so.get_many([e['id'] for e in events])
+        for e in events:
+            if e['id'] in marks:
+                e['order'] = marks[e['id']]
+    except Exception as ex:
+        orders_ok = False
+        logger.error(f'[일정] 발주 표시 읽기 실패: {type(ex).__name__}: {ex}', exc_info=True)
     return {
         'start': start.isoformat(), 'end': end.isoformat(),
         'events': events, 'crews': crews,
@@ -830,7 +853,8 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
         'crew_pick': [c for c in crew_names() if c not in ENDED_CREW],   # 만들기 창 시공팀 고르기(거래 끝낸 팀장님 빼고)
         'fetched_at': g['fetched_at'], 'stale': g['stale'], 'error': g['error'], 'off': g.get('off', False),
         'missing': g.get('missing', []), 'ver': ver,
-        'notes': [x for x in (e1, e2, e3) if x],
+        'notes': [x for x in (e1, e2, e3) if x] + ([] if orders_ok else ['발주 표시를 읽지 못했어요. 잠시 뒤 새로 고쳐 주세요.']),
+        'orders': orders_ok,                              # 발주 표시를 받는 서버·읽기 성공(재시작 전 서버엔 없음)
         'create': create_info(),
     }
 

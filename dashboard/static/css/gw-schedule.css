@@ -428,6 +428,17 @@
 .gw-sc-ev.off-part { box-shadow: none; outline: 1px dashed #9ca3af; outline-offset: -1px; }
 .gw-sc-ev.off-part:hover, .gw-sc-card.off-part:hover { background: #eef2f6; }
 .gw-sc-off-i { font-size: 0.85em; opacity: 0.8; }
+/* 발주 표시(12-04) — 완료 초록 닫힌 상자, 발주 전 주황 열린 상자(모양으로도 구분). 눌린 버튼 안에선 글자색을 따라감 */
+.gw-sc-order-i { font-size: 0.85em; }
+.gw-sc-order-i.done { color: #15803d; }
+.gw-sc-order-i.todo { color: #b45309; }
+.gw-sc-order-sw { width: 14px; margin-right: 8px; text-align: center; font-size: 0.8125rem; }
+.gw-sc-order { margin: 4px 0 2px; }
+.gw-sc-order .gw-sc-link-row { align-items: center; }
+.gw-sc-order .gw-sc-d-note { margin-top: 2px; }
+.gw-sc-order-seg .gw-seg-btn { min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
+.gw-sc-order-seg .gw-seg-btn[aria-pressed="true"] .gw-sc-order-i { color: inherit; }
+#scOrderRow[hidden], #scOrderLegend[hidden] { display: none; }
 .gw-sc-ev.sat:hover { background: #cfeafc; }
 .gw-sc-ev.timed { background: transparent; color: var(--sc-ink); }
 .gw-sc-ev.timed:hover { background: var(--sc-hover); }
@@ -782,7 +793,7 @@
 @media (max-width: 767.98px) {
   .gw-sc-form .form-control, .gw-sc-form .form-select { font-size: 16px; }
   .gw-sc-chip { min-height: 44px; padding: 0 14px; }
-  .gw-sc-picked .btn, .gw-sc-fwl .gw-seg-btn, .gw-sc-fwl .gw-sc-wl-other, .gw-sc-fhalf .gw-seg-btn { min-height: 44px; }
+  .gw-sc-picked .btn, .gw-sc-fwl .gw-seg-btn, .gw-sc-fwl .gw-sc-wl-other, .gw-sc-fhalf .gw-seg-btn, .gw-sc-order-seg .gw-seg-btn { min-height: 44px; }
   .gw-sc-has li { flex-direction: column; gap: 0; }       /* 좁은 화면 — 날짜 아래 제목(제목이 한 글자씩 접히던 것) */
   .gw-sc-popt { padding: 10px; }
 }

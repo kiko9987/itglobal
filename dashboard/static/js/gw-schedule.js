@@ -63,6 +63,7 @@
     hiddenCrew: pref.hiddenCrew || [],  // 숨긴 시공팀(11-30) — '아이티'·팀장 이름·''(모름)
     who: pref.who === 'crew' ? 'crew' : 'owner',   // 왼쪽 탭 — 담당자 | 시공팀
     onlyMe: !!pref.onlyMe,              // [내 일정만] — 달을 넘겨도 계속(숨긴 목록과 따로)
+    orderOnly: false,                   // [발주 완료 안 된 일정만](12-04) — 다음 주 빠진 발주 찾기용, 저장 안 함(다음에 열면 풀려 있게)
     q: ''
   };
   if (state.view !== 'month' && state.view !== 'week') state.view = 'month';
@@ -133,6 +134,7 @@
         if (!r.ok || j.success === false) {
           var er = new Error(j.message || '저장하지 못했어요. 잠시 뒤 다시 해 주세요. (오류 ' + r.status + ')');
           er.status = r.status;
+          if (j.order) er.order = j.order;     // 발주 표시 409 — 서버의 지금 표시
           throw er;
         }
         preCache = {};          // 무언가 바뀌었음 — 미리 받아 둔 공사 정보·이력은 다시 받게
@@ -215,7 +217,7 @@
     dirty = false;
     if (h) { data = h.j; loadedAt = h.at; quietFails = 0; refreshNote = ''; }
     if (!data || (!h && !d)) return;
-    applySaved();
+    applySaved(h ? h.my : 0);
     if (h) saveSnap(range(), data);
     renderAll();
     openPending();
@@ -257,7 +259,7 @@
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
       quietFails = 0;
       if (quiet && !refreshOk()) {     // 받는 사이 창을 열었으면 그리지 않고 들고 있다가 창을 닫을 때 그림(11-30 점검)
-        held = { j: j, at: Date.now() };
+        held = { j: j, at: Date.now(), my: my };
         if (refreshNote) { refreshNote = ''; renderAlert(); }   // 새로 받기는 됐으니 '못 불러왔어요' 줄은 걷음
         return;
       }
@@ -265,7 +267,7 @@
       loadedAt = Date.now();
       refreshNote = '';
       data = j;
-      applySaved();
+      applySaved(my);
       saveSnap(r, data);
       clearTimeout(loadingTimer);
       cal.classList.remove('is-loading');
@@ -359,6 +361,7 @@
     var q = norm(state.q);
     return data.events.filter(function (e) {
       if (!state.layers[offKind(e.title) ? 'off' : 'field']) return false;   // 외주 휴무·개인일정은 따로 켜고 끔
+      if (state.orderOnly && data.orders && (offKind(e.title) || orderOf(e) === 'done')) return false;   // 휴무·개인일정은 발주와 무관
       if (state.onlyMe && data.me) { if (!isMine(e)) return false; }
       else if (state.hidden.indexOf(e.owner || '-') >= 0) return false;
       if (state.hiddenCrew.length) {      // 시공팀 — 두 팀이 함께 간 일정은 한 팀이라도 켜져 있으면 보임
@@ -557,6 +560,15 @@
   function offKind(title) { return !isOff(title) ? '' : (FULL_OFF_RE.test(title) ? 'full' : 'part'); }
   function kindCls(it) { return it.kind + (it.off ? ' off-' + it.off : ''); }
   var OFF_ICON = { full: '<i class="fas fa-user-slash gw-sc-off-i" aria-hidden="true"></i>', part: '<i class="fas fa-user-clock gw-sc-off-i" aria-hidden="true"></i>' };
+  // 발주 표시(12-04 부장님) — 발주 완료는 초록 닫힌 상자, 발주 전은 주황 열린 상자(모양으로도 구분). 표시 없는 일정엔 아무것도 없음
+  var ORDER_WORD = { done: '발주 완료', todo: '발주 전' };
+  var ORDER_ICON = { done: 'fa-box', todo: 'fa-box-open' };
+  function orderOf(e) { var o = e && e.order; return o && ORDER_WORD[o.state] ? o.state : ''; }
+  function orderIcon(e) {
+    var st = orderOf(e);
+    return st ? '<i class="fas ' + ORDER_ICON[st] + ' gw-sc-order-i ' + st + '" aria-hidden="true" title="' + ORDER_WORD[st] + '"></i> ' : '';
+  }
+  function evLead(it) { return it.off ? OFF_ICON[it.off] + ' ' : orderIcon(it.ev); }
   function label(it) {
     if (it.ev) return it.ev.title;
     if (it.lv) return it.lv.name + ' ' + it.lv.what;
@@ -586,7 +598,7 @@
     return (e.all_day ? '' : '<span class="gw-sc-time">' + esc(hm(e.time)) + '</span> ') + head + esc(t);
   }
   function itemHtml(it) {
-    if (it.ev) return (it.off ? OFF_ICON[it.off] + ' ' : '') + evText(it.ev);
+    if (it.ev) return evLead(it) + evText(it.ev);
     if (it.lv) return '<i class="fas fa-umbrella-beach" aria-hidden="true"></i> <b>' + esc(it.lv.name) + '</b> ' + esc(it.lv.what);
     return '<i class="fas fa-calendar-check" aria-hidden="true"></i> <b>' + esc(satWho(it.sat)) + '</b> ' + SAT_WORD +
       (it.sat.full && it.sat.note ? ' ' + esc('(' + it.sat.note + ')') : '');
@@ -594,7 +606,8 @@
   function itemAria(it) {
     if (it.ev) {
       var span = it.ev.start === it.ev.end ? md(it.ev.start) : md(it.ev.start) + '부터 ' + md(it.ev.end) + '까지';
-      return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : it.kind === 'proxy' ? ', 내가 대신 올린 일정' : '');
+      return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : it.kind === 'proxy' ? ', 내가 대신 올린 일정' : '') +
+        (!it.off && orderOf(it.ev) ? ', ' + ORDER_WORD[orderOf(it.ev)] : '');
     }
     if (it.lv) return '휴가 ' + it.lv.name + ' ' + it.lv.what + ', ' + (it.lv.start === it.lv.end ? md(it.lv.start) : md(it.lv.start) + '부터 ' + md(it.lv.end) + '까지');
     return (it.sat.full ? '전체 ' + SAT_WORD + ', ' : SAT_WORD + ' ' + it.sat.names.join(', ') + ', ') + md(it.sat.day);
@@ -772,11 +785,44 @@
     var ownerAllOn = !onlyMe && owners.every(function (o) { return state.hidden.indexOf(o.code || '-') < 0; });
     $('scOwnersAll').hidden = !owners.length;
     $('scOwnersAll').textContent = ownerAllOn ? '모두 해제' : '모두 선택';
-    var off = (onlyMe ? 1 : state.hidden.length) + state.hiddenCrew.length + ['field', 'leave', 'sat', 'off'].filter(function (k) { return !state.layers[k]; }).length;
+    orderFilterRow();
+    var off = (onlyMe ? 1 : state.hidden.length) + state.hiddenCrew.length + ['field', 'leave', 'sat', 'off'].filter(function (k) { return !state.layers[k]; }).length +
+      (state.orderOnly && data.orders ? 1 : 0);
     var badge = $('scFilterN');
     badge.hidden = !off;
     badge.innerHTML = off ? ' ' + off + '<span class="visually-hidden">개 걸려 있음</span>' : '';
     $('scFilterBtn').classList.toggle('on', !!off);
+  }
+
+  // 필터 '발주 완료 안 된 일정만'·범례 '상자는 발주 표시예요.'(12-04) — 발주 표시를 주는 서버일 때만 보임
+  function orderFilterRow() {
+    var row = $('scOrderRow');
+    if (!row) {
+      var after = $('scBdayRow') || document.querySelector('[data-layer="off"]');
+      after = after && after.closest('label');
+      if (!after) return;
+      row = document.createElement('label');
+      row.className = 'gw-sc-check';
+      row.id = 'scOrderRow';
+      row.innerHTML = '<input type="checkbox" class="form-check-input" id="scOrderOnly">' +
+        '<i class="fas fa-box-open gw-sc-order-i todo gw-sc-order-sw" aria-hidden="true"></i>발주 완료 안 된 일정만<span class="gw-sc-n" id="scOrderN"></span>';
+      after.parentNode.insertBefore(row, after.nextSibling);
+      var lg = document.querySelectorAll('.gw-sc-legend');
+      var last = lg[lg.length - 1];
+      if (last) {
+        var p = document.createElement('p');
+        p.className = 'gw-sc-legend';
+        p.id = 'scOrderLegend';
+        p.innerHTML = '<i class="fas fa-box gw-sc-order-i done gw-sc-order-sw" aria-hidden="true"></i>상자는 발주 표시예요.';
+        last.parentNode.insertBefore(p, last.nextSibling);
+      }
+    }
+    var on = !!(data && data.orders);
+    row.hidden = !on;
+    if ($('scOrderLegend')) $('scOrderLegend').hidden = !on;
+    $('scOrderOnly').checked = !!state.orderOnly;
+    var n = on ? (data.events || []).filter(function (e) { return !offKind(e.title) && orderOf(e) !== 'done'; }).length : 0;
+    $('scOrderN').textContent = n ? n : '';
   }
 
   // ── 작은 달력(왼쪽 위) — 날짜를 누르면 그 날로 ───────
@@ -999,7 +1045,7 @@
   }
 
   function filtered() {
-    return !!(state.q || state.hidden.length || state.hiddenCrew.length || state.onlyMe || !state.layers.field || !state.layers.leave || !state.layers.sat || !state.layers.off);
+    return !!(state.q || state.hidden.length || state.hiddenCrew.length || state.onlyMe || (state.orderOnly && !!(data && data.orders)) || !state.layers.field || !state.layers.leave || !state.layers.sat || !state.layers.off);
   }
   function emptyNote(list) {
     if (!data || list.length || !filtered()) return '';
@@ -1043,7 +1089,7 @@
       evs.forEach(function (x) {
         var multi = x.ev.start !== x.ev.end;
         h += '<button type="button" class="gw-sc-card ' + kindCls(x) + '" data-key="' + esc(itemKey(x)) + '" aria-label="' + esc(itemAria(x)) + '">' +
-          '<span class="gw-sc-card-t">' + (x.off ? OFF_ICON[x.off] + ' ' : '') + evText(x.ev) + '</span>' +
+          '<span class="gw-sc-card-t">' + evLead(x) + evText(x.ev) + '</span>' +
           (multi ? '<span class="gw-sc-card-s">' + esc(shortMd(x.ev.start) + ' ~ ' + shortMd(x.ev.end) + ' · ' + (diffDays(di, x.ev.end) === 0 ? '마지막 날' : (diffDays(x.ev.start, di) + 1) + '일째')) + '</span>' : '') +
           (!x.ev.all_day && x.ev.time_end ? '<span class="gw-sc-card-s">' + esc(hm(x.ev.time) + ' ~ ' + hm(x.ev.time_end)) + '</span>' : '') +
           '</button>';
@@ -1227,6 +1273,8 @@
     if (e.target.closest('[data-proj-clear]')) { clearProj(); return; }
     if (e.target.closest('[data-close]')) { closeDrawer(); return; }
     if (e.target.closest('[data-reset]')) { resetFilters(); closeDrawer(); return; }
+    var ob = e.target.closest('[data-order]');
+    if (ob && curEv) { setOrder(curEv, ob.getAttribute('data-order')); return; }
     if (e.target.closest('[data-edit]') && curEv) { openForm('edit', curEv, null, curFrom); return; }
     if (e.target.closest('[data-del]') && curEv) { openDelete(curEv, curFrom); return; }
     if (e.target.closest('[data-del-ok]')) { doDelete(e.target.closest('[data-del-ok]')); return; }
@@ -1421,12 +1469,69 @@
           return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
         })() +
         (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + cpBtn(e.place, '장소') + '</dd></div>' : '') +
-        '</dl><div id="scLinkBox"></div>' +
+        '</dl>' + (!offK && data && data.orders ? orderBox(e, canWrite) : '') + '<div id="scLinkBox"></div>' +
         // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)
         (stripMemo(e.desc) ? '<dl class="gw-dl gw-sc-dl gw-sc-dl-memo"><div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div></dl>' : '') +
         acts + '<div id="scHistBox"></div>';
     openDrawer('일정', h);
     loadLink(e, canWrite && e.can_edit);
+  }
+
+  // 발주 표시(12-04 부장님) — 사무실 직원 누구나. 누른 버튼을 다시 누르면 표시 없음. 누가 언제 바꿨는지 아래 한 줄
+  function orderNote(e) {
+    var o = e.order, st = orderOf(e);
+    if (!st) return '발주를 마쳤으면 [발주 완료], 아직이면 [발주 전]을 눌러 주세요.';
+    var at = String(o.at || '');
+    var when = at.length >= 16 ? (+at.slice(5, 7)) + '/' + (+at.slice(8, 10)) + ' ' + at.slice(11, 16) : '';
+    return [o.by || '', when].filter(Boolean).join(' · ') + (o.by || when ? ' — ' : '') + ORDER_WORD[st] + (o.source === 'order' ? '(발주서)' : '');
+  }
+  function orderBox(e, canWrite) {
+    var st = orderOf(e);
+    var btns = canWrite
+      ? '<div class="gw-seg gw-sc-order-seg" role="group" aria-labelledby="scOrderLabel">' + ['done', 'todo'].map(function (k) {
+          return '<button type="button" class="gw-seg-btn ' + k + '" data-order="' + k + '" aria-pressed="' + (st === k) + '">' +
+            '<i class="fas ' + ORDER_ICON[k] + ' gw-sc-order-i ' + k + '" aria-hidden="true"></i>' + ORDER_WORD[k] + '</button>';
+        }).join('') + '</div>'
+      : '<span class="gw-sc-link-v">' + (st ? orderIcon(e) + ORDER_WORD[st] : '표시 없음') + '</span>';
+    return '<div class="gw-sc-order" id="scOrderBox"><div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scOrderLabel">발주</span>' + btns + '</div>' +
+      '<p class="gw-sc-d-note" id="scOrderMsg" aria-live="polite">' + esc(orderNote(e)) + '</p></div>';
+  }
+  var orderBusy = {};
+  function setOrder(e, k) {
+    if (!e || orderBusy[e.id]) return;
+    var cur = orderOf(e);
+    var next = cur === k ? '' : k;
+    var box = $('scOrderBox');
+    var btns = box ? box.querySelectorAll('[data-order]') : [];
+    var paint = function () {
+      var st = orderOf(e);
+      Array.prototype.forEach.call(btns, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-order') === st)); });
+    };
+    orderBusy[e.id] = true;
+    Array.prototype.forEach.call(btns, function (b) { b.disabled = true; });
+    var here = function () { return curEv === e && $('scOrderBox') === box; };    // 응답이 왔을 때 아직 이 일정 창인가
+    var settle = function () {
+      orderPatch[e.id] = { order: e.order || null, seq: seq };
+      if (here()) dirty = true;                 // 창을 닫으면 달력 막대 아이콘도 새로
+      else if (data) renderAll();               // 이미 닫았으면 바로(닫을 때 다시 그리기는 지나갔음)
+    };
+    post('/api/schedule/events/' + encodeURIComponent(e.id) + '/order', { state: next, expect: cur, title: e.title })
+      .then(function (j) {
+        e.order = j.order && j.order.state ? j.order : null;
+        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = orderNote(e);
+        settle();
+      })
+      .catch(function (er) {
+        // 그사이 다른 사람이 바꿈(409) — 서버가 준 지금 표시로 맞추고 알림. 그 밖의 실패는 그대로 두고 알림
+        if (er.order) { e.order = er.order.state ? er.order : null; settle(); }
+        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = er.message + (er.order ? ' (' + orderNote(e) + ')' : '');
+        else if (!here() && !er.order) flash('발주 표시를 저장하지 못했어요: ' + er.message, true);   // 창을 닫은 뒤 실패해도 알림
+      })
+      .then(function () {
+        delete orderBusy[e.id];
+        Array.prototype.forEach.call(btns, function (b) { b.disabled = false; });
+        if (here()) paint();
+      });
   }
 
   // 공사와 이어진 일정(자동 일정 A안, 11-29) — 공사 코드 링크, 작업량 바꾸기
@@ -1649,8 +1754,23 @@
     if (ev) saved[ev.id] = { ev: ev, at: Date.now() };
     if (goneId) saved[goneId] = { gone: true, at: Date.now(), s: goneEv && goneEv.start, e: goneEv && goneEv.end };
   }
-  function applySaved() {
+  function applySaved(reqSeq) {
     if (!data || !data.events) return;
+    applySavedEvents();
+    applyOrderPatch(reqSeq);
+  }
+  // 발주 표시는 구글 밖(우리 DB) — 바꾼 뒤 시작한 받기(요청 번호가 더 큼)는 서버 값이 맞고, 그 전에 시작한 받기
+  //   (창을 연 사이 받아 둔 자료 등)는 옛 표시라 방금 바꾼 걸로 덮음(12-04 점검: 닫으면 아이콘이 사라졌음)
+  var orderPatch = {};
+  function applyOrderPatch(reqSeq) {
+    if (!data || !data.events) return;
+    Object.keys(orderPatch).forEach(function (id) {
+      var p = orderPatch[id];
+      if (reqSeq && reqSeq > p.seq) { delete orderPatch[id]; return; }
+      data.events.forEach(function (x) { if (x.id === id) x.order = p.order; });
+    });
+  }
+  function applySavedEvents() {
     Object.keys(saved).forEach(function (id) {
       var s = saved[id];
       if (Date.now() - s.at > SAVED_MS) { delete saved[id]; return; }
@@ -1663,7 +1783,11 @@
         return;
       }
       if (i < 0) { if (s.ev.start <= iso(range().end) && s.ev.end >= iso(range().start)) data.events.push(s.ev); }
-      else if (contentSig(data.events[i]) !== contentSig(s.ev)) data.events[i] = s.ev;
+      else if (contentSig(data.events[i]) !== contentSig(s.ev)) {
+        var srvOrder = data.events[i].order;          // 발주 표시는 구글 사본이 아니라 받은 자료(서버 DB) 값을 따름
+        data.events[i] = s.ev;
+        if (srvOrder) s.ev.order = srvOrder; else delete s.ev.order;
+      }
       else delete saved[id];
     });
   }
@@ -1828,7 +1952,7 @@
       h += '<h3 class="gw-sc-d-sec">현장 일정 <span>' + evs.length + '</span></h3><ul class="gw-sc-dlist">' + evs.map(function (x) {
         var multi = x.ev.start !== x.ev.end;
         return '<li><button type="button" class="gw-sc-card ' + kindCls(x) + '" data-key="' + esc(itemKey(x)) + '">' +
-          '<span class="gw-sc-card-t">' + (x.off ? OFF_ICON[x.off] + ' ' : '') + evText(x.ev) + '</span>' +
+          '<span class="gw-sc-card-t">' + evLead(x) + evText(x.ev) + '</span>' +
           (multi ? '<span class="gw-sc-card-s">' + esc(shortMd(x.ev.start) + ' ~ ' + shortMd(x.ev.end)) + '</span>' : '') + '</button></li>';
       }).join('') + '</ul>';
     }
@@ -3322,6 +3446,9 @@
     var t = e.target;
     if (t.hasAttribute('data-layer')) {
       state.layers[t.getAttribute('data-layer')] = t.checked;
+    } else if (t.id === 'scOrderOnly') {
+      state.orderOnly = t.checked;
+      if (t.checked) state.layers.field = true;            // 현장 일정을 꺼 둔 채면 아무것도 안 보이니 켬
     } else if (t.hasAttribute('data-owner')) {
       if (state.onlyMe && data) {      // [내 일정만]에서 하나를 바꾸면 '나만 켜진 상태'를 숨긴 목록으로 옮겨 이어 감
         state.hidden = (data.owners || []).map(function (o) { return o.code || '-'; }).filter(function (c) { return c !== data.me; });
@@ -3362,6 +3489,7 @@
     state.hidden = [];
     state.hiddenCrew = [];
     state.onlyMe = false;
+    state.orderOnly = false;
     // 생일(bday)은 필터가 아니라 표시 설정 — 풀 때도 켜 둠(빠뜨려 [필터 풀기]가 생일을 끄고 저장하던 것, 11-30 점검).
     //   filtered()·필터 수 표시도 생일은 세지 않음
     state.layers = { field: true, leave: true, sat: true, off: true, bday: true };
