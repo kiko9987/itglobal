@@ -581,6 +581,7 @@
 .gw-sc-link-row a { font-weight: 700; }
 .gw-sc-link-row:has(.gw-sc-wl) { align-items: center; }
 .gw-sc-link > .gw-sc-d-note { margin: 0 0 0 98px; }      /* 작업량 안내 — 값 칸 줄에 맞춤 */
+#scWlMsg.is-err { color: #b91c1c; font-weight: 600; }   /* 저장 실패만 눈에 띄게(12-05) — 대비 6.5:1 */
 .gw-sc-link-tag { font-size: 0.75rem; color: var(--sc-ink-3); }
 .gw-sc-link-tag.warn { color: #b91c1c; font-weight: 600; }
 .gw-sc-link-v { flex: 1; min-width: 0; color: #1a1c20; overflow-wrap: anywhere; }
@@ -600,7 +601,10 @@
 .gw-sc-cp.fail { color: #b91c1c; }
 .gw-sc-cp.done .gw-sc-cp-tip { color: #15803d; }   /* 복사했어요(12-05) — 실패와 같은 자리·크기, 색만 초록 */
 .gw-sc-cp-tip { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 2px; font-size: 0.75rem; font-weight: 600; line-height: 1; white-space: nowrap; color: #b91c1c; pointer-events: none; }
-.gw-sc-cp-tip.under { left: auto; right: 0; top: 100%; transform: none; margin: 2px 0 0; padding: 3px 6px; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16); z-index: 1; }
+/* 오른쪽에 자리가 없으면 값 아래 한 줄로(12-05 — 말풍선이 다음 줄을 덮던 것). 줄 간격 안에서 자리를 차지함 */
+.gw-sc-cp-line { display: block; flex-basis: 100%; margin: 2px 0 0; font-size: 0.75rem; font-weight: 600; line-height: 16px; color: #15803d; }
+.gw-sc-cp-line.fail { color: #b91c1c; }
+.gw-sc-link-row > .gw-sc-cp-line { margin: -8px 0 0 98px; }    /* 공사 줄(flex) — 값 칸에 맞춤, 줄 사이 간격 10px 을 당김 */
 @media (pointer: coarse), (max-width: 767.98px) {
   .gw-sc-cp::after { inset: -8px -10px; }                            /* 44×40px */
   .gw-sc-cp.side::after { inset: -8px -18px -8px -2px; }              /* 링크 옆은 오른쪽으로만 넓힘 — 번호·코드 끝을 눌러도 링크가 눌리게 */
@@ -655,6 +659,7 @@
   .gw-page.gw-sc.side-open .gw-sc-side { display: block; }
   #scOwners { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gw-sc-check { min-height: 44px; }
+  .gw-sc-link-row .gw-sc-wl-other { margin-left: 0; }   /* [다른 값]이 버튼 묶음 아래 줄로 내려가면 왼쪽을 맞춤(12-05) */
 
   /* 달 보기: 막대는 보기만, 칸을 누르면 그날 목록(구글 휴대폰처럼) */
   .gw-sc-day { padding: 2px 1px 0; flex-direction: column; align-items: center; gap: 0; }
