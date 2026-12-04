@@ -16,6 +16,8 @@ import pytest
 import dashboard.blueprints.slack_bot as sb
 from dashboard.services import payer_split as ps
 
+_REAL_MARK = sb._mark_invoice_issued_in_sheet   # 시트 기록 함수 진짜(행 못 찾음 시험용)
+
 CODE = 'G9001-XX'
 SPLIT = {'프로젝트 코드': CODE, '총액 1': 9_090_909, '총액 2': 10_000_000, '부가세': True,
          '계약금': 0, '중도금': 0, '잔금': 0,
@@ -250,3 +252,67 @@ def test_payer_invoice_fit_rules():
     f = ps.payer_invoice_fit(p, 3_000_002, issued_gross=1_000_000)
     assert not f['ok'] and (f['issued'], f['left'], f['req']) == (1_000_000, 3_000_000, 3_000_002)
     assert not ps.payer_invoice_fit(p, 0)['ok'] and not ps.payer_invoice_fit({'amount': 0}, 5)['ok']
+
+
+# ── 이미 발행한 금액을 못 읽음 (12-05 부장님 승인) ───────────────────────────────
+
+def test_issued_unknown_within_share_records_with_alert(env, caplog):
+    """나눠 내는 공사 발행 요약 None = 못 읽음 — 몫 이하면 기록하되 ERROR 알림."""
+    env['issued'] = None
+    c = _Client()
+    with caplog.at_level(logging.WARNING):
+        _run(c, _meta(amt='3000000', vat='incl'))
+    assert env['calls'][0] == 'complete' and c.posts == []
+    assert any('이미 발행한 금액을 못 읽어' in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
+
+
+def test_issued_uncertain_over_share_still_blocked(env):
+    env['issued'] = {'total2': 4_000_000, 'issued_gross': 0, 'uncertain': True}
+    c = _Client()
+    _run(c, _meta())                                       # 합계 10,000,000 > 몫 4,000,000
+    assert env['calls'] == [] and len(c.posts) == 1
+
+
+def test_issued_known_no_alert(env, caplog):
+    env['issued'] = {'total2': 4_000_000, 'issued_gross': 0, 'uncertain': False}
+    c = _Client()
+    with caplog.at_level(logging.WARNING):
+        _run(c, _meta(amt='3000000', vat='incl'))
+    assert not any('못 읽어' in r.getMessage() for r in caplog.records)
+
+
+# ── 시트에서 행을 못 찾음: 카드는 완료 → 알림 + 스레드 안내 한 번 ───────────────────
+
+class _FakeSheet:
+    def find_row_by_project_code(self, *a, **k):
+        return None
+
+
+def test_row_missing_alerts_and_comments_once(env, monkeypatch, caplog):
+    import dashboard.services.lead_service as ls
+    monkeypatch.setattr(ls, 'get_sheets_manager', lambda: _FakeSheet())
+    monkeypatch.setenv('GOOGLE_SHEET_ID', 'SID')
+    monkeypatch.setenv('GOOGLE_SHEET_NAME', '공사 현황')
+    monkeypatch.setattr(sb, '_mark_invoice_issued_in_sheet', _REAL_MARK)   # env 가 가짜로 바꾼 것을 진짜로
+    env['rec'] = PLAIN
+    c = _Client()
+    with caplog.at_level(logging.WARNING):
+        _run(c, _meta())
+        _run(c, _meta())                                   # 재첨부 — 안내는 한 번
+    assert env['calls'].count('complete') == 2
+    assert len(c.posts) == 1
+    assert c.posts[0]['text'] == ('카드는 발행 완료로 바꿨지만 시트에서 이 공사(G9001-XX)를 찾지 못해 계산서 칸에 '
+                                  '기록하지 못했습니다. 프로젝트 코드를 확인해 주세요.')
+    assert any('공사 행을 못 찾음' in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
+
+
+def test_sheet_config_missing_alerts(env, monkeypatch, caplog):
+    monkeypatch.delenv('GOOGLE_SHEET_ID', raising=False)
+    monkeypatch.setattr(sb, '_mark_invoice_issued_in_sheet', _REAL_MARK)
+    env['rec'] = PLAIN
+    c = _Client()
+    with caplog.at_level(logging.WARNING):
+        _run(c, _meta())
+    assert '시트 설정을 찾지 못해' in c.posts[0]['text']
+    assert any('시트 설정 없음' in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
+

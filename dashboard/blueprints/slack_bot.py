@@ -16561,14 +16561,17 @@ def _mark_invoice_issued_in_sheet(code, stages_csv, invoice_amt='', vat_val='sep
         from dashboard.services.lead_service import get_sheets_manager
         sheet_id = os.getenv('GOOGLE_SHEET_ID', '').strip()
         sheet_name = os.getenv('GOOGLE_SHEET_NAME', '').strip()
+        # 카드는 이미 '발행 완료' — 못 적으면 조용히 끝나지 않게 알림 + 호출부가 스레드에 안내(12-05)
         if not sheet_id or not sheet_name:
-            logger.warning('[SLACK/계산서] 시트 설정 없음 → 자동기록 skip')
-            return
+            logger.error(f'[SLACK/계산서] 시트 설정 없음 — 카드는 완료, 계산서 칸 기록 못 함 ({code})',
+                         extra={'force_alert': True})
+            return 'no_config'
         manager = get_sheets_manager()
         row = manager.find_row_by_project_code(sheet_id, code, f"{sheet_name}!A:A")
         if not row:
-            logger.warning(f"[SLACK/계산서] 시트 자동기록 — 행 못 찾음 ({code})")
-            return
+            logger.error(f"[SLACK/계산서] 시트에서 공사 행을 못 찾음 — 카드는 완료, 계산서 칸 기록 못 함 ({code})",
+                         extra={'force_alert': True})
+            return 'no_row'
         f2l = manager.get_field_to_letter()
         cols = {s: f2l.get(f'{s} 계산서') for s in _BILL_STAGES}
         # 현재 3단계 값·금액(U/V/W) + 수금확인 + 총액2 선독
@@ -18008,15 +18011,50 @@ def _process_invoice_thread_upload(client, channel, thread_ts, event, meta) -> N
     # 첨부 완료 → 시트 해당 단계 계산서='발행' 자동기록 (⚠️ 미발행 자동 해소)
     # 요청 금액(meta['amt'])==총액2면 나머지 단계 '-'(전체발행 covered) 처리
     if done:
-        _mark_invoice_issued_in_sheet(
+        _miss = _mark_invoice_issued_in_sheet(
             meta.get('code'), meta.get('stages'), meta.get('amt'),
             vat_val=meta.get('vat', 'sep'), biz=meta.get('biz', ''),
             card_key=f'{channel}:{thread_ts}', replace=meta.get('replace') or [],
             doc=meta.get('doc') or 'tax', gross_hint=meta.get('gross') or 0)
+        if _miss in ('no_row', 'no_config'):
+            _notify_invoice_sheet_miss(client, channel, thread_ts, meta, _miss)
         # 발행한 계산서 읽기 — 같은 법인 발행이면 자금 이동 요청 정리, 공급받는자는 거래처 탭에
         #   (현금영수증은 세금계산서 OCR 대상이 아님)
         if meta.get('doc') != 'cash':
             _learn_if_checker_upload(client, event, meta)
+
+
+def _notify_invoice_sheet_miss(client, channel, thread_ts, meta, why) -> bool:
+    """카드는 '발행 완료'인데 시트 계산서 칸에 못 적었을 때 그 스레드에 한 줄(카드마다 한 번, 12-05).
+    why: 'no_row'(시트에서 공사 행 못 찾음) / 'no_config'(시트 설정 없음). 관리자 알림은 기록 함수가 이미 보냄."""
+    code = str(meta.get('code') or '').strip()
+    if why == 'no_row':
+        text = (f"카드는 발행 완료로 바꿨지만 시트에서 이 공사({code})를 찾지 못해 계산서 칸에 기록하지 못했습니다. "
+                "프로젝트 코드를 확인해 주세요.")
+    else:
+        text = "카드는 발행 완료로 바꿨지만 시트 설정을 찾지 못해 계산서 칸에 기록하지 못했습니다. 관리자에게 알렸습니다."
+    key = f'invoice_sheet_miss:{channel}:{thread_ts}'
+    rc = None
+    try:
+        from dashboard.utils.redis_client import get_redis_client
+        rc = get_redis_client().redis
+        if not rc.set(key, '1', nx=True, ex=60 * 60 * 24 * 30):
+            return False
+    except Exception as exc:
+        rc = None
+        logger.warning(f"[SLACK/계산서] 시트 미기록 안내 중복 확인 실패 — 그대로 남김 ({code}): {exc}")
+    try:
+        client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
+        return True
+    except Exception as exc:
+        logger.error(f"[SLACK/계산서] 시트 미기록 안내 댓글 실패 ({code} {thread_ts}): {exc}",
+                     extra={'force_alert': True})
+        if rc is not None:
+            try:
+                rc.delete(key)
+            except Exception:
+                pass
+        return False
 
 
 def _invoice_upload_has_doc(event) -> bool:
@@ -18075,10 +18113,14 @@ def _invoice_payer_mismatch(meta):
     vat = meta.get('vat') or 'sep'
     hint = int(_bill_to_num(meta.get('gross')))
     issued = 0
+    issued_unknown = False
     if payer:
+        # 나눠 내는 공사의 발행 요약은 늘 dict — None·uncertain 은 '못 읽음'(0원 발행과 다름, 12-05)
         iss = _project_issued_invoice(code, stage=stage)
         if iss and not iss.get('uncertain'):
             issued = int(iss.get('issued_gross') or 0)
+        else:
+            issued_unknown = True
     left = max(0, int(payer['amount']) - issued) if payer else 0
     # 요청 합계(VAT 포함) — 카드에 적은 합계가 있으면 그것, 없으면 요청 때와 같은 규칙으로
     if vat == 'incl':
@@ -18093,6 +18135,11 @@ def _invoice_payer_mismatch(meta):
         return {'code': code, 'stage': stage, 'payer': None, 'req': req, 'fit': None}
     fit = payer_invoice_fit(payer, req, issued)
     if fit['ok']:
+        if issued_unknown:
+            # 몫 전액 이하라 기록은 하되(일시 오류로 진짜 발행이 빠지지 않게), 남은 몫과는 못 견줬음을 알림
+            logger.error(f"[SLACK/계산서] 이미 발행한 금액을 못 읽어 부담자 몫 대조를 다 하지 못함 — 몫 이하라 기록, "
+                         f"{stage} 칸 발행 내역 확인 필요 ({code} 요청 {req:,} / 몫 {fit['amount']:,})",
+                         extra={'force_alert': True})
         return None
     return {'code': code, 'stage': stage, 'payer': payer, 'req': req, 'fit': fit}
 
