@@ -213,8 +213,9 @@ def complete_reply(r, room, reply_to):
     return dict(reply_to, cut=True)
 
 
-def quote_lines(reply_to) -> list:
-    """카톡 답장의 원래 글 → 슬랙 줄. '↪ 누구에게 답장' + 원래 글은 회색 칸(온라인 리드처럼, 12-04 부장님)."""
+def quote_lines(reply_to, media: Optional[dict] = None) -> list:
+    """카톡 답장의 원래 글 → 슬랙 줄. '↪ 누구에게 답장' + 원래 글은 회색 칸(온라인 리드처럼, 12-04 부장님).
+    media = 원래 글이 사진·파일이고 그 글을 채널에서 찾았으면 {'link', 'label'} — 회색 칸 대신 '사진 · 14:03' 링크 한 줄."""
     if not isinstance(reply_to, dict):
         return []
     q = str(reply_to.get('text') or '').strip()
@@ -224,6 +225,9 @@ def quote_lines(reply_to) -> list:
     who = mention_staff('@' + nick) if nick else ''
     if who.startswith('@'):
         who = _esc(nick)              # 우리 직원이 아니면 이름 그대로
+    if media and media.get('link'):
+        head = f'↪ {who}에게 답장' if who else '↪ 답장'
+        return [f"{head}  <{media['link']}|{_esc(media.get('label') or q)}>"]
     cut = bool(reply_to.get('cut')) or len(q) > QUOTE_MAX_CHARS
     q = q[:QUOTE_MAX_CHARS]
     rows = [x.rstrip() for x in q.splitlines()]
@@ -268,7 +272,7 @@ _NEEDS_FILE_RE = re.compile(r'^(사진( ?\d+ ?장)?을 보냈습니다\.?|파일
 
 
 def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=None, media_note='',
-                part='') -> str:
+                part='', quote_media: Optional[dict] = None) -> str:
     """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각, 답장이면 원래 글 인용.
     has_image = 사진·파일이 함께 올라감(그러면 '사진 3장을 보냈습니다' 같은 알림 글자는 뺀다)."""
     head = f'*{_esc(sender or "(이름 없음)")}*'
@@ -277,7 +281,7 @@ def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=
     if part:
         head += f'  _사진·파일 {_esc(part)}_'
     body = str(text or '').strip()
-    lines = [head] + quote_lines(reply_to)
+    lines = [head] + quote_lines(reply_to, quote_media)
     if body and not (has_image and _MEDIA_ONLY_RE.match(body)):
         lines.append(mention_staff(_esc(body)))
     if not has_image and (_NEEDS_FILE_RE.match(body) if body else bool(media_note)):
@@ -498,6 +502,163 @@ def _shared_ts(c, resp, channel, timeout=SHARE_WAIT_S, sleep=time.sleep) -> str:
         sleep(0.7)
 
 
+# ── 사진·파일에 단 답장 → 원래 사진 작은 미리보기 + 링크 (12-04 부장님) ──────────────
+# 카톡 답장 칸에는 원래 사진이 '사진'이라는 글자로만 온다(어느 사진인지 알 정보가 없다).
+# → 그 사람이 이 채널에 마지막으로 올린 사진 글을 원래 글로 보고, 슬랙이 만든 160px 그림을
+#   따로 올려(채널에는 안 보임) 답장 글 왼쪽 아래에 작게 붙인다. 파일은 이름으로 찾는다(그림 없이 링크만).
+K_MEDIA = 'kakao:media:'                # list(JSON) — 채널·보낸 사람별 최근 사진·파일 글
+MEDIA_KEEP = 30
+K_THUMB = 'kakao:thumb:'                # 원래 파일 ID → 미리보기 그림 파일 ID(한 번만 올리게)
+_QUOTE_PHOTO_RE = re.compile(r'^(사진|동영상)(\s*\d+\s*장)?$')
+_IMAGE_EXT_RE = re.compile(r'\.(jpe?g|png|gif|webp|heic|heif|bmp)$', re.IGNORECASE)
+
+
+def _uploaded_files(resp, uploads) -> list:
+    """files_upload_v2 응답의 파일 ID에 우리가 올린 파일 이름을 짝지운다(응답엔 이름이 없을 수 있다)."""
+    try:
+        got = (resp.get('files') if hasattr(resp, 'get') else None) or []
+        if not got and hasattr(resp, 'get') and resp.get('file'):
+            got = [resp.get('file')]
+    except Exception:
+        got = []
+    out = []
+    for i, f in enumerate(got):
+        fid = (f or {}).get('id')
+        if not fid:
+            continue
+        name = (uploads[i].get('filename') if i < len(uploads) else '') or (f or {}).get('name') or ''
+        out.append({'id': fid, 'name': str(name)})
+    return out
+
+
+def remember_media(r, channel, ts, sender, sent_at, files) -> None:
+    """올린 사진·파일 글을 보낸 사람별로 7일·30건 남긴다 — 나중에 그 사진에 단 답장이 오면 찾게."""
+    if not ts or ts == 'shared' or not files or not sender:
+        return
+    try:
+        k = f'{K_MEDIA}{channel}:{sender}'
+        r.lpush(k, json.dumps({'ts': ts, 'sent_at': sent_at, 'files': files}, ensure_ascii=False))
+        r.ltrim(k, 0, MEDIA_KEEP - 1)
+        r.expire(k, POSTED_TTL)
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 사진·파일 글 기록 실패(이 사진에 단 답장엔 미리보기가 안 붙음): {exc}')
+
+
+def _file_name_matches(name: str, quote: str) -> bool:
+    """카톡 답장 칸의 파일 이름은 길면 가운데가 '…'로 잘린다('롯데…인용).pdf')."""
+    q = re.sub(r'^파일:\s*', '', quote.strip())
+    if not name or not q:
+        return False
+    if '…' in q:
+        head, tail = q.split('…', 1)
+        return bool(head or tail) and name.startswith(head) and name.endswith(tail)
+    return name == q
+
+
+def find_media(r, channel, nick, quote) -> Optional[dict]:
+    """답장 원래 글(사진·파일)을 이 채널에 올라간 그 사람의 글에서 찾는다. {'ts','sent_at','file','photo'} 또는 None.
+    사진은 어느 것인지 모르므로 가장 최근 사진 글, 파일은 이름이 같은 가장 최근 글."""
+    q = str(quote or '').strip()
+    nick = str(nick or '').strip()
+    if not q or not nick:
+        return None
+    photo = bool(_QUOTE_PHOTO_RE.match(q))
+    if not photo and not re.search(r'\.[A-Za-z0-9]{1,8}$', q):
+        return None                       # 보통 글에 단 답장
+    try:
+        items = r.lrange(f'{K_MEDIA}{channel}:{nick}', 0, MEDIA_KEEP - 1) or []
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 사진·파일 글 기록 읽기 실패 — 답장 미리보기 없이: {exc}')
+        return None
+    for raw in items:
+        try:
+            it = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        for f in it.get('files') or []:
+            name = str(f.get('name') or '')
+            if (photo and _IMAGE_EXT_RE.search(name)) or (not photo and _file_name_matches(name, q)):
+                return {'ts': it.get('ts'), 'sent_at': it.get('sent_at'), 'file': f, 'photo': photo}
+    return None
+
+
+def _download_slack(url: str) -> bytes:
+    import requests
+    resp = requests.get(url, headers={'Authorization': 'Bearer ' + os.getenv('SLACK_KAKAO_BOT_TOKEN', '').strip()},
+                        timeout=15)
+    resp.raise_for_status()
+    if not str(resp.headers.get('content-type') or '').startswith('image/'):
+        raise ValueError(f'그림이 아님({resp.headers.get("content-type")})')
+    return resp.content
+
+
+def _thumb_file(r, c, fid: str) -> str:
+    """원래 사진의 슬랙 160px 그림을 받아 채널 없이 올린 파일 ID. 실패하면 ''."""
+    try:
+        cached = r.get(K_THUMB + fid)
+        if cached:
+            return cached
+    except Exception:
+        cached = None
+    try:
+        info = (c.files_info(file=fid).get('file') or {})
+        url = info.get('thumb_160') or info.get('thumb_80') or info.get('thumb_64')
+        if not url:
+            return ''
+        up = c.files_upload_v2(content=_download_slack(url), filename='미리보기.jpg', title='답장 미리보기')
+        got = (up.get('files') or [up.get('file')]) if hasattr(up, 'get') else []
+        tid = str((got[0] or {}).get('id') or '') if got else ''
+        if tid:
+            try:
+                r.set(K_THUMB + fid, tid, ex=POSTED_TTL)
+            except Exception:
+                pass
+        return tid
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 답장 미리보기 그림 만들기 실패 — 링크만 붙임: {_slack_error_code(exc) or exc}')
+        return ''
+
+
+def media_preview(r, c, channel, reply_to, want_thumb=True) -> Optional[dict]:
+    """사진·파일에 단 답장이면 {'link','label','thumb'}. 못 찾거나 실패하면 None(지금처럼 '사진' 글자 인용)."""
+    if not isinstance(reply_to, dict):
+        return None
+    m = find_media(r, channel, reply_to.get('nick'), reply_to.get('text'))
+    if not m or not m.get('ts'):
+        return None
+    try:
+        link = (c.chat_getPermalink(channel=channel, message_ts=m['ts']) or {}).get('permalink')
+    except Exception as exc:
+        logger.warning(f'[KAKAO] 답장 원래 사진 링크 못 만듦: {_slack_error_code(exc) or exc}')
+        return None
+    if not link:
+        return None
+    try:
+        at = int(m.get('sent_at') or 0) / 1000 or float(m['ts'])
+    except (TypeError, ValueError):
+        at = 0
+    when = datetime.fromtimestamp(at, KST).strftime('%H:%M') if at else ''
+    what = '사진' if m['photo'] else str(m['file'].get('name') or '파일')
+    label = f'{what} · {when}' if when else what
+    thumb = _thumb_file(r, c, m['file']['id']) if (want_thumb and m['photo']) else ''
+    return {'link': link, 'label': label, 'thumb': thumb}
+
+
+def preview_blocks(msg: str, thumb: str) -> Optional[list]:
+    """'굵은 이름 / ↪ 답장 링크' 아래 왼쪽에 작은 그림, 그 아래 본문. 본문이 너무 길면 None(글만)."""
+    lines = msg.split('\n')
+    if len(lines) < 2 or not thumb:
+        return None
+    rest = '\n'.join(lines[2:]).strip()
+    if len(rest) > 2900 or len(lines[0]) + len(lines[1]) > 2900:
+        return None
+    blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': lines[0] + '\n' + lines[1]}},
+              {'type': 'image', 'slack_file': {'id': thumb}, 'alt_text': '답장한 원래 사진'}]
+    if rest:
+        blocks.append({'type': 'section', 'text': {'type': 'mrkdwn', 'text': rest}})
+    return blocks
+
+
 # ── 슬랙 이모지 → 카톡 공감 (12-04 부장님) ─────────────────────────────────
 K_POSTED = 'kakao:posted:'            # string(JSON) — 카톡에서 와 슬랙에 올린 글(채널:ts) → 카톡 방·보낸 사람·글
 POSTED_TTL = 7 * 86400
@@ -536,13 +697,20 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
         uploads.insert(0, {'content': image, 'filename': f'kakao_{int(now)}.{ext}', 'title': '카톡 사진'})
     # 사진·파일이 있거나(또는 깨졌거나) 하면 '사진 3장을 보냈습니다' 같은 알림 글자는 빼고 보낸 사람만
     reply_to = complete_reply(r, rec['room'], payload.get('reply_to'))
+    try:
+        qmedia = media_preview(r, c, channel, reply_to, want_thumb=not uploads)
+    except Exception as exc:              # 미리보기는 덤 — 어떤 실패도 글 올리기를 막지 않는다
+        logger.warning(f'[KAKAO] 답장 미리보기 실패 — 글자 인용으로: {exc}')
+        qmedia = None
     msg = format_text(sender, text, sent_at_ms, now, bool(uploads) or bool(image_problem), reply_to=reply_to,
-                      media_note=media_note, part=part)
+                      media_note=media_note, part=part, quote_media=qmedia)
     try:
         if uploads:
             try:
                 resp = c.files_upload_v2(channel=channel, initial_comment=msg, file_uploads=uploads)
-                remember_posted(r, channel, _shared_ts(c, resp, channel), rec, text, True)
+                sts = _shared_ts(c, resp, channel)
+                remember_posted(r, channel, sts, rec, text, True)
+                remember_media(r, channel, sts, rec.get('sender'), rec.get('sent_at'), _uploaded_files(resp, uploads))
                 return {'status': 'posted'}
             except Exception as exc:
                 code = _slack_error_code(exc)
@@ -562,11 +730,25 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
                         raise PostError(f'사진·파일 올리기 실패: {code or exc}') from exc
                 logger.error(f'[KAKAO] 사진·파일 올리기 실패 — 글만 올림: {code or exc}')
                 image_problem = '사진·파일을 슬랙에 올리지 못함'
-                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=reply_to, part=part)
+                msg = format_text(sender, text, sent_at_ms, now, True, reply_to=reply_to, part=part,
+                                  quote_media=qmedia)
         if image_problem:
             msg += f'\n_⚠️ {image_problem} — 카톡 방에서 사진을 확인해 주세요._'
         # 12-04 실시간 방식으로 바꿔 [답장] 버튼은 붙이지 않는다(채널에 바로 쓰면 카톡으로 감)
-        resp = c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
+        blocks = preview_blocks(msg, (qmedia or {}).get('thumb')) if not uploads else None
+        resp = None
+        if blocks:
+            for wait in (0, 2):           # 막 올린 그림은 슬랙이 처리하느라 잠깐 못 쓸 수 있다
+                try:
+                    time.sleep(wait)
+                    resp = c.chat_postMessage(channel=channel, text=msg, blocks=blocks, unfurl_links=False,
+                                              unfurl_media=False)
+                    break
+                except Exception as exc:
+                    logger.warning(f'[KAKAO] 미리보기 붙인 답장 올리기 실패 — '
+                                   f'{"다시" if not wait else "글만"}: {_slack_error_code(exc) or exc}')
+        if resp is None:
+            resp = c.chat_postMessage(channel=channel, text=msg, unfurl_links=False, unfurl_media=False)
         try:
             ts = resp.get('ts') if hasattr(resp, 'get') else None
         except Exception:

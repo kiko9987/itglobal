@@ -509,3 +509,70 @@ def test_posted_text_message_is_remembered_for_reactions():
     assert kb.posted_message(r, 'C1', '1.2')['text'] == '안녕'
     kb.remember_posted(r, 'C1', 'shared', {'room': '방'}, 'x', True)
     assert kb.posted_message(r, 'C1', 'shared') is None
+
+
+class _MediaSlack(FakeSlack):
+    """사진 답장 미리보기 시험용 — 파일 ID·공유 ts·썸네일·링크를 흉내."""
+    def __init__(self):
+        super().__init__()
+        self.n = 0
+
+    def files_upload_v2(self, **kw):
+        self.files.append(kw)
+        self.n += 1
+        return {'files': [{'id': f'F{self.n}'}]}
+
+    def files_info(self, file):
+        return {'file': {'id': file, 'thumb_160': f'https://files/{file}/160',
+                         'shares': {'private': {kw_ch: [{'ts': f'{file}.ts'}] for kw_ch in ('C0CP8E77JEQ',)}}}}
+
+    def chat_getPermalink(self, channel, message_ts):
+        return {'permalink': f'https://slack/{channel}/{message_ts}'}
+
+    def chat_postMessage(self, **kw):
+        self.posts.append(kw)
+        return {'ts': f'{len(self.posts)}.0'}
+
+
+def test_find_media_photo_latest_and_file_by_name():
+    r = FakeRedis()
+    kb.remember_media(r, 'C1', '1.0', '승정', 1000, [{'id': 'FA', 'name': '사진_1.jpg'}])
+    kb.remember_media(r, 'C1', '2.0', '승정', 2000, [{'id': 'FB', 'name': '롯데홈쇼핑 냉난방 설비 설치 및 시설 보수 공사 계약서(확인용).pdf'}])
+    kb.remember_media(r, 'C1', '3.0', '승정', 3000, [{'id': 'FC', 'name': 'kakao_1.png'}])
+    assert kb.find_media(r, 'C1', '승정', '사진')['file']['id'] == 'FC'          # 가장 최근 사진
+    assert kb.find_media(r, 'C1', '승정', '사진 3장')['file']['id'] == 'FC'
+    got = kb.find_media(r, 'C1', '승정', '롯데홈쇼핑 냉난방 설비 설치 및 시설 보수…인용).pdf')
+    assert got['file']['id'] == 'FB' and not got['photo']
+    assert kb.find_media(r, 'C1', '승정', '이게 최선인가요') is None              # 보통 글
+    assert kb.find_media(r, 'C1', '민재', '사진') is None                         # 다른 사람
+    assert kb.find_media(r, 'C1', '승정', '다른파일.pdf') is None
+
+
+def test_reply_to_photo_gets_small_preview(monkeypatch):
+    monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {})
+    monkeypatch.setattr(kb, '_download_slack', lambda url: b'jpegbytes')
+    monkeypatch.setattr(kb, 'SHARE_WAIT_S', 0)
+    r, s = FakeRedis(), _MediaSlack()
+    img = base64.b64encode(b'\xff\xd8' + b'x' * 100).decode()
+    kb.ingest_message(r, _msg(sender='승정', text='사진을 보냈습니다', image_b64=img, sent_at=int(NOW * 1000)),
+                      now=NOW, client=s)
+    assert len(s.files) == 1
+    kb.ingest_message(r, _msg(sender='광일 / KiKO', text='이게 최선인가요', sent_at=int(NOW * 1000) + 5000,
+                              reply_to={'nick': '승정', 'text': '사진'}), now=NOW + 5, client=s)
+    post = s.posts[-1]
+    assert 'https://slack/C0CP8E77JEQ/F1.ts|사진 · ' in post['text'] and '```' not in post['text']
+    assert post['blocks'][1] == {'type': 'image', 'slack_file': {'id': 'F2'}, 'alt_text': '답장한 원래 사진'}
+    assert post['blocks'][2]['text']['text'] == '이게 최선인가요'
+    assert s.files[-1]['content'] == b'jpegbytes' and 'channel' not in s.files[-1]   # 미리보기 그림은 채널에 안 올림
+    # 같은 사진에 또 답장하면 미리보기 그림을 다시 올리지 않는다
+    kb.ingest_message(r, _msg(sender='민재', text='저도요', sent_at=int(NOW * 1000) + 9000,
+                              reply_to={'nick': '승정', 'text': '사진'}), now=NOW + 9, client=s)
+    assert len(s.files) == 2 and s.posts[-1]['blocks'][1]['slack_file']['id'] == 'F2'
+
+
+def test_reply_preview_failure_falls_back_to_text_quote(monkeypatch):
+    monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {})
+    r, s = FakeRedis(), FakeSlack()       # 링크·파일 조회가 없는 슬랙 → 미리보기 없이 예전처럼
+    kb.remember_media(r, 'C0CP8E77JEQ', '1.0', '승정', 1, [{'id': 'FA', 'name': 'a.jpg'}])
+    kb.ingest_message(r, _msg(sender='광일', text='확인', reply_to={'nick': '승정', 'text': '사진'}), now=NOW, client=s)
+    assert '```\n사진\n```' in s.posts[-1]['text'] and 'blocks' not in s.posts[-1]
