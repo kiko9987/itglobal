@@ -27,7 +27,7 @@ import java.util.Set;
  * 카톡은 화면에 열려 있는 방의 새 글엔 알림을 띄우지 않는다 → 방을 연 사이에 온 글은 화면에서 읽어 '복구 글'로 넣는다.
  */
 final class RoomReader {
-    static final String TEST_ROOM = "슬랙 연동 개발 테스트";
+    static final String TEST_ROOM = "카카오톡-슬랙 연동 테스트";   // 내부 직원만 있는 시험방(12-04 새로) — 화면 기록은 이 방만
     static final long SETTLE_MS = 3_000;
     static final long HOLD_MS = 45_000;
     static final long MEDIA_HOLD_MS = 180_000;            // 사진 묶음·파일은 [공유]로 꺼내느라 오래 걸린다(하나에 20~30초)

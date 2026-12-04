@@ -554,14 +554,14 @@ def test_staff_lookup_error_message(slack_app, monkeypatch):
 
 
 def test_send_channels_gate(monkeypatch, slack_app):
-    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
-    assert ks.send_enabled('C0CNZUB17LK') and not ks.send_enabled(ELIM_CH)
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CPE3AJG82')
+    assert ks.send_enabled('C0CPE3AJG82') and not ks.send_enabled(ELIM_CH)
     monkeypatch.setenv('KAKAO_SEND_CHANNELS', '')
-    assert not ks.send_enabled('C0CNZUB17LK')
-    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    assert not ks.send_enabled('C0CPE3AJG82')
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CPE3AJG82')
     r, s = FakeRedis(), FakeSlack()
     ks.ensure_pin_cards(r, s)
-    assert [p['channel'] for p in s.posts] == ['C0CNZUB17LK']
+    assert [p['channel'] for p in s.posts] == ['C0CPE3AJG82']
     # 꺼진 채널: 창이 안 열리고, 줄에 있던 것도 보내지 않는다
     slack_app.actions[ks.A_COMPOSE](ack=lambda: None, body={'channel': {'id': ELIM_CH}, 'user': {'id': 'U1'},
                                                              'trigger_id': 't'}, client=s)
@@ -604,7 +604,7 @@ def test_channel_message_skips_thread_bot_edit_and_disabled(staff, monkeypatch):
     sk.handle_channel_message(_ev(bot_id='B1', ts='100.3'), s)
     sk.handle_channel_message(_ev(subtype='message_changed', ts='100.4'), s)
     sk.handle_channel_message(_ev(channel='COTHER', ts='100.5'), s)
-    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CPE3AJG82')
     sk.handle_channel_message(_ev(ts='100.6'), s)
     assert staff.llen(ks.K_QUEUE) == 0
     # 스레드 첫 글(thread_ts == ts)은 채널 글이다
@@ -668,9 +668,9 @@ def test_slack_to_plain():
 
 def test_pin_card_upgrade_from_button_version():
     r, s = FakeRedis(), FakeSlack()
-    r.set(ks.K_PIN + 'C0CNZUB17LK', '1.5')       # 예전 버튼 카드
+    r.set(ks.K_PIN + 'C0CPE3AJG82', '1.5')       # 예전 버튼 카드
     import os
-    os.environ['KAKAO_SEND_CHANNELS'] = 'C0CNZUB17LK'
+    os.environ['KAKAO_SEND_CHANNELS'] = 'C0CPE3AJG82'
     ks.ensure_pin_cards(r, s)
     assert not s.posts and s.updates[-1]['ts'] == '1.5' and 'actions' not in json.dumps(s.updates[-1]['blocks'])
     ks.ensure_pin_cards(r, s)
@@ -716,7 +716,7 @@ def test_reaction_ignored_for_unknown_emoji_staff_post_and_disabled(staff, monke
     _posted(staff)
     sk.handle_reaction(_rx(reaction='rocket'), s)
     sk.handle_reaction(_rx(item={'type': 'message', 'channel': ELIM_CH, 'ts': '999.9'}), s)   # 카톡에서 온 글 아님
-    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
+    monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CPE3AJG82')
     sk.handle_reaction(_rx(), s)
     assert staff.llen(ks.K_QUEUE) == 0 and not s.eph
 
