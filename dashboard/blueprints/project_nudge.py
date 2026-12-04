@@ -5,7 +5,8 @@
 
   GET  /api/project-nudge/<code>       창을 열 때 — 공사 상태·사유별 근거·미리 고를 사유·담당자·보낸 기록
   GET  /api/project-nudge/<code>/last  아코디언 '마지막 알림' 한 줄
-  POST /api/project-nudge/<code>       보내기 {reason, memo}
+  POST /api/project-nudge/<code>       보내기 {reasons: [...], memo} — 고른 사유를 한 통으로(12-05).
+                                       옛 화면의 {reason, memo} 도 받는다(재시작 전후 화면·서버가 엇갈리는 동안).
 """
 from functools import wraps
 
@@ -74,12 +75,15 @@ def api_send(code):
     if not isinstance(data, dict):
         data = {}
     user = session.get('user') or {}
+    reasons = data.get('reasons')
+    if reasons is None:
+        reasons = str(data.get('reason') or '')     # 옛 화면
     try:
-        res = pn.send(code, str(data.get('reason') or ''), data.get('memo') or '',
+        res = pn.send(code, reasons, data.get('memo') or '',
                       by_name=(user.get('name') or '').strip(), by_email=(user.get('email') or '').strip())
     except pn.NudgeError as exc:
         if exc.code == 'SLACK_UNKNOWN':      # 갔을 수도 있는 시도 — 감사 로그에도 남긴다
-            _audit(user, code, f"담당자에게 알리기: {pn.REASONS.get(str(data.get('reason') or ''), '')} — 갔는지 확인 안 됨")
+            _audit(user, code, f"담당자에게 알리기: {_labels(reasons)} — 갔는지 확인 안 됨")
         return _fail(exc)
     except Exception as exc:
         # send() 는 보내기 전 오류를 NOT_SENT 로 바꿔 주므로 여기는 보낸 뒤 단계의 예상 못 한 오류다
@@ -88,6 +92,14 @@ def api_send(code):
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
     _audit(user, code, f"담당자에게 알리기: {res['sent']['label']} → {res['to_name']}")
     return APIResponse.success(data=res)
+
+
+def _labels(reasons) -> str:
+    from ..services import project_nudge as pn
+    try:
+        return ' · '.join(pn.REASONS[r] for r in pn.normalize_reasons(reasons))
+    except Exception:
+        return str(reasons)
 
 
 def _audit(user, code, details):

@@ -1,8 +1,10 @@
 /**
  * ProjectNudge — 공사 담당자에게 알리기 (2026-12-04, 관리자 전용).
  *
- * 아코디언 위쪽 버튼 줄의 [담당자에게 알리기] → 작은 창에서 사유(계산서 발행·수금·금액 확인)를 고르고 보내면
+ * 아코디언 위쪽 버튼 줄의 [담당자에게 알리기] → 작은 창에서 사유(계산서 발행·수금·금액 확인·계약서)를 고르고 보내면
  * 그 공사 담당자 슬랙 개인 메시지로 간다. 같은 공사·같은 사유는 하루 한 번(서버가 막음).
+ * 12-05: 사유를 여러 개 골라 한 통으로 보낼 수 있다(체크). 미리 골라 두는 것은 가장 급한 하나뿐.
+ *        계약서는 자동 근거가 없어 메모가 있어야 보낼 수 있다.
  * 버튼은 ProjectRowAccordion.generateNudgeButton 이 관리자에게만 만든다. 서버(/api/project-nudge)도 같은 권한을 본다.
  *
  * 창은 InvoiceLicense 와 같은 자리(#invoiceModalHost)·같은 id(#ilActionModal)에 그린다 — 한 번에 하나만 뜨고,
@@ -28,6 +30,7 @@ function shortAt(at) {
 }
 
 const SEND_TIMEOUT_MS = 30000;   // 서버가 슬랙에 묻고 답하는 데 걸리는 시간보다 넉넉히
+const MEMO_REQUIRED_FALLBACK = ['contract'];   // 서버가 memo_required 를 안 주면(옛 서버) — 옛 서버엔 계약서 사유 자체가 없다
 
 const isAdmin = () => ['admin', 'super_admin'].includes(window.userRole || '');
 
@@ -149,15 +152,23 @@ export default class ProjectNudge {
     }
   }
 
-  _reasonHtml(st) {
+  /** keepChecked: 다시 그릴 때 사람이 골라 둔 것을 그대로 두려고(없으면 서버가 고른 가장 급한 하나만). */
+  _reasonHtml(st, keepChecked) {
     const canSend = !!(st.manager && st.manager.ok);   // 보낼 수 없는 공사는 미리 고르지 않는다(고른 것처럼 보이지 않게)
+    const keep = (key) => (keepChecked ? keepChecked.includes(key) : st.suggested === key);
     return st.reasons.map((x) => {
       const sent = x.sent_today;
+      let none;
+      if (x.key === 'amount') {
+        none = `${x.unchecked && x.unchecked.length ? '확인된 차이는 없습니다.' : '자동으로 확인되는 차이는 없습니다.'} 확인할 내용을 메모에 적어 주세요.`;
+      } else if (x.key === 'contract') {
+        none = '자동으로 확인하는 내용은 없습니다. 계약서에 빠졌거나 틀린 정보를 메모에 적어 주세요.';
+      } else {
+        none = x.unchecked && x.unchecked.length ? '상태를 확인하지 못했습니다.' : '지금 확인되는 것은 없습니다.';
+      }
       const lines = x.lines && x.lines.length
         ? x.lines.map((t) => `<li>${esc(t)}</li>`).join('')
-        : `<li class="pn-none">${x.key === 'amount'
-          ? `${x.unchecked && x.unchecked.length ? '확인된 차이는 없습니다.' : '자동으로 확인되는 차이는 없습니다.'} 확인할 내용을 메모에 적어 주세요.`
-          : (x.unchecked && x.unchecked.length ? '상태를 확인하지 못했습니다.' : '지금 확인되는 것은 없습니다.')}</li>`;
+        : `<li class="pn-none">${none}</li>`;
       const unchecked = x.unchecked && x.unchecked.length
         ? `<div class="pn-unchecked"><i class="fas fa-circle-question" aria-hidden="true"></i>지금 확인하지 못한 항목: ${esc(x.unchecked.join(', '))}</div>`
         : '';
@@ -166,7 +177,7 @@ export default class ProjectNudge {
         : '';
       return `
         <label class="pn-reason${sent ? ' is-sent' : ''}" data-pn-reason="${esc(x.key)}">
-          <input type="radio" name="pnReason" value="${esc(x.key)}"${sent ? ' disabled' : ''}${canSend && !sent && st.suggested === x.key ? ' checked' : ''}>
+          <input type="checkbox" name="pnReason" value="${esc(x.key)}"${sent ? ' disabled' : ''}${canSend && !sent && keep(x.key) ? ' checked' : ''}>
           <span class="pn-reason-body">
             <span class="pn-reason-title">${esc(x.label)}${x.level === 'strong' ? '<span class="pn-flag">확인 필요</span>' : ''}</span>
             <ul class="pn-lines">${lines}</ul>
@@ -203,12 +214,13 @@ export default class ProjectNudge {
       ${mgr.ok && mgr.note ? `<div class="pn-notice" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i><span>${esc(mgr.note)}</span></div>` : ''}
       ${mgr.ok ? '' : `<div class="pn-notice" role="alert"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(mgr.why)}</span></div>`}
       <div class="pn-result" data-pn-result role="status" aria-live="polite" hidden></div>
-      <fieldset class="pn-reasons"${mgr.ok ? '' : ' disabled'}>
+      <fieldset class="pn-reasons"${mgr.ok ? '' : ' disabled'} aria-describedby="pnReasonsHelp">
         <legend class="form-label">알릴 내용</legend>
+        <p class="pn-reasons-help" id="pnReasonsHelp">여러 개를 고르면 메시지 한 통으로 보냅니다.</p>
         <div data-pn-reasons>${this._reasonHtml(st)}</div>
       </fieldset>
       <div class="pn-memo">
-        <label class="form-label" for="pnMemo">메모 <span class="pn-optional">선택</span></label>
+        <label class="form-label" for="pnMemo">메모 <span class="pn-optional" data-pn-memo-tag>선택</span></label>
         <input type="text" class="form-control" id="pnMemo" name="nudge_memo" maxlength="${Number(st.memo_max) || 200}"
                autocomplete="off" placeholder="담당자에게 덧붙일 말…"${mgr.ok ? '' : ' disabled'}>
       </div>
@@ -236,13 +248,15 @@ export default class ProjectNudge {
             <div class="pn-notice" data-pn-alert role="alert" hidden><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span></span></div>
           </div>
           <div class="modal-footer" style="background-color:var(--gray-50); border-top:1px solid var(--gray-200); padding:1rem 1.25rem;">
+            ${canSend ? '<span class="pn-send-hint" id="pnSendHint" data-pn-hint aria-live="polite"></span>' : ''}
             <button type="button" class="btn as-btn-cancel" data-bs-dismiss="modal">닫기</button>
-            ${canSend ? '<button type="button" class="btn as-btn-submit" data-pn-send>보내기</button>' : ''}
+            ${canSend ? '<button type="button" class="btn as-btn-submit" data-pn-send aria-describedby="pnSendHint">보내기</button>' : ''}
           </div>
         </div></div>
       </div>`;
     const el = host.querySelector('#ilActionModal');
     this._modal = new window.bootstrap.Modal(el);
+    this._memoRequired = (st && Array.isArray(st.memo_required)) ? st.memo_required : MEMO_REQUIRED_FALLBACK;
     if (canSend) this._bind(el, code, st);
     this._modal.show();
   }
@@ -254,34 +268,57 @@ export default class ProjectNudge {
     box.hidden = !message;
   }
 
+  _picked(el) {
+    return [...el.querySelectorAll('input[name="pnReason"]:checked:not(:disabled)')].map((i) => i.value);
+  }
+
+  /** 보내기 버튼·안내 글을 지금 고른 것에 맞춘다 — 못 보내는 상태면 버튼을 끄고 왜 못 보내는지 옆에 적는다. */
   _syncSend(el) {
     const btn = el.querySelector('[data-pn-send]');
     if (!btn) return;
     const anyLeft = !!el.querySelector('input[name="pnReason"]:not(:disabled)');
-    btn.hidden = !anyLeft;   // 오늘 세 사유를 다 보냈으면 보낼 것이 없다
+    btn.hidden = !anyLeft;   // 오늘 모든 사유를 다 보냈으면 보낼 것이 없다
+    const picked = this._picked(el);
+    const memoEl = el.querySelector('#pnMemo');
+    const memo = ((memoEl && memoEl.value) || '').trim();
+    const needMemo = picked.some((k) => (this._memoRequired || MEMO_REQUIRED_FALLBACK).includes(k));
+    const tag = el.querySelector('[data-pn-memo-tag]');
+    if (tag) {
+      tag.textContent = needMemo ? '필수' : '선택';
+      tag.classList.toggle('is-required', needMemo);
+    }
+    if (memoEl) {
+      memoEl.placeholder = needMemo ? '계약서에 빠졌거나 틀린 정보를 적어 주세요…' : '담당자에게 덧붙일 말…';
+      if (needMemo) memoEl.setAttribute('aria-required', 'true'); else memoEl.removeAttribute('aria-required');
+    }
+    let why = '';
+    if (anyLeft && !picked.length) why = '알릴 내용을 하나 이상 골라 주세요.';
+    else if (anyLeft && needMemo && !memo) why = '계약서를 고르면 메모를 적어야 보낼 수 있습니다.';
+    const hint = el.querySelector('[data-pn-hint]');
+    if (hint && hint.textContent !== why) hint.textContent = why;
+    if (!this._sending) btn.disabled = !!why;
   }
 
   _bind(el, code, st) {
     const btn = el.querySelector('[data-pn-send]');
     this._syncSend(el);
     el.addEventListener('change', (e) => {
-      if (e.target && e.target.name === 'pnReason') this._alert(el, '');
+      if (e.target && e.target.name === 'pnReason') { this._alert(el, ''); this._syncSend(el); }
     });
+    el.querySelector('#pnMemo').addEventListener('input', () => this._syncSend(el));
     btn.addEventListener('click', async () => {
-      const picked = el.querySelector('input[name="pnReason"]:checked:not(:disabled)');
-      if (!picked) {
-        this._alert(el, '알릴 내용을 골라 주세요.');
-        const first = el.querySelector('input[name="pnReason"]:not(:disabled)');
-        if (first) first.focus();
-        return;
-      }
+      const picked = this._picked(el);
       const memo = (el.querySelector('#pnMemo').value || '').trim();
+      this._syncSend(el);
+      if (!picked.length || btn.disabled) return;   // 못 보내는 이유는 버튼 옆에 이미 적혀 있다
       this._alert(el, '');
       btn.disabled = true;
       const idle = btn.textContent;
       btn.textContent = '보내는 중…';
       this._sending = true;   // 보내는 동안에는 창이 닫히지 않는다(결과를 못 보고 닫히지 않게)
-      const r = await this._api(`/api/project-nudge/${encodeURIComponent(code)}`, { reason: picked.value, memo }, SEND_TIMEOUT_MS);
+      // 사유 하나면 옛 서버(재시작 전)도 알아듣게 reason 도 함께 보낸다. 여럿이면 reasons 만 — 옛 서버는 '사유를 골라 주세요'로 거절(아무것도 안 감)
+      const payload = picked.length === 1 ? { reason: picked[0], reasons: picked, memo } : { reasons: picked, memo };
+      const r = await this._api(`/api/project-nudge/${encodeURIComponent(code)}`, payload, SEND_TIMEOUT_MS);
       this._sending = false;
       btn.disabled = false;
       btn.textContent = idle;
@@ -289,11 +326,15 @@ export default class ProjectNudge {
       if (!r.ok) {
         // 답을 못 받음(시간 초과·연결 끊김·알 수 없는 답) = 갔을 수도 있다 — '보내지 못했다'고 단정하지 않는다
         const unsure = ['TIMEOUT', 'NETWORK', 'BAD_RESPONSE'].includes(r.code);
+        // 여러 사유를 보냈는데 '사유를 골라 주세요' = 서버가 아직 재시작 전(예전 판) — 아무것도 가지 않았다
+        const oldServer = r.code === 'VALIDATION_ERROR' && picked.length > 1 && !/메모/.test(r.message || '');
         this._alert(el, unsure
           ? `${r.message} 갔는지 알 수 없으니 아래 보낸 기록을 확인하고, 기록에 없으면 다시 보내 주세요.`
-          : (r.message || '보내지 못했습니다. 잠시 뒤 다시 보내 주세요.'));
+          : (oldServer ? '지금은 서버가 여러 사유를 한 번에 받지 못해 보내지 않았습니다. 사유를 하나씩 골라 보내 주세요.'
+            : (r.message || '보내지 못했습니다. 잠시 뒤 다시 보내 주세요.')));
         // 다른 관리자가 먼저 보냈거나 결과를 모르는 경우 — 창 안 상태를 서버 기준으로 다시 맞춘다
-        if (unsure || ['ALREADY_SENT', 'BUSY', 'SLACK_UNKNOWN', 'INTERNAL_ERROR'].includes(r.code)) await this._refresh(el, code);
+        // 사람이 골라 둔 것은 그대로 두고 다시 그린다 — 이미 보낸 사유만 잠겨 빠진다
+        if (unsure || ['ALREADY_SENT', 'BUSY', 'SLACK_UNKNOWN', 'INTERNAL_ERROR'].includes(r.code)) await this._refresh(el, code, null, picked);
         return;
       }
       const sent = r.data.sent;
@@ -302,12 +343,12 @@ export default class ProjectNudge {
       this._paintLast(code);
       const box = el.querySelector('[data-pn-result]');
       box.innerHTML = `<i class="fas fa-circle-check" aria-hidden="true"></i><span>${esc(r.data.to_name)} 님에게 보냈습니다. ${esc(sent.label)} · ${esc(shortAt(sent.at))}${
-        recorded ? '' : '<br>메시지는 갔지만 보낸 기록을 남기지 못했습니다. 오늘 이 사유를 다시 보내지 말고 전산 담당자에게 알려 주세요.'}</span>`;
+        recorded ? '' : '<br>메시지는 갔지만 보낸 기록을 남기지 못했습니다. 오늘 이 내용을 다시 보내지 말고 전산 담당자에게 알려 주세요.'}</span>`;
       box.hidden = false;
       el.querySelector('#pnMemo').value = '';
       // 기록이 안 남았으면 서버는 '아직 안 보냄'으로 답한다 — 서버 기준으로 다시 그리면 또 보낼 수 있게 풀려 버리므로 여기서만 잠근다
-      if (recorded) await this._refresh(el, code, sent);
-      else { this._lock(el, sent.reason); this._syncSend(el); }
+      if (recorded) await this._refresh(el, code, sent, []);
+      else { this._lockAll(el, sent); this._syncSend(el); }
     });
     el.addEventListener('hide.bs.modal', (e) => { if (this._sending) e.preventDefault(); });
   }
@@ -317,17 +358,24 @@ export default class ProjectNudge {
     if (input) { input.checked = false; input.disabled = true; input.closest('.pn-reason').classList.add('is-sent'); }
   }
 
-  /** 보낸 뒤·겹친 뒤 — 사유 칸과 보낸 기록을 서버 기준으로 다시 그린다. 못 불러오면 방금 보낸 사유만 잠근다. */
-  async _refresh(el, code, sent) {
+  /** 한 통에 같이 간 사유 전부 — 옛 서버의 답에는 reasons 가 없고 reason 하나뿐이다. */
+  _lockAll(el, sent) {
+    (Array.isArray(sent.reasons) && sent.reasons.length ? sent.reasons : [sent.reason]).forEach((k) => this._lock(el, k));
+  }
+
+  /** 보낸 뒤·겹친 뒤 — 사유 칸과 보낸 기록을 서버 기준으로 다시 그린다. 못 불러오면 방금 보낸 사유만 잠근다.
+   *  keepChecked: 다시 그린 뒤에도 골라 둘 사유(보낸 뒤 = [] — 다음 사유를 저절로 고르지 않는다). */
+  async _refresh(el, code, sent, keepChecked) {
     const r = await this._api(`/api/project-nudge/${encodeURIComponent(code)}`);
     if (r.ok) {
-      const st = { ...r.data, suggested: '' };   // 보낸 뒤에는 다음 사유를 저절로 고르지 않는다(잘못 연달아 보내지 않게)
-      el.querySelector('[data-pn-reasons]').innerHTML = this._reasonHtml(st);
+      const st = { ...r.data, suggested: '' };
+      if (Array.isArray(r.data.memo_required)) this._memoRequired = r.data.memo_required;
+      el.querySelector('[data-pn-reasons]').innerHTML = this._reasonHtml(st, keepChecked || []);
       el.querySelector('[data-pn-history]').innerHTML = this._historyHtml(st.history);
       const last = (st.history || [])[0] || null;
       if (last) { this._last[code] = last; this._paintLast(code); }
     } else if (sent) {
-      this._lock(el, sent.reason);
+      this._lockAll(el, sent);
     } else {
       logger.warn(`[알리기] 창 상태 새로 고침 실패 (${code}): ${r.message}`);
       const box = el.querySelector('[data-pn-alert] span');

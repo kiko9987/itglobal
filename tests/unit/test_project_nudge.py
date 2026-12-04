@@ -296,10 +296,10 @@ def test_validation_and_missing_project(env):
 def test_record_failure_after_send_is_reported_not_hidden(env, monkeypatch):
     real = pn._finish
 
-    def boom(row_id, state, now, prev=None):
+    def boom(claimed, state, now):
         if state == 'sent':
             raise RuntimeError('database is locked')
-        return real(row_id, state, now, prev)
+        return real(claimed, state, now)
     monkeypatch.setattr(pn, '_finish', boom)
     res, client = _send('collect')
     assert len(client.posted) == 1 and res['recorded'] is False   # DM 은 갔고, 기록이 빠졌다고 알린다
@@ -307,8 +307,8 @@ def test_record_failure_after_send_is_reported_not_hidden(env, monkeypatch):
 
 def test_record_not_applied_after_send_is_reported(env, monkeypatch):
     real = pn._finish
-    monkeypatch.setattr(pn, '_finish', lambda row_id, state, now, prev=None:
-                        False if state == 'sent' else real(row_id, state, now, prev))
+    monkeypatch.setattr(pn, '_finish', lambda claimed, state, now:
+                        False if state == 'sent' else real(claimed, state, now))
     res, client = _send('collect')
     assert len(client.posted) == 1 and res['recorded'] is False
 
@@ -598,3 +598,199 @@ def test_unreadable_cell_is_reported_as_unchecked_not_silently_equal():
     amt = pn.evaluate(rec, today=TODAY)['reasons']['amount']
     assert not any(x.startswith('중도금 칸') for x in amt['lines'])
     assert amt['unchecked'].count('수금 칸과 입금 메모 합계') == 1
+
+
+# ── 여러 사유를 한 통으로·계약서 사유 (12-05) ─────────────────────────────
+def _rows(env_code='G9001-TT'):
+    with pn._conn() as conn:
+        return [dict(r) for r in conn.execute('SELECT * FROM project_nudge WHERE code = ? ORDER BY id', (env_code,))]
+
+
+def test_two_reasons_go_as_one_dm_with_headings_and_memo_once(env):
+    env['rec'] = _rec(잔금=550_000, 미수금=550_000, **{'공사 종료': '2026-11-20'})
+    res, client = _send(['collect', 'invoice'], memo='이번 주 안에 부탁드립니다')
+    assert len(client.posted) == 1
+    text = client.posted[0]['blocks'][0]['text']['text']
+    assert client.posted[0]['text'] == 'G9001-TT 공사, 아래 두 가지를 확인해 주세요.'
+    assert text.index('*1. 세금계산서 발행*') < text.index('*2. 수금*')                # 정해진 순서(고른 순서와 무관)
+    assert text.count('지금 상태:') == 2 and text.count('메모: 이번 주') == 1 and text.count('보낸 사람:') == 1
+    assert res['sent']['reasons'] == ['invoice', 'collect'] and res['sent']['label'] == '계산서 발행 · 수금'
+    rows = _rows()
+    assert [r['state'] for r in rows] == ['sent', 'sent'] and rows[0]['batch'] and rows[0]['batch'] == rows[1]['batch']
+    assert rows[0]['sent_at'] == rows[1]['sent_at']
+    assert set(pn.sent_today('G9001-TT', TODAY)) == {'invoice', 'collect'}            # 하루 한 번은 사유별로
+    h = pn.history('G9001-TT')
+    assert len(h) == 1 and h[0]['label'] == '계산서 발행 · 수금' and h[0]['reasons'] == ['invoice', 'collect']
+    assert pn.last_summary('G9001-TT')['label'] == '계산서 발행 · 수금'
+
+
+def test_single_reason_keeps_old_format(env):
+    _, a = _send('collect', memo='확인 부탁')
+    env['rec'] = _rec()
+    _, b = _send(['amount'], memo='확인 부탁')
+    ta, tb = (c.posted[0]['blocks'][0]['text']['text'] for c in (a, b))
+    assert a.posted[0]['text'] == 'G9001-TT 공사, 수금을 확인해 주세요.'
+    assert '1.' not in ta and '가지를' not in ta and '\n\n' not in ta and '\n\n' not in tb
+
+
+def test_partly_sent_today_blocks_the_whole_message(env):
+    _send('collect')
+    c = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send(['invoice', 'collect'], client=c, by=SUPER)
+    assert ei.value.code == 'ALREADY_SENT' and ei.value.data['already'] == ['collect']
+    assert '하나도 보내지 않았습니다' in ei.value.message and '수금(김관리 님' in ei.value.message
+    assert c.opened == [] and c.posted == []
+    assert set(pn.sent_today('G9001-TT', TODAY)) == {'collect'} and len(_rows()) == 1   # 계산서 자리도 잡지 않았다
+    _, c2 = _send(['invoice'], by=SUPER)                                               # 빼고 다시 보내면 간다
+    assert len(c2.posted) == 1
+
+
+def test_busy_reason_blocks_the_rest_too(env):
+    with pn._conn() as conn:
+        conn.execute("INSERT INTO project_nudge (code, reason, day, state, created_at) VALUES (?, 'collect', ?, 'sending', ?)",
+                     ('G9001-TT', TODAY.isoformat(), pn._ts(datetime.now())))
+    with pytest.raises(pn.NudgeError) as ei:
+        _send(['invoice', 'collect'])
+    assert ei.value.code == 'BUSY' and [r['reason'] for r in _rows()] == ['collect']
+
+
+def test_definite_failure_clears_every_reason(env):
+    with pytest.raises(pn.NudgeError) as ei:
+        _send(['invoice', 'collect', 'amount'], client=FakeSlack(post_error=SlackApiError('x', {'error': 'ratelimited'})))
+    assert ei.value.code == 'SLACK_FAILED' and _rows() == []
+    _, c = _send(['invoice', 'collect', 'amount'])
+    assert len(c.posted) == 1 and c.posted[0]['text'].endswith('아래 세 가지를 확인해 주세요.')
+
+
+def test_unsure_marks_every_reason_unknown_together(env):
+    with pytest.raises(pn.NudgeError) as ei:
+        _send(['invoice', 'collect'], client=FakeSlack(post_error=TimeoutError('read timed out')))
+    assert ei.value.code == 'SLACK_UNKNOWN'
+    assert [r['state'] for r in _rows()] == ['unknown', 'unknown'] and pn.sent_today('G9001-TT', TODAY) == {}
+    h = pn.history('G9001-TT')
+    assert len(h) == 1 and h[0]['state'] == 'unknown' and h[0]['label'] == '계산서 발행 · 수금'
+    _, c = _send(['invoice', 'collect'])                                               # 다시 보내면 두 줄 모두 '보냄'
+    assert len(c.posted) == 1 and [r['state'] for r in _rows()] == ['sent', 'sent']
+    assert len(pn.history('G9001-TT')) == 1
+
+
+def test_failure_restores_taken_over_unknown_row_and_drops_new_one(env):
+    with pytest.raises(pn.NudgeError):
+        _send('collect', memo='첫 시도', client=FakeSlack(post_error=TimeoutError('t')))
+    with pytest.raises(pn.NudgeError):
+        _send(['invoice', 'collect'], memo='두 번째', client=FakeSlack(post_error=SlackApiError('x', {'error': 'ratelimited'})))
+    rows = _rows()
+    assert [(r['reason'], r['state'], r['memo']) for r in rows] == [('collect', 'unknown', '첫 시도')]
+
+
+def test_finish_is_all_or_nothing(env):
+    res, c = _send('collect')
+    with pn._conn() as conn:
+        conn.execute("UPDATE project_nudge SET state = 'sending'")
+    rid, b = _rows()[0]['id'], _rows()[0]['batch']
+    with pytest.raises(KeyError):                                                       # 두 번째 줄에서 오류 → 첫 줄도 그대로
+        pn._finish([('collect', rid, None, b), ('amount', 999, {}, b)], None, datetime.now())
+    assert [r['state'] for r in _rows()] == ['sending']
+
+
+def test_mixed_states_in_one_message_show_as_unknown(env):
+    _send(['invoice', 'collect'])
+    with pn._conn() as conn:
+        conn.execute("UPDATE project_nudge SET state = 'unknown', sent_at = '' WHERE reason = 'collect'")
+    with pn._conn() as conn:
+        conn.execute("UPDATE project_nudge SET sent_at = created_at WHERE reason = 'invoice'")
+    h = pn.history('G9001-TT')
+    assert len(h) == 1 and h[0]['state'] == 'unknown'
+
+
+def test_contract_needs_a_memo(env):
+    for reasons in (['contract'], ['invoice', 'contract'], 'contract'):
+        c = FakeSlack()
+        with pytest.raises(pn.NudgeError) as ei:
+            _send(reasons, memo='  ', client=c)
+        assert ei.value.code == 'VALIDATION_ERROR' and '메모' in ei.value.message and c.posted == []
+    assert _rows() == []
+    _, c = _send('contract', memo='사업자등록증 사본이 없습니다')
+    text = c.posted[0]['blocks'][0]['text']['text']
+    assert c.posted[0]['text'] == 'G9001-TT 공사, 계약서에 쓸 정보를 확인해 주세요.'
+    assert '지금 상태' not in text and '메모: 사업자등록증 사본이 없습니다' in text
+
+
+def test_contract_is_listed_but_never_preselected(env):
+    env['rec'] = _rec(잔금=1_100_000, 미수금=0, **{'공사 종료': '2026-11-20'})
+    st = pn.status('G9001-TT', today=TODAY)
+    keys = [r['key'] for r in st['reasons']]
+    assert keys == ['invoice', 'collect', 'amount', 'contract'] and st['memo_required'] == ['contract']
+    assert 'contract' not in pn.evaluate(env['rec'], today=TODAY)['order']
+    for name in ('plain', 'cancelled'):
+        rec = _rec(**({'수금 관련 특이사항': '공사 취소'} if name == 'cancelled' else {}))
+        assert 'contract' not in pn.evaluate(rec, today=TODAY)['order']
+
+
+@pytest.mark.parametrize('bad', [[], [''], ['nope'], ['collect', 'nope'], {'a': 1}, 3])
+def test_bad_reason_lists_are_refused_before_anything(env, bad):
+    c = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send(bad, client=c)
+    assert ei.value.code == 'VALIDATION_ERROR' and c.opened == [] and _rows() == []
+
+
+def test_api_accepts_new_list_and_old_single(client, env):
+    _login(client, ADMIN)
+    r = client.post('/api/project-nudge/G9001-TT', json={'reasons': ['collect', 'amount'], 'memo': '확인 부탁드립니다'})
+    assert r.status_code == 200 and r.get_json()['data']['sent']['reasons'] == ['collect', 'amount']
+    r = client.post('/api/project-nudge/G9001-TT', json={'reason': 'invoice'})            # 옛 화면
+    assert r.status_code == 200 and r.get_json()['data']['sent']['label'] == '계산서 발행'
+    r = client.post('/api/project-nudge/G9001-TT', json={'reasons': ['contract']})
+    assert r.status_code == 400 and '메모' in r.get_json()['error']['message']
+    assert len(client.fake.posted) == 2
+    assert [h['label'] for h in client.get('/api/project-nudge/G9001-TT').get_json()['data']['history']] == \
+        ['계산서 발행', '수금 · 금액 확인']
+
+
+def test_old_table_without_batch_column_is_upgraded(env):
+    d = pn._db()
+    with d._get_connection() as conn:
+        conn.execute('DROP TABLE IF EXISTS project_nudge')
+        conn.execute(pn._DDL[0].replace(",\n        batch TEXT NOT NULL DEFAULT ''", ''))
+        conn.execute("INSERT INTO project_nudge (code, reason, day, state, created_at, sent_at) "
+                     "VALUES ('G9001-TT', 'collect', ?, 'sent', '2026-12-03 10:00:00', '2026-12-03 10:00:01')",
+                     ((TODAY - timedelta(days=1)).isoformat(),))
+        conn.execute("INSERT INTO project_nudge (code, reason, day, state, created_at, sent_at) "
+                     "VALUES ('G9001-TT', 'amount', ?, 'sent', '2026-12-03 10:00:00', '2026-12-03 10:00:01')",
+                     ((TODAY - timedelta(days=1)).isoformat(),))
+        conn.commit()
+    pn._table_ready = False
+    assert [h['label'] for h in pn.history('G9001-TT')] == ['금액 확인', '수금']        # 예전 줄은 한 줄이 한 통
+    _send(['invoice', 'collect'])
+    assert [h['label'] for h in pn.history('G9001-TT')][0] == '계산서 발행 · 수금'
+
+
+NL = chr(10)
+
+
+def test_heading_without_evidence_points_to_memo(env):
+    _, c = _send(['amount', 'contract'], memo='사업자번호가 없습니다')
+    text = c.posted[0]['blocks'][0]['text']['text']
+    assert '*1. 금액 확인*' + NL + '아래 메모를 봐 주세요.' in text and '*2. 계약서 정보*' + NL + '아래 메모를 봐 주세요.' in text
+
+
+def test_slow_request_does_not_touch_rows_taken_over_by_another(env):
+    """A 가 2분 넘게 걸리는 동안 B 가 같은 줄을 이어받았으면, A 의 정리는 B 의 줄을 건드리지 않는다."""
+    with pn._conn() as conn:
+        a = pn._claim_all(conn, 'G9001-TT', ['invoice', 'collect'], TODAY.isoformat(), datetime.now() - timedelta(minutes=5),
+                          {'memo': '', 'to_name': '', 'to_email': '', 'to_slack_id': '', 'by_name': 'A', 'by_email': ''},
+                          {'invoice': '', 'collect': ''}, 'batchA')
+    with pn._conn() as conn:
+        b = pn._claim_all(conn, 'G9001-TT', ['collect'], TODAY.isoformat(), datetime.now(),
+                          {'memo': '', 'to_name': '', 'to_email': '', 'to_slack_id': '', 'by_name': 'B', 'by_email': ''},
+                          {'collect': ''}, 'batchB')
+    assert pn._finish(a, None, datetime.now()) is False            # 실패 정리 — 하나도 안 바꾸고 되돌림
+    rows = {r['reason']: r for r in _rows()}
+    assert rows['collect']['batch'] == 'batchB' and rows['collect']['state'] == 'sending'
+    assert rows['invoice']['state'] == 'sending'                    # 한 통의 줄이 어긋나지 않게 이것도 그대로
+    assert pn._finish(a, 'sent', datetime.now()) is False           # DM 이 간 경우 — 바꿀 수 있는 줄만, False 로 알림
+    rows = {r['reason']: r for r in _rows()}
+    assert rows['invoice']['state'] == 'sent' and rows['collect']['state'] == 'sending'
+    assert pn._finish(b, 'sent', datetime.now()) is True            # B 는 자기 줄을 정상으로 마무리
