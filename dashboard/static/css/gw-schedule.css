@@ -222,6 +222,7 @@
 .gw-sc-d-filter { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--s-bg, #f2f4f6); font-size: 0.8125rem; color: var(--sc-ink-2); }
 .gw-sc-retry { padding: 0 4px; vertical-align: baseline; color: var(--sc-accent-text); }
 .gw-sc-n { margin-left: auto; font-size: 0.8125rem; color: var(--sc-ink-2); font-variant-numeric: tabular-nums; }
+.gw-sc-owner.zero .gw-sc-n { color: var(--sc-ink-3); }   /* 0건은 흐린 0 — 담당자·시공팀 같게(12-04). 못 불러오면 숫자 자체를 지움 */
 .gw-sc-oname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gw-sc-code {
   display: inline-block;
@@ -441,7 +442,7 @@
 .gw-sc-order .gw-sc-link-row { align-items: center; }
 .gw-sc-order .gw-sc-d-note { margin: 0 0 0 98px; }
 .gw-sc-order-seg .gw-seg-btn { min-height: 36px; }
-#scOrderRow[hidden], #scOrderLegend[hidden] { display: none; }
+#scOrderRow[hidden], [data-order-legend][hidden] { display: none; }
 .gw-sc-ev.sat:hover { background: #cfeafc; }
 .gw-sc-ev.timed { background: transparent; color: var(--sc-ink); }
 .gw-sc-ev.timed:hover { background: var(--sc-hover); }
@@ -626,6 +627,12 @@
   .gw-sc-mini { display: none; }
   .gw-page.gw-sc.side-open .gw-sc-group { margin-top: 0; }
   #scOwners { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 8px; }
+}
+/* [필터] 위쪽 판(768~1399px) 작은 손보기(12-04 부장님, 되돌린 판 기준) — 시공팀도 담당자처럼 여러 칸(이름과 숫자가 가깝게),
+   담당자|시공팀 전환은 왼쪽 칸 전환만 한 크기로. 판 구조·휴대폰은 그대로 */
+@media (min-width: 768px) and (max-width: 1399.98px) {
+  #scCrews { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 8px; }
+  .gw-sc-who-tabs { max-width: 240px; }
 }
 
 @media (max-width: 767.98px) {
