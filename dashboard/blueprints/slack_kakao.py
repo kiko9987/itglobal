@@ -194,7 +194,8 @@ def handle_reaction(event: dict, client) -> None:
     if not r.set(f'{ks.K_REACTED}{channel}:{ts}', label, nx=True, ex=ks.JOB_TTL):
         return                                   # 이미 남김 — 두 번 누르면 카톡에서 취소되므로
     import time
-    job = ks.new_react_job(channel=channel, room=room, user_id=user, label=label, target=target, now=time.time())
+    job = ks.new_react_job(channel=channel, room=room, user_id=user, label=label, target=target, now=time.time(),
+                               msg_ts=ts)
     ks.enqueue(r, job)
     logger.info(f"{_LOG} 카톡 공감 줄에 넣음 — {label} → {room!r} (작업={job['id']})")
 

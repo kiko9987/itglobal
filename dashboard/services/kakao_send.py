@@ -159,11 +159,35 @@ def reaction_label(name: str) -> Optional[str]:
     return None
 
 
-def new_react_job(*, channel: str, room: str, user_id: str, label: str, target: dict, now: float) -> dict:
+def new_react_job(*, channel: str, room: str, user_id: str, label: str, target: dict, now: float,
+                  msg_ts: str = '') -> dict:
     job = new_job(channel=channel, room=room, user_id=user_id, name='', text='', files=[], reply_to=None, now=now)
-    job.update(kind='react', react={'label': label, 'sender': target.get('sender') or '',
-                                    'text': target.get('text') or '', 'sent_at': target.get('sent_at') or 0})
+    job.update(kind='react', react_ts=msg_ts,
+               react={'label': label, 'sender': target.get('sender') or '',
+                      'text': target.get('text') or '', 'sent_at': target.get('sent_at') or 0})
     return job
+
+
+REACT_MIN_APP = (2, 6)
+
+
+def _phone_can_react(r) -> bool:
+    """봇 폰 앱이 공감을 아는 버전(2.6+)인지 — 옛 앱은 공감 작업을 '글 없는 보내기'로 알고 성공이라 답한다(12-04 실측)."""
+    try:
+        from dashboard.services.kakao_bridge import K_HEARTBEAT
+        v = str(r.hget(K_HEARTBEAT, 'app_version') or '')
+        return tuple(int(x) for x in v.split('.')[:2]) >= REACT_MIN_APP
+    except Exception:
+        return False
+
+
+def _release_react(r, job: dict) -> None:
+    """공감을 누르기 전에 실패한 작업 — 이모지를 다시 달면 다시 해 보게 '이미 남김' 표시를 푼다."""
+    if job.get('kind') == 'react' and job.get('react_ts'):
+        try:
+            r.delete(f"{K_REACTED}{job['channel']}:{job['react_ts']}")
+        except Exception:
+            pass
 
 
 def enqueue(r, job: dict, *, front: bool = False) -> None:
@@ -272,6 +296,13 @@ def take_next(r, now: float, client=None) -> Optional[dict]:
             logger.error(f"[KAKAO/보내기] 연결표에 없는 방이라 보내지 않음 (작업={job_id}, 방={job['room']!r})")
             update_card(job, client, r)
             continue
+        if job.get('kind') == 'react' and not _phone_can_react(r):
+            job.update(status=ST_FAILED, error='봇 폰 카톡 연결 앱이 2.6보다 낮아 공감을 남길 수 없음')
+            save_job(r, job)
+            _release_react(r, job)
+            logger.warning(f"[KAKAO/보내기] 옛 앱이라 공감 작업을 넘기지 않음 (작업={job_id})")
+            update_card(job, client, r)
+            continue
         job.update(status=ST_SENDING, taken_at=int(now), tries=int(job.get('tries') or 0) + 1,
                    attempt=uuid.uuid4().hex[:12])
         r.set(K_ACTIVE, job['id'], ex=JOB_TTL)
@@ -327,6 +358,7 @@ def finish(r, job_id: str, result: dict, now: float, client=None) -> Optional[di
     else:
         job.update(status=ST_FAILED, error=err or '알 수 없는 오류', finished=int(now))
         save_job(r, job)
+        _release_react(r, job)
         logger.error(f"[KAKAO/보내기] 전송 실패 — {job['error']} (작업={job_id}, 방={job['room']!r})")
     if r.get(K_ACTIVE) == job_id:
         r.delete(K_ACTIVE)               # 상태를 저장한 뒤에 지운다 — 중간에 끊겨도 감시가 찾게

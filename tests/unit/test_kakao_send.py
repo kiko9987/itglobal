@@ -55,6 +55,9 @@ class FakeRedis:
         lst = self.l.get(name, [])
         return lst[a:] if b == -1 else lst[a:b + 1]
 
+    def hget(self, name, k):
+        return (self.kv.get('__hash__' + name) or {}).get(k)
+
     def sadd(self, name, v):
         self.kv.setdefault('__set__' + name, set()).add(v)
 
@@ -579,6 +582,7 @@ def _ev(**kw):
 @pytest.fixture
 def staff(monkeypatch):
     r = FakeRedis()
+    r.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.6'}
     monkeypatch.setattr(sk, '_redis', lambda: r)
     monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     return r
@@ -743,3 +747,16 @@ def test_reaction_job_ok_does_not_touch_recent(staff, monkeypatch):
     ks.take_next(staff, NOW, client=s)
     fin(staff, jid, {'ok': True}, NOW, client=s)
     assert ks.load_job(staff, jid)['status'] == ks.ST_SENT and not called and not s.eph
+
+
+def test_reaction_job_not_handed_to_old_app_and_can_retry(staff):
+    s = FakeSlack()
+    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.4'}
+    _posted(staff)
+    sk.handle_reaction(_rx(), s)
+    jid = staff.lindex(ks.K_QUEUE, 0)
+    assert ks.take_next(staff, NOW, client=s) is None           # 옛 앱은 공감을 '빈 보내기'로 성공 처리한다
+    assert ks.load_job(staff, jid)['status'] == ks.ST_FAILED and '2.6' in s.eph[-1]['text']
+    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.6'}
+    sk.handle_reaction(_rx(), s)                                 # 앱을 올린 뒤 이모지를 다시 달면 다시 간다
+    assert ks.take_next(staff, NOW, client=s)['kind'] == 'react'
