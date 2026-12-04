@@ -23,6 +23,14 @@
   function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function parse(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+  // 내 일정(주황) — 담당(제목 이니셜·올린 사람)이 나이거나, 이어진 공사의 담당 이니셜(G4309-YG 의 YG)이 나일 때
+  //   (12-04 부장님 — 민재가 대표님 공사를 대신 올리면 대표님 화면에 주황이 아니라 내 공사인지 한눈에 안 들어왔음)
+  function projOwnerOf(e) {
+    var me = data && data.me;
+    var hit = (e && e.projects || []).filter(function (c) { return String(c).split('-')[1] === me; })[0];
+    return hit ? me : '';
+  }
+  function isMine(e) { return !!(e && data && data.me && (e.owner === data.me || projOwnerOf(e))); }
   function weekStart(d) { return addDays(d, -d.getDay()); }
   // 주말 칸 — 일요일 빨강·토요일 파랑(12-02 박정우 대표님), 배경은 둘 다 옅게(we)
   function weCls(dow) { return dow === 0 ? ' we sun' : dow === 6 ? ' we sat' : ''; }
@@ -342,7 +350,7 @@
     var q = norm(state.q);
     return data.events.filter(function (e) {
       if (!state.layers[offKind(e.title) ? 'off' : 'field']) return false;   // 외주 휴무·개인일정은 따로 켜고 끔
-      if (state.onlyMe && data.me) { if (e.owner !== data.me) return false; }
+      if (state.onlyMe && data.me) { if (!isMine(e)) return false; }
       else if (state.hidden.indexOf(e.owner || '-') >= 0) return false;
       if (state.hiddenCrew.length) {      // 시공팀 — 두 팀이 함께 간 일정은 한 팀이라도 켜져 있으면 보임
         var cs = e.crew && e.crew.length ? e.crew : [''];
@@ -493,7 +501,7 @@
   function items() {
     var out = [];
     // 팀장님 휴무·개인일정은 올린 사람의 '내 일정'(주황)이 아님 — 늘 휴무 모양(11-30 부장님 'SJ 가 올린 정건우 개인일정이 주황')
-    visibleEvents().forEach(function (e) { var off = offKind(e.title); out.push({ kind: e.owner && e.owner === data.me && !off ? 'mine' : 'field', start: e.start, end: e.end, ev: e, off: off }); });
+    visibleEvents().forEach(function (e) { var off = offKind(e.title); out.push({ kind: isMine(e) && !off ? 'mine' : 'field', start: e.start, end: e.end, ev: e, off: off }); });
     visibleLeave().forEach(function (l) { out.push({ kind: 'leave', start: l.start, end: l.end, lv: l }); });
     visibleSat().forEach(function (s) { out.push({ kind: 'sat', start: s.day, end: s.day, sat: s }); });
     var order = { mine: 0, field: 0, leave: 1, sat: 2 };
@@ -1269,7 +1277,7 @@
   var curEv = null, curFrom = null;     // 창에 열린 일정(고치기·지우기 대상)과 돌아갈 날
   function openEvent(e, fromDay, hiddenByFilter) {
     var offK = offKind(e.title);
-    var kind = e.owner && data && e.owner === data.me && !offK ? 'mine' : 'field';
+    var kind = isMine(e) && !offK ? 'mine' : 'field';
     drawer.removeAttribute('data-day');
     openedKey = 'e:' + e.id;
     curEv = e;
@@ -1294,7 +1302,16 @@
         '<dl class="gw-dl gw-sc-dl">' +
         '<div><dt>날짜</dt><dd>' + esc(spanText(e.start, e.end)) + '</dd></div>' +
         (e.all_day ? '' : '<div><dt>시간</dt><dd>' + esc(hm(e.time) + (e.time_end ? ' ~ ' + hm(e.time_end) : '')) + '</dd></div>') +
-        '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>' +
+        (function () {
+          // 내 공사인데 다른 사람이 올린 일정 — 공사 담당(나)과 올린 사람을 함께(12-04 부장님 A안)
+          var po = projOwnerOf(e);
+          if (po && e.owner !== po) {
+            var nm = ((data.owners || []).filter(function (o) { return o.code === po; })[0] || {}).name || '';
+            return '<div><dt>담당</dt><dd><span class="gw-sc-code mine">' + esc(po) + '</span> ' + esc(nm) + ' <span class="gw-sc-opt">공사 담당</span></dd></div>' +
+              '<div><dt>올린 사람</dt><dd>' + (e.owner ? '<span class="gw-sc-code">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
+          }
+          return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
+        })() +
         (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
         '</dl><div id="scLinkBox"></div>' +
         // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)

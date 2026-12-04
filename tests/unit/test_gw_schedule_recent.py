@@ -166,3 +166,31 @@ def test_auto_calendar_get_does_not_call_just_made_event_gone(monkeypatch):
     # 만든 사람 캘린더에도 없음 = 그사이 사람이 지움 → 예전처럼 '지워짐'
     assert ac._get('madeev1', factory=lambda who: G()) is None
     assert ac._get('oldev99', factory=lambda who: G()) is None
+
+
+def test_event_projects_links_first_then_matches(monkeypatch, tmp_path):
+    """일정 → 공사 코드(12-04 A안) — 연결 표 먼저, 없으면 짐작 아닌 점검 짝, 못 읽으면 빈 표."""
+    import sqlite3
+    from contextlib import contextmanager
+    from dashboard.services import auto_calendar as ac
+    from dashboard.services import project_checks as pc
+    db = str(tmp_path / 'u.db')
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE schedule_links (event_id TEXT, code TEXT, state TEXT)")
+        c.execute("CREATE TABLE schedule_matches (event_id TEXT, code TEXT, guess INTEGER)")
+        c.execute("INSERT INTO schedule_links VALUES ('e1','G1-YG','live'), ('e9','G9-JW','gone')")
+        c.executemany("INSERT INTO schedule_matches VALUES (?,?,?)",
+                      [('e1', 'G2-MJ', 0), ('e2', 'G3-YG', 0), ('e2', 'G4-JW', 0), ('e3', 'G5-YG', 1), ('e9', 'G9-JW', 0)])
+
+    @contextmanager
+    def conn():
+        with sqlite3.connect(db) as c:
+            yield c
+    monkeypatch.setattr(ac, '_conn', conn)
+    monkeypatch.setattr(pc, '_conn', conn)
+    assert sc.event_projects(['e1', 'e2', 'e3', 'e9', '']) == {'e1': ['G1-YG'], 'e2': ['G3-YG', 'G4-JW'], 'e9': ['G9-JW']}
+
+    def boom():
+        raise RuntimeError('db')
+    monkeypatch.setattr(ac, '_conn', boom)
+    assert sc.event_projects(['e1']) == {}

@@ -753,6 +753,41 @@ def _safe(fn, what: str, *args):
         return [], f'{what}을 불러오지 못했어요.'
 
 
+def event_projects(event_ids: Iterable[str]) -> Dict[str, List[str]]:
+    """일정 → 이어진 공사 코드들. 공사 연결 표(자동·직원이 이음, 살아 있는 것) 먼저, 없으면 밤 점검 짝(짐작 guess 는 뺌).
+    화면이 '공사 담당이 나면 내 일정(주황)'으로 칠하는 데 씀(12-04 부장님 — 민재가 대표님 공사를 대신 올리면 대표님 화면에 주황이 아니었음).
+    못 읽으면 빈 표(주황만 예전처럼 올린 사람 기준)."""
+    ids = [i for i in dict.fromkeys(event_ids) if i]
+    out: Dict[str, List[str]] = {}
+    if not ids:
+        return out
+    try:
+        from dashboard.services import auto_calendar as ac
+        from dashboard.services import project_checks as pc
+        for i in range(0, len(ids), 400):
+            part = ids[i:i + 400]
+            q = ','.join('?' * len(part))
+            with ac._conn() as conn:
+                for eid, code in conn.execute(
+                        f"SELECT event_id, code FROM schedule_links WHERE state='live' AND event_id IN ({q})", part).fetchall():
+                    out.setdefault(eid, [])
+                    if code not in out[eid]:
+                        out[eid].append(code)
+            linked = set(out)
+            with pc._conn() as conn:
+                for eid, code in conn.execute(
+                        f'SELECT event_id, code FROM schedule_matches WHERE guess=0 AND event_id IN ({q}) ORDER BY code', part).fetchall():
+                    if eid in linked:
+                        continue                          # 연결 표에 있는 일정은 그 공사만
+                    out.setdefault(eid, [])
+                    if code not in out[eid]:
+                        out[eid].append(code)
+    except Exception as e:
+        logger.warning(f'[일정] 일정별 공사 읽기 실패 — 주황은 올린 사람 기준으로만: {type(e).__name__}: {e}')
+        return {}
+    return out
+
+
 def range_view(start: date, end: date, my_name: str = '', force: bool = False,
                my_emails: Iterable[str] = (), admin: bool = False) -> dict:
     """화면 한 번에 — 구글 일정 + 휴가 + 쉬는 날 + 토요 휴무 + 담당자 목록. 일정마다 can_edit(이 사람이 고칠 수 있나)."""
@@ -779,6 +814,10 @@ def range_view(start: date, end: date, my_name: str = '', force: bool = False,
               for c, n in sorted(counts.items(), key=lambda kv: (kv[0] == '', kv[0] != me, names.get(kv[0]) or kv[0]))]
     emails = {e.strip().lower() for e in my_emails if e}
     events, crews = with_crews([public_event(e, emails, me, admin) for e in g['events']])
+    projs = event_projects([e['id'] for e in events])
+    for e in events:
+        if projs.get(e['id']):
+            e['projects'] = projs[e['id']]
     return {
         'start': start.isoformat(), 'end': end.isoformat(),
         'events': events, 'crews': crews,
