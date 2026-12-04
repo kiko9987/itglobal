@@ -465,6 +465,11 @@ public class KakaoClicker extends AccessibilityService {
                 sleep(900);
             }
             if (bubble == null) {
+                AccessibilityNodeInfo rr = s.kakaoRoot();
+                int msgs = 0;
+                if (rr != null) for (AccessibilityNodeInfo n : all(rr)) if (idIs(n, "message")) msgs++;
+                res.screens.append("(말풍선 못 찾음: 방 제목 ").append(rr != null && titleIs(rr, room) ? "맞음" : "아님")
+                        .append(", 보이는 말풍선 ").append(msgs).append("개, 앞 화면 ").append(activePkg(s)).append(")").append(NL);
                 res.error = "카톡 방에서 그 글 말풍선을 찾지 못함(오래됐거나 지워졌을 수 있음)";
                 return res;
             }
@@ -561,12 +566,25 @@ public class KakaoClicker extends AccessibilityService {
 
     private static final String NL = "\n";
 
-    /** 공감 빠른 줄('리액션 메뉴' 버튼)이나 리액션 메뉴 판('리액션 추천, …' 버튼)이 떠 있는지. */
+    /** 빠른 줄 공감 칸 이름(폴드 실측). 말풍선 밑 공감 표시는 '따봉 아이콘, 1개'처럼 붙어 같지 않다. */
+    private static final String[] QUICK = {"손하트", "엄지척", "하트", "따봉", "확인", "웃음", "놀라움", "슬픔"};
+
+    /** 말풍선 밑에 붙은 공감 표시('리액션 메뉴'·'리액션 조회 열기'·'… 아이콘, 1개') — 떠 있는 메뉴가 아니다. */
+    private static boolean bubbleBadge(AccessibilityNodeInfo n) {
+        String d = desc(n);
+        return idIs(n, "reaction_add_view") || d.contains("아이콘") || d.startsWith("내가 누른 리액션");
+    }
+
+    /** 공감 빠른 줄이나 리액션 메뉴 판('리액션 추천, …' 버튼)이 떠 있는지.
+     *  말풍선마다 붙는 '리액션 메뉴' 칸(reaction_add_view)은 세지 않는다 — 이걸 메뉴로 알고 뒤로를 눌러 방에서 나가던 것(12-04 2.10). */
     private static boolean menuOpen(KakaoClicker s) {
         for (AccessibilityNodeInfo root : kakaoRoots(s))
             for (AccessibilityNodeInfo n : all(root)) {
+                if (bubbleBadge(n) || idIs(n, "message")) continue;
                 String d = desc(n);
-                if (d.equals("리액션 메뉴") || d.startsWith("리액션 추천")) return true;
+                if (d.startsWith("리액션 추천")) return true;
+                if (n.getClassName() == null || !n.getClassName().toString().contains("Button")) continue;
+                for (String q : QUICK) if (q.equals(d)) return true;
             }
         return false;
     }
@@ -661,7 +679,9 @@ public class KakaoClicker extends AccessibilityService {
                 String d = desc(n), t = txt(n);
                 if (d.isEmpty() || d.length() > 20 || !(n.isClickable() || clickable(n) != null)) continue;
                 String cls = n.getClassName() == null ? "" : n.getClassName().toString();
-                out.append(cls.substring(cls.lastIndexOf('.') + 1)).append('|').append(t.length() > 20 ? "" : t)
+                String vid = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
+                out.append(cls.substring(cls.lastIndexOf('.') + 1)).append('|').append(vid.substring(vid.lastIndexOf('/') + 1))
+                        .append('|').append(t.length() > 20 ? "" : t)
                         .append('|').append(d).append('\n');
                 if (++lines >= 120) return;
             }
@@ -700,7 +720,7 @@ public class KakaoClicker extends AccessibilityService {
         if (roots.isEmpty() && s.kakaoRoot() != null) roots.add(s.kakaoRoot());
         for (AccessibilityNodeInfo root : roots) {
             for (AccessibilityNodeInfo n : all(root)) {
-                if (idIs(n, "message")) continue;
+                if (idIs(n, "message") || bubbleBadge(n)) continue;   // 다른 말풍선의 공감 표시를 누르면 그 글 공감이 바뀐다
                 // 빠른 줄 공감 칸은 버튼이다 — 말풍선·메뉴 글자('확인' 같은)를 잘못 누르지 않게 버튼만.
                 // 리액션 메뉴 칸은 모양을 모름 — 눌리는 칸(또는 그 안)이면 된다. 프로필·닉네임은 뺀다.
                 if (buttonsOnly && (n.getClassName() == null || !n.getClassName().toString().contains("Button"))) continue;
