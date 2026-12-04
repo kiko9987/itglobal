@@ -378,11 +378,11 @@ export default class InvoiceLicense {
 
     const stageBlock = split ? `
       <div class="mb-2"><label class="form-label" for="ilStage">누구 계산서인가요</label>
-        <select id="ilStage" class="form-select">${stageOptions}</select>
+        <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
         <div class="small text-muted mt-1">나눠 내는 공사입니다. 고른 사람 기준으로 아래 칸이 채워집니다.</div>
         <div id="ilStageHint" class="small mt-1" style="display:none; color:#0a7ea4;"></div></div>` : `
       <div class="mb-2"><label class="form-label" for="ilStage">발행 단계 <span class="text-muted small">(금액=총액이면 나머지 자동 '-')</span></label>
-        <select id="ilStage" class="form-select">${stageOptions}</select>
+        <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
         <div id="ilStageHint" class="small mt-1" style="display:none; color:#0a7ea4;"></div></div>`;
     // 나눠 내는 공사: 부담자를 고르기 전엔 사업자명·금액·이메일이 비어 있음 — 왜 비었는지 안내 (2026-10-28)
     const SPLIT_PH = '부담자 선택 시 자동으로 기입됩니다';
@@ -399,7 +399,7 @@ export default class InvoiceLicense {
         <div class="col mb-2"><label class="form-label" for="ilAmt">발행 금액 <span class="text-muted small">(원)</span></label>
           <input id="ilAmt" type="text" inputmode="numeric" class="form-control" autocomplete="off" value="${esc(split ? '' : amtDisp)}" placeholder="${split ? SPLIT_PH : '예: 9,600,000'}"></div>
         <div class="col mb-2"><label class="form-label" for="ilVat">부가세</label>
-          <select id="ilVat" class="form-select">
+          <select id="ilVat" class="form-select" style="width:100%;">
             <option value="sep" ${vatSep ? 'selected' : ''}>VAT 별도</option>
             <option value="incl" ${vatSep ? '' : 'selected'}>VAT 포함</option>
           </select></div>
@@ -605,16 +605,14 @@ export default class InvoiceLicense {
       // data-pair-*: 손대지 않고 저장하면 원래 받을 돈 그대로 보냄(1원 반올림 어긋남 방지). VAT 없음 줄은 짝 없음.
       //   data-touched: 입력자가 금액을 직접 넣은 줄 — 자동 채움이 덮어쓰지 않는다(저장된 줄도 처음엔 손 안 댄 줄)
       return `
-      <div class="pl-row mb-2" style="border:1px solid var(--gray-200); border-radius:8px; padding:.6rem .7rem;"
+      <div class="pl-row mb-2" style="position:relative; border:1px solid var(--gray-200); border-radius:8px; padding:.6rem .7rem;"
            data-kind="${kind}" data-pair-gross="${vf ? 0 : gross}" data-pair-share="${vf || !gross ? '' : share}" data-touched=""
            data-received="${Number(p.received) || 0}" data-issued="${issuedOfStage(p.stage)}" data-saved-stage="${esc(p.stage || '')}">
-        <div class="d-flex gap-2 mb-2">
+        <div class="d-flex gap-2 mb-2" style="padding-right:2.4rem;">
           <input class="form-control form-control-sm" data-f="role" list="plRoleList" value="${esc(p.role || '')}"
                  placeholder="구분 (예: 임대인)" aria-label="구분" style="max-width:128px;">
           <input class="form-control form-control-sm" data-f="name" value="${esc(p.name || '')}"
                  placeholder="사업자명 (거래처 탭에서 검색)" aria-label="사업자명" autocomplete="off">
-          <button type="button" class="btn btn-sm btn-outline-danger" data-pl-del title="이 줄 빼기" aria-label="이 줄 빼기">
-            <i class="fas fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="d-flex gap-2 flex-wrap">
           ${vatSep ? `<select class="form-select form-select-sm" data-f="kind" aria-label="금액 방식" style="max-width:112px;">
@@ -637,6 +635,11 @@ export default class InvoiceLicense {
         </div>
         <div class="pl-suggest small" style="display:none; margin-top:.35rem;"></div>
         <div class="pl-info small text-muted" style="margin-top:.35rem;"></div>
+        <div class="pl-note small" role="status" style="display:none; margin-top:.35rem; padding:.3rem .55rem; border-radius:6px;
+             background:#fff7ed; color:#9a3412;"></div>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-pl-del title="이 줄 빼기" aria-label="이 줄 빼기"
+                style="position:absolute; top:.6rem; right:.7rem;">
+          <i class="fas fa-xmark" aria-hidden="true"></i></button>
       </div>`;
     };
     const fv = (r, f) => ((r.querySelector(`[data-f="${f}"]`) || {}).value || '').trim();
@@ -650,6 +653,7 @@ export default class InvoiceLicense {
     // 줄 아래 안내 — VAT 포함: '공급가액 X원 + 세액 Y원', 그 밖: '받을 돈 X원 (VAT 포함/부가세 없음)', 저장된 줄은 칸·받은 돈
     const refreshInfo = (r) => {
       const box = r.querySelector('.pl-info');
+      const note = r.querySelector('.pl-note');
       if (!box) return;
       const st = rowState(r);
       const gross = rowGrossOf(r);
@@ -665,13 +669,24 @@ export default class InvoiceLicense {
       if (stage && gross) {
         const got = Number(r.dataset.received) || 0;
         const left = gross - got;
-        parts.push(`${stage} 칸 · 받은 돈 ${fmt(got)}원 · ${left <= 0 ? '완납' : `남음 ${fmt(left)}원`}`);
+        // 받은 돈이 받을 돈보다 많으면 '완납'이 아니라 더 받은 만큼을 보여 줌(표시만 — 계산 규칙은 그대로)
+        const tail = left > 0 ? `남음 ${fmt(left)}원` : (left < 0 ? `더 받음 ${fmt(-left)}원` : '완납');
+        parts.push(`${stage} 칸 · 받은 돈 ${fmt(got)}원 · ${tail}`);
         if ((Number(r.dataset.issued) || 0) > 0) parts.push('계산서 끊음');
       }
-      if (r.dataset.autoFilled === '1' && gross) parts.push('남은 금액으로 채웠어요');
-      if (r.dataset.grossNote) parts.push(r.dataset.grossNote);
       box.textContent = parts.join(' · ');
       box.style.display = parts.length ? '' : 'none';
+      // 바뀜 안내 — 상태 줄 끝에 묻히지 않게 따로 한 줄(강조 바탕 하나)
+      if (!note) return;
+      const notes = [];
+      if (r.dataset.grossNote) {
+        notes.push(r.dataset.grossNote);
+        if ((Number(r.dataset.issued) || 0) > 0) notes.push('계산서를 끊은 사람이라 수정발행이 필요할 수 있어요');
+      }
+      if (r.dataset.autoFilled === '1' && gross) notes.push('남은 금액으로 채웠어요');
+      note.innerHTML = notes.length
+        ? `<i class="fas fa-circle-info" aria-hidden="true" style="margin-right:.35rem;"></i>${esc(notes.join(' · '))}` : '';
+      note.style.display = notes.length ? '' : 'none';
     };
     const deposits = STAGES3.map((s) => `${s} ${fmt(sv[s])}원`).join(' · ');
     const totalTxt = vatSep ? `${fmt(total1)}원 (VAT 별도)` : `${fmt(total2)}원`;
