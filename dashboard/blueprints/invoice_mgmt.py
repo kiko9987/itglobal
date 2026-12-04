@@ -270,7 +270,7 @@ def api_payers_get(code):
 def api_payers_save(code):
     """[부담자 설정] 저장 — 칸 자동 배정 → '○○ 부담자' 칸 + 칸 메모 맨 윗줄 기록.
 
-    body: {payers: [{role, name, biz_no, email, amount, method, stage?}], confirm_total?: bool}
+    body: {payers: [{role, name, biz_no, email, amount, method, stage?}], confirm_total?: bool, basis?: 'supply'|'gross'}
     400 = 입력 오류(이름·금액 누락, 입금 있는 칸에 부담자 빠짐 등), 409 PAYER_TOTAL_CHECK = 부담액 합계 ≠
     총액 2(화면에서 확인하면 confirm_total=true 로 다시 보냄). payers=[] 이면 나눠 내기 해제.
     """
@@ -289,7 +289,8 @@ def api_payers_save(code):
         return APIResponse.error(message='프로젝트를 시트에서 찾지 못했습니다.',
                                  error_code=APIErrorCode.PROJECT_NOT_FOUND, status_code=404)
     from ..services.payer_split import plan_payers, save_payers, normalize_payer_names, PAYER_FIELD
-    plan, errors, warns = plan_payers(rows, rec)
+    # basis: 창의 입력 기준(부가세 별도/포함, 2026-12-04) — 합계 경고 문구만 넣은 기준으로. 금액은 늘 받을 돈.
+    plan, errors, warns = plan_payers(rows, rec, 'gross' if data.get('basis') == 'gross' else 'supply')
     plan = normalize_payer_names(plan)   # 번호가 거래처 탭에 있으면 이름 = 발행 상호(대표자) (2026-10-28)
     if errors:
         return APIResponse.error(message='\n'.join(errors),
