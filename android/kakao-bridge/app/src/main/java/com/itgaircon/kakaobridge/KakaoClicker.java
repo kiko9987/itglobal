@@ -271,6 +271,7 @@ public class KakaoClicker extends AccessibilityService {
             res.dump = screenText(root, res.nodes);
             res.ok = true;
             curRoom = room;
+            curOpen = open;
             int bundlesAtStart = countLeftBundles(s, root);
             boolean bundlesMoved = false;
             for (Target t : targets) {
@@ -315,6 +316,7 @@ public class KakaoClicker extends AccessibilityService {
             res.error = "방 읽기 오류: " + e.getClass().getSimpleName() + " " + e.getMessage();
             return res;
         } finally {
+            curOpen = null;
             try {
                 s.performGlobalAction(GLOBAL_ACTION_HOME);
             } catch (Exception ignored) {
@@ -362,6 +364,7 @@ public class KakaoClicker extends AccessibilityService {
 
     /** 지금 읽는 방(backToRoom 이 다른 방에 머무르지 않게). */
     private static volatile String curRoom = "";
+    private static volatile android.app.PendingIntent curOpen = null;   // 방을 다시 열 때 쓰는 알림의 '방 열기'
 
     /** 방 화면(이 방)이 아니면(뷰어·창·공유 시트·다른 방) 뒤로를 눌러 돌아온다(최대 3번). */
     private static void backToRoom(KakaoClicker s, StringBuilder out) {
@@ -370,10 +373,41 @@ public class KakaoClicker extends AccessibilityService {
             if (r != null && hasId(r, "chat_log_recycler_list") && titleIs(r, curRoom)) return;
             AccessibilityNodeInfo now = s.getRootInActiveWindow();
             String pkg = now == null || now.getPackageName() == null ? "" : now.getPackageName().toString();
+            // 카톡 공유 창을 닫으면 방까지 닫혀 홈 화면으로 나간다(12-04 실측) — 홈에서 더 누르지 않고 방을 다시 연다
+            if (pkg.contains("launcher")) {
+                out.append("(홈 화면으로 나감 — 방 다시 열기)\n");
+                break;
+            }
             out.append("(방 아님 package=").append(pkg).append(" — 뒤로)\n");
             s.performGlobalAction(GLOBAL_ACTION_BACK);
             sleep(1500);
         }
+        AccessibilityNodeInfo r = s.kakaoRoot();
+        if (r != null && hasId(r, "chat_log_recycler_list") && titleIs(r, curRoom)) return;
+        if (curOpen == null) return;
+        boolean ok = openRoom(s, curOpen, curRoom);
+        out.append(ok ? "(방 다시 엶)\n" : "(방 다시 열기 실패)\n");
+        if (ok) sleep(700);   // 말풍선이 다 그려지게
+    }
+
+    /** 알림의 '방 열기'로 방을 연다(8초 안에 방 제목이 보이면 true). 알림 열기를 다시 쓸 수 없으면 false. */
+    private static boolean openRoom(KakaoClicker s, android.app.PendingIntent open, String room) {
+        try {
+            android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                o.setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            open.send(s, 0, null, null, null, null, o.toBundle());
+        } catch (Exception e) {
+            return false;
+        }
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < 8_000) {
+            sleep(600);
+            AccessibilityNodeInfo root = s.kakaoRoot();
+            if (root != null && titleIs(root, room) && hasId(root, "chat_log_recycler_list")) return true;
+        }
+        return false;
     }
 
     private static boolean hasId(AccessibilityNodeInfo root, String idTail) {
