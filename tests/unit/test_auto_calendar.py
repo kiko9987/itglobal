@@ -327,6 +327,58 @@ def test_set_workload_changes_title_only(g):
         ac.set_workload('G4178-MW', eid, 'week', 'x')
 
 
+# 오전·오후(12-05 일정 창 시간대) — 화면 gw-schedule.js withHalf·halfOf 와 같은 예시로 같은 결과(12-05 양쪽 대조 20건 일치)
+HALF_CASES = [
+    ('JW 남진열(오후) 마포 삼성', '오전', 'JW 남진열(오전) 마포 삼성', '오후'),
+    ('JW 남진열(오후) 마포 삼성', '', 'JW 남진열 마포 삼성', '오후'),
+    ('SH 남진열 (오전0.5)마곡 스탠드', '오후', 'SH 남진열 (오후0.5)마곡 스탠드', '오전'),
+    ('SH 남진열 (오전0.5)마곡 스탠드', '', 'SH 남진열 (0.5)마곡 스탠드', '오전'),
+    ('SH 오전 아이티 마곡', '', 'SH 아이티 마곡', '오전'),
+    ('SH 오전 아이티 마곡', '오후', 'SH 아이티(오후) 마곡', '오전'),
+    ('JW 노성현 오후(0.5) 성북', '오전', 'JW 노성현 (오전0.5) 성북', '오후'),
+    ('JW 아이티 (오후2시~) 방문', '오전', 'JW 아이티(오전) (오후2시~) 방문', ''),       # 시각은 안 건드림
+    ('JW 아이티 (오후2시~) 방문', '', 'JW 아이티 (오후2시~) 방문', ''),
+    ('JW 남진열(오후0.5), 이경택(오후0.5) 마포', '오전', 'JW 남진열(오전0.5), 이경택(오전0.5) 마포', '오후'),   # 여러 자리 같이
+    ('JW 남진열(오후0.5), 이경택(오후0.5) 마포', '', 'JW 남진열(0.5), 이경택(0.5) 마포', '오후'),
+    ('MW 이경택(0.5) 용인', '오후', 'MW 이경택(오후0.5) 용인', ''),
+    ('JW 아이티(오후2) 종연,상흔', '', 'JW 아이티(오후2) 종연,상흔', ''),               # 오후2 = 인원
+    ('YG 아이티글로벌 결재일', '오전', 'YG 아이티글로벌 결재일 (오전)', ''),             # 회사 이름은 시공팀 아님
+    ('JW 아이티(오전일찍) 강남', '오후', 'JW 아이티(오전일찍)(오후) 강남', ''),
+    ('HG 오후 2시 방문 아이티', '오전', 'HG 오후 2시 방문 아이티(오전)', ''),
+    ('HS 아이티(0.5일) 하남 천1', '오후', 'HS 아이티(오후0.5일) 하남 천1', ''),
+]
+
+
+@pytest.mark.parametrize('title,half,want,had', HALF_CASES)
+def test_with_half_same_rule_as_screen(title, half, want, had):
+    assert ac.with_half(title, half) == want
+    assert ac.half_of(title) == had
+
+
+def test_set_workload_with_half(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    r = ac.set_workload('G4178-MW', eid, '0.5', 'x', half='오후')
+    assert '(오후0.5)' in r['title'] and r['half'] == '오후' and g.store[eid]['summary'] == r['title']
+    r = ac.set_workload('G4178-MW', eid, '0.5', 'x')                          # half 안 옴 = 오전·오후 그대로
+    assert '(오후0.5)' in r['title'] and r['half'] == '오후'
+    r = ac.set_workload('G4178-MW', eid, 'day', 'x', half='오후')             # 하루면 오전·오후는 뺌
+    assert '(1일)' in r['title'] and '오후' not in r['title'] and r['half'] == ''
+    r = ac.set_workload('G4178-MW', eid, '', 'x', half='오전')                # 작업량 없음이어도 '(오전)'
+    assert '(오전)' in r['title'] and r['half'] == '오전'
+    r = ac.set_workload('G4178-MW', eid, '', 'x', half='')
+    assert '오전' not in r['title'] and r['half'] == ''
+    assert not ac.view_links('G4178-MW')[0]['touched']                        # 우리가 고친 건 '사람이 고침' 아님
+    with pytest.raises(ValueError):
+        ac.set_workload('G4178-MW', eid, '0.5', 'x', half='저녁')
+
+
+def test_set_workload_half_keeps_human_title(g):
+    eid = ac.ensure(rec(), 'x')['event']
+    g.store[eid]['summary'] = 'MW 이경택(0.5) 용인 천장형 2대 — 주차 지하2층'               # 사람이 구글에서 고친 제목
+    r = ac.set_workload('G4178-MW', eid, '0.5', 'x', half='오전')
+    assert r['title'] == 'MW 이경택(오전0.5) 용인 천장형 2대 — 주차 지하2층'
+
+
 def test_gone_event_is_not_recreated(g):
     eid = ac.ensure(rec(), 'x')['event']
     g.store.pop(eid)                                                                       # 사람이 구글에서 지움

@@ -1559,6 +1559,8 @@
   // 작업량 저장 중인 일정(12-05 부장님 '왜 이렇게 느리지?') — 누르면 바로 보이고 저장은 뒤에서. 한 일정에 저장은 한 번에 하나:
   //   서버가 구글에서 읽고 → 고치는 길이라, 두 요청이 겹치면 늦게 온 옛 응답이 새 값을 덮을 수 있음. 그래서 저장 중엔 버튼을 잠금
   var wlBusy = {};
+  var wlMem = {};          // 하루로 바꾸며 뺀 오전·오후(일정 id → '오전'·'오후') — 하루가 아닌 값으로 돌아오면 다시 넣음
+  var WL_NOTE = '제목의 작업량·시간대 자리만 바뀌어요. 하루는 (1일)로 붙고 시간대는 빠져요.';
   function wlOther(cur) {
     var on = WL_OTHER.indexOf(cur) >= 0;
     return '<select class="form-select form-select-sm gw-sc-wl-other' + (on ? ' on' : '') + '" data-wl-other aria-label="다른 작업량">' +
@@ -1610,6 +1612,10 @@
         var fieldEv = !offKind(e.title) && !!(ln || projs.length || (e.crew && e.crew.length));
         var wlCur = ln ? ln.workload : titleWl(e.title);
         var wlLabel = function (w) { return w === 'day' ? '하루' : w; };
+        // 시간대(오전·오후, 12-05 부장님 '오전 오후 설정하는 곳은 어딨어?' — 있는 일정의 작업량·시간대는 이 창에서만).
+        //   공사와 이어진 일정은 서버가 half 를 받아야 해서 받는 서버(form 4)일 때만 보임 — 재시작 전엔 숨겨 조용히 빠지는 일 없게
+        var halfOk = !!(data && data.form >= 4);
+        var halfCur = halfOf(stripOwner(e.title, e.owner));
         if (!ln && !projs.length && !j.unrelated && !(fieldEv && (canWrite || wlCur))) return;
         var h = '<div class="gw-sc-link">';
         if (j.unrelated && !projs.length) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span><span class="gw-sc-link-v">공사와 관계없는 일정</span></div>';
@@ -1620,9 +1626,16 @@
           h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +
             '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scWlLabel">' + WL.map(function (w) {
               return '<button type="button" class="gw-seg-btn" data-wl="' + w[0] + '" aria-pressed="' + (wlCur === w[0]) + '">' + w[1] + '</button>';
-            }).join('') + '</div>' + wlOther(wlCur) + '</div><p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">제목의 작업량 숫자만 바뀌어요. 하루는 (1일)로 붙어요.</p>';
-        } else if (fieldEv && wlCur) {
-          h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">작업량</span><span class="gw-sc-link-v">' + esc(wlLabel(wlCur)) + '</span></div>';
+            }).join('') + '</div>' + wlOther(wlCur) + '</div>' +
+            // 시간대 — 만들기 창과 같은 모양·규칙(하루면 숨김, 다시 누르면 풀림)
+            '<div class="gw-sc-link-row" id="scHalfRow"' + (!halfOk || wlCur === 'day' ? ' hidden' : '') + '><span class="gw-sc-link-k" id="scHalfLabel">시간대</span>' +
+            '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scHalfLabel">' + HALVES.map(function (x) {
+              return '<button type="button" class="gw-seg-btn" data-half="' + x + '" aria-pressed="' + (halfCur === x) + '">' + x + '</button>';
+            }).join('') + '</div></div>' +
+            '<p class="gw-sc-d-note" id="scWlMsg" aria-live="polite">' + (halfOk ? WL_NOTE : '제목의 작업량 숫자만 바뀌어요. 하루는 (1일)로 붙어요.') + '</p>';
+        } else if (fieldEv && (wlCur || halfCur)) {
+          h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">작업량</span><span class="gw-sc-link-v">' +
+            esc([halfCur && wlCur !== 'day' ? halfCur : '', wlCur ? wlLabel(wlCur) : ''].filter(Boolean).join(' ')) + '</span></div>';
         }
         box.innerHTML = h + '</div>';
         // 장소가 공사 정보의 '현장' 주소와 같으면 위 장소 줄은 숨김(같은 주소가 두 번, 11-30 부장님)
@@ -1630,11 +1643,12 @@
         if (pr && pl && projs.some(function (p) { var a = String(p.addr || '').replace(/\s+/g, ''); return a && (a.indexOf(pl) === 0 || pl.indexOf(a) === 0); })) pr.hidden = true;
         loadHist(e, ln ? ln.code : (projs[0] && projs[0].code));
         if (!(fieldEv && canWrite)) return;
-        var other = box.querySelector('[data-wl-other]');
-        // 연결 기록이 없는 일정 — 일정 고치기와 같은 길(그사이 바뀌었으면 서버가 409 로 막음). 설명은 받은 그대로 보냄
-        function wlByEdit(wl) {
+        // 연결 기록이 없는 일정 — 일정 고치기와 같은 길(그사이 바뀌었으면 서버가 409 로 막음). 설명은 받은 그대로 보냄.
+        //   시간대를 바꿀 때만 제목의 오전·오후 자리를 화면이 먼저 바꿔 보냄(안 바꿀 땐 'SH 오전 아이티' 같은 옛 모양 그대로)
+        function wlByEdit(wl, hNew) {
+          var t = stripOwner(e.title, e.owner);
           return post('/api/schedule/events/' + encodeURIComponent(e.id) + '/edit', {
-            title: stripOwner(e.title, e.owner), owner: e.owner || '', start: e.start, end: e.end || e.start,
+            title: hNew == null ? t : withHalf(t, hNew), owner: e.owner || '', start: e.start, end: e.end || e.start,
             all_day: !!e.all_day, time: e.time || '', time_end: e.time_end || '', place: e.place || '', desc: e.desc || '',
             workload: wl, expect: e.updated || '', expect_sig: contentSig(e)
           }).then(function (j2) {
@@ -1647,11 +1661,14 @@
           var bx = $('scLinkBox');
           return !drawer.hidden && curEv && curEv.id === e.id && bx && bx.querySelector('[data-wl]') ? bx : null;
         };
-        var paintWl = function (bx, w, lock) {
+        var paintWl = function (bx, w, hv, lock) {
           bx.querySelectorAll('[data-wl]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-wl') === w)); });
+          bx.querySelectorAll('[data-half]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-half') === hv)); });
           var o = bx.querySelector('[data-wl-other]');
           if (o) { o.value = WL_OTHER.indexOf(w) >= 0 ? w : ''; o.classList.toggle('on', !!o.value); }
-          bx.querySelectorAll('[data-wl], [data-wl-other]').forEach(function (x) { x.disabled = !!lock; });
+          var hr = bx.querySelector('#scHalfRow');
+          if (hr) hr.hidden = !halfOk || w === 'day';
+          bx.querySelectorAll('[data-wl], [data-wl-other], [data-half]').forEach(function (x) { x.disabled = !!lock; });
         };
         var say = function (msg) { var m = liveBox() && $('scWlMsg'); if (m) m.textContent = msg; return !!m; };
         // 제목을 창·달력에 — 받은 자료가 따라올 때까지 이 모습으로(keepSaved), 이 창에서 [고치기]도 이 제목 기준
@@ -1662,30 +1679,55 @@
           keepSaved(Object.assign({}, e), null);
           if (data && data.events) { applySavedEvents(); renderAll(); }
         };
+        var domState = function (bx) {
+          var pw = bx.querySelector('[data-wl][aria-pressed="true"]'), ob = bx.querySelector('[data-wl-other]'), ph = bx.querySelector('[data-half][aria-pressed="true"]');
+          return { wl: pw ? pw.getAttribute('data-wl') : (ob && ob.value) || '', half: ph ? ph.getAttribute('data-half') : '' };
+        };
         // 다시 연 같은 일정 창이면 저장이 끝날 때까지 잠근 채로
-        if (wlBusy[e.id]) { paintWl(box, wlBusy[e.id].wl, true); say('저장하고 있어요.'); }
-        function sendWl(wl) {
+        if (wlBusy[e.id]) { paintWl(box, wlBusy[e.id].wl, wlBusy[e.id].half, true); say('저장하고 있어요.'); }
+        // 작업량(wl)·시간대(hv) 바꾸기 — 둘 중 바뀐 것만. 하루로 바꾸면 오전·오후는 빼고 기억했다가, 하루가 아닌 값으로 돌아오면 다시 넣음
+        function sendWl(wl, hv) {
           var bx = liveBox();
           if (!bx || wlBusy[e.id]) return;
-          var pressed = bx.querySelector('[data-wl][aria-pressed="true"]'), ob = bx.querySelector('[data-wl-other]');
-          var cur = pressed ? pressed.getAttribute('data-wl') : (ob && ob.value) || '';
-          if (wl === cur) return;
-          var was = { wl: cur, title: e.title, saved: saved[e.id], lnWl: ln && ln.workload };
-          wlBusy[e.id] = { wl: wl };
-          paintWl(bx, wl, true);
+          var cur = domState(bx);
+          if (hv === undefined) hv = wl === 'day' ? '' : (cur.half || (halfOk && wlMem[e.id]) || '');
+          if (!halfOk) hv = cur.half;
+          if (wl === cur.wl && hv === cur.half) return;
+          var hChanged = hv !== cur.half;
+          var was = { wl: cur.wl, half: cur.half, title: e.title, saved: saved[e.id], lnWl: ln && ln.workload, mem: wlMem[e.id] };
+          if (wl === 'day' && cur.half) wlMem[e.id] = cur.half;
+          else if (hChanged || wl !== 'day') delete wlMem[e.id];
+          var what = wl === cur.wl ? '시간대' : '작업량';
+          wlBusy[e.id] = { wl: wl, half: hv };
+          paintWl(bx, wl, hv, true);
           say('저장하고 있어요.');
           // 요청을 먼저 만듦 — wlByEdit 은 지금 제목·내용 서명(expect_sig)을 보내서, 미리 보기 제목을 먼저 넣으면 늘 409 가 남
-          var req = ln ? post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }) : wlByEdit(wl);
+          // 하루면 시간대 빼기를 늘 같이 — 구글 제목에만 오전·오후가 남아 있어도 '(오후1일)'이 되지 않게(12-05 점검)
+          var sendHalf = hChanged || (halfOk && wl === 'day');
+          var body = { code: ln && ln.code, event_id: e.id, workload: wl };
+          if (sendHalf) body.half = hv;
+          var req = ln ? post('/api/schedule/links/workload', body).then(function (r) {
+            // 시간대를 보냈는데 서버가 'half' 를 안 돌려줌 = 재시작 전 서버(숫자만 바뀌었을 수 있음) — 저장된 척하지 않음
+            if (sendHalf && !('half' in r)) {
+              var ue = new Error('작업량은 바뀌었을 수 있어요. 새로 고쳐 확인한 뒤 다시 해 주세요.');
+              ue.unsure = true;
+              throw ue;
+            }
+            return r;
+          }) : wlByEdit(wl, sendHalf ? hv : null);
           var pre = withWl(e.title, wl);
+          if (hChanged) pre = withHalf(pre, hv);
           if (pre !== e.title) showTitle(pre);
-          var done = function () { delete wlBusy[e.id]; var b2 = liveBox(); if (b2) paintWl(b2, wlCur, false); };
+          var done = function () { delete wlBusy[e.id]; var b2 = liveBox(); if (b2) paintWl(b2, wlCur, halfCur, false); };
           // 성공·실패 두 갈래를 따로(then(ok, fail)) — 성공 뒤 그리기에서 오류가 나도 '못 바꿨어요'로 되돌리지 않게.
           //   잠금 풀기(done)는 어느 쪽이든 먼저 — 그리기 오류로 이 일정 작업량이 새로 고칠 때까지 잠기지 않게(12-05 점검)
           req.then(function (r) {
             wlCur = wl;
+            // 버튼은 서버가 실제로 만든 제목 기준(사람이 구글에서 고친 제목이면 보낸 값과 다를 수 있음)
+            halfCur = ln && typeof r.half === 'string' ? r.half : r.title ? halfOf(stripOwner(r.title, e.owner)) : hv;
             if (ln) ln.workload = wl;
             done();
-            say('작업량을 바꿨어요.');
+            say(what + (what === '시간대' ? '를' : '을') + ' 바꿨어요.');
             dirty = true;
             try { if (r.title) showTitle(r.title); }   // 서버가 만든 제목이 맞음(미리 보기와 다르면 이걸로)
             finally { load(true, true); }
@@ -1693,9 +1735,12 @@
             // 되돌림 — 버튼·창 제목·달력 막대를 누르기 전 값으로, 이유는 그 자리(창을 닫았으면 위쪽 알림).
             //   그사이 다시 연 창에서 [고치기]로 제목을 바꿨으면(지금 제목이 내 미리 보기가 아님) 그건 덮지 않음
             wlCur = was.wl;
+            halfCur = was.half;
             if (ln) ln.workload = was.lnWl;
+            if (was.mem) wlMem[e.id] = was.mem; else delete wlMem[e.id];
             done();
-            var why = '작업량을 바꾸지 못해 원래대로 돌려 놓았어요. ' + er.message;
+            var why = er.unsure ? '시간대는 저장하지 못했어요. ' + er.message     // 옛 서버 — 작업량만 저장됐을 수 있어 '되돌렸어요'라고 하지 않음
+              : what + (what === '시간대' ? '를' : '을') + ' 바꾸지 못해 원래대로 돌려 놓았어요. ' + er.message;
             if (!say(why)) flash(why, true);
             try {
               if (e.title === pre) e.title = was.title;
@@ -1711,10 +1756,17 @@
           });
         }
         box.addEventListener('click', function (ev) {
+          var hb = ev.target.closest('[data-half]');
+          if (hb) {                                  // 누른 걸 다시 누르면 풀림
+            var bx = liveBox();
+            if (bx) { var cs = domState(bx), x = hb.getAttribute('data-half'); sendWl(cs.wl, cs.half === x ? '' : x); }
+            return;
+          }
           var b = ev.target.closest('[data-wl]');
           if (!b || b.getAttribute('aria-pressed') === 'true') return;
           sendWl(b.getAttribute('data-wl'));
         });
+        var other = box.querySelector('[data-wl-other]');
         if (other) other.addEventListener('change', function () { if (other.value) sendWl(other.value); });
       });
   }
@@ -2091,7 +2143,7 @@
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' }; form.stage = '';
     form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {}; form.udate = {}; form.utodo = {}; form.usame = false;   // 팀장님마다 공정·날짜·할 일(11-30), 날짜 모두 같게는 기본 풀림(12-01)
-    form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false; form.half = ''; form.halfMem = '';
+    form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false; form.half = '';
     form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
     form.pmode = 'pick';                                    // 공사와의 관계(만들 때 꼭 고름, 11-30)
     // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
@@ -2145,7 +2197,9 @@
         : '<div class="gw-sc-f"><label class="form-label" for="scfTitle">' + (ev ? '제목' : '현장·할 일') + '</label>' +
             '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
           (mode === 'edit' && canLink() ? ecField() : '') +
-          ownerF + (canLink() ? formWl(ev ? titleWl(ev.title) : '', ev ? halfOf(stripOwner(ev.title, ev.owner)) : '') : '')) +
+          // 작업량·시간대는 고치기 창에 없음 — 있는 일정은 일정 창(밖)에서만(12-05 부장님 '왜 고치기 밖에도 안에도 있어', 가 안).
+          //   제목 칸을 직접 고치면 적은 글자 그대로 저장((0.5)·(오전0.5)도 건드리지 않음)
+          ownerF) +
       '<div class="gw-sc-f-row" id="scfDateRow">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">종료</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
@@ -2804,18 +2858,8 @@
     if (o) { o.value = WL_OTHER.indexOf(v) >= 0 ? v : ''; o.classList.toggle('on', !!o.value); }
     var hr = $('scfHalf');
     if (hr) hr.hidden = v === 'day';
-    // 하루로 바꾸면 오전·오후는 뜻이 없음 — 고치기는 제목 칸에서 바로 빼고('(오전1일)'이 되지 않게), 만들기는 제목에 안 붙임(wlTag)
-    //   뺀 오전·오후는 기억해 두었다가 하루가 아닌 값으로 돌아오면 다시 넣음(12-04 점검 — 하루를 잘못 눌렀다 되돌리면 오후가 사라졌음)
-    var tEl = !form.parts ? $('scfTitle') : null;
-    if (tEl && v === 'day' && halfOf(tEl.value)) {
-      form.halfMem = halfOf(tEl.value);
-      tEl.value = withHalf(tEl.value, '');
-      if (form.mode === 'edit') ecRender();
-    } else if (tEl && v !== 'day' && form.halfMem && !halfOf(tEl.value)) {
-      tEl.value = withHalf(tEl.value, form.halfMem);
-      form.halfMem = '';
-      if (form.mode === 'edit') ecRender();
-    }
+    // 하루로 바꾸면 오전·오후는 뜻이 없음 — 만들기는 제목에 안 붙임(wlTag). 고른 오전·오후(form.half)는 그대로 두어
+    //   하루가 아닌 값으로 돌아오면 다시 붙음. 작업량 줄은 만들기 창에만(12-05 가 안 — 고치기는 일정 창에서)
     syncHalf();
     syncPreview();
   }
@@ -2853,9 +2897,8 @@
     }
     return s.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\(\)/g, '').replace(/\s+/g, ' ').trim();
   }
-  function curHalf() {                       // 만들기는 고른 값, 고치기는 제목 칸 글자
-    if (!form) return '';
-    return form.parts ? (form.half || '') : halfOf($('scfTitle') ? $('scfTitle').value : '');
+  function curHalf() {                       // 만들기 창에서 고른 값(고치기 창엔 시간대 줄이 없음, 12-05)
+    return form ? form.half || '' : '';
   }
   function syncHalf() {
     var h = curHalf();
@@ -2863,12 +2906,7 @@
   }
   function setFormHalf(h) {                  // 누른 걸 다시 누르면 풀림
     if (!form) return;
-    var nh = curHalf() === h ? '' : h;
-    if (form.parts) form.half = nh;
-    else if ($('scfTitle')) {
-      $('scfTitle').value = withHalf($('scfTitle').value, nh);
-      if (form.mode === 'edit') ecRender();
-    }
+    form.half = curHalf() === h ? '' : h;
     syncHalf();
     syncPreview();
   }
@@ -3162,7 +3200,7 @@
       return;
     }
     var t = form && form.parts ? (($('scfTitle').value.trim() || form.stage ? previewTitle($('scfOwner').value, partsText()) : ''))
-      : previewTitle($('scfOwner').value, form && form.wlTouched ? withWl($('scfTitle').value, form.wl) : $('scfTitle').value);
+      : previewTitle($('scfOwner').value, $('scfTitle').value);
     p.innerHTML = t ? '달력에는 ' + qt(t) + ' 제목으로 보여요.'
       : (form && form.parts ? '할 일을 적으면 담당·시공팀·지역과 함께 제목이 돼요.' : '고른 사람 이니셜이 제목 앞에 붙어요.');
   }
@@ -3214,7 +3252,6 @@
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
     if (e.target.id === 'scfTitle' && form && form.mode === 'edit') ecRender();
-    if (e.target.id === 'scfTitle' && form && !form.parts) syncHalf();      // 제목에 '(오전)'을 직접 적거나 지우면 버튼도 따라감
 
     if (e.target.hasAttribute && e.target.hasAttribute('data-utodo') && form) {
       form.utodo = form.utodo || {};
@@ -3313,9 +3350,7 @@
         }
       }
     } else if (form.parts) body.title = (body.title.trim() || form.stage) ? partsText() : '';   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
-    // 고치기 — 작업량을 바꿨으면 화면이 먼저 제목에 반영(미리 보기와 같은 글자). '없음'이어도 '(오전0.5)'의 오전은 '(오전)'으로 남게
-    //   (서버도 같은 자리를 다시 맞추지만 숫자가 없는 '(오전)'은 건드리지 않음)
-    else if (form.wlTouched && body.title.trim()) body.title = withWl(body.title, form.wl);
+    // 고치기 — 작업량은 이 창에 없어(12-05 가 안) 적은 제목 그대로. workload 도 안 보냄(form.wlTouched 는 만들기에서만 켜짐)
     var perDate = splitOn() && form.umode === 'each';     // 팀장님별 날짜 — 줄마다 아래에서 따로 검사(11-30 흐름 점검)
     var bad = !body.title.trim() && !(perDate && crewUnits().some(function (u) { return unitStage(u) || unitTodo(u); }))
         ? [form.parts ? '할 일을 적거나 공정을 골라 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]

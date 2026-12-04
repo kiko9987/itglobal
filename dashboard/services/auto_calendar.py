@@ -261,6 +261,58 @@ def with_workload(title: str, workload: str) -> str:
     return re.sub(r'\s+', ' ', out).strip()
 
 
+# ── 오전·오후(12-04 부장님, 12-05 일정 창에서도) — 화면 gw-schedule.js halfOf·dropHalf·withHalf 와 같은 규칙 ──
+#   직원들이 쓰던 모양 그대로: 작업량이 있으면 '(오전0.5)', 없으면 시공팀 뒤 '(오전)'. 옛 제목 '남진열(오후)'·'(오전0.5)'·
+#   'SH 오전 아이티'·'오후(0.5)' 중 하나를 읽고 그 자리만 바꿈. '(오후2시~)'·'아이티(오후2)'(인원)·'(오전일찍)'·
+#   '오후 2시 방문'처럼 뒤에 다른 말·숫자가 붙은 건 오전·오후 표시로 안 봄
+HALVES = ('오전', '오후')
+_HALF_TOKEN = re.compile(r'(^|[\s(:,])(오전|오후)(?=$|[):,(]|0?\.\d|\s(?!\d))')
+
+
+def half_of(title: str) -> str:
+    """제목에 적힌 오전·오후 — '오전'·'오후'·''."""
+    t = title or ''
+    m = _WL_PAREN.search(t)
+    if m and m.group(1):
+        return m.group(1).strip()
+    m = _HALF_TOKEN.search(t)
+    return m.group(2) if m else ''
+
+
+def _drop_half(t: str) -> str:
+    m = _WL_PAREN.search(t)
+    if m and m.group(1):
+        return t[:m.start()] + '(' + re.sub(r'^\s*(?:오전|오후)\s*', '', m.group(0)[1:]) + t[m.end():]
+    p = re.search(r'\(\s*(?:오전|오후)\s*\)', t)
+    if p:
+        return t[:p.start()] + ' ' + t[p.end():]
+    m = _HALF_TOKEN.search(t)
+    if m:
+        return t[:m.start() + len(m.group(1))] + t[m.end():]
+    return t
+
+
+def with_half(title: str, half: str) -> str:
+    """제목의 오전·오후 자리만 바꾼다('' = 빼기). 여러 팀장님 일정('남진열(오후0.5), 이경택(오후0.5)')은 모든 자리를 같이."""
+    s = title or ''
+    for _ in range(8):
+        if not half_of(s):
+            break
+        prev, s = s, _drop_half(s)
+        if s == prev:
+            break
+    if half:
+        if _WL_PAREN.search(s):
+            s = _WL_PAREN.sub(lambda w: '(' + half + w.group(0)[1:].lstrip(), s)
+        else:
+            c = _crew_re().search(s)
+            s = (s[:c.end()] + f'({half})' + s[c.end():]) if c else f'{s} ({half})'
+    s = re.sub(r'\(\s+', '(', s)
+    s = re.sub(r'\s+\)', ')', s)
+    s = s.replace('()', '')
+    return re.sub(r'\s+', ' ', s).strip()
+
+
 def swap_crew(title: str, old_crew: str, new_crew: str) -> Optional[str]:
     """제목의 시공팀 자리만 시트 '시공자' 변경대로 바꾼다(12-02 부장님 G4344-JW '아이티 → 노성현이 캘린더엔 안 바뀜').
     작업량 '(0.5)'·지역·공사 내용은 그대로. 바꿀 자리를 못 찾으면 None(그대로 두고 '확인할 공사'가 묻는다)."""
@@ -1104,11 +1156,15 @@ def deleted_on_cancel(code: str) -> List[dict]:
     return out
 
 
-def set_workload(code: str, event_id: str, workload: str, actor: str, factory=None) -> dict:
-    """작업량만 바꾼다(제목의 (0.3)·(1일) 자리) — 확인 없이 바로(지우거나 덮지 않음)."""
+def set_workload(code: str, event_id: str, workload: str, actor: str, factory=None, half: Optional[str] = None) -> dict:
+    """작업량만 바꾼다(제목의 (0.3)·(1일) 자리) — 확인 없이 바로(지우거나 덮지 않음).
+    half(12-05 일정 창 시간대)가 오면 오전·오후 자리도 같이('' = 빼기, None = 그대로). 하루면 오전·오후는 뺌.
+    구글에서 읽은 지금 제목에 같은 규칙으로 적용 — 사람이 고친 제목의 다른 글자는 그대로."""
     workload = wl_norm(workload)
     if workload is None:
         raise ValueError('작업량을 다시 골라 주세요.')
+    if half is not None and half not in ('',) + HALVES:
+        raise ValueError('시간대를 다시 골라 주세요.')
     ln = link_by_event(event_id)
     if not ln or ln['code'] != code or ln['state'] != 'live':
         raise LookupError('이 공사와 이어진 일정이 아니에요.')
@@ -1117,6 +1173,8 @@ def set_workload(code: str, event_id: str, workload: str, actor: str, factory=No
         _update_link(event_id, state='gone', reason='구글에서 지워짐')
         raise LookupError('구글에서 이 일정을 찾지 못했어요.')
     title = with_workload(ev.get('title', ''), workload)
+    if half is not None:
+        title = with_half(title, '' if workload == 'day' else half)
     after = _patch(ev, {'summary': title}, factory) if title != ev.get('title') else ev
     kw = {'workload': workload}
     if not _touched(ln, ev):        # 우리만 고친 것 — '사람이 고침'으로 안 보이게(사람이 고친 일정은 그 표시를 남김)
@@ -1124,7 +1182,7 @@ def set_workload(code: str, event_id: str, workload: str, actor: str, factory=No
         kw['written_updated'] = after.get('updated', '')
     _update_link(event_id, **kw)
     _audit(actor, 'GW_AUTO_CALENDAR_WORKLOAD', code, ev, after)
-    return {'title': title}
+    return {'title': title, 'half': half_of(title)}     # 'half' 가 있으면 화면이 '시간대도 저장됨'으로 앎(재시작 전 서버엔 없음)
 
 
 # ── 저장 뒤 처리(프로젝트 등록·PM 수정에서 부름) ────────────────────────
