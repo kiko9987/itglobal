@@ -431,3 +431,27 @@ export function shareCheck(payers, t) {
   if (total2 > 0 && Math.abs(total2 - gross) > 1) return { ok: false, kind: 'flat', ...flat };
   return { ok: true, kind: '', ...flat };
 }
+
+const _won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
+
+/**
+ * 부담자 창 줄 아래 상태 조각(2026-12-05) — 화면은 조각마다 줄바꿈 없이 묶어 ' · ' 자리에서만 끊는다.
+ * 받은 돈이 받을 돈보다 많으면 '완납'이 아니라 '더 받음 X원'(표시만 — 계산 규칙은 그대로).
+ */
+export function payerStatusPieces({ stage, gross, received = 0, issued = 0 }) {
+  const g = Number(gross) || 0;
+  if (!stage || !g) return [];
+  const got = Number(received) || 0;
+  const left = g - got;
+  const tail = left > 0 ? `남음 ${_won(left)}원` : (left < 0 ? `더 받음 ${_won(-left)}원` : '완납');
+  const out = [`${stage} 칸`, `받은 돈 ${_won(got)}원`, tail];
+  if ((Number(issued) || 0) > 0) out.push('계산서 끊음');
+  return out;
+}
+
+/** 받을 돈이 처음 값(base)과 달라졌을 때 바뀜 안내 문구 — 같거나 어느 쪽이 비면 ''. */
+export function grossChangeNote(base, now) {
+  const b = Number(base) || 0;
+  const n = Number(now) || 0;
+  return b && n && b !== n ? `받을 돈 ${_won(b)}원 → ${_won(n)}원으로 바뀌었어요` : '';
+}
