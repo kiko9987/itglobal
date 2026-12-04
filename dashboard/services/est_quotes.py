@@ -1915,6 +1915,19 @@ def _entity_names() -> Dict[str, str]:
 
 # 공급 법인 → 회사 정보 키(증명서 발급과 같은 상수 certificates.COMPANIES 를 같이 쓴다 — 견적 코드에 다시 적지 않음)
 _CERT_KEY = {'G': 'itg', 'R': 'group'}
+_CORP_PREFIX_RE = re.compile(r'^\s*(?:㈜|\(\s*주\s*\)|주식회사)\s*')
+
+
+def head_corp_name(name: str) -> str:
+    """견적서 머리(발신 업체명·도장 대체 글)의 법인 표기 — 부장님 삼성 2025.01 양식처럼 '㈜ 법인명'(특수문자 ㈜ + 한 칸).
+    규칙(12-04 부장님): 특수문자 ㈜ 를 쓸 때만 한 칸 띄우고, 글자 '(주)'는 붙여 쓴다('(주) 법인명'은 쓰지 않음).
+    머리 밖(입금 계좌 예금주 = 은행 등록 표기, 공급 법인 고르기 라벨)과 회사 정보(certificates)·전자결재 상수는 건드리지 않는다."""
+    t = (name or '').strip()
+    m = _CORP_PREFIX_RE.match(t)
+    rest = t[m.end():].strip() if m else ''
+    return f'㈜ {rest}' if rest else t
+
+
 ENTITY_LABELS = {'G': '(주)아이티글로벌', 'R': '(주)아이티글로벌그룹'}
 
 
@@ -1955,7 +1968,7 @@ def supplier_info(e: dict) -> dict:
                 'seal_problem': '', 'missing': ['공급 법인']}
     c = cert.company(_CERT_KEY[ent])
     head = FORM['supplier'] if ent == FORM_ENTITY else c
-    out = {'name': head.get('name') or '', 'ceo': head.get('ceo') or '', 'address': c.get('address') or '',
+    out = {'name': head_corp_name(head.get('name') or ''), 'ceo': head.get('ceo') or '', 'address': c.get('address') or '',
            'tel': SUPPLIER_LINE['tel'], 'fax': SUPPLIER_LINE['fax']}
     _, problem = seal_file(ent)
     out.update(entity=ent, seal_url='' if problem else f'/api/estimates/seal/{ent}', seal_problem=problem)
