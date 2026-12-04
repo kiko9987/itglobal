@@ -1,11 +1,11 @@
 {
-  "_components.BaLZiTr6.js": {
-    "file": "js/components.BaLZiTr6.js",
+  "_components.DxGcvHgU.js": {
+    "file": "js/components.DxGcvHgU.js",
     "name": "components",
     "isDynamicEntry": true,
     "imports": [
       "_logger.xP1o67W-.js",
-      "_utils.BUoVcnAO.js",
+      "_utils.B5EH5kXP.js",
       "_vendor.BVEW5EMY.js"
     ]
   },
@@ -13,12 +13,12 @@
     "file": "js/logger.xP1o67W-.js",
     "name": "logger"
   },
-  "_utils.BUoVcnAO.js": {
-    "file": "js/utils.BUoVcnAO.js",
+  "_utils.B5EH5kXP.js": {
+    "file": "js/utils.B5EH5kXP.js",
     "name": "utils",
     "imports": [
       "_logger.xP1o67W-.js",
-      "_components.BaLZiTr6.js"
+      "_components.DxGcvHgU.js"
     ]
   },
   "_vendor.!~{00a}~.js": {
@@ -43,14 +43,14 @@
     "isEntry": true
   },
   "js/pages/leads.js": {
-    "file": "js/leads.CCCLKr0A.js",
+    "file": "js/leads.DNDcJkwx.js",
     "name": "leads",
     "src": "js/pages/leads.js",
     "isEntry": true,
     "imports": [
       "_logger.xP1o67W-.js",
-      "_components.BaLZiTr6.js",
-      "_utils.BUoVcnAO.js",
+      "_components.DxGcvHgU.js",
+      "_utils.B5EH5kXP.js",
       "_vendor.BVEW5EMY.js"
     ],
     "css": [
@@ -58,44 +58,44 @@
     ]
   },
   "js/pages/project-list.js": {
-    "file": "js/project-list.mkpQyKfq.js",
+    "file": "js/project-list.DmHf6P0b.js",
     "name": "project-list",
     "src": "js/pages/project-list.js",
     "isEntry": true,
     "imports": [
-      "_components.BaLZiTr6.js",
+      "_components.DxGcvHgU.js",
       "_logger.xP1o67W-.js",
-      "_utils.BUoVcnAO.js",
+      "_utils.B5EH5kXP.js",
       "_vendor.BVEW5EMY.js"
     ],
     "dynamicImports": [
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js",
-      "_components.BaLZiTr6.js"
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js",
+      "_components.DxGcvHgU.js"
     ]
   },
   "js/pages/stats-page.js": {
-    "file": "js/stats-page.Dbv-Y35A.js",
+    "file": "js/stats-page.wJwLhbWN.js",
     "name": "stats-page",
     "src": "js/pages/stats-page.js",
     "isEntry": true,
     "imports": [
       "_logger.xP1o67W-.js",
-      "_utils.BUoVcnAO.js",
-      "_components.BaLZiTr6.js",
+      "_utils.B5EH5kXP.js",
+      "_components.DxGcvHgU.js",
       "_vendor.BVEW5EMY.js"
     ]
   },
