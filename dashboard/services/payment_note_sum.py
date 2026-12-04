@@ -63,10 +63,40 @@ def note_amount_total(note: Optional[str]) -> Optional[int]:
     return total if found else None
 
 
+_CELL_NUM = re.compile(r'-?\d+(?:\.\d+)?')
+
+
+def cell_amount(value) -> Optional[int]:
+    """수금 칸 값 → 원 단위 정수. 빈칸은 0, 금액으로 읽을 수 없는 글은 None.
+
+    2026-12-04: 공사 캐시는 칸 값을 4730000.0(소수) 으로 들고 있는데, 숫자 아닌 글자를 다 지우던 옛 방식이
+    '.' 까지 지워 47300000 으로 읽었다 → 알리기 창이 '4,730,000원과 4,730,000원이 다릅니다'를 냈다(G4123-MJ).
+    비교하는 숫자와 문장에 찍는 숫자가 이 함수 하나에서 나오게 한다.
+    """
+    if value is None or isinstance(value, bool):
+        return 0 if value is None else None
+    if isinstance(value, (int, float)):
+        return 0 if value != value else int(round(value))           # NaN = 빈칸(문자열 'nan' 과 같게)
+    s = re.sub(r'[,\s원₩]', '', str(value))
+    if s in ('', '-', 'nan', 'None'):
+        return 0
+    if not _CELL_NUM.fullmatch(s):
+        return None
+    return int(round(float(s)))
+
+
 def cell_note_mismatch(value, note) -> Optional[int]:
     """칸 값과 메모 합이 다르면 메모 합, 같거나 비교할 수 없으면 None."""
     tot = note_amount_total(note)
     if tot is None:
         return None
-    v = _n(re.sub(r'[^\d\-]', '', str(value if value is not None else '')) or '0')
+    v = cell_amount(value)
+    if v is None:
+        return None
     return tot if tot != v else None
+
+
+def cell_unreadable(value, note) -> bool:
+    """메모엔 입금 합이 있는데 칸 값을 금액으로 읽지 못함 — cell_note_mismatch 가 None 이어도 '같음'이 아니다.
+    호출처가 '확인하지 못함'으로 드러내게 한다(조용히 건너뛰지 않게)."""
+    return note_amount_total(note) is not None and cell_amount(value) is None

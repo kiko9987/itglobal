@@ -229,11 +229,16 @@ def _amount_lines(rec: dict, issued, unchecked: List[str]) -> List[str]:
         unchecked.append('수금 칸과 입금 메모 합계')
     else:
         try:
-            from dashboard.services.payment_note_sum import cell_note_mismatch
+            from dashboard.services.payment_note_sum import cell_amount, cell_note_mismatch, cell_unreadable
             for s in _STAGES:
+                if cell_unreadable(rec.get(s), rec.get(f'{s}_메모')):
+                    if '수금 칸과 입금 메모 합계' not in unchecked:
+                        unchecked.append('수금 칸과 입금 메모 합계')
+                    continue
                 m = cell_note_mismatch(rec.get(s), rec.get(f'{s}_메모'))
                 if m is not None:
-                    lines.append(f'{s} 칸 금액({_won(_num(rec.get(s)))})과 입금 메모 합계({_won(m)})가 다릅니다.')
+                    # 문장의 칸 금액도 비교와 같은 함수로 — '같은 숫자인데 다르다'가 나올 수 없게(12-04 G4123-MJ)
+                    lines.append(f'{s} 칸 금액({_won(cell_amount(rec.get(s)))})과 입금 메모 합계({_won(m)})가 다릅니다.')
         except Exception as exc:
             logger.warning(f"[알리기] 입금 메모 합계 점검 실패 ({rec.get('프로젝트 코드')}): {exc}", exc_info=True)
             unchecked.append('수금 칸과 입금 메모 합계')

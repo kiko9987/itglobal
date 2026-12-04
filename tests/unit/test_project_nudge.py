@@ -576,3 +576,25 @@ def test_no_project_note_line_when_blank(env):
     _, client = _send('collect')
     assert '공사 메모' not in client.posted[0]['blocks'][0]['text']['text']
     assert pn.status('G9001-TT')['note'] == ''
+
+
+def test_amount_reason_not_raised_for_same_amount_in_float_shape():
+    # 12-04 G4123-MJ: 캐시 값 4730000.0 이 '47300000' 으로 읽혀 '4,730,000원과 4,730,000원이 다릅니다'가 나갔다
+    rec = _rec(중도금=4730000.0, 잔금=4730000.0, 미수금=0, **{'총액 2': 9_460_000,
+               '중도금_메모': '2026/09/21 22:47\n입금 4,730,000원\n장명',
+               '잔금_메모': '2026/10/28 14:07\n입금 4,730,000원\n장명'})
+    ev = pn.evaluate(rec, today=TODAY)
+    assert ev['reasons']['amount']['lines'] == [] and 'amount' not in ev['order']
+
+
+def test_amount_reason_numbers_come_from_the_compared_values():
+    rec = _rec(중도금='4,730,000원', 미수금=0, **{'중도금_메모': '입금 4,000,000원'})
+    line = next(x for x in pn.evaluate(rec, today=TODAY)['reasons']['amount']['lines'] if x.startswith('중도금 칸'))
+    assert line == '중도금 칸 금액(4,730,000원)과 입금 메모 합계(4,000,000원)가 다릅니다.'
+
+
+def test_unreadable_cell_is_reported_as_unchecked_not_silently_equal():
+    rec = _rec(중도금='4,730,000원(카드)', 미수금=0, **{'중도금_메모': '입금 4,000,000원'})
+    amt = pn.evaluate(rec, today=TODAY)['reasons']['amount']
+    assert not any(x.startswith('중도금 칸') for x in amt['lines'])
+    assert amt['unchecked'].count('수금 칸과 입금 메모 합계') == 1
