@@ -272,7 +272,7 @@ _NEEDS_FILE_RE = re.compile(r'^(사진( ?\d+ ?장)?을 보냈습니다\.?|파일
 
 
 def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=None, media_note='',
-                part='', quote_media: Optional[dict] = None) -> str:
+                part='', quote_media: Optional[dict] = None, low_res=False) -> str:
     """슬랙에 올릴 글 — 보낸 사람 굵게, 늦게 올라가면 원래 받은 시각, 답장이면 원래 글 인용.
     has_image = 사진·파일이 함께 올라감(그러면 '사진 3장을 보냈습니다' 같은 알림 글자는 뺀다)."""
     head = f'*{_esc(sender or "(이름 없음)")}*'
@@ -289,6 +289,8 @@ def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=
         lines.append(f'_⚠️ {_esc(why)} — 카톡 방에서 확인해 주세요._')
     elif has_image and media_note:
         lines.append(f'_⚠️ {_esc(media_note)} — 나머지는 카톡 방에서 확인해 주세요._')
+    if has_image and low_res:
+        lines.append('_⚠️ 원본을 꺼내지 못해 흐린 사진으로 올렸습니다 — 글자가 안 보이면 카톡 방에서 확인해 주세요._')
     return '\n'.join(lines)
 
 
@@ -702,8 +704,9 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
     except Exception as exc:              # 미리보기는 덤 — 어떤 실패도 글 올리기를 막지 않는다
         logger.warning(f'[KAKAO] 답장 미리보기 실패 — 글자 인용으로: {exc}')
         qmedia = None
+    low_res = bool(payload.get('low_res')) and bool(image)
     msg = format_text(sender, text, sent_at_ms, now, bool(uploads) or bool(image_problem), reply_to=reply_to,
-                      media_note=media_note, part=part, quote_media=qmedia)
+                      media_note=media_note, part=part, quote_media=qmedia, low_res=low_res)
     try:
         if uploads:
             try:

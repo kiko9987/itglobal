@@ -921,8 +921,20 @@ public class KakaoClicker extends AccessibilityService {
         if (root == null) return -1;
         int half = s.getResources().getDisplayMetrics().widthPixels / 2;
         int n = 0;
-        for (AccessibilityNodeInfo x : all(root)) if (idIs(x, "rcv") && rect(x).left < half) n++;
+        for (AccessibilityNodeInfo x : all(root))
+            if ((idIs(x, "rcv") || onePhoto(x)) && rect(x).left < half) n++;   // 묶음 + 사진 한 장 말풍선
         return n;
+    }
+
+    /** 사진 한 장 말풍선의 그림 칸(id image). 묶음(rcv) 안의 그림은 아니다. */
+    private static boolean onePhoto(AccessibilityNodeInfo n) {
+        if (!idIs(n, "image")) return false;
+        AccessibilityNodeInfo p = n.getParent();
+        for (int i = 0; p != null && i < 8; i++, p = p.getParent()) {
+            if (idIs(p, "rcv")) return false;
+            if (idIs(p, "chat_log_recycler_list")) break;
+        }
+        return true;
     }
 
     /**
@@ -967,7 +979,8 @@ public class KakaoClicker extends AccessibilityService {
                 if (!txt(n).isEmpty()) cur = txt(n);
                 continue;
             }
-            boolean kind = file ? idIs(n, "message") && sameFileName(t.name, txt(n)) : idIs(n, "rcv");
+            boolean kind = file ? idIs(n, "message") && sameFileName(t.name, txt(n))
+                    : "photo".equals(t.kind) ? onePhoto(n) : idIs(n, "rcv");
             if (!kind || rect(n).left >= half) continue;
             if (!t.sender.isEmpty() && !t.sender.equals(cur)) continue;
             hits.add(n);

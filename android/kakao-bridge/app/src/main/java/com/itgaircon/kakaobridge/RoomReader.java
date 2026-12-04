@@ -139,7 +139,13 @@ final class RoomReader {
     /** 알림 글자만 온 사진 묶음·파일인지('사진 3장을 보냈습니다.', '파일: 견적서.pdf'). 사람이 친 '사진 2장 보내드려요'는 아님. */
     static boolean isMedia(String text) {
         String t = norm(text);
-        return t.matches("^사진 ?\\d+ ?장을 보냈습니다\\.?$") || t.matches("^파일: ?\\S.*\\.[A-Za-z0-9]{1,8}$");
+        return t.matches("^사진 ?\\d+ ?장을 보냈습니다\\.?$") || t.matches("^파일: ?\\S.*\\.[A-Za-z0-9]{1,8}$")
+                || isOnePhoto(t);
+    }
+
+    /** 사진 한 장 알림('사진을 보냈습니다.'). 알림 그림은 392px 같은 작은 미리보기라(12-04 실측) 방에서 원본을 꺼낸다. */
+    static boolean isOnePhoto(String text) {
+        return norm(text).matches("^사진을 보냈습니다\\.?$");
     }
 
     private static int photoCount(String text) {
@@ -174,12 +180,13 @@ final class RoomReader {
             String t = norm(it.optString("text"));
             String sender = it.optString("sender");
             boolean file = t.startsWith("파일:");
+            boolean one = !file && isOnePhoto(t);
             String name = file ? t.substring(3).trim() : null;
-            String k = sender + "\u001f" + (file ? "f\u001f" + name : "b");
+            String k = sender + "\u001f" + (file ? "f\u001f" + name : one ? "p" : "b");
             int n = nth.containsKey(k) ? nth.get(k) : 0;
             nth.put(k, n + 1);
-            out.add(0, new KakaoClicker.Target(it.optString("ikey"), file ? "file" : "bundle", name, sender, n,
-                    file ? 0 : photoCount(t)));
+            out.add(0, new KakaoClicker.Target(it.optString("ikey"), file ? "file" : one ? "photo" : "bundle", name,
+                    sender, n, file ? 0 : one ? 1 : photoCount(t)));
         }
         return out;
     }

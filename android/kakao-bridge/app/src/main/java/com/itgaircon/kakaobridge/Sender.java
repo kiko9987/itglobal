@@ -105,6 +105,8 @@ final class Sender {
                 }
                 RoomReader.rememberSent(c, item.optString("room"), item.optString("sender"), item.optString("text"));
                 f.delete();
+                dropFallback(item);
+                for (JSONObject o : mi) dropFallback(o);
                 RoomReader.dropMedia(c, item.optString("ikey"));
                 for (JSONObject o : mi) RoomReader.dropMedia(c, o.optString("ikey"));
                 status(c, "보냄(사진·파일" + (mf.isEmpty() ? "" : " " + (mf.size() + 1) + "건 묶음") + ")");
@@ -113,6 +115,18 @@ final class Sender {
                     return;
                 }
                 continue;
+            }
+            // 사진 한 장 원본을 못 꺼냈으면 알림의 작은 그림이라도 올린다(서버가 '흐린 사진' 안내를 붙임)
+            if (item.has("fallback_img") && !item.has("image_b64")) {
+                String fb = readFallback(item);
+                try {
+                    if (fb != null) {
+                        item.put("image_b64", fb);
+                        item.put("image_mime", item.optString("fallback_mime", "image/jpeg"));
+                        item.put("low_res", true);
+                    }
+                } catch (Exception ignored) {
+                }
             }
             int code;
             try {
@@ -125,9 +139,13 @@ final class Sender {
             if (code == 200) {
                 RoomReader.rememberSent(c, item.optString("room"), item.optString("sender"), item.optString("text"));
                 f.delete();
+                dropFallback(item);
                 status(c, "보냄 " + code);
             } else if (code == 413 && item.has("image_b64")) {
                 item.remove("image_b64");
+                item.remove("low_res");
+                dropFallback(item);
+                item.remove("fallback_img");
                 item.remove("token");
                 try {
                     item.put("text", item.optString("text") + "\n(사진이 너무 커서 빼고 보냄)");
@@ -206,6 +224,21 @@ final class Sender {
     }
 
     static final long MERGE_GAP_MS = 60_000;
+
+    private static String readFallback(JSONObject it) {
+        try {
+            File fb = new File(it.optString("fallback_img"));
+            if (!fb.isFile()) return null;
+            return new String(java.nio.file.Files.readAllBytes(fb.toPath()), java.nio.charset.StandardCharsets.US_ASCII);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void dropFallback(JSONObject it) {
+        String p = it.optString("fallback_img");
+        if (!p.isEmpty()) new File(p).delete();
+    }
 
     private static boolean isFileItem(JSONObject it) {
         return RoomReader.isMedia(it.optString("text")) && it.optString("text").trim().startsWith("파일:");

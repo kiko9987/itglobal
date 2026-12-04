@@ -576,3 +576,13 @@ def test_reply_preview_failure_falls_back_to_text_quote(monkeypatch):
     kb.remember_media(r, 'C0CP8E77JEQ', '1.0', '승정', 1, [{'id': 'FA', 'name': 'a.jpg'}])
     kb.ingest_message(r, _msg(sender='광일', text='확인', reply_to={'nick': '승정', 'text': '사진'}), now=NOW, client=s)
     assert '```\n사진\n```' in s.posts[-1]['text'] and 'blocks' not in s.posts[-1]
+
+
+def test_low_res_photo_gets_note(monkeypatch):
+    monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {})
+    r, s = FakeRedis(), FakeSlack()
+    img = base64.b64encode(b'\xff\xd8' + b'x' * 100).decode()
+    kb.ingest_message(r, _msg(text='사진을 보냈습니다.', image_b64=img, low_res=True), now=NOW, client=s)
+    assert '흐린 사진' in s.files[-1]['initial_comment']
+    kb.ingest_message(r, _msg(text='사진을 보냈습니다.', image_b64=img, sent_at=int(NOW * 1000) + 1), now=NOW, client=s)
+    assert '흐린 사진' not in s.files[-1]['initial_comment']

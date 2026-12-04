@@ -17,6 +17,7 @@ import android.util.Base64;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 
 /**
  * 카톡 알림을 읽어 줄(Outbox)에 넣고 서버로 보낸다. 1분마다 줄을 다시 보내 보고, 5분마다 살아 있음 신호.
@@ -165,12 +166,16 @@ public class KakaoListener extends NotificationListenerService {
         // 단체방 글은 봇 폰이 방을 읽어 답장 원래 글을 붙일 때까지(최대 45초) 잠시 대기
         if (RoomReader.willRead(group) && canOpen) item.put("hold", true);
         String[] fromUri = uri == null ? null : imageFromUri(uri);   // {base64, mime} 또는 null
-        if (fromUri != null) {
-            item.put("image_b64", fromUri[0]);
-            item.put("image_mime", fromUri[1]);
-        } else if (picture != null) {
-            item.put("image_b64", jpegBase64(picture));
-            item.put("image_mime", "image/jpeg");
+        String[] img = fromUri != null ? fromUri
+                : picture != null ? new String[]{jpegBase64(picture), "image/jpeg"} : null;
+        // 사진 한 장: 알림 그림은 작은 미리보기라 글자가 안 읽힌다(12-04 견적서) → 방에서 원본을 꺼내고,
+        // 알림 그림은 따로 두었다가 꺼내기에 실패할 때만 쓴다
+        boolean original = img != null && item.optBoolean("hold") && RoomReader.isOnePhoto(text);
+        if (original && saveFallback(item, key, time, img)) {
+            item.put("want_original", true);
+        } else if (img != null) {
+            item.put("image_b64", img[0]);
+            item.put("image_mime", img[1]);
         } else if (uri != null) {
             hint.put("image_read_fail", true);   // 열지 못함 — 서버는 '준비 중' 안내로 글만 올림
         }
@@ -187,6 +192,23 @@ public class KakaoListener extends NotificationListenerService {
         }
         CharSequence s = m.getCharSequence("sender");
         return s != null && s.length() > 0 ? s.toString() : fallback;
+    }
+
+    /** 알림 그림을 따로 파일로(줄 파일을 작게 두어야 방 읽기 대상 고르기에서 빠지지 않는다). */
+    private boolean saveFallback(JSONObject item, String key, long time, String[] img) {
+        try {
+            File d = new File(getFilesDir(), "fallback");
+            if (!d.isDirectory() && !d.mkdirs()) return false;
+            File f = new File(d, time + "_" + Integer.toHexString(key.hashCode()) + ".b64");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                out.write(img[0].getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            item.put("fallback_img", f.getAbsolutePath());
+            item.put("fallback_mime", img[1]);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static final int RAW_KEEP_BYTES = 3 * 1024 * 1024;   // 이보다 작으면 원본 그대로(서버 한도 4MB)
