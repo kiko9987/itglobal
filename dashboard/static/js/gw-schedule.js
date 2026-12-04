@@ -303,6 +303,8 @@
       if ($('scSync')) $('scSync').hidden = true;
       // 왼쪽 건수는 앞 달 것이라 지움(11-30 점검 — 못 불러온 달에 앞 달 건수가 남아 있었음)
       Array.prototype.forEach.call(document.querySelectorAll('[data-n], #scOwners .gw-sc-n'), function (s) { s.textContent = ''; });
+      // 0건 표시(위쪽 판의 흐린 '0')도 앞 달 것 — 클래스를 남기면 빈 숫자칸에 '0'이 다시 보임(12-04 점검)
+      Array.prototype.forEach.call(document.querySelectorAll('#scOwners .gw-sc-owner.zero'), function (l) { l.classList.remove('zero'); });
       cal.innerHTML = '<div class="gw-empty" role="alert">' + esc(e.message) +
         ' <button type="button" class="btn btn-link btn-sm gw-sc-retry" data-retry>다시 불러오기</button></div>';
     });
@@ -772,7 +774,7 @@
         var code = o.code || '-';
         var mine = o.code && o.code === data.me;
         var on = state.onlyMe && data.me ? o.code === data.me : state.hidden.indexOf(code) < 0;
-        return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-owner="' + esc(code) + '"' + (on ? ' checked' : '') + '>' +
+        return '<label class="gw-sc-check gw-sc-owner' + (o.count ? '' : ' zero') + '"><input type="checkbox" class="form-check-input" data-owner="' + esc(code) + '"' + (on ? ' checked' : '') + '>' +
           '<span class="gw-sc-code' + (mine ? ' mine' : '') + '">' + esc(o.code || '기타') + '</span>' +
           '<span class="gw-sc-oname">' + esc(o.name || (o.code ? '' : '담당 모름')) + (mine ? ' <span class="gw-sc-me">나</span>' : '') + '</span>' +
           '<span class="gw-sc-n">' + (o.count || '') + '</span></label>';     // 그 기간 일정이 없는 기술영업은 숫자 없이
@@ -976,7 +978,7 @@
     box.innerHTML = crews.map(function (c) {
       var on = state.hiddenCrew.indexOf(c.name) < 0;
       var nIdle = idleN[c.name] || 0;
-      return '<label class="gw-sc-check gw-sc-owner"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
+      return '<label class="gw-sc-check gw-sc-owner' + (c.count ? '' : ' zero') + '"><input type="checkbox" class="form-check-input" data-crew="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
         '<span class="gw-sc-oname">' + esc(c.name || '기타') + '</span>' +
         (nIdle ? '<span class="gw-sc-idle-n" title="오늘부터 이 기간 끝까지 일정이 없는 날(일요일·쉬는 날 빼고)">대기 ' + nIdle + '일</span>' : '') +
         '<span class="gw-sc-n">' + c.count + '</span></label>';
