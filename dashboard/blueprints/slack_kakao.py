@@ -179,7 +179,8 @@ def handle_reaction(event: dict, client) -> None:
     room = ks.room_for_channel(channel)
     if not room or not ks.send_enabled(channel):
         return
-    label = ks.reaction_label(event.get('reaction'))
+    rt = ks.reaction_target(event.get('reaction'))
+    label = rt['label'] if rt else None
     if not label:
         return                                   # 카톡에 없는 이모지 — 옮기지 않음
     from dashboard.services import kakao_bridge as kb
@@ -195,7 +196,7 @@ def handle_reaction(event: dict, client) -> None:
         return                                   # 이미 남김 — 두 번 누르면 카톡에서 취소되므로
     import time
     job = ks.new_react_job(channel=channel, room=room, user_id=user, label=label, target=target, now=time.time(),
-                               msg_ts=ts)
+                               msg_ts=ts, names=rt['names'], fallback=rt['fallback'])
     ks.enqueue(r, job)
     logger.info(f"{_LOG} 카톡 공감 줄에 넣음 — {label} → {room!r} (작업={job['id']})")
 

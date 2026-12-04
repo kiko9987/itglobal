@@ -405,6 +405,16 @@ public class KakaoClicker extends AccessibilityService {
      * 공감을 누른 뒤에는 pressedSend — 서버가 다시 시도하지 않는다(두 번 누르면 취소되므로).
      */
     static Result react(Context c, android.app.PendingIntent open, String room, String sender, String text, String label) {
+        return react(c, open, room, sender, text, label, new String[0], "");
+    }
+
+    /**
+     * menuNames 가 있으면(빠른 줄에 없는 공감) 빠른 줄 → '리액션 메뉴' 순으로 그 이름을 찾고,
+     * 못 찾으면 fallback(빠른 줄 label)으로 대신 누른다. fallback 이 없으면 아무것도 누르지 않는다(엉뚱한 공감 방지).
+     * 리액션 메뉴 칸 이름은 확인하지 않은 짐작 — 못 찾으면 메뉴의 버튼 이름만 기록해 둔다(말풍선 글은 남기지 않음).
+     */
+    static Result react(Context c, android.app.PendingIntent open, String room, String sender, String text, String label,
+                        String[] menuNames, String fallback) {
         Result res = new Result();
         KakaoClicker s = instance;
         if (s == null) {
@@ -458,17 +468,52 @@ public class KakaoClicker extends AccessibilityService {
                 return res;
             }
             sleep(1300);
-            AccessibilityNodeInfo hit = null;
-            for (String name : reactionNames(label)) {
-                hit = findInWindows(s, name);
-                if (hit != null) break;
+            AccessibilityNodeInfo hit;
+            String used = label;
+            if (menuNames == null || menuNames.length == 0) {
+                hit = findAny(s, reactionNames(label), true);
+            } else {
+                hit = findAny(s, menuNames, true);   // 빠른 줄에 있으면 바로
+                boolean menuOpened = false;
+                if (hit == null) {
+                    AccessibilityNodeInfo menu = findInWindows(s, "리액션 메뉴", true);
+                    AccessibilityNodeInfo mb = menu == null ? null : (menu.isClickable() ? menu : clickable(menu));
+                    if (mb != null && mb.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        menuOpened = true;
+                        sleep(1300);
+                        hit = findAny(s, menuNames, false);
+                        if (hit == null) dumpButtons(s, "리액션 메뉴(" + label + " 못 찾음)", res.screens);
+                    }
+                }
+                if (hit == null && fallback != null && !fallback.isEmpty()) {
+                    // 메뉴를 닫고 다시 길게 눌러 빠른 줄에서 대신할 공감
+                    for (int i = 0; i < (menuOpened ? 3 : 2); i++) {
+                        s.performGlobalAction(GLOBAL_ACTION_BACK);
+                        sleep(900);
+                        AccessibilityNodeInfo r0 = s.kakaoRoot();
+                        if (r0 != null && titleIs(r0, room) && findInWindows(s, "리액션 메뉴", true) == null
+                                && findAny(s, menuNames, false) == null) break;
+                    }
+                    AccessibilityNodeInfo b2 = findBubble(s.kakaoRoot(), text);
+                    if (b2 == null || !longPress(s, b2)) {
+                        res.error = "대신할 공감(" + fallback + ")을 누르려 다시 길게 누르지 못함";
+                        return res;
+                    }
+                    sleep(1300);
+                    hit = findAny(s, reactionNames(fallback), true);
+                    used = fallback + "(대신)";
+                }
             }
             if (hit == null) {
-                dump(s.getRootInActiveWindow(), "길게 누른 뒤 화면(공감 칸 못 찾음)", res.screens);
+                if (menuNames == null || menuNames.length == 0) dumpButtons(s, "길게 누른 뒤(공감 칸 못 찾음)", res.screens);
                 s.performGlobalAction(GLOBAL_ACTION_BACK);
-                res.error = "공감(" + label + ") 칸을 찾지 못함";
+                sleep(600);
+                if (findInWindows(s, "리액션 메뉴", true) != null) s.performGlobalAction(GLOBAL_ACTION_BACK);
+                res.error = "공감(" + label + ") 칸을 찾지 못함" + (menuNames != null && menuNames.length > 0
+                        && (fallback == null || fallback.isEmpty()) ? " — 비슷한 공감이 없어 누르지 않음" : "");
                 return res;
             }
+            res.screens.append("고른 공감: ").append(used).append('\n');
             AccessibilityNodeInfo b = hit.isClickable() ? hit : clickable(hit);
             boolean pressed = b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             if (!pressed) pressed = tap(s, rect(hit));
@@ -557,8 +602,51 @@ public class KakaoClicker extends AccessibilityService {
         return done[1];
     }
 
-    /** 모든 창(길게 누르면 뜨는 메뉴는 따로 창일 수 있다)에서 글자·설명이 name 인 칸. 말풍선 글은 뺀다. */
+    private static AccessibilityNodeInfo findAny(KakaoClicker s, String[] names, boolean buttonsOnly) {
+        for (String n : names) {
+            AccessibilityNodeInfo hit = findInWindows(s, n, buttonsOnly);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /** 카톡 창들의 눌리는 칸 이름만 기록(말풍선 글·프로필 이름은 빼서 거래처 대화가 남지 않게). */
+    private static void dumpButtons(KakaoClicker s, String label, StringBuilder out) {
+        out.append("== ").append(label).append('\n');
+        int lines = 0;
+        for (AccessibilityNodeInfo root : kakaoRoots(s)) {
+            for (AccessibilityNodeInfo n : all(root)) {
+                if (idIs(n, "message") || idIs(n, "profile") || idIs(n, "nickname")) continue;
+                String d = desc(n), t = txt(n);
+                if (d.isEmpty() || d.length() > 20 || !(n.isClickable() || clickable(n) != null)) continue;
+                String cls = n.getClassName() == null ? "" : n.getClassName().toString();
+                out.append(cls.substring(cls.lastIndexOf('.') + 1)).append('|').append(t.length() > 20 ? "" : t)
+                        .append('|').append(d).append('\n');
+                if (++lines >= 120) return;
+            }
+        }
+    }
+
+    private static List<AccessibilityNodeInfo> kakaoRoots(KakaoClicker s) {
+        List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null && KakaoListener.KAKAO.contentEquals(r.getPackageName()))
+                    roots.add(0, r);   // 위에 뜬 창부터
+            }
+        } catch (Exception ignored) {
+        }
+        if (roots.isEmpty() && s.kakaoRoot() != null) roots.add(s.kakaoRoot());
+        return roots;
+    }
+
     private static AccessibilityNodeInfo findInWindows(KakaoClicker s, String name) {
+        return findInWindows(s, name, true);
+    }
+
+    /** 모든 창(길게 누르면 뜨는 메뉴는 따로 창일 수 있다)에서 글자·설명이 name 인 칸. 말풍선 글은 뺀다. */
+    private static AccessibilityNodeInfo findInWindows(KakaoClicker s, String name, boolean buttonsOnly) {
         List<AccessibilityNodeInfo> roots = new ArrayList<>();
         try {
             for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
@@ -572,8 +660,11 @@ public class KakaoClicker extends AccessibilityService {
         for (AccessibilityNodeInfo root : roots) {
             for (AccessibilityNodeInfo n : all(root)) {
                 if (idIs(n, "message")) continue;
-                // 공감 칸은 버튼이다 — 말풍선·메뉴 글자('확인' 같은)를 잘못 누르지 않게 버튼만
-                if (n.getClassName() == null || !n.getClassName().toString().contains("Button")) continue;
+                // 빠른 줄 공감 칸은 버튼이다 — 말풍선·메뉴 글자('확인' 같은)를 잘못 누르지 않게 버튼만.
+                // 리액션 메뉴 칸은 모양을 모름 — 눌리는 칸(또는 그 안)이면 된다. 프로필·닉네임은 뺀다.
+                if (buttonsOnly && (n.getClassName() == null || !n.getClassName().toString().contains("Button"))) continue;
+                if (!buttonsOnly && (idIs(n, "profile") || idIs(n, "nickname") || !(n.isClickable() || clickable(n) != null)))
+                    continue;
                 String t = txt(n), d = desc(n);
                 if (name.equals(t) || name.equals(d) || d.startsWith(name + " ") || d.startsWith(name + ",")) return n;
             }

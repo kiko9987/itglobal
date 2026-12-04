@@ -76,8 +76,11 @@ final class OutSender {
         KakaoClicker.Result r;
         try {
             stillMine(id, attempt);
+            JSONArray na = rc.optJSONArray("names");
+            String[] names = new String[na == null ? 0 : na.length()];
+            for (int i = 0; i < names.length; i++) names[i] = na.optString(i);
             r = KakaoClicker.react(c, RoomReader.openFor(room), room, rc.optString("sender"), rc.optString("text"),
-                    rc.optString("label"));
+                    rc.optString("label"), names, rc.optString("fallback"));
         } catch (StepFail e) {
             r = new KakaoClicker.Result();
             r.error = e.getMessage();

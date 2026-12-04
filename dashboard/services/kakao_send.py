@@ -139,40 +139,100 @@ def new_job(*, channel: str, room: str, user_id: str, name: str, text: str, file
     }
 
 
-# 슬랙 이모지 → 카톡 공감(12-04 부장님). 카톡 공감은 여섯 가지뿐 — 비슷한 슬랙 이모지만 옮기고 나머지는 옮기지 않는다.
-KAKAO_REACTIONS = {
-    '하트': ('heart', 'hearts', 'heart_eyes', 'red_heart', 'sparkling_heart', 'two_hearts', 'heartpulse'),
-    '좋아요': ('+1', 'thumbsup', 'ok_hand', 'clap', 'pray', 'raised_hands', 'muscle'),
+# 슬랙 이모지 → 카톡 공감(12-04 부장님).
+# 카톡 말풍선을 길게 누르면 빠른 줄 8개(폴드 실측 이름: 손하트·엄지척·하트·따봉·확인·웃음·놀라움·슬픔)와
+# '리액션 메뉴'(더 많은 공감, 칸 이름은 확인 안 함)가 뜬다. 부장님 결정: 따로 조사하지 않고 아는 정보로만 맞춘다 →
+#   names = 찾아볼 칸 이름(빠른 줄 → 리액션 메뉴 순), fallback = 못 찾으면 대신 누를 빠른 줄 공감('' = 아무것도 안 누름).
+# 빠른 줄 이름은 폰 앱(KakaoClicker.reactionNames)이 label 로 안다.
+_QUICK = {   # label: 슬랙 이모지 이름들 — 빠른 줄에 있어 확실한 것
+    '하트': ('heart', 'hearts', 'heavy_heart_exclamation_mark_ornament', 'sparkling_heart', 'heartpulse', 'heartbeat',
+            'revolving_hearts', 'gift_heart', 'red_heart'),
+    '좋아요': ('+1', 'thumbsup'),
     '체크': ('white_check_mark', 'heavy_check_mark', 'ballot_box_with_check', 'check'),
-    '웃음': ('laughing', 'joy', 'smile', 'grinning', 'smiley', 'rolling_on_the_floor_laughing', 'sweat_smile'),
-    '놀람': ('open_mouth', 'astonished', 'scream', 'hushed', 'exploding_head', 'flushed'),
-    '슬픔': ('cry', 'sob', 'disappointed', 'pensive', 'slightly_frowning_face', 'white_frowning_face'),
+    '웃음': ('laughing', 'satisfied', 'smile', 'grinning', 'smiley', 'grin'),
+    '놀람': ('open_mouth', 'astonished', 'hushed', 'scream', 'exploding_head', 'flushed'),
+    '슬픔': ('cry', 'disappointed', 'pensive', 'slightly_frowning_face', 'white_frowning_face', 'worried'),
+    '손하트': ('heart_hands',),
 }
-K_REACTED = 'kakao:reacted:'          # 슬랙 글 하나에 카톡 공감은 한 번만(같은 공감을 또 누르면 카톡에선 취소된다)
+_MENU = {    # 슬랙 이모지 이름: (리액션 메뉴에서 찾아볼 이름들, 못 찾으면 대신할 빠른 줄 label)
+    '-1': (('싫어요', '별로예요', '엄지 아래', '비추'), ''),
+    'thumbsdown': (('싫어요', '별로예요', '엄지 아래', '비추'), ''),
+    'eyes': (('눈', '눈알', '보는 중', '주목'), ''),
+    'ok_hand': (('오케이', 'OK', '좋아'), '좋아요'),
+    'clap': (('박수', '짝짝'), '좋아요'),
+    'pray': (('기도', '부탁해요', '감사', '합장'), '좋아요'),
+    'raised_hands': (('만세',), '좋아요'),
+    'muscle': (('근육', '힘', '화이팅', '파이팅'), '좋아요'),
+    'raised_hand': (('손', '하이파이브', '손바닥', '안녕'), ''),
+    'hand': (('손', '하이파이브', '손바닥', '안녕'), ''),
+    'wave': (('손', '하이파이브', '손바닥', '안녕'), ''),
+    'heart_eyes': (('하트 눈', '하트눈', '반함'), '하트'),
+    'kissing_heart': (('뽀뽀', '키스'), '하트'),
+    'two_hearts': (('하트 두 개', '두 하트'), '하트'),
+    'orange_heart': (('주황 하트', '주황색 하트'), '하트'),
+    'yellow_heart': (('노란 하트', '노란색 하트'), '하트'),
+    'green_heart': (('초록 하트', '초록색 하트'), '하트'),
+    'blue_heart': (('파란 하트', '파란색 하트'), '하트'),
+    'purple_heart': (('보라 하트', '보라색 하트'), '하트'),
+    'broken_heart': (('깨진 하트', '상처'), ''),
+    'joy': (('눈물 웃음', '폭소', '빵 터짐'), '웃음'),
+    'rolling_on_the_floor_laughing': (('눈물 웃음', '폭소', '빵 터짐'), '웃음'),
+    'sweat_smile': (('땀 웃음', '머쓱'), '웃음'),
+    'yum': (('냠냠', '맛있어'), '웃음'),
+    'sob': (('엉엉', '통곡', '오열'), '슬픔'),
+    'pleading_face': (('글썽', '애원', '부탁'), '슬픔'),
+    'cold_sweat': (('식은땀', '당황'), '놀람'),
+    'sweat': (('땀', '난감'), ''),
+    'partying_face': (('축하', '파티'), ''),
+    'tada': (('축하', '파티'), ''),
+    'thinking_face': (('생각', '고민'), ''),
+    'sunglasses': (('선글라스', '멋짐', '쿨'), ''),
+    'rage': (('화남', '분노', '화나요'), ''),
+    'angry': (('화남', '분노', '화나요'), ''),
+    'innocent': (('천사',), ''),
+    'smiling_imp': (('악마',), ''),
+    'o': (('동그라미', '정답', '맞아요'), '체크'),
+    'heavy_large_circle': (('동그라미', '정답', '맞아요'), '체크'),
+    'x': (('엑스', '틀림', '아니요'), ''),
+    'negative_squared_cross_mark': (('엑스', '틀림', '아니요'), ''),
+}
 
 
-def reaction_label(name: str) -> Optional[str]:
+def reaction_target(name: str) -> Optional[dict]:
+    """슬랙 이모지 → {'label', 'names', 'fallback'}. 카톡에 맞출 게 없으면 None."""
     base = str(name or '').split('::')[0]          # 피부색 표시('+1::skin-tone-2') 떼기
-    for label, names in KAKAO_REACTIONS.items():
+    for label, names in _QUICK.items():
         if base in names:
-            return label
+            return {'label': label, 'names': [], 'fallback': ''}
+    if base in _MENU:
+        names, fb = _MENU[base]
+        return {'label': names[0], 'names': list(names), 'fallback': fb}
     return None
 
 
+def reaction_label(name: str) -> Optional[str]:
+    t = reaction_target(name)
+    return t['label'] if t else None
+
+
+K_REACTED = 'kakao:reacted:'          # 슬랙 글 하나에 카톡 공감은 한 번만(같은 공감을 또 누르면 카톡에선 취소된다)
+
+
 def new_react_job(*, channel: str, room: str, user_id: str, label: str, target: dict, now: float,
-                  msg_ts: str = '') -> dict:
+                  msg_ts: str = '', names=None, fallback: str = '') -> dict:
     job = new_job(channel=channel, room=room, user_id=user_id, name='', text='', files=[], reply_to=None, now=now)
     job.update(kind='react', react_ts=msg_ts,
-               react={'label': label, 'sender': target.get('sender') or '',
+               react={'label': label, 'names': list(names or []), 'fallback': fallback or '',
+                      'sender': target.get('sender') or '',
                       'text': target.get('text') or '', 'sent_at': target.get('sent_at') or 0})
     return job
 
 
-REACT_MIN_APP = (2, 6)
+REACT_MIN_APP = (2, 9)   # 2.9 = 리액션 메뉴·대신 누르기(옛 앱은 모르는 이름을 따봉으로 누른다)
 
 
 def _phone_can_react(r) -> bool:
-    """봇 폰 앱이 공감을 아는 버전(2.6+)인지 — 옛 앱은 공감 작업을 '글 없는 보내기'로 알고 성공이라 답한다(12-04 실측)."""
+    """봇 폰 앱이 공감을 아는 버전(2.9+)인지 — 옛 앱은 공감 작업을 '글 없는 보내기'로 알고 성공이라 답한다(12-04 실측)."""
     try:
         from dashboard.services.kakao_bridge import K_HEARTBEAT
         v = str(r.hget(K_HEARTBEAT, 'app_version') or '')
@@ -297,7 +357,7 @@ def take_next(r, now: float, client=None) -> Optional[dict]:
             update_card(job, client, r)
             continue
         if job.get('kind') == 'react' and not _phone_can_react(r):
-            job.update(status=ST_FAILED, error='봇 폰 카톡 연결 앱이 2.6보다 낮아 공감을 남길 수 없음')
+            job.update(status=ST_FAILED, error='봇 폰 카톡 연결 앱이 2.9보다 낮아 공감을 남길 수 없음')
             save_job(r, job)
             _release_react(r, job)
             logger.warning(f"[KAKAO/보내기] 옛 앱이라 공감 작업을 넘기지 않음 (작업={job_id})")

@@ -582,7 +582,7 @@ def _ev(**kw):
 @pytest.fixture
 def staff(monkeypatch):
     r = FakeRedis()
-    r.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.6'}
+    r.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.9'}
     monkeypatch.setattr(sk, '_redis', lambda: r)
     monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     return r
@@ -692,7 +692,10 @@ def _posted(r, ts='200.1', text='12일 출고 가능합니다', media=False):
 def test_reaction_label_maps_kakao_six():
     assert ks.reaction_label('+1') == '좋아요' and ks.reaction_label('+1::skin-tone-3') == '좋아요'
     assert ks.reaction_label('heart') == '하트' and ks.reaction_label('white_check_mark') == '체크'
-    assert ks.reaction_label('eyes') is None
+    assert ks.reaction_label('rocket') is None
+    t = ks.reaction_target('-1')                                 # 슬랙 👎 이름은 '-1'
+    assert t['names'][0] == '싫어요' and t['fallback'] == ''
+    assert ks.reaction_target('clap')['fallback'] == '좋아요' and ks.reaction_target('heart_hands')['label'] == '손하트'
 
 
 def test_reaction_on_kakao_message_queues_once(staff):
@@ -703,14 +706,15 @@ def test_reaction_on_kakao_message_queues_once(staff):
     assert staff.llen(ks.K_QUEUE) == 1
     job = ks.load_job(staff, staff.lindex(ks.K_QUEUE, 0))
     v = ks.phone_view(job)
-    assert v['kind'] == 'react' and v['react'] == {'label': '좋아요', 'sender': '윤현국', 'text': '12일 출고 가능합니다', 'sent_at': 123}
+    assert v['kind'] == 'react' and v['react'] == {'label': '좋아요', 'names': [], 'fallback': '', 'sender': '윤현국',
+                                                   'text': '12일 출고 가능합니다', 'sent_at': 123}
     assert not s.rx if hasattr(s, 'rx') else True             # 슬랙 글에 ⏳ 같은 상태 이모지를 달지 않는다
 
 
 def test_reaction_ignored_for_unknown_emoji_staff_post_and_disabled(staff, monkeypatch):
     s = FakeSlack()
     _posted(staff)
-    sk.handle_reaction(_rx(reaction='eyes'), s)
+    sk.handle_reaction(_rx(reaction='rocket'), s)
     sk.handle_reaction(_rx(item={'type': 'message', 'channel': ELIM_CH, 'ts': '999.9'}), s)   # 카톡에서 온 글 아님
     monkeypatch.setenv('KAKAO_SEND_CHANNELS', 'C0CNZUB17LK')
     sk.handle_reaction(_rx(), s)
@@ -751,12 +755,12 @@ def test_reaction_job_ok_does_not_touch_recent(staff, monkeypatch):
 
 def test_reaction_job_not_handed_to_old_app_and_can_retry(staff):
     s = FakeSlack()
-    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.4'}
+    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.8'}
     _posted(staff)
     sk.handle_reaction(_rx(), s)
     jid = staff.lindex(ks.K_QUEUE, 0)
     assert ks.take_next(staff, NOW, client=s) is None           # 옛 앱은 공감을 '빈 보내기'로 성공 처리한다
-    assert ks.load_job(staff, jid)['status'] == ks.ST_FAILED and '2.6' in s.eph[-1]['text']
-    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.6'}
+    assert ks.load_job(staff, jid)['status'] == ks.ST_FAILED and '2.9' in s.eph[-1]['text']
+    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.10'}
     sk.handle_reaction(_rx(), s)                                 # 앱을 올린 뒤 이모지를 다시 달면 다시 간다
     assert ks.take_next(staff, NOW, client=s)['kind'] == 'react'
