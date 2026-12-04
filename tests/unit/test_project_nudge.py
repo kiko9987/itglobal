@@ -543,3 +543,36 @@ def test_nudge_and_dm_clients_use_notify_bot(monkeypatch):
     monkeypatch.setenv('SLACK_NOTIFY_BOT_TOKEN', '')
     monkeypatch.setenv('SLACK_BOT_TOKEN', '')
     assert pn._client() is None and _dm_client() is None
+
+
+# ── 공사 메모(수금 관련 특이사항) 한 줄 (12-04) ─────────────────────
+@pytest.mark.parametrize('raw, want', [
+    ('사업자등록증 안나와서 11월 중순쯤 계산서 발행 예정', '사업자등록증 안나와서 11월 중순쯤 계산서 발행 예정'),
+    ('-', ''), ('  ', ''), (None, ''), ('·', ''),
+    ('첫 줄\n  둘째   줄', '첫 줄 둘째 줄'),
+])
+def test_project_note_shape(raw, want):
+    assert pn.project_note(_rec(**{'수금 관련 특이사항': raw})) == want
+
+
+def test_long_project_note_is_cut():
+    note = pn.project_note(_rec(**{'수금 관련 특이사항': '가' * 500}))
+    assert len(note) == pn.NOTE_MAX and note.endswith('…')
+
+
+def test_dm_and_window_carry_project_note(env):
+    env['rec'] = _rec(잔금=1_100_000, 미수금=0,
+                      **{'공사 종료': '2026-11-20', '수금 관련 특이사항': '등록증 대기 <!channel> & 발행 예정'})
+    assert pn.status('G9001-TT')['note'] == '등록증 대기 <!channel> & 발행 예정'
+    _, client = _send()
+    text = client.posted[0]['blocks'][0]['text']['text']
+    lines = text.split('\n')
+    i = next(k for k, x in enumerate(lines) if x.startswith('지금 상태: '))
+    assert lines[i + 1] == '공사 메모: 등록증 대기 &lt;!channel&gt; &amp; 발행 예정'
+
+
+def test_no_project_note_line_when_blank(env):
+    env['rec'] = _rec(**{'수금 관련 특이사항': '-'})
+    _, client = _send('collect')
+    assert '공사 메모' not in client.posted[0]['blocks'][0]['text']['text']
+    assert pn.status('G9001-TT')['note'] == ''
