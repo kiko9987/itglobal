@@ -262,9 +262,16 @@ public class KakaoClicker extends AccessibilityService {
                 }
             }
             if (!inRoom) {
-                res.error = "카톡방이 열리지 않음";
-                res.dump = screenText(s.kakaoRoot(), null);
-                return res;
+                // 한 번 더 — 홈으로 나갔다가 알림의 '방 열기'를 다시 보낸다(첫 번째가 다른 화면에 막혔을 때)
+                String first = activePkg(s);
+                s.performGlobalAction(GLOBAL_ACTION_HOME);
+                sleep(1200);
+                inRoom = openRoom(s, open, room);
+                if (!inRoom) {
+                    res.error = "카톡방이 열리지 않음(앞 화면 " + first + " → " + activePkg(s) + ")";
+                    res.dump = screenText(s.kakaoRoot(), null);
+                    return res;
+                }
             }
             sleep(700);   // 말풍선이 다 그려지게
             root = s.kakaoRoot();
@@ -388,6 +395,15 @@ public class KakaoClicker extends AccessibilityService {
         boolean ok = openRoom(s, curOpen, curRoom);
         out.append(ok ? "(방 다시 엶)\n" : "(방 다시 열기 실패)\n");
         if (ok) sleep(700);   // 말풍선이 다 그려지게
+    }
+
+    private static String activePkg(KakaoClicker s) {
+        try {
+            AccessibilityNodeInfo now = s.getRootInActiveWindow();
+            return now == null || now.getPackageName() == null ? "없음" : now.getPackageName().toString();
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
     /** 알림의 '방 열기'로 방을 연다(8초 안에 방 제목이 보이면 true). 알림 열기를 다시 쓸 수 없으면 false. */
