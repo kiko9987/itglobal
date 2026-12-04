@@ -779,7 +779,7 @@
         return '<label class="gw-sc-check gw-sc-owner' + (o.count ? '' : ' zero') + '"><input type="checkbox" class="form-check-input" data-owner="' + esc(code) + '"' + (on ? ' checked' : '') + '>' +
           '<span class="gw-sc-code' + (mine ? ' mine' : '') + '">' + esc(o.code || '기타') + '</span>' +
           '<span class="gw-sc-oname">' + esc(o.name || (o.code ? '' : '담당 모름')) + (mine ? ' <span class="gw-sc-me">나</span>' : '') + '</span>' +
-          '<span class="gw-sc-n">' + (o.count || '') + '</span></label>';     // 그 기간 일정이 없는 기술영업은 숫자 없이
+          '<span class="gw-sc-n">' + (o.count || 0) + '</span></label>';     // 그 기간 일정이 없으면 흐린 0(시공팀과 같게, 12-04 부장님 — 빈칸은 '못 불러옴')
       }).join('');
     }
     renderCrews();
@@ -798,7 +798,7 @@
     $('scFilterBtn').classList.toggle('on', !!off);
   }
 
-  // 필터 '발주 완료 안 된 일정만'·범례 '상자는 발주 표시예요.'(12-04) — 발주 표시를 주는 서버일 때만 보임
+  // 필터 '발주 완료 안 된 일정만'·범례 닫힌/열린 상자 두 줄(12-04) — 발주 표시를 주는 서버일 때만 보임
   function orderFilterRow() {
     var row = $('scOrderRow');
     if (!row) {
@@ -814,16 +814,20 @@
       var lg = document.querySelectorAll('.gw-sc-legend');
       var last = lg[lg.length - 1];
       if (last) {
-        var p = document.createElement('p');
-        p.className = 'gw-sc-legend';
-        p.id = 'scOrderLegend';
-        p.innerHTML = '<i class="fas fa-box gw-sc-order-i done gw-sc-order-sw" aria-hidden="true"></i>상자는 발주 표시예요.';
-        last.parentNode.insertBefore(p, last.nextSibling);
+        // 범례 두 줄(12-04 부장님) — 모양으로 구분: 닫힌 상자=발주 완료, 열린 상자=발주 전
+        [['fa-box', 'done', '닫힌 상자는 발주 완료예요.'], ['fa-box-open', 'todo', '열린 상자는 발주 전이에요.']].reduce(function (at, x) {
+          var p = document.createElement('p');
+          p.className = 'gw-sc-legend';
+          p.setAttribute('data-order-legend', '');
+          p.innerHTML = '<i class="fas ' + x[0] + ' gw-sc-order-i ' + x[1] + ' gw-sc-order-sw" aria-hidden="true"></i>' + x[2];
+          at.parentNode.insertBefore(p, at.nextSibling);
+          return p;
+        }, last);
       }
     }
     var on = !!(data && data.orders);
     row.hidden = !on;
-    if ($('scOrderLegend')) $('scOrderLegend').hidden = !on;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-order-legend]'), function (p) { p.hidden = !on; });
     $('scOrderOnly').checked = !!state.orderOnly;
     var n = on ? (data.events || []).filter(function (e) { return workEv(e) && orderOf(e) !== 'done'; }).length : 0;
     $('scOrderN').textContent = n ? n : '';
