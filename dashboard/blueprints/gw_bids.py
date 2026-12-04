@@ -77,7 +77,12 @@ def api_notice(bid_no):
     except Exception as e:
         logger.error(f'[입찰공고] 공고문 읽기 실패 {bid_no}: {g2b_bids._safe_err(e)}')
         return jsonify({'success': False, 'message': '공고문을 읽지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
-    return jsonify({'success': True, 'notice': v})
+    try:   # 공고문의 신용등급 기준에 따라 분류가 바뀌었을 수 있어 그 공고의 새 값도 함께(12-04)
+        item = g2b_bids.get_view(bid_no[:40])
+    except Exception as e:
+        logger.error(f'[입찰공고] 공고문 읽은 뒤 공고 다시 읽기 실패 {bid_no}: {g2b_bids._safe_err(e)}')
+        item = None
+    return jsonify({'success': True, 'notice': v, 'item': item})
 
 
 @gw_bids_bp.route('/api/bids/<bid_no>/mark', methods=['POST'])

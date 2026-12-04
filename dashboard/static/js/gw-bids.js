@@ -138,7 +138,11 @@
       : it.nationwide ? '<span class="gw-badge gw-badge-nation">전국</span> 지역 제한 없음'
       : esc((it.regions || []).join(', '))) + '</div><div class="gw-bd-sub">' +
       (apt ? '자격: K-apt 공고 참조' : nuri ? '누리장터 민간 공고' : esc((it.licenses || []).join(' 또는 ') || '면허 제한 없음')) + '</div>' +
-      (it.category !== 'eligible' && it.reason ? '<div class="gw-bd-miss">' + esc(it.reason) + '</div>' : '');
+      (it.category !== 'eligible' && it.reason ? '<div class="gw-bd-miss">' + esc(it.reason) + '</div>' : '') +
+      // 공고문을 못 읽은 공고는 신용등급 같은 공고문 조건을 아직 안 따진 것 — 통과한 것처럼 보이지 않게(12-04)
+      (it.category === 'eligible' && UNREAD[it.notice_state]
+        ? '<div class="gw-bd-sub"><span class="gw-badge gw-badge-wait">' +
+          (it.notice_state === 'check' ? '신용등급 확인 필요' : '공고문 확인 전') + '</span></div>' : '');
     var open = state.open === it.bid_no;
     return '<tr class="gw-bd-row' + (it.mark === 'skip' ? ' gw-bd-skip' : '') + (open ? ' gw-bd-open' : '') +
       '" data-no="' + esc(it.bid_no) + '" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') +
@@ -150,6 +154,12 @@
       '<td>' + cond + '</td>' +
       '<td>' + sel + '</td></tr>';
   }
+
+  // 공고문 조건을 아직 못 본 까닭(서버 notice_state) — 줄 배지 설명·펼친 '확인할 것'에 같이 쓴다
+  //   check = 공고문은 읽었지만 신용평가등급 기준을 자동으로 판정하지 못함(읽음 ≠ 판정함)
+  var UNREAD = { pending: '공고문을 아직 읽지 않았어요.', fail: '공고문을 읽지 못했어요.', none: '첨부에서 공고문을 찾지 못했어요.',
+    check: '공고문의 등급 기준을 자동으로 판정하지 못했어요.' };
+  function unreadWhy(it) { return (it.files || []).length ? UNREAD[it.notice_state] : '첨부파일이 없어요.'; }
 
   // ── 펼친 상세 — 나라장터 공고 상세처럼 표로, 맨 위엔 우리가 판단할 것만 먼저 ──
   function full(s) { return s ? esc(when(s)) : ''; }
@@ -182,7 +192,10 @@
   // ── 공고문에서 찾은 조건(11-20) — 첨부 공고문을 서버가 읽어 둔 것. 판정은 사람이, 원문 줄을 함께 ──
   function noticeBlock(it) {
     if (it.source && it.source !== '나라장터') return '';
-    if (!(it.files || []).length) return '';
+    if (!(it.files || []).length) {
+      return it.category === 'eligible'
+        ? '<h3 class="gw-bd-sec">공고문에서 찾은 조건</h3><p class="gw-bd-ntc-msg">첨부파일이 없어 공고문 조건을 확인하지 못했어요. 나라장터에서 공고문을 확인하세요.</p>' : '';
+    }
     var n = it.notice;
     var btn = function (label) {
       return '<button type="button" class="btn btn-sm btn-outline-secondary gw-bd-ntc-read" data-no="' + esc(it.bid_no) + '">' +
@@ -209,7 +222,8 @@
     return head +
       (flags ? '<ul class="gw-bd-chks gw-bd-ntc-flags" aria-label="공고문에서 찾은 조건">' + flags + '</ul>'
         : '<p class="gw-bd-ntc-msg">확약서·실적·신용등급·직접생산 같은 눈에 띄는 조건 문구는 없었어요.</p>') +
-      raw + '<p class="gw-bd-sub gw-bd-ntc-src">' + esc(n.file_name) + ' 에서 ' + esc(when(n.read_at)) + '에 읽음 · 공고문 원본이 기준이에요</p>';
+      raw + '<p class="gw-bd-sub gw-bd-ntc-src">' + esc(n.file_name) + ' 에서 ' + esc(when(n.read_at)) + '에 읽음 · 공고문 원본이 기준이에요 ' +
+      btn('다시 읽기') + '</p>';   // 잘못 읽어 막힌 공고를 화면에서 다시 읽을 수 있게(12-04)
   }
   function detail(it) {
     var d = it.detail || {};
@@ -230,6 +244,18 @@
       : it.source === '공동주택'   // K-apt 는 실적·PQ 항목이 없어 '없음'이라 하면 틀림 — 입찰·낙찰 방식만
         ? chk(true, '입찰 방식', esc([it.contract_method, it.award_method].filter(Boolean).join(' · ') || '-'))
         : chk(true, '참가 조건', '실적제한·사전심사(PQ) 없음 · ' + esc(it.award_method || it.contract_method));
+    var cf = ((it.notice || {}).flags || []).filter(function (f) { return f.key === 'credit' && f.ok === false; })[0];
+    if (cf) {
+      // 원문 줄은 아래 「공고문에서 찾은 조건」에 — 여기는 기준만 짧게(서버 사유에 'BB0 이상'이 있으면 그것)
+      var need = (String(it.reason || '').match(/신용평가등급 (\S+ 이상)/) || [])[1];
+      checks += chk(false, '신용평가등급', '<b>' + esc(need || cf.line) + '</b> — 우리 등급(' + esc((it.ours || {}).grade) + ')으로는 안 돼요');
+    } else if (it.category === 'eligible' && it.notice_state === 'check') {
+      checks += chk(null, '신용평가등급', '<b>직접 확인 필요</b> <span class="gw-bd-sub">' + esc(UNREAD.check) +
+        ' 아래 「공고문에서 찾은 조건」의 원문을 확인하세요</span>');
+    } else if (it.category === 'eligible' && UNREAD[it.notice_state]) {
+      checks += chk(null, '공고문 조건', '<b>아직 확인 전</b> <span class="gw-bd-sub">' + esc(unreadWhy(it)) +
+        ' 신용평가등급·실적 조건은 공고문에서 확인하세요</span>');
+    }
     if (d.briefing_at) {
       checks += chk(past(d.briefing_at) ? false : null, '현장설명회',
         '<b>' + full(d.briefing_at) + '</b>' + (d.briefing_place ? ' · ' + esc(d.briefing_place) : '') +
@@ -406,6 +432,8 @@
         '<li>참가가능지역 제한 없음(전국) 또는 경기도·김포시 포함</li>' +
         '<li>지금 면허(' + esc((j.held || []).join(', ')) + ')로 참가 가능</li>' +
         '<li>실적제한·사전심사(PQ)·지명경쟁·4억 이상 적격심사 없음</li>' +
+        (j.notice_rule   // 서버가 새 분류를 쓸 때만(재시작 전 옛 서버에서는 배지가 없어 틀린 안내가 됨)
+          ? '<li>공고문의 신용평가등급 기준이 우리 등급 이하. 못 읽었거나 판정 못 한 공고는 줄에 표시</li>' : '') +
         (j.planned && j.planned.length ? '<li>준비 중인 면허: ' + esc(j.planned.join(', ')) + '</li>' : '') +
         '</ul></div></details>';
       var bh = $('bdRule').querySelector('.gw-bd-help');
@@ -477,9 +505,26 @@
       nb.disabled = true;
       nb.innerHTML = '<i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>읽는 중…';
       api('/api/bids/' + encodeURIComponent(no) + '/notice', { method: 'POST', body: {} }).then(function (j) {
-        if (state.items[no]) state.items[no].notice = j.notice;
-        var row = $('bdRows').querySelector('tr.gw-bd-row[data-no="' + no + '"]');
-        if (row && state.open === no) openDetail(row, false);
+        var was = state.items[no];
+        if (was && j.item && j.item.category !== was.category) {   // 공고문 기준 때문에 탭이 바뀜 — 말없이 사라지지 않게
+          alert(j.item.category === 'eligible' ? '공고문을 다시 확인해 「입찰 가능한 공고」로 옮겼어요.'
+            : '「입찰 불가능한 공고」로 옮겼어요.' + (j.item.reason ? '\n' + j.item.reason : ''));
+          load();
+          var tab = $('bdTabs').querySelector('button.active');   // 펼친 줄이 사라지므로 커서는 탭으로
+          if (tab) tab.focus();
+          return;
+        }
+        if (was) {
+          was.notice = j.notice;
+          if (j.item) {   // 사유·상태도 새 값으로(불가능 탭에서 읽어 사유만 늘어난 경우 포함)
+            was.notice_state = j.item.notice_state;
+            was.reason = j.item.reason;
+            was.notice = j.item.notice || j.notice;
+          }
+        }
+        render();   // 줄의 '공고문 확인 전' 배지도 같이 바뀌게(펼친 줄은 render 가 다시 펼침)
+        var again = $('bdRows').querySelector('tr.gw-bd-row[data-no="' + CSS.escape(no) + '"]');
+        if (again) again.focus();   // 누른 버튼이 다시 그려져 없어지므로 커서는 그 줄로
       }).catch(function (e) {
         nb.disabled = false;
         nb.textContent = '다시 읽기';

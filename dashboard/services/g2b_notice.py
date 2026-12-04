@@ -7,6 +7,7 @@
 - 자동: 모으기 뒤 입찰 가능한 공고(마감 전) 중 아직 안 읽은 것만 몇 건씩. 그 밖은 상세의 [공고문 읽기] 버튼.
 - 파일·변환 실패는 줄에 사유만 남기고(하루 뒤 다시 시도) 목록은 그대로 보인다.
 - 문구 찾기는 '있다'만 알려 준다 — 판정은 사람이(원문 줄을 함께 보여 줌). 신용등급 'OO 이상'만 우리 등급과 비교.
+- 12-04: 신용등급 기준이 우리 등급보다 높으면 분류도 '입찰 불가능'으로(credit_block → g2b_bids.classify). 읽을 때마다 그 공고를 다시 분류.
 """
 import json
 import re
@@ -30,7 +31,8 @@ DDL = '''CREATE TABLE IF NOT EXISTS g2b_notice (
     file_name TEXT NOT NULL DEFAULT '',
     sections TEXT NOT NULL DEFAULT '[]',
     flags TEXT NOT NULL DEFAULT '[]',
-    read_at TEXT NOT NULL DEFAULT ''
+    read_at TEXT NOT NULL DEFAULT '',
+    ver INTEGER NOT NULL DEFAULT 0        -- 읽은 규칙 판(PARSER_VER). 옛 표에는 g2b_bids._conn 이 칸을 더한다
 )'''
 
 
@@ -126,7 +128,20 @@ _RULES = [
     ('energy', 'info', '에너지효율 1등급', re.compile(r'효율\s*1\s*등급')),
     ('nojoint', 'info', '공동도급 불가', re.compile(r'공동\s*도급.{0,20}(허용되지\s*않|불가|허용하지\s*않)')),
 ]
-_GRADE_RE = re.compile(r'(AAA|AA[+\-0°]?|A[+\-0°]?|BBB[+\-0°]?|BB[+\-0°]?|B[+\-0°]?|CCC[+\-0°]?)\s*(?:등급\s*)?이상')
+# 등급 뒤 따옴표·괄호('BB-' 이상, “BB0”이상)도 읽는다(12-04 실측 — 따옴표 때문에 기준을 못 읽던 공고가 있었음)
+#   'BB0 미만인 자는 참가할 수 없음'도 같은 뜻(BB0 이상이어야 함)
+_G = (r"(?<![A-Za-z])(AAA|AA[+\-0°]?|A[+\-0°]?|BBB[+\-0°]?|BB[+\-0°]?|B[+\-0°]?|CCC[+\-0°]?)"
+      r"\s*['’\"”)\]]?\s*(?:등급\s*)?")
+_GRADE_RE = re.compile(_G + r"(?:이상|미만.{0,30}?(?:없|불가|제외|제한))")
+_GRADE_LOOSE = re.compile(_G + r"(?:이상|이하|미만|초과)")   # 등급 기준이 적힌 줄인지(판정은 못 해도)
+# 적격심사 배점표 줄('A- 이상 30점')은 참가 기준이 아니라 점수 — 이 줄로는 '안 됨'이라 하지 않는다
+_SCORE_RE = re.compile(r'\d\s*점|배점|평점')
+_DASH = str.maketrans({'－': '-', '–': '-', '−': '-', '‐': '-', '＋': '+', '˚': '°', 'º': '°'})   # 전각·수학 빼기 등
+PARSER_VER = 2   # 읽는 규칙이 바뀌면 올린다 — 옛 규칙으로 읽어 둔 마감 전 공고문은 run_pending 이 다시 읽음
+
+
+def _norm(line: str) -> str:
+    return (line or '').translate(_DASH)
 
 
 def _grade_norm(g: str) -> str:
@@ -134,21 +149,58 @@ def _grade_norm(g: str) -> str:
     return g + '0' if g in ('AA', 'A', 'BBB', 'BB', 'B') else g
 
 
-def credit_check(line: str, ours: str) -> Optional[bool]:
-    """'BB- 이상' 같은 기준이 줄에 있으면 우리 등급이 넘는지(True/False), 판단 못 하면 None."""
+def credit_needs(line: str) -> List[str]:
+    """줄에 적힌 'OO 이상' 등급들(우리 등급 표기로). 없으면 []."""
     from dashboard.services.g2b_bids import CREDIT_GRADES
-    m = _GRADE_RE.search(line or '')
-    if not m or not ours or ours not in CREDIT_GRADES:
+    out = []
+    for m in _GRADE_RE.finditer(_norm(line)):
+        need = _grade_norm(m.group(1))
+        if need in CREDIT_GRADES and need not in out:
+            out.append(need)
+    return out
+
+
+def credit_check(line: str, ours: str) -> Optional[bool]:
+    """'BB- 이상' 같은 기준이 줄에 있으면 우리 등급이 넘는지(True/False), 판단 못 하면 None.
+    한 줄에 기준이 여럿(회사채·기업어음 등)이면 모두 넘을 때만 True, 모두 못 넘을 때만 False."""
+    from dashboard.services.g2b_bids import CREDIT_GRADES
+    needs = credit_needs(line)
+    if not needs or not ours or ours not in CREDIT_GRADES:
         return None
-    need = _grade_norm(m.group(1))
-    if need not in CREDIT_GRADES:
-        return None
-    return CREDIT_GRADES.index(ours) <= CREDIT_GRADES.index(need)
+    oks = {CREDIT_GRADES.index(ours) <= CREDIT_GRADES.index(need) for need in needs}
+    return oks.pop() if len(oks) == 1 else None
+
+
+def credit_verdict(flags: Optional[List[dict]], ours: str) -> tuple:
+    """공고문의 신용평가등급 기준과 우리 등급 — (판정, 기준 등급).
+    'block' = 기준에 못 미침 / 'pass' = 넘음 / 'check' = 등급 기준은 적혀 있는데 자동으로 판정 못 함(사람이 확인)
+    / '' = 등급 기준이 적힌 줄 없음(신용등급 일반 안내뿐이거나 배점표뿐).
+    '공고문을 읽었다'와 '등급 기준을 판정했다'는 다르다 — check 를 통과처럼 보이게 하지 않는다(12-04 조용한 실패 점검)."""
+    from dashboard.services.g2b_bids import CREDIT_GRADES
+    lines = []
+    for f in flags or []:
+        if f.get('key') == 'credit':
+            lines += [x for x in (f.get('lines') or [f.get('line') or '']) if _GRADE_LOOSE.search(_norm(x))]
+    firm = [ln for ln in lines if not _SCORE_RE.search(ln)]   # 배점표 줄은 점수일 뿐
+    if not firm:
+        return '', ''
+    got = {credit_check(ln, ours) for ln in firm}
+    if got == {False}:
+        needs = [n for ln in firm for n in credit_needs(ln)]
+        return 'block', max(needs, key=CREDIT_GRADES.index)   # 가장 낮은 기준도 못 넘음
+    if got == {True}:
+        return 'pass', ''
+    return 'check', ''
+
+
+def credit_block(flags: Optional[List[dict]], ours: str) -> str:
+    """공고문에 적힌 신용평가등급 기준에 우리 등급이 못 미치면 사유 글, 아니면 ''(12-04)."""
+    state, need = credit_verdict(flags, ours)
+    return f'신용평가등급 {need} 이상(우리 {ours})' if state == 'block' else ''
 
 
 # 같은 조건 문구가 여러 줄이면 실제 기준이 적힌 줄을 먼저(일반 안내·근거 법령 줄보다)
 _PREFER = {
-    'credit': _GRADE_RE,
     'perf': re.compile(r'실적이\s*있는|실적.{0,15}(이상|보유|있는\s*(자|업체))'),
 }
 # 제재·위반 사유 목록 줄은 조건이 아님(부정당업자 사유 '직접생산기준을 위반하여 납품하는 행위' 등)
@@ -156,6 +208,19 @@ _SKIP = {
     'direct': re.compile(r'위반|하청생산'),
     'perf': re.compile(r'적용기준일|실적\s*증명서?\s*(발급|제출\s*안내)'),
 }
+_FLAG_CHARS = 320
+_CREDIT_LINES = 6   # 등급 기준이 적힌 줄은 여러 개 남긴다 — 먼저 나온 배점표 줄이 진짜 참가 기준을 가리지 않게
+
+
+def _clip(line: str, rx=None) -> str:
+    """긴 표 줄은 등급이 적힌 곳 둘레로 자른다(앞 320자만 남기면 뒤쪽 기준이 잘림)."""
+    if len(line) <= _FLAG_CHARS:
+        return line
+    m = rx.search(_norm(line)) if rx else None
+    if not m or m.end() <= _FLAG_CHARS:
+        return line[:_FLAG_CHARS]
+    start = max(0, m.start() - 200)
+    return '… ' + line[start:start + _FLAG_CHARS]
 
 
 def flags_of(text: str) -> List[dict]:
@@ -165,9 +230,17 @@ def flags_of(text: str) -> List[dict]:
         hits = [ln for ln in lines if rx.search(ln) and not (key in _SKIP and _SKIP[key].search(ln))]
         if not hits:
             continue
+        if key == 'credit':
+            graded = [ln for ln in hits if _GRADE_LOOSE.search(_norm(ln))]
+            graded.sort(key=lambda ln: bool(_SCORE_RE.search(ln)))   # 참가 기준 줄 먼저, 배점표 줄은 뒤로
+            flag = {'key': key, 'level': level, 'label': label, 'line': _clip(graded[0] if graded else hits[0], _GRADE_LOOSE)}
+            if graded:
+                flag['lines'] = [_clip(ln, _GRADE_LOOSE) for ln in graded[:_CREDIT_LINES]]
+            out.append(flag)
+            continue
         pref = _PREFER.get(key)
         best = next((ln for ln in hits if pref and pref.search(ln)), hits[0])
-        out.append({'key': key, 'level': level, 'label': label, 'line': best[:320]})
+        out.append({'key': key, 'level': level, 'label': label, 'line': best[:_FLAG_CHARS]})
     if any(f['key'] == 'brief_must' for f in out):
         out = [f for f in out if f['key'] != 'brief_none']
     return out
@@ -187,10 +260,16 @@ def _save(bid_no: str, status: str, message: str = '', file_name: str = '', res:
     res = res or {}
     row = {'bid_no': bid_no, 'status': status, 'message': message, 'file_name': file_name,
            'sections': json.dumps(res.get('sections') or [], ensure_ascii=False),
-           'flags': json.dumps(res.get('flags') or [], ensure_ascii=False), 'read_at': _now()}
+           'flags': json.dumps(res.get('flags') or [], ensure_ascii=False), 'read_at': _now(), 'ver': PARSER_VER}
     with _conn() as conn:
-        conn.execute('INSERT OR REPLACE INTO g2b_notice (bid_no, status, message, file_name, sections, flags, read_at) '
-                     'VALUES (:bid_no, :status, :message, :file_name, :sections, :flags, :read_at)', row)
+        conn.execute('INSERT OR REPLACE INTO g2b_notice (bid_no, status, message, file_name, sections, flags, read_at, ver) '
+                     'VALUES (:bid_no, :status, :message, :file_name, :sections, :flags, :read_at, :ver)', row)
+    # 공고문에서 읽힌 신용등급 기준을 분류에 반영(12-04). 실패하면 탭이 그대로라 '통과'처럼 보이므로 알림까지
+    try:
+        from dashboard.services.g2b_bids import reclassify
+        reclassify([bid_no])
+    except Exception as e:
+        logger.error(f'[G2B] 공고문 읽은 뒤 다시 분류 실패 {bid_no}: {e}', exc_info=True, extra={'force_alert': True})
     return view(row)
 
 
@@ -217,9 +296,10 @@ def read_notice(bid_no: str) -> dict:
     from dashboard.services import doc_viewer
     from dashboard.services.g2b_bids import _conn, _safe_err, sort_files
     with _conn() as conn:
-        r = conn.execute('SELECT files FROM g2b_bids WHERE bid_no=?', (bid_no,)).fetchone()
+        r = conn.execute('SELECT files, bid_ord FROM g2b_bids WHERE bid_no=?', (bid_no,)).fetchone()
     if not r:
         raise LookupError('공고를 찾지 못했어요.')
+    ord_ = r[1]
     f = pick_notice_file(sort_files(json.loads(r[0] or '[]')))
     if not f:
         return _save(bid_no, 'none', '첨부 중 공고문(한글·PDF)을 찾지 못했어요.')
@@ -233,6 +313,12 @@ def read_notice(bid_no: str) -> dict:
         logger.warning(f'[G2B] 공고문 읽기 실패 {bid_no}: {_safe_err(e)}')
         msg = str(e) if isinstance(e, RuntimeError) else '공고문을 받지 못했어요. 잠시 뒤 다시 해 주세요.'
         return _save(bid_no, 'fail', msg, f['name'])
+    # 파일을 받는 사이(수 초~수십 초) 정정공고가 들어왔으면 옛 차수 공고문 — 새 차수의 '읽음'으로 남기지 않는다
+    with _conn() as conn:
+        cur = conn.execute('SELECT bid_ord FROM g2b_bids WHERE bid_no=?', (bid_no,)).fetchone()
+    if not cur or cur[0] != ord_:
+        logger.info(f'[G2B] 공고문을 읽는 사이 정정공고가 들어옴 {bid_no} — 저장하지 않고 다음에 다시 읽음')
+        return view({'status': 'fail', 'message': '읽는 사이 공고가 정정됐어요. 다시 읽어 주세요.', 'file_name': f['name']})
     res = analyse(text)
     if not res['sections'] and not res['flags']:
         return _save(bid_no, 'fail', '공고문은 받았지만 참가자격 단락을 찾지 못했어요. 첨부파일을 직접 확인해 주세요.', f['name'])
@@ -240,7 +326,7 @@ def read_notice(bid_no: str) -> dict:
 
 
 def run_pending(limit: int = 40) -> int:   # 한 건 1~2초(11-20 실측 31건 37초)
-    """입찰 가능한 공고(마감 전) 중 아직 안 읽은 것·실패 뒤 하루 지난 것을 몇 건씩."""
+    """입찰 가능한 공고(마감 전) 중 아직 안 읽은 것·실패 뒤 하루 지난 것·옛 규칙으로 읽은 것을 몇 건씩."""
     from dashboard.services.g2b_bids import ELIGIBLE, _conn, _safe_err
     if not _run_lock.acquire(blocking=False):
         return 0
@@ -251,8 +337,8 @@ def run_pending(limit: int = 40) -> int:   # 한 건 1~2초(11-20 실측 31건 3
             rows = conn.execute(
                 "SELECT b.bid_no FROM g2b_bids b LEFT JOIN g2b_notice n ON n.bid_no = b.bid_no "
                 "WHERE b.category = ? AND b.close_at >= ? AND b.files NOT IN ('', '[]') "
-                "AND (n.bid_no IS NULL OR (n.status = 'fail' AND n.read_at < ?)) "
-                'ORDER BY b.close_at ASC LIMIT ?', (ELIGIBLE, now_s, retry, limit)).fetchall()
+                "AND (n.bid_no IS NULL OR (n.status = 'fail' AND n.read_at < ?) OR (n.status = 'ok' AND n.ver < ?)) "
+                'ORDER BY b.close_at ASC LIMIT ?', (ELIGIBLE, now_s, retry, PARSER_VER, limit)).fetchall()
         done = 0
         for (bid_no,) in rows:
             try:
@@ -273,12 +359,13 @@ def view(row: Optional[dict]) -> Optional[dict]:
     from dashboard.services.g2b_bids import get_profile
     flags = json.loads(row.get('flags') or '[]')
     grade = get_profile().get('credit_grade') or ''
+    credit = credit_verdict(flags, grade)[0]   # 분류(credit_block)와 같은 판정을 화면에도
     for f in flags:
         if f.get('key') == 'credit':
-            f['ok'] = credit_check(f.get('line') or '', grade)
+            f['ok'] = {'block': False, 'pass': True}.get(credit)
     return {'status': row.get('status') or '', 'message': row.get('message') or '',
             'file_name': row.get('file_name') or '', 'read_at': (row.get('read_at') or '')[:16],
-            'sections': json.loads(row.get('sections') or '[]'), 'flags': flags}
+            'sections': json.loads(row.get('sections') or '[]'), 'flags': flags, 'credit': credit}
 
 
 def views_for(bid_nos: List[str]) -> Dict[str, dict]:
