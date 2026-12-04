@@ -1,6 +1,6 @@
 """그룹웨어 견적서 1단계(싱글 견적 입력, 12-03) — 서비스 규칙과 화면 API. 임시 DB만 쓴다(운영 users.db·Redis 안 건드림).
 
-지키는 것: 시범 운영 권한(관리자 + EST_USERS) · 담당 본인만 · 두 번 눌러도 한 건 · 기본 줄 묶음 · 단가 굳히기 ·
+지키는 것: 권한(관리자 + 기술영업 인원 — 인사카드 부서, 12-04) · 담당 본인만 · 두 번 눌러도 한 건 · 기본 줄 묶음 · 단가 굳히기 ·
 버전 충돌 409 · 저장 실패면 하나도 안 쓰임 · 원가 모르면 마진 비움(0 아님) · 브랜드 바꾸기 · 기록 남김 · 메뉴."""
 import pytest
 from flask import Flask
@@ -58,6 +58,27 @@ LABOR = [
 ]
 
 
+def seed_sales(*people, status='재직'):
+    """인사카드에 (이름, 부서, 로그인 메일) 사람을 넣는다 — 견적서 권한은 부서(기술영업)로 판정(12-04)."""
+    with hr._conn() as conn:
+        for name, dept, email in people:
+            conn.execute("INSERT INTO hr_people (name, department, status, login_email, access) VALUES (?, ?, ?, ?, 'staff')",
+                         (name, dept, status, email))
+
+
+SEAL_PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 16
+
+
+def seed_seals(tmp_path, monkeypatch, keys=('itg', 'group')):
+    """시험용 도장 그림 폴더(운영 instance/cert 를 읽지 않게)."""
+    d = tmp_path / 'cert'
+    d.mkdir(exist_ok=True)
+    for k in keys:
+        (d / f'seal_{k}.png').write_bytes(SEAL_PNG)
+    monkeypatch.setenv('CERT_SEAL_DIR', str(d))
+    return d
+
+
 @pytest.fixture
 def db(tmp_path, monkeypatch):
     from dashboard.utils.user_database import UserDatabase
@@ -66,7 +87,8 @@ def db(tmp_path, monkeypatch):
         monkeypatch.setattr(mod, '_db', lambda: d)
         if hasattr(mod, '_table_ready'):
             monkeypatch.setattr(mod, '_table_ready', False)
-    monkeypatch.setenv('EST_USERS', 'pilot@itg-aircon.com,other@itg-aircon.com')
+    seed_sales(('김담당', '기술영업', 'pilot@itg-aircon.com'), ('이다른', 'CEO · 기술영업', 'other@itg-aircon.com'))
+    seed_seals(tmp_path, monkeypatch)
     import dashboard.services.gw_schedule as gs
     monkeypatch.setattr(gs, 'owner_names', lambda: dict(NAMES))
     with est._conn() as conn:
@@ -335,8 +357,47 @@ def test_permissions_unit(db, monkeypatch):
     assert not eq.can_use(dict(ADMIN, gw_field=True))
     row = {'owner_initial': 'PL', 'created_by_email': 'pilot@itg-aircon.com'}
     assert eq.can_open(PILOT, row, 'PL') and eq.can_open(ADMIN, row, 'KK') and not eq.can_open(OTHER, row, 'OT')
-    monkeypatch.delenv('EST_USERS')
-    assert not eq.can_use(PILOT)
+    assert eq.can_use(OTHER)                                       # 'CEO · 기술영업' 겸직(JW·YG)도 기술영업
+    monkeypatch.setenv('EST_USERS', 'nobody@itg-aircon.com')        # 옛 .env 명단은 더 읽지 않는다
+    assert eq.can_use(PILOT)
+
+
+def test_permissions_by_department(db, monkeypatch, caplog):
+    monkeypatch.setattr(eq, '_alert_at', {})
+    """12-04 부장님 "견적서는 어드민을 포함한 기술영업인원" — 다른 부서·퇴사·휴직·현장 직원은 닫힘."""
+    seed_sales(('박지원', '경영지원', 'support@itg-aircon.com'), ('최시공', '기술영업', 'field@itg-aircon.com'))
+    seed_sales(('정휴직', '기술영업', 'leave@itg-aircon.com'), status='휴직')
+    seed_sales(('한퇴사', '기술영업', 'gone@itg-aircon.com'), status='퇴사')
+    u = lambda email, **k: dict({'email': email, 'permission_level': 'user'}, **k)  # noqa: E731
+    assert not eq.can_use(u('support@itg-aircon.com'))
+    assert not eq.can_use(u('leave@itg-aircon.com')) and not eq.can_use(u('gone@itg-aircon.com'))
+    assert not eq.can_use(u('field@itg-aircon.com', gw_field=True))
+    assert eq.can_use(u('PILOT@itg-aircon.com'))                    # 메일 대소문자 무관
+    assert not eq.can_use(u('')) and not eq.can_use(None)
+
+    def boom(_e):
+        raise RuntimeError('db locked')
+    monkeypatch.setattr(hr, 'find_by_email', boom)                  # 부서를 못 읽으면 닫고 경고
+    with caplog.at_level('WARNING'):
+        assert not eq.can_use(PILOT)
+    assert eq.can_use(ADMIN)                                        # 관리자는 부서와 무관
+    hits = [r for r in caplog.records if '부서를 읽지 못해' in r.getMessage()]
+    assert hits and hits[0].levelname == 'ERROR'                    # 처음은 ERROR(슬랙 에러 알림), 곧바로 다시는 WARNING
+    caplog.clear()
+    with caplog.at_level('WARNING'):
+        assert not eq.can_use(OTHER)
+    assert [r.levelname for r in caplog.records if '부서를 읽지 못해' in r.getMessage()] == ['WARNING']
+
+
+def test_menu_and_guard_use_same_rule(db, client):
+    """메뉴 표시(groupware._est_menu)와 화면·API 가드가 같은 can_use 를 쓴다."""
+    from dashboard.blueprints.groupware import _est_menu
+    assert _est_menu(PILOT) and not _est_menu({'email': 'x@itg-aircon.com', 'permission_level': 'user'})
+    _login(client, {'email': 'x@itg-aircon.com', 'name': '김밖', 'permission_level': 'user'})
+    assert client.get('/api/estimates/list').status_code == 403
+    assert client.get('/api/estimates/seal/G').status_code == 403
+    _login(client, PILOT)
+    assert client.get('/api/estimates/list').status_code == 200
 
 
 # ── 화면 API ─────────────────────────────────────────────────────────

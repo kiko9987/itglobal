@@ -313,7 +313,7 @@ def _sat_off_menu(email: str) -> bool:
 
 
 def _est_menu(user: dict) -> bool:
-    """영업 > 견적서 메뉴 — 시범 운영(관리자 + .env EST_USERS). 실패하면 숨김."""
+    """영업 > 견적서 메뉴 — 관리자 + 기술영업 인원(est_quotes.can_use 한 곳, 12-04). 실패하면 숨김."""
     try:
         from dashboard.services.est_quotes import can_use
         return can_use(user)

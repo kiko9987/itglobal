@@ -252,6 +252,10 @@
 .gw-ex-paper .pp-c { padding: 0 .42em 0 .4em; }   /* 콜론 글자 양옆 빈 폭까지 재서 앞뒤 여백이 같게 */
 .gw-ex-paper .pp-prows .pp-v { word-break: keep-all; overflow-wrap: break-word; }   /* 긴 상호는 낱말 단위로 줄바꿈 */
 .gw-ex-paper .pp-v { overflow-wrap: anywhere; }
+/* 공급 법인 도장(12-04) — 증명서 직인처럼 '(인)' 가운데에 겹쳐 찍음. '(인)'은 대표자 줄 오른쪽 끝(상호·주소 글자를 덜 가리게).
+   60px ≈ 글자(13px)의 4.6배(증명서 14pt 글자에 58pt 직인과 같은 비) */
+.gw-ex-paper .pp-seal-at { position: relative; float: right; margin-right: .4em; color: #555; }
+.gw-ex-paper .pp-seal { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; transform: translate(-50%, -50%); pointer-events: none; }
 .gw-ex-paper .pp-title { font-size: 26px; font-weight: 700; text-align: center; letter-spacing: .35em; text-indent: .35em; margin: 16px 0 10px;
   text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
 .gw-ex-paper .pp-sum { font-size: 13.5px; display: grid; gap: 4px; margin: 0 0 12px; }
