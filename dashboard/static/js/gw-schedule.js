@@ -1343,7 +1343,8 @@
   });
 
   // ── 복사 아이콘(12-04 부장님) — 일정 창의 날짜·프로젝트 코드·주소·연락처 값 끝. 모양은 PM 코드 복사(codeCopy.js)와 같음 ──
-  //   누르면 아이콘이 잠깐 체크로(알림 창 없음), 화면 낭독기에는 따로 알림. 못 했으면 체크 대신 느낌표와 '복사하지 못했어요'
+  //   누르면 아이콘이 잠깐 체크와 '복사했어요'로(알림 창 없음), 화면 낭독기에는 따로 알림. 못 했으면 느낌표와 '복사하지 못했어요'.
+  //   12-05 부장님 '복사됐다고 보여줘야' — 예전엔 성공 때 글자가 없었고, 실패 글자는 공사 줄 꼬리표와 겹쳐 안 읽혔음
   var CP_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
     '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5"/></svg>';
   var CP_OK_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
@@ -1405,19 +1406,25 @@
         if (!ok && $('scAlert')) showAlert(what + '를 복사하지 못했어요. 다시 눌러 주세요.');
         return;
       }
-      b.innerHTML = ok ? CP_OK_SVG : CP_FAIL_SVG + '<span class="gw-sc-cp-tip">복사하지 못했어요</span>';
+      b.innerHTML = (ok ? CP_OK_SVG : CP_FAIL_SVG) + '<span class="gw-sc-cp-tip" aria-hidden="true">' + (ok ? '복사했어요' : '복사하지 못했어요') + '</span>';
       b.classList.toggle('done', ok);
       b.classList.toggle('fail', !ok);
-      if (!ok) {                             // 글자가 창 오른쪽을 넘으면(휴대폰·긴 주소) 아이콘 아래로 접음
-        var tip = b.querySelector('.gw-sc-cp-tip'), pn = drawer.querySelector('.gw-drawer-body');
-        if (tip && pn && tip.getBoundingClientRect().right > pn.getBoundingClientRect().right - 8) tip.classList.add('under');
+      // 글자가 창 오른쪽을 넘거나(휴대폰·긴 주소) 같은 줄 뒤 글자(취소된 공사 꼬리표 등)를 덮으면 아이콘 아래로 접음
+      var tip = b.querySelector('.gw-sc-cp-tip'), pn = drawer.querySelector('.gw-drawer-body');
+      if (tip && pn) {
+        var tr = tip.getBoundingClientRect(), hit = tr.right > pn.getBoundingClientRect().right - 8;
+        for (var sib = b.nextElementSibling; sib && !hit; sib = sib.nextElementSibling) {
+          var sr = sib.getBoundingClientRect();
+          hit = sr.width > 0 && sr.left < tr.right && sr.right > tr.left && sr.top < tr.bottom && sr.bottom > tr.top;
+        }
+        if (hit) tip.classList.add('under');
       }
       cpSay(what + (ok ? '를 복사했어요.' : '를 복사하지 못했어요. 글자를 직접 골라 복사해 주세요.'));
       // 예전 방식의 입력 칸이 지워져 포커스가 빠졌을 때만 되돌림(그사이 다른 버튼으로 옮겼으면 그대로)
       var act = document.activeElement;
       try { if (!act || act === document.body || !drawer.contains(act)) b.focus({ preventScroll: true }); } catch (er) { /* 무시 */ }
       clearTimeout(b._cpTimer);
-      b._cpTimer = setTimeout(function () { b.innerHTML = CP_SVG; b.classList.remove('done', 'fail'); }, ok ? 1500 : 3000);
+      b._cpTimer = setTimeout(function () { b.innerHTML = CP_SVG; b.classList.remove('done', 'fail'); }, ok ? 2000 : 3000);
     };
     cpWrite(text).then(function () { show(true); }, function () { show(false); });
   });
@@ -1556,8 +1563,8 @@
         return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + v + '</option>';
       }).join('') + '</select>';
   }
-  // 일정 → 공사 정보(11-30 부장님) — 자동 일정 연결·직원이 이어 준 것·제목으로 확실히 찾은 공사. 금액은 안 보임
-  var HOW = { auto: '자동으로 만든 일정', manual: '이어받은 일정', staff: '직원이 이어 준 공사', checked: '점검으로 이은 공사', match: '일정 제목으로 찾은 공사' };
+  // 일정 → 공사 정보(11-30 부장님) — 자동 일정 연결·직원이 이어 준 것·제목으로 확실히 찾은 공사. 금액은 안 보임.
+  //   어떻게 이어졌는지 꼬리표(자동으로 만든 일정·직원이 이어 준 공사 등)는 12-05 부장님 '보여 줄 의미 없음'으로 뺌 — 서버 how 값은 그대로
   function projCard(p) {
     var row = function (k, v, cp) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + (cp ? cpBtn(v, cp) : '') + '</span></div>' : ''; };
     var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
@@ -1580,8 +1587,7 @@
     return '<div class="gw-sc-proj">' +
       '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +
       '<a href="/projects?search=' + encodeURIComponent(p.code) + '&fresh=1">' + esc(p.code) + '</a>' + cpBtn(p.code, '프로젝트 코드', true) +
-      (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
-      '<span class="gw-sc-link-tag">' + esc(HOW[p.how] || '') + '</span></div>' +
+      (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') + '</div>' +
       row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr, '주소') + row('기간', span) + folder(p.folder) + '</div>';
   }
   function loadLink(e, canWrite) {
@@ -1606,8 +1612,7 @@
         if (j.unrelated && !projs.length) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span><span class="gw-sc-link-v">공사와 관계없는 일정</span></div>';
         if (projs.length) h += projs.map(projCard).join('');
         else if (ln) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +      // 재시작 전 서버(공사 정보 없음)
-          '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' + cpBtn(ln.code, '프로젝트 코드', true) +
-          '<span class="gw-sc-link-tag">' + (ln.origin === 'auto' ? '자동으로 만든 일정' : '직접 올린 일정') + '</span></div>';
+          '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' + cpBtn(ln.code, '프로젝트 코드', true) + '</div>';
         if (fieldEv && canWrite) {
           h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +
             '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scWlLabel">' + WL.map(function (w) {

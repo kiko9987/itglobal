@@ -598,6 +598,7 @@
 .gw-sc-cp:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 1px; }
 .gw-sc-cp.done { color: #15803d; }
 .gw-sc-cp.fail { color: #b91c1c; }
+.gw-sc-cp.done .gw-sc-cp-tip { color: #15803d; }   /* 복사했어요(12-05) — 실패와 같은 자리·크기, 색만 초록 */
 .gw-sc-cp-tip { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 2px; font-size: 0.75rem; font-weight: 600; line-height: 1; white-space: nowrap; color: #b91c1c; pointer-events: none; }
 .gw-sc-cp-tip.under { left: auto; right: 0; top: 100%; transform: none; margin: 2px 0 0; padding: 3px 6px; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16); z-index: 1; }
 @media (pointer: coarse), (max-width: 767.98px) {
