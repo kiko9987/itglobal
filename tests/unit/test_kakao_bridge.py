@@ -523,7 +523,7 @@ class _MediaSlack(FakeSlack):
         return {'files': [{'id': f'F{self.n}'}]}
 
     def files_info(self, file):
-        return {'file': {'id': file, 'thumb_160': f'https://files/{file}/160',
+        return {'file': {'id': file, 'thumb_160': f'https://files/{file}/160', 'permalink': f'https://files/{file}/view',
                          'shares': {'private': {kw_ch: [{'ts': f'{file}.ts'}] for kw_ch in ('C0CP8E77JEQ',)}}}}
 
     def chat_getPermalink(self, channel, message_ts):
@@ -561,6 +561,7 @@ def test_reply_to_photo_gets_small_preview(monkeypatch):
                               reply_to={'nick': '승정', 'text': '사진'}), now=NOW + 5, client=s)
     post = s.posts[-1]
     assert 'https://slack/C0CP8E77JEQ/F1.ts|사진 · ' in post['text'] and '```' not in post['text']
+    assert '<https://files/F1/view|원본 크게 보기>' in post['text']             # 원본 파일로 바로 가는 링크
     assert post['blocks'][1] == {'type': 'image', 'slack_file': {'id': 'F2'}, 'alt_text': '답장한 원래 사진'}
     assert post['blocks'][2]['text']['text'] == '이게 최선인가요'
     assert s.files[-1]['content'] == b'jpegbytes' and 'channel' not in s.files[-1]   # 미리보기 그림은 채널에 안 올림

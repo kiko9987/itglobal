@@ -227,7 +227,10 @@ def quote_lines(reply_to, media: Optional[dict] = None) -> list:
         who = _esc(nick)              # 우리 직원이 아니면 이름 그대로
     if media and media.get('link'):
         head = f'↪ {who}에게 답장' if who else '↪ 답장'
-        return [f"{head}  <{media['link']}|{_esc(media.get('label') or q)}>"]
+        line = f"{head}  <{media['link']}|{_esc(media.get('label') or q)}>"
+        if media.get('file_link'):
+            line += f"  ·  <{media['file_link']}|{media.get('file_label') or '원본 보기'}>"
+        return [line]
     cut = bool(reply_to.get('cut')) or len(q) > QUOTE_MAX_CHARS
     q = q[:QUOTE_MAX_CHARS]
     rows = [x.rstrip() for x in q.splitlines()]
@@ -643,7 +646,14 @@ def media_preview(r, c, channel, reply_to, want_thumb=True) -> Optional[dict]:
     what = '사진' if m['photo'] else str(m['file'].get('name') or '파일')
     label = f'{what} · {when}' if when else what
     thumb = _thumb_file(r, c, m['file']['id']) if (want_thumb and m['photo']) else ''
-    return {'link': link, 'label': label, 'thumb': thumb}
+    # 작은 그림을 누르면 미리보기 그림(160px)만 열린다 — 원본 파일로 바로 가는 링크를 따로 단다(12-04 부장님)
+    try:
+        file_link = str((c.files_info(file=m['file']['id']).get('file') or {}).get('permalink') or '')
+    except Exception as exc:
+        logger.info(f'[KAKAO] 답장 원래 사진 원본 링크 못 만듦 — 글 링크만: {_slack_error_code(exc) or exc}')
+        file_link = ''
+    return {'link': link, 'label': label, 'thumb': thumb, 'file_link': file_link,
+            'file_label': '원본 크게 보기' if m['photo'] else '파일 열기'}
 
 
 def preview_blocks(msg: str, thumb: str) -> Optional[list]:
