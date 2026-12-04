@@ -1286,6 +1286,86 @@
     else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
   });
 
+  // ── 복사 아이콘(12-04 부장님) — 일정 창의 날짜·프로젝트 코드·주소·연락처 값 끝. 모양은 PM 코드 복사(codeCopy.js)와 같음 ──
+  //   누르면 아이콘이 잠깐 체크로(알림 창 없음), 화면 낭독기에는 따로 알림. 못 했으면 체크 대신 느낌표와 '복사하지 못했어요'
+  var CP_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
+    '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5"/></svg>';
+  var CP_OK_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+  var CP_FAIL_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v6.5M8 12.6v.2"/></svg>';
+  // what = '날짜'·'프로젝트 코드'·'주소'·'연락처'·'장소'. 앞의 U+2060 은 아이콘만 다음 줄로 떨어지지 않게(긴 주소)
+  function cpBtn(text, what, side) {         // side = 링크 옆(코드·연락처) — 줄이 flex 라 U+2060 없이 버튼만
+    var t = String(text == null ? '' : text).trim();
+    if (!t) return '';
+    return (side ? '' : '<span class="gw-sc-cp-wj" aria-hidden="true">\u2060</span>') + '<button type="button" class="gw-sc-cp' + (side ? ' side' : '') + '" data-cp="' + esc(t) + '" data-cp-what="' + esc(what) + '" title="' + esc(what) + ' 복사" aria-label="' + esc(what) + ' 복사">' + CP_SVG + '</button>';
+  }
+  function telOnly(v) {                      // '031-000-5678 (관리실)' → 번호만. 번호 모양(0으로 시작·+82·15xx 대표번호)을 못 찾으면 적힌 그대로
+    var m = String(v).match(/(?:\+82[\s-]?\(?0?|\(?0)\d{1,2}\)?[\s.-]?\d{3,4}[\s.-]?\d{4}|\b1[568]\d{2}[\s.-]?\d{4}\b/);
+    return m ? m[0].trim() : String(v).trim();
+  }
+  // 클립보드 — 막히면(권한·창 포커스·http) 예전 방식으로 한 번 더, 그것도 안 되면 실패로(gw-finance-ecount.js 와 같은 길)
+  function cpLegacy(text) {
+    return new Promise(function (ok, fail) {
+      var host = drawer.querySelector('.gw-drawer-panel') || document.body;     // 창 안에 둬야 포커스가 창 밖으로 안 나감
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.setAttribute('aria-hidden', 'true'); ta.tabIndex = -1;
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+      host.appendChild(ta);
+      var done = false;
+      try { ta.select(); ta.setSelectionRange(0, text.length); done = document.execCommand('copy'); } catch (er) { done = false; }
+      host.removeChild(ta);
+      if (done) ok(); else fail(new Error('복사하지 못했어요.'));
+    });
+  }
+  function cpWrite(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(function () { return cpLegacy(text); });
+    }
+    return cpLegacy(text);
+  }
+  function cpLive() {                        // 화면 낭독기용 — 템플릿에 없는 요소라 여기서 만듦(처음 알림부터 읽히게 미리)
+    var live = $('scCopyLive');
+    if (live) return live;
+    var panel = drawer.querySelector('.gw-drawer-panel');
+    if (!panel) return null;
+    live = document.createElement('div');
+    live.id = 'scCopyLive'; live.className = 'visually-hidden'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
+    panel.appendChild(live);
+    return live;
+  }
+  cpLive();
+  function cpSay(msg) {
+    var live = cpLive();
+    if (!live) return;
+    live.textContent = '';
+    setTimeout(function () { live.textContent = msg; }, 50);     // 같은 글을 잇달아 넣어도 다시 읽게
+  }
+  drawer.addEventListener('click', function (ev) {
+    var b = ev.target.closest('.gw-sc-cp');
+    if (!b) return;
+    ev.preventDefault();
+    var text = b.getAttribute('data-cp') || '', what = b.getAttribute('data-cp-what') || '';
+    var show = function (ok) {
+      if (!drawer.contains(b) || drawer.hidden) {       // 그사이 창이 바뀌었거나 닫힘 — 실패만 위쪽 알림 줄로(성공은 조용히)
+        if (!ok && $('scAlert')) showAlert(what + '를 복사하지 못했어요. 다시 눌러 주세요.');
+        return;
+      }
+      b.innerHTML = ok ? CP_OK_SVG : CP_FAIL_SVG + '<span class="gw-sc-cp-tip">복사하지 못했어요</span>';
+      b.classList.toggle('done', ok);
+      b.classList.toggle('fail', !ok);
+      if (!ok) {                             // 글자가 창 오른쪽을 넘으면(휴대폰·긴 주소) 아이콘 아래로 접음
+        var tip = b.querySelector('.gw-sc-cp-tip'), pn = drawer.querySelector('.gw-drawer-body');
+        if (tip && pn && tip.getBoundingClientRect().right > pn.getBoundingClientRect().right - 8) tip.classList.add('under');
+      }
+      cpSay(what + (ok ? '를 복사했어요.' : '를 복사하지 못했어요. 글자를 직접 골라 복사해 주세요.'));
+      // 예전 방식의 입력 칸이 지워져 포커스가 빠졌을 때만 되돌림(그사이 다른 버튼으로 옮겼으면 그대로)
+      var act = document.activeElement;
+      try { if (!act || act === document.body || !drawer.contains(act)) b.focus({ preventScroll: true }); } catch (er) { /* 무시 */ }
+      clearTimeout(b._cpTimer);
+      b._cpTimer = setTimeout(function () { b.innerHTML = CP_SVG; b.classList.remove('done', 'fail'); }, ok ? 1500 : 3000);
+    };
+    cpWrite(text).then(function () { show(true); }, function () { show(false); });
+  });
+
   function findItem(key) {
     var all = items();
     for (var i = 0; i < all.length; i++) if (itemKey(all[i]) === key) return all[i];
@@ -1328,7 +1408,7 @@
       '<div class="gw-sc-d-kind ' + kind + '">' + (offK ? (offK === 'full' ? '휴무' : '개인일정') : kind === 'mine' ? '내 현장 일정' : kind === 'proxy' ? '내가 대신 올린 현장 일정' : '현장 일정') + '</div>' +
         '<p class="gw-sc-d-title">' + esc(e.title) + '</p>' +
         '<dl class="gw-dl gw-sc-dl">' +
-        '<div><dt>날짜</dt><dd>' + esc(spanText(e.start, e.end)) + '</dd></div>' +
+        '<div><dt>날짜</dt><dd>' + esc(spanText(e.start, e.end)) + cpBtn(spanText(e.start, e.end), '날짜') + '</dd></div>' +
         (e.all_day ? '' : '<div><dt>시간</dt><dd>' + esc(hm(e.time) + (e.time_end ? ' ~ ' + hm(e.time_end) : '')) + '</dd></div>') +
         (function () {
           // 공사 담당과 올린 사람이 다르면 둘 다 — 내 공사를 남이 올렸거나(A안) 내가 남의 공사를 대신 올린 경우(12-04 부장님)
@@ -1340,7 +1420,7 @@
           }
           return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
         })() +
-        (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + '</dd></div>' : '') +
+        (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + cpBtn(e.place, '장소') + '</dd></div>' : '') +
         '</dl><div id="scLinkBox"></div>' +
         // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)
         (stripMemo(e.desc) ? '<dl class="gw-dl gw-sc-dl gw-sc-dl-memo"><div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div></dl>' : '') +
@@ -1363,7 +1443,7 @@
   // 일정 → 공사 정보(11-30 부장님) — 자동 일정 연결·직원이 이어 준 것·제목으로 확실히 찾은 공사. 금액은 안 보임
   var HOW = { auto: '자동으로 만든 일정', manual: '이어받은 일정', staff: '직원이 이어 준 공사', checked: '점검으로 이은 공사', match: '일정 제목으로 찾은 공사' };
   function projCard(p) {
-    var row = function (k, v) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + '</span></div>' : ''; };
+    var row = function (k, v, cp) { return v ? '<div class="gw-sc-link-row"><span class="gw-sc-link-k">' + k + '</span><span class="gw-sc-link-v">' + esc(v) + (cp ? cpBtn(v, cp) : '') + '</span></div>' : ''; };
     var span = p.start ? (p.end && p.end !== p.start ? md(p.start) + ' ~ ' + md(p.end) : md(p.start)) : '날짜 없음';
     // 연락처 — 휴대폰에서 누르면 바로 전화
     // 문서 폴더(11-30 부장님) — PC 는 탐색기(itgfolder://, PM 과 같음), 휴대폰은 탐색기가 없어 구글 드라이브 웹
@@ -1379,14 +1459,14 @@
       if (!v) return '';
       var n = String(v).replace(/[^\d+]/g, '');
       return '<div class="gw-sc-link-row"><span class="gw-sc-link-k">연락처</span>' +
-        (n.length >= 8 ? '<a class="gw-sc-tel" href="tel:' + esc(n) + '">' + esc(v) + '</a>' : '<span class="gw-sc-link-v">' + esc(v) + '</span>') + '</div>';
+        (n.length >= 8 ? '<a class="gw-sc-tel" href="tel:' + esc(n) + '">' + esc(v) + '</a>' + cpBtn(telOnly(v), '연락처', true) : '<span class="gw-sc-link-v">' + esc(v) + '</span>') + '</div>';
     };
     return '<div class="gw-sc-proj">' +
       '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +
-      '<a href="/projects?search=' + encodeURIComponent(p.code) + '&fresh=1">' + esc(p.code) + '</a>' +
+      '<a href="/projects?search=' + encodeURIComponent(p.code) + '&fresh=1">' + esc(p.code) + '</a>' + cpBtn(p.code, '프로젝트 코드', true) +
       (p.cancel ? '<span class="gw-sc-link-tag warn">취소된 공사</span>' : '') +
       '<span class="gw-sc-link-tag">' + esc(HOW[p.how] || '') + '</span></div>' +
-      row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr) + row('기간', span) + folder(p.folder) + '</div>';
+      row('내용', p.what) + row('고객', p.contact || p.client) + tel(p.phone) + row('현장', p.addr, '주소') + row('기간', span) + folder(p.folder) + '</div>';
   }
   function loadLink(e, canWrite) {
     cachedJson(linkUrl(e))
@@ -1410,7 +1490,7 @@
         if (j.unrelated && !projs.length) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span><span class="gw-sc-link-v">공사와 관계없는 일정</span></div>';
         if (projs.length) h += projs.map(projCard).join('');
         else if (ln) h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k">공사</span>' +      // 재시작 전 서버(공사 정보 없음)
-          '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' +
+          '<a href="/projects?search=' + encodeURIComponent(ln.code) + '&fresh=1">' + esc(ln.code) + '</a>' + cpBtn(ln.code, '프로젝트 코드', true) +
           '<span class="gw-sc-link-tag">' + (ln.origin === 'auto' ? '자동으로 만든 일정' : '직접 올린 일정') + '</span></div>';
         if (fieldEv && canWrite) {
           h += '<div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scWlLabel">작업량</span>' +

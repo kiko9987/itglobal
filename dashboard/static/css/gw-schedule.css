@@ -574,6 +574,21 @@
 .gw-sc-link-row a.gw-sc-tel { font-weight: 600; font-variant-numeric: tabular-nums; }
 .gw-sc-link-row a.gw-sc-folder { font-weight: 600; }
 .gw-sc-proj + .gw-sc-proj { border-top: 1px solid var(--sc-line); padding-top: 8px; }
+/* 복사 아이콘(12-04 부장님) — 날짜·프로젝트 코드·주소·연락처 값 끝. 모양은 PM 코드 복사와 같게, 줄 높이는 그대로(위아래 음수 여백) */
+.gw-sc-cp { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -5px 0 -5px 2px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--sc-ink-3); line-height: 1; vertical-align: middle; cursor: pointer; }
+.gw-sc-cp-wj { -webkit-user-select: none; user-select: none; }       /* 줄바꿈 막는 글자 — 손으로 긁은 복사에는 안 섞이게 */
+.gw-sc-cp.side { margin-left: -8px; align-self: center; }          /* 줄(flex) 간격 10px 을 당겨 글자 바로 옆에 */
+.gw-sc-cp::after { content: ""; position: absolute; inset: -4px; }  /* 누르는 넓이 32px, 휴대폰은 아래에서 더 넓게 */
+.gw-sc-cp:hover { color: var(--sc-ink); background: var(--s-hover, #f1f5f9); }
+.gw-sc-cp:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 1px; }
+.gw-sc-cp.done { color: #15803d; }
+.gw-sc-cp.fail { color: #b91c1c; }
+.gw-sc-cp-tip { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 2px; font-size: 0.75rem; font-weight: 600; line-height: 1; white-space: nowrap; color: #b91c1c; pointer-events: none; }
+.gw-sc-cp-tip.under { left: auto; right: 0; top: 100%; transform: none; margin: 2px 0 0; padding: 3px 6px; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16); z-index: 1; }
+@media (pointer: coarse), (max-width: 767.98px) {
+  .gw-sc-cp::after { inset: -8px -10px; }                            /* 44×40px */
+  .gw-sc-cp.side::after { inset: -8px -18px -8px -2px; }              /* 링크 옆은 오른쪽으로만 넓힘 — 번호·코드 끝을 눌러도 링크가 눌리게 */
+}
 /* 시공팀 칸 [모두 선택/해제] — 담당자 칸처럼 칸 오른쪽 위에(위치 기준이 없어 왼쪽 칸 맨 위로 떠 있었음, 11-30) */
 #scCrewBox { position: relative; }
 .gw-sc-wl .gw-seg-btn { min-height: 36px; }
