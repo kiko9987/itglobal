@@ -2140,3 +2140,51 @@ tr.accordion-row:hover .row-details,
 .project-schedule-card .ps-stage-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .project-schedule-card .ps-stage-date { width: 10.5rem; flex: none; }
 .project-schedule-card .ps-stage-msg:empty { display: none; }
+
+/* ===== [담당자에게 알리기] — 관리자 전용 (2026-12-04) =====
+   요청 묶음([A/S 요청]·[세금계산서 요청]·[부담자 설정], 뒤에 [작업지시서] 예정)과 성격이 달라 [편집] 뒤에 따로 둔다.
+   옆 글자(.nudge-last) = '마지막 알림 날짜 · 사유'. 좁은 PC 에서는 글자를 숨기고 버튼 설명(title)으로만 보인다. */
+.nudge-action-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nudge-last {
+  font-size: 0.75rem;
+  color: #555d6d;
+  white-space: nowrap;
+}
+
+.nudge-last[hidden] {
+  display: none !important;
+}
+
+@media (min-width: 768px) {
+  html body .project-actions-container > .nudge-action-slot {
+    order: 5; /* [편집](4) 뒤, 문서 순서로 [공사 취소](5) 앞 */
+    margin-left: 6px;
+  }
+  html body .project-actions-container .nudge-btn {
+    background: #ffffff;
+    border: 1px solid #dcdee3;
+    color: #1a1c20;
+    border-radius: 8px !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+  html body .project-actions-container .nudge-btn:hover {
+    background: #f7f8f9;
+    border-color: #b9bdc6;
+    color: #1a1c20;
+  }
+  html body .project-actions-container .nudge-btn i {
+    color: #555d6d;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1699.98px) {
+  .project-actions-container .nudge-last {
+    display: none;
+  }
+}

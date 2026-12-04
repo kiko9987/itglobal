@@ -683,6 +683,7 @@ export default class ProjectRowAccordion {
                         <span class="as-action-slot" data-project-code="${projectCode}">${this.generateAsRequestButton(projectCode)}</span>
                         ${this.generateInvoiceRequestButton(projectCode)}
                         ${this.generatePayerSplitButton(projectCode, projectData)}
+                        ${this.generateNudgeButton(projectCode)}
                         ${this.generateCancelResumeButton(projectCode, projectData)}
                       </div>
                     </div>
@@ -777,6 +778,13 @@ export default class ProjectRowAccordion {
         window.projectSchedule.onAccordionRendered(projectCode);
       }
     } catch (e) { logger.warn('[ProjectSchedule] 칸 불러오기 실패', e); }
+
+    // 담당자에게 알리기(12-04, 관리자만) — 버튼 옆 '마지막 알림' 한 줄
+    try {
+      if (window.projectNudge && typeof window.projectNudge.onAccordionRendered === 'function') {
+        window.projectNudge.onAccordionRendered(projectCode);
+      }
+    } catch (e) { logger.warn('[ProjectNudge] 마지막 알림 불러오기 실패', e); }
   }
 
   /**
@@ -1575,6 +1583,27 @@ export default class ProjectRowAccordion {
               onclick="window.invoiceLicense && window.invoiceLicense.openPayerModal('${code}')">
         <i class="fas fa-people-arrows"></i><span>부담자 설정${n ? ` (${n})` : ''}</span>
       </button>
+    `;
+  }
+
+  /**
+   * 담당자에게 알리기 버튼 — 관리자(admin·super_admin)에게만 (2026-12-04 SB 제안·부장님 결정).
+   * 총액이 안 맞거나 계산서를 안 끊었거나 수금이 늦은 공사를 담당자 슬랙 개인 메시지로 알린다(창은 ProjectNudge.js).
+   * 요청 묶음([A/S 요청]·[세금계산서 요청]·[부담자 설정], 뒤에 [작업지시서] 예정)과 따로 [편집] 뒤에 둔다.
+   * 옆 글자(nudge-last)는 '마지막 알림 날짜·사유' — ProjectNudge.onAccordionRendered 가 채운다.
+   */
+  generateNudgeButton(projectCode) {
+    const code = String(projectCode || '').trim();
+    if (!code || !this.isAdminUser()) return '';
+    return `
+      <span class="nudge-action-slot" data-nudge-slot="${escHtml(code)}">
+        <button type="button" class="btn btn-outline-secondary btn-sm construction-action-btn nudge-btn"
+                title="계산서 발행·수금·금액 확인을 이 공사 담당자에게 슬랙으로 알립니다 (관리자만 보임)"
+                onclick="window.projectNudge ? window.projectNudge.open('${escHtml(code)}') : alert('알리기 기능을 아직 불러오지 못했습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.')">
+          <i class="fas fa-bell" aria-hidden="true"></i><span>담당자에게 알리기</span>
+        </button>
+        <span class="nudge-last" data-nudge-last="${escHtml(code)}" hidden></span>
+      </span>
     `;
   }
 
@@ -5602,7 +5631,7 @@ export default class ProjectRowAccordion {
       if (shell) {
         const actions = shell.querySelector('.project-actions-container');
         if (actions) {
-          actions.querySelectorAll('.as-action-slot, .invoice-request-btn, .cancel-construction-btn, .resume-construction-btn')
+          actions.querySelectorAll('.as-action-slot, .invoice-request-btn, .nudge-action-slot, .cancel-construction-btn, .resume-construction-btn')
             .forEach(el => { el.style.display = 'none'; });
         }
         // 편집 모드에서만 사업자등록증 업로드/삭제 컨트롤 노출 (일반 모드=열기 링크만)
@@ -6844,7 +6873,7 @@ export default class ProjectRowAccordion {
     if (shell) {
       const actions = shell.querySelector('.project-actions-container');
       if (actions) {
-        actions.querySelectorAll('.as-action-slot, .invoice-request-btn, .cancel-construction-btn, .resume-construction-btn')
+        actions.querySelectorAll('.as-action-slot, .invoice-request-btn, .nudge-action-slot, .cancel-construction-btn, .resume-construction-btn')
           .forEach(el => { el.style.display = ''; });
       }
       // 편집 종료 시 사업자등록증 업로드/삭제 컨트롤 숨김 (일반 모드=열기 링크만)
