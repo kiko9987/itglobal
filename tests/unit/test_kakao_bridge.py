@@ -368,6 +368,22 @@ def test_mention_staff_turns_kakao_at_into_slack_mention():
     assert m('@주영민 매니저', {}) == '@주영민 매니저'
 
 
+def test_mention_staff_by_given_name_or_initials():
+    rows = [('고광일', 'U2', 'kiko@itg-aircon.com', ''), ('주영민', 'U1', 'ym@itg-aircon.com', ''),
+            ('박민우', 'U5', 'mw@itg-aircon.com', ''), ('김민우', 'U6', '', ''),   # '민우'가 둘 → 이름만은 안 씀
+            ('박정우', 'U7', '', 'jw@itg-aircon.com'), ('이근혁', '', 'resigned3@x.com', '')]
+    ids = kb.staff_aliases(rows)
+    assert ids['광일'] == 'U2' and ids['kiko'] == 'U2' and ids['jw'] == 'U7' and ids['mw'] == 'U5'
+    assert '민우' not in ids and 'resigned' not in ids
+    m = kb.mention_staff
+    assert m('@광일 / KiKO 확인부탁드립니다', ids) == '<@U2> 확인부탁드립니다'
+    assert m('@광일 부장님 확인', ids) == '<@U2> 확인'
+    assert m('@KiKO 확인 @YM 매니저', ids) == '<@U2> 확인 <@U1>'
+    assert m('@kikoo 확인', ids) == '@kikoo 확인'                  # 이니셜 뒤에 영문이 더 붙으면 다른 말
+    assert m('메일 jw@kiko.com', ids) == '메일 jw@kiko.com'        # 메일 주소는 그대로
+    assert m('@민우 확인', ids) == '@민우 확인'                      # 두 사람이라 누군지 모름
+
+
 def test_format_text_applies_mention(monkeypatch):
     monkeypatch.setattr(kb, '_staff_slack_ids', lambda: {'주영민': 'U1'})
     out = kb.format_text('윤현국', '@주영민 매니저 확인 부탁 <b>', 0, NOW)

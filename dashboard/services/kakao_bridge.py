@@ -88,6 +88,8 @@ def _esc(text) -> str:
 # ── 카톡 '@주영민 매니저' → 슬랙 멘션(12-04 부장님) ──────────────────────────
 # 거래처가 카톡에서 우리 직원을 부르면 슬랙에서도 그 사람에게 알림이 가게.
 # 이름이 같은 직원이 둘 이상이면 누군지 모르므로 바꾸지 않는다.
+# 실명 말고 이름만('@광일')·이니셜('@KiKO'·'@jw', 회사 메일 앞부분)으로 불러도 잇는다 — 카톡 이름이
+# '광일 / KiKO'처럼 실명과 달라 안 잡히던 것(12-04 부장님). 이름만·이니셜이 두 사람에게 겹치면 그건 뺀다.
 _TITLE_RE = r'(?:\s?(?:매니저|팀장|부장|과장|차장|대리|실장|이사|대표|주임|사원|기사)님?|님)?'
 _STAFF_CACHE = {'at': 0.0, 'ids': {}}
 _STAFF_TTL = 300
@@ -103,16 +105,37 @@ def _staff_slack_ids() -> dict:
         from dashboard.services import hr
         seen = {}
         with hr._conn() as conn:
-            rows = conn.execute("SELECT name, slack_id FROM hr_people WHERE status != '퇴사'").fetchall()
-        for name, sid in rows:
-            name = (name or '').strip()
-            if name:
-                seen.setdefault(name, []).append((sid or '').strip())
-        ids = {n: s[0] for n, s in seen.items() if len(s) == 1 and s[0] and len(n) >= 2}
+            rows = conn.execute("SELECT name, slack_id, work_email, login_email FROM hr_people "
+                                "WHERE status != '퇴사'").fetchall()
+        ids = staff_aliases(rows)
     except Exception as exc:
         logger.warning(f'[KAKAO] 직원 이름 목록을 못 읽어 @멘션을 그대로 둠: {exc}')
         return _STAFF_CACHE['ids']          # 예전 목록이라도 쓴다(첫 실패면 빈 목록)
     _STAFF_CACHE.update(at=now, ids=ids)
+    return ids
+
+
+def staff_aliases(rows) -> dict:
+    """[(이름, 슬랙ID, 회사메일, 로그인메일)] → {부르는 말: 슬랙ID}. 실명 > 이름만 > 이니셜 순으로 먼저 잡고,
+    같은 말이 두 사람에게 겹치면 뺀다(실명끼리 겹치면 그 실명도 뺀다). 이니셜은 소문자로 둔다."""
+    full, extra = {}, {}
+    for row in rows:
+        name, sid = (row[0] or '').strip(), (row[1] or '').strip()
+        if not name:
+            continue
+        full.setdefault(name, []).append(sid)
+        if not sid:
+            continue
+        if len(name) == 3 and re.fullmatch(r'[가-힣]{3}', name):
+            extra.setdefault(name[1:], set()).add(sid)            # 고광일 → 광일
+        for mail in row[2:4]:
+            local = str(mail or '').strip().lower().split('@')[0]
+            if '@' in str(mail or '') and re.fullmatch(r'[a-z]{2,6}', local):
+                extra.setdefault(local, set()).add(sid)           # kiko@… → kiko
+    ids = {n: s[0] for n, s in full.items() if len(s) == 1 and s[0] and len(n) >= 2}
+    for alias, sids in extra.items():
+        if len(sids) == 1 and alias not in full:
+            ids[alias] = next(iter(sids))
     return ids
 
 
@@ -121,9 +144,13 @@ def mention_staff(text: str, ids: Optional[dict] = None) -> str:
     ids = _staff_slack_ids() if ids is None else ids
     if not ids or '@' not in (text or ''):
         return text
-    names = sorted(ids, key=len, reverse=True)
-    pat = re.compile('@(' + '|'.join(re.escape(n) for n in names) + ')' + _TITLE_RE)
-    return pat.sub(lambda m: f'<@{ids[m.group(1)]}>', text)
+    low = {k.lower(): v for k, v in ids.items()}
+    names = sorted(low, key=len, reverse=True)
+    # 메일 주소(a@b.com)의 @는 빼고, 이니셜 뒤에 영문이 더 붙으면(@kikoo) 다른 말이다.
+    # '@광일 / KiKO'처럼 카톡 이름 뒤에 붙은 '/ 영문 별명'은 같이 지운다.
+    pat = re.compile(r'(?<![\w.])@(' + '|'.join(re.escape(n) for n in names) + r')(?![A-Za-z0-9])'
+                     r'(?:\s*/\s*[A-Za-z][A-Za-z0-9._-]*)?' + _TITLE_RE, re.IGNORECASE)
+    return pat.sub(lambda m: f'<@{low[m.group(1).lower()]}>', text)
 
 
 def _kst_hm(epoch: float) -> str:
