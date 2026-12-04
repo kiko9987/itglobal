@@ -7,7 +7,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="gw-page">
+<div class="gw-page gw-hp">
   <div class="gw-page-head">
     <h1 class="gw-page-title">구성원</h1>
     <div class="gw-page-actions">
@@ -17,24 +17,9 @@
     </div>
   </div>
 
-  <div class="gw-split">
-    <aside class="gw-split-list" aria-label="구성원 목록">
-      <div class="gw-list-tools">
-        <input type="search" class="form-control form-control-sm" id="hrSearch" aria-label="구성원 검색" placeholder="이름·부서 검색" autocomplete="off">
-        <div class="form-check form-switch gw-list-switch">
-          <input class="form-check-input" type="checkbox" role="switch" id="hrShowResigned">
-          <label class="form-check-label" for="hrShowResigned">퇴사자 보기</label>
-        </div>
-      </div>
-      <div class="gw-list-count" id="hrCount"></div>
-      <ul class="gw-list" id="hrList" aria-label="구성원"></ul>
-    </aside>
-
-    <section class="gw-split-detail" id="hrCard">
-      <div class="gw-empty-state"><span class="ic" aria-hidden="true"><i class="fas fa-id-card"></i></span>
-        <div class="t">구성원을 골라 주세요</div><div class="d">왼쪽 명단에서 이름을 누르면 인사카드가 열려요.</div></div>
-    </section>
-  </div>
+  {# 표(이름·부서·직급·입사일·연락처·상태)와 오른쪽 창(인사카드)은 gw-hr.js 가 만든다(mountPeople) — 12-04 SB 제안.
+     JS 는 고치면 바로 나가고 템플릿은 서버를 다시 켜야 바뀌어서, 틀을 한곳(JS)에만 둔다. #}
+  <div id="hrPeople"><div class="gw-panel gw-empty">불러오는 중…</div></div>
 </div>
 
 {% include 'gw/_hr_edit_modal.html' %}
