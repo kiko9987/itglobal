@@ -68,7 +68,7 @@ def api_schedule():
         logger.error(f'[일정] 화면 자료 실패: {type(e).__name__}: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'}), 500
     # form: 만들기 창의 공사 칸·작업량을 이 서버가 받는다는 표시 — 재시작 전 서버엔 없어서 화면이 그 칸을 숨긴다(11-30)
-    return jsonify({'success': True, **data, 'form': 3})   # 3 = 고른 공사의 일정 알림(/projects/<code>/events)
+    return jsonify({'success': True, **data, 'form': 4})   # 3 = 고른 공사의 일정 알림(/projects/<code>/events), 4 = 일정 창 시간대(작업량 저장이 half 를 받음, 12-05)
 
 
 @gw_schedule_bp.route('/api/schedule/ver', methods=['GET'])
@@ -504,7 +504,9 @@ def api_link_workload():
         return jsonify({'success': False, 'message': '편집 권한이 있는 직원만 바꿀 수 있어요.'}), 403
     b = request.get_json(silent=True) or {}
     try:
-        r = ac.set_workload(str(b.get('code') or ''), str(b.get('event_id') or ''), str(b.get('workload') or ''), _me())
+        half = b.get('half') if 'half' in b else None       # 시간대(12-05) — 온 때만, 글자가 아니면 아래에서 '다시 골라 주세요'
+        r = ac.set_workload(str(b.get('code') or ''), str(b.get('event_id') or ''), str(b.get('workload') or ''), _me(),
+                            half=half if half is None or isinstance(half, str) else '?')
     except (ValueError, LookupError, PermissionError) as e:
         return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
