@@ -1582,6 +1582,30 @@ td .gw-badge { vertical-align: 1px; line-height: 1.3; }
 /* 플렉스 문서 줄: 양식 이름이 길다('자금집행요청(N/기타영수증용)') — 줄바꿈 허용 */
 .gw-ap-table tr[data-doc] td:nth-child(2) { white-space: normal; min-width: 150px; max-width: 240px; }
 .gw-ap-flex-note { margin: 2px 0 10px; font-size: 13px; color: #555d6d; }
+/* 결재함 표 칸 넓이 고정(12-05 부장님 — "검색을 하면 표의 넓이가 바뀌는거야?").
+   칸 폭을 보이는 줄의 가장 긴 글자로 그때그때 다시 잡던 것(자동 배치) → 칸 폭을 정해 두고 '내용'만 남는 폭.
+   폭 = 운영 결재 1,479건(슬랙 134 · 플렉스 1,345)에서 칸마다 가장 긴 값 + 양옆 여백 24px + 몇 px 여유(칸 합 860px, 표는 1000px 아래로 줄지 않아 '내용'은 140px 이상 —
+   1200 화면에서도 가로 스크롤 없이 '내용' 약 180px):
+   번호 '2026-1155' 65px · 양식 '법인카드 지출결의서' 117px · 현장 'R4277-JSH' 65px · 금액 '125,950,000원' 85px ·
+   요청자 네 글자 51px(지금은 모두 세 글자 38px) · 상태 '최종 승인 대기'(표 92px)+' 내 차례' 40px · 올린 때 '2025. 12/31(수) 06:49' 128px.
+   폭보다 긴 글자(플렉스 긴 양식 이름, 현장 코드 여러 개)는 그 칸 안에서 낱말 단위로 줄바꿈 — 자르지 않음.
+   번호·금액·상태·올린 때는 줄이 나뉘면 읽기 나쁘니 한 줄. 결재함(#apRows)만 — 플렉스 보관함·차량 표는 그대로.
+   휴대폰(767 이하)은 카드 배치 그대로 */
+@media (min-width: 768px) {
+  /* 검색 결과가 짧아져 페이지 세로 스크롤바가 사라지면 가운데 맞춘 표 전체가 옆으로 움직임 — 결재함 화면만 자리를 늘 비워 둠 */
+  html:has(#apRows) { scrollbar-gutter: stable; }
+  .gw-ap-table:has(> #apRows) { table-layout: fixed; min-width: 1000px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(1) { width: 92px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(2) { width: 152px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(4) { width: 104px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(5) { width: 116px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(6) { width: 80px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(7) { width: 160px; }
+  .gw-ap-table:has(> #apRows) th:nth-child(8) { width: 156px; }
+  #apRows td { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  #apRows tr[data-doc] td:nth-child(2) { min-width: 0; max-width: none; }
+  #apRows td:nth-child(1), #apRows td.num, #apRows td:nth-child(7), #apRows td:nth-child(8) { white-space: nowrap; }
+}
 
 /* 오른쪽 창 */
 .gw-drawer {
