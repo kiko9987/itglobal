@@ -1220,6 +1220,8 @@
     if (nx) { openNext(nx.getAttribute('data-next'), nx.getAttribute('data-next-day')); return; }
     var fw = e.target.closest('[data-fwl]');
     if (fw) { setFormWl(fw.getAttribute('data-fwl')); return; }
+    var fh = e.target.closest('[data-fhalf]');
+    if (fh) { setFormHalf(fh.getAttribute('data-fhalf')); return; }
     var po = e.target.closest('.gw-sc-popt');
     if (po) { pickProj(projHits[+po.getAttribute('data-pi')]); return; }
     if (e.target.closest('[data-proj-clear]')) { clearProj(); return; }
@@ -1825,7 +1827,7 @@
     var allDay = ev ? ev.all_day : true;
     form.proj = null; form.projOrig = ''; form.auto = false; form.fill = { title: '', place: '', desc: '', crew: '' }; form.stage = '';
     form.smode = 'same'; form.umode = 'each'; form.ustage = {}; form.ucid = {}; form.udone = {}; form.udate = {}; form.utodo = {}; form.usame = false;   // 팀장님마다 공정·날짜·할 일(11-30), 날짜 모두 같게는 기본 풀림(12-01)
-    form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false;
+    form.wl = ev ? titleWl(ev.title) : ''; form.wlTouched = false; form.half = ''; form.halfMem = '';
     form.cid = mode === 'create' ? newClientId() : '';      // 이 창에서 만들 일정 id — 다시 눌러도 같은 값(11-30 점검)
     form.pmode = 'pick';                                    // 공사와의 관계(만들 때 꼭 고름, 11-30)
     // 만들기(11-30 부장님): 담당 + 시공팀(작업량) + 지역(장소 주소에서) + 할 일 → 기존 제목 양식으로 화면이 맞춤. 매니저는 할 일만 적으면 됨.
@@ -1879,7 +1881,7 @@
         : '<div class="gw-sc-f"><label class="form-label" for="scfTitle">' + (ev ? '제목' : '현장·할 일') + '</label>' +
             '<input class="form-control" id="scfTitle" name="title" maxlength="200" autocomplete="off" required value="' + esc(ev ? stripOwner(ev.title, ev.owner) : '') + '" aria-describedby="scfPreview"></div>' +
           (mode === 'edit' && canLink() ? ecField() : '') +
-          ownerF + (canLink() ? formWl(ev ? titleWl(ev.title) : '') : '')) +
+          ownerF + (canLink() ? formWl(ev ? titleWl(ev.title) : '', ev ? halfOf(stripOwner(ev.title, ev.owner)) : '') : '')) +
       '<div class="gw-sc-f-row" id="scfDateRow">' +
         '<div class="gw-sc-f"><label class="form-label" for="scfStart">시작</label><input type="date" class="form-control" id="scfStart" name="start" required value="' + esc(s) + '"></div>' +
         '<div class="gw-sc-f"><label class="form-label" for="scfEnd">종료</label><input type="date" class="form-control" id="scfEnd" name="end" required value="' + esc(en) + '"></div>' +
@@ -2246,6 +2248,7 @@
     var wlRaw = '', mw = WLP.exec(x.seg);
     if (mw) wlRaw = mw[0];
     else { var mb = WLB.exec(x.seg); if (mb) wlRaw = '(' + mb[2].replace(/\s+/g, '') + ')'; }
+    if (!wlRaw) { var mh = /\(\s*(?:오전|오후)\s*\)/.exec(x.seg); if (mh) wlRaw = mh[0]; }   // '남진열(오후)' — 시공팀을 바꿔도 오전·오후는 남김(12-04)
     var rest = x.rest;
     if (!wlRaw) {
       var mr = WLP.exec(rest);
@@ -2264,6 +2267,7 @@
     if (!seg) rest = rest.replace(/^[:·,\-\s]+/, '');           // 시공팀을 다 빼면 앞에 남는 ':' 정리(L1)
     tEl.value = seg ? [wlRaw ? ecWl(seg, wlRaw) : seg, rest].filter(Boolean).join(' ') : [rest, wlRaw].filter(Boolean).join(' ');
     ecRender();
+    syncHalf();
     syncPreview();
   }
   function ecAdd() {
@@ -2351,7 +2355,7 @@
     if (reg && (todo.indexOf(reg) === 0 || crew.indexOf(reg) >= 0)) reg = '';     // 할 일에 이미 지역을 적었으면 두 번 안 씀
     var stage = stageOv !== undefined ? stageOv : (form && form.stage);
     var st = stage && todo.indexOf(stage) < 0 ? stage : '';   // 공정(선배관·마무리 등) — 할 일 앞에
-    var wl = form && form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
+    var wl = wlTag();
     var bits = crew ? [crewWl(crew, wl), reg, st, todo] : [reg, st, todo, wl];
     return bits.filter(Boolean).join(' ');
   }
@@ -2419,8 +2423,8 @@
     if (form.umode === 'each') return us.map(function (u) { var d = unitDate(u); return { key: u.key, title: partsText(u.crew, unitStage(u), unitTodo(u)), s: d.s, e: d.e }; });
     var todo = ($('scfTitle') ? $('scfTitle').value : '').replace(/\s+/g, ' ').trim();
     var reg = regionOf($('scfPlace') ? $('scfPlace').value : '');
-    var wl = form.wl ? '(' + (form.wl === 'day' ? '1일' : form.wl) + ')' : '';
-    var head = us.map(function (u) { var s = unitStage(u); return crewWl(u.crew, wl) + (s && todo.indexOf(s) < 0 ? ' ' + s : ''); }).join(', ');
+    var wl = wlTag();
+    var head =us.map(function (u) { var s = unitStage(u); return crewWl(u.crew, wl) + (s && todo.indexOf(s) < 0 ? ' ' + s : ''); }).join(', ');
     if (reg && (todo.indexOf(reg) === 0 || head.indexOf(reg) >= 0)) reg = '';
     return [{ key: '@one', title: [head, reg, todo].filter(Boolean).join(' ') }];
   }
@@ -2501,10 +2505,13 @@
     var il = function (s) { return v && v !== 'day' && s.indexOf('일') >= 0 && s.indexOf('.') >= 0 ? '일' : ''; };
     var tidy = function (s) { return s.replace(/\s+/g, ' ').trim(); };
     var m = WLP.exec(t);
-    if (m) return tidy(t.slice(0, m.index) + (v ? '(' + (m[1] || '').trim() + num + il(m[0]) + ')' : '') + t.slice(m.index + m[0].length));
+    // 작업량을 '없음'으로 해도 '(오전0.5)'의 오전·오후는 '(오전)'으로 남김(12-04 부장님 오전·오후 고르기)
+    if (m) return tidy(t.slice(0, m.index) + (v ? '(' + (m[1] || '').trim() + num + il(m[0]) + ')' : (m[1] ? '(' + m[1].trim() + ')' : '')) + t.slice(m.index + m[0].length));
     m = WLB.exec(t);
     if (m) return tidy(t.slice(0, m.index + m[1].length) + (v ? num + il(m[2]) : '') + t.slice(m.index + m[0].length));
-    var c = v ? crewRe().exec(t) : null;      // 작업량이 없던 제목 — 시공팀 바로 뒤(서버 _crew_re 와 같게), 없으면 끝
+    var hp = v && v !== 'day' ? /\(\s*(오전|오후)\s*\)/.exec(t) : null;   // '남진열(오후)'에 0.5 → '남진열(오후0.5)'('(오후)(0.5)'로 두 번 안 붙임)
+    if (hp) return tidy(t.slice(0, hp.index) + '(' + hp[1] + num + ')' + t.slice(hp.index + hp[0].length));
+    var c = v ? crewRe().exec(t) : null;     // 작업량이 없던 제목 — 시공팀 바로 뒤(서버 _crew_re 와 같게), 없으면 끝
     if (c) return tidy(t.slice(0, c.index + c[0].length) + '(' + num + ')' + t.slice(c.index + c[0].length));
     return v ? tidy(t + ' (' + num + ')') : t;
   }
@@ -2513,12 +2520,17 @@
     var esc2 = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
     return new RegExp('(?:' + names.map(esc2).join('|') + ')\\d*(?=[\\s(:+,/]|$)(?:\\([^()]*\\))*');
   }
-  function formWl(cur) {
+  function formWl(cur, curH) {
     return '<div class="gw-sc-f"><span class="form-label d-block" id="scfWlLabel">작업량 <span class="gw-sc-opt">선택</span></span>' +
       '<div class="gw-sc-fwl"><div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scfWlLabel">' + WL.map(function (w) {
         return '<button type="button" class="gw-seg-btn" data-fwl="' + w[0] + '" aria-pressed="' + (cur === w[0]) + '">' + w[1] + '</button>';
       }).join('') + '</div>' + wlOther(cur).replace('data-wl-other', 'data-fwl-other') + '</div>' +
-      '<p class="gw-sc-f-help">제목의 시공팀 바로 뒤에 (0.5)처럼 붙어요. 하루는 (1일)이에요.</p></div>';
+      // 오전·오후(12-04 부장님) — 0.3·0.5로 잡힌 일정이 언제인지 알아야 남은 반나절에 다른 일을 넣음. 하루짜리는 숨김
+      '<div class="gw-sc-fhalf" id="scfHalf"' + (cur === 'day' ? ' hidden' : '') + '><span class="gw-sc-fhalf-k" id="scfHalfLabel">시간대</span>' +
+        '<div class="gw-seg gw-sc-wl" role="group" aria-labelledby="scfHalfLabel">' + HALVES.map(function (h) {
+          return '<button type="button" class="gw-seg-btn" data-fhalf="' + h + '" aria-pressed="' + (curH === h) + '">' + h + '</button>';
+        }).join('') + '</div></div>' +
+      '<p class="gw-sc-f-help">제목의 시공팀 바로 뒤에 (0.5)·(오전0.5)처럼 붙어요. 하루는 (1일)이에요.</p></div>';
   }
   function setFormWl(v) {
     if (!form) return;
@@ -2526,7 +2538,81 @@
     Array.prototype.forEach.call(drawer.querySelectorAll('[data-fwl]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-fwl') === v)); });
     var o = drawer.querySelector('[data-fwl-other]');
     if (o) { o.value = WL_OTHER.indexOf(v) >= 0 ? v : ''; o.classList.toggle('on', !!o.value); }
+    var hr = $('scfHalf');
+    if (hr) hr.hidden = v === 'day';
+    // 하루로 바꾸면 오전·오후는 뜻이 없음 — 고치기는 제목 칸에서 바로 빼고('(오전1일)'이 되지 않게), 만들기는 제목에 안 붙임(wlTag)
+    //   뺀 오전·오후는 기억해 두었다가 하루가 아닌 값으로 돌아오면 다시 넣음(12-04 점검 — 하루를 잘못 눌렀다 되돌리면 오후가 사라졌음)
+    var tEl = !form.parts ? $('scfTitle') : null;
+    if (tEl && v === 'day' && halfOf(tEl.value)) {
+      form.halfMem = halfOf(tEl.value);
+      tEl.value = withHalf(tEl.value, '');
+      if (form.mode === 'edit') ecRender();
+    } else if (tEl && v !== 'day' && form.halfMem && !halfOf(tEl.value)) {
+      tEl.value = withHalf(tEl.value, form.halfMem);
+      form.halfMem = '';
+      if (form.mode === 'edit') ecRender();
+    }
+    syncHalf();
     syncPreview();
+  }
+  // ── 오전·오후(12-04 부장님) — 직원들이 쓰던 모양 그대로: 작업량이 있으면 '(오전0.5)', 없으면 시공팀 뒤 '(오전)' ──
+  //   옛 제목은 '남진열(오후)'·'(오전0.5)'·'SH 오전 아이티'·'오후(0.5)'처럼 제각각 — 그중 하나를 읽고 그 자리만 바꿈.
+  //   '(오후2시~)'·'아이티(오후2)'(인원)·'(오전일찍)'·'늦은오후시작'처럼 뒤에 다른 말이 붙은 건 오전·오후 표시로 안 봄.
+  //   띄어 써도 숫자가 바로 오면('오후 2시 방문'·'아이티(오후 2)') 시각·인원이라 안 봄(12-04 점검)
+  var HALVES = ['오전', '오후'];
+  var HALF_TOKEN = /(^|[\s(:,])(오전|오후)(?=$|[):,(]|0?\.\d|\s(?!\d))/;
+  function halfOf(t) {
+    t = t || '';
+    var m = WLP.exec(t);
+    if (m && m[1]) return m[1].trim();
+    m = HALF_TOKEN.exec(t);
+    return m ? m[2] : '';
+  }
+  function dropHalf(t) {
+    var m = WLP.exec(t);
+    if (m && m[1]) return t.slice(0, m.index) + '(' + m[0].slice(1).replace(/^\s*(?:오전|오후)\s*/, '') + t.slice(m.index + m[0].length);
+    var p = /\(\s*(?:오전|오후)\s*\)/.exec(t);
+    if (p) return t.slice(0, p.index) + ' ' + t.slice(p.index + p[0].length);
+    m = HALF_TOKEN.exec(t);
+    if (m) return t.slice(0, m.index + m[1].length) + t.slice(m.index + m[0].length);
+    return t;
+  }
+  function withHalf(t, h) {                  // 고치기 창 — 제목 칸 글자에서 오전·오후 자리만 바꿈
+    // 여러 팀장님 일정 하나('남진열(오후0.5), 이경택(오후0.5)')는 모든 자리를 같이 바꿈(12-04 점검 — 첫 괄호만 바뀌어 섞였음)
+    var s = t || '', prev;
+    for (var i = 0; i < 8 && halfOf(s); i++) { prev = s; s = dropHalf(s); if (s === prev) break; }
+    if (h) {
+      var wlg = new RegExp(WLP.source, 'g'), c;
+      if (WLP.test(s)) s = s.replace(wlg, function (w) { return '(' + h + w.slice(1).replace(/^\s+/, ''); });
+      else if ((c = crewRe().exec(s))) s = s.slice(0, c.index + c[0].length) + '(' + h + ')' + s.slice(c.index + c[0].length);
+      else s = s + ' (' + h + ')';
+    }
+    return s.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\(\)/g, '').replace(/\s+/g, ' ').trim();
+  }
+  function curHalf() {                       // 만들기는 고른 값, 고치기는 제목 칸 글자
+    if (!form) return '';
+    return form.parts ? (form.half || '') : halfOf($('scfTitle') ? $('scfTitle').value : '');
+  }
+  function syncHalf() {
+    var h = curHalf();
+    Array.prototype.forEach.call(drawer.querySelectorAll('[data-fhalf]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-fhalf') === h)); });
+  }
+  function setFormHalf(h) {                  // 누른 걸 다시 누르면 풀림
+    if (!form) return;
+    var nh = curHalf() === h ? '' : h;
+    if (form.parts) form.half = nh;
+    else if ($('scfTitle')) {
+      $('scfTitle').value = withHalf($('scfTitle').value, nh);
+      if (form.mode === 'edit') ecRender();
+    }
+    syncHalf();
+    syncPreview();
+  }
+  function wlTag() {                         // 만들기 제목의 작업량 괄호 — '(0.5)'·'(오전0.5)'·'(오전)'·'(1일)'
+    if (!form) return '';
+    var n = form.wl ? (form.wl === 'day' ? '1일' : form.wl) : '';
+    var h = form.half && form.wl !== 'day' ? form.half : '';
+    return h || n ? '(' + h + n + ')' : '';
   }
 
   // 공사 칸·작업량은 서버가 받을 때만(재시작 전 서버엔 공사 찾기 API 가 없어 404 HTML → 공용 로그인 감시가
@@ -2864,6 +2950,7 @@
   drawer.addEventListener('input', function (e) {
     if (e.target.id === 'scfTitle' || e.target.id === 'scfCrew' || e.target.id === 'scfPlace') syncPreview();
     if (e.target.id === 'scfTitle' && form && form.mode === 'edit') ecRender();
+    if (e.target.id === 'scfTitle' && form && !form.parts) syncHalf();      // 제목에 '(오전)'을 직접 적거나 지우면 버튼도 따라감
 
     if (e.target.hasAttribute && e.target.hasAttribute('data-utodo') && form) {
       form.utodo = form.utodo || {};
@@ -2962,6 +3049,9 @@
         }
       }
     } else if (form.parts) body.title = (body.title.trim() || form.stage) ? partsText() : '';   // 작업량은 이미 제목에(서버 작업량 규칙은 같은 값이라 그대로)
+    // 고치기 — 작업량을 바꿨으면 화면이 먼저 제목에 반영(미리 보기와 같은 글자). '없음'이어도 '(오전0.5)'의 오전은 '(오전)'으로 남게
+    //   (서버도 같은 자리를 다시 맞추지만 숫자가 없는 '(오전)'은 건드리지 않음)
+    else if (form.wlTouched && body.title.trim()) body.title = withWl(body.title, form.wl);
     var perDate = splitOn() && form.umode === 'each';     // 팀장님별 날짜 — 줄마다 아래에서 따로 검사(11-30 흐름 점검)
     var bad = !body.title.trim() && !(perDate && crewUnits().some(function (u) { return unitStage(u) || unitTodo(u); }))
         ? [form.parts ? '할 일을 적거나 공정을 골라 주세요.' : '현장명이나 할 일을 적어 주세요.', f.title]

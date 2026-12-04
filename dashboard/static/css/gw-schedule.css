@@ -671,6 +671,11 @@
 .gw-sc-fwl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .gw-sc-fwl .gw-seg-btn { min-height: 36px; min-width: 44px; }
 .gw-sc-fwl .gw-sc-wl-other { margin-left: 0; min-height: 36px; }
+/* 오전·오후(12-04) — 작업량 줄 아래 한 줄, 하루짜리면 숨김 */
+.gw-sc-fhalf { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.gw-sc-fhalf[hidden] { display: none; }
+.gw-sc-fhalf-k { font-size: 0.8125rem; color: var(--sc-ink-2); }
+.gw-sc-fhalf .gw-seg-btn { min-height: 36px; min-width: 52px; }
 /* 공사 칸(11-30) — 찾기 목록은 입력 칸 바로 아래 겹쳐서, 고른 공사는 카드로 */
 .gw-sc-pbox { position: relative; }
 .gw-sc-plist { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
@@ -762,7 +767,7 @@
 @media (max-width: 767.98px) {
   .gw-sc-form .form-control, .gw-sc-form .form-select { font-size: 16px; }
   .gw-sc-chip { min-height: 44px; padding: 0 14px; }
-  .gw-sc-picked .btn, .gw-sc-fwl .gw-seg-btn, .gw-sc-fwl .gw-sc-wl-other { min-height: 44px; }
+  .gw-sc-picked .btn, .gw-sc-fwl .gw-seg-btn, .gw-sc-fwl .gw-sc-wl-other, .gw-sc-fhalf .gw-seg-btn { min-height: 44px; }
   .gw-sc-has li { flex-direction: column; gap: 0; }       /* 좁은 화면 — 날짜 아래 제목(제목이 한 글자씩 접히던 것) */
   .gw-sc-popt { padding: 10px; }
 }

@@ -233,6 +233,17 @@ def test_workload_values_and_title_forms():
     assert ac.parse_workload('JW 아이티(6) 인천') == '' and ac.parse_workload('드레인 수정(0.05일)') == ''
 
 
+def test_workload_keeps_half_day_mark():
+    """오전·오후(12-04) — 작업량을 없애도 오전·오후는 남고, '(오후)'에 작업량을 넣으면 한 괄호로."""
+    assert ac.with_workload('SH 남진열 (오전0.5)마곡 스탠드', '') == 'SH 남진열 (오전)마곡 스탠드'
+    assert ac.with_workload('JW 남진열(오후) 마포 삼성', '0.5') == 'JW 남진열(오후0.5) 마포 삼성'
+    assert ac.with_workload('JW 남진열(오후) 마포 삼성', '') == 'JW 남진열(오후) 마포 삼성'
+    assert ac.with_workload('JW 남진열(오후) 마포 삼성', 'day') == 'JW 남진열(오후)(1일) 마포 삼성'
+    assert ac.with_workload('JW 아이티(오후2) 종연,상흔', '0.5') == 'JW 아이티(오후2)(0.5) 종연,상흔'   # 오후2 = 인원
+    assert ac.with_workload('JW 노성현(오전0.5) 성북', '0.5') == 'JW 노성현(오전0.5) 성북'          # 화면이 먼저 맞춘 제목은 그대로
+    assert ac.parse_workload('JW 노성현(오후0.3) 성북') == '0.3'
+
+
 def test_span_and_skip():
     assert ac.span_of(rec(end='')) == ('2026-12-03', '2026-12-03')
     assert ac.span_of(rec(end='2026-12-05')) == ('2026-12-03', '2026-12-05')

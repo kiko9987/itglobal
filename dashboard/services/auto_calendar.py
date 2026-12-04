@@ -30,6 +30,7 @@ COMPANY_ADDR = re.compile(r'걸포로\s*134-84')      # 회사 주소 = 우리 �
 _WL_NUM = re.compile(r'^0\.[1-9]$')
 # 제목 속 작업량: (0.3) (0.5일) (오전0.5) (오후 0.2) (1일) / 괄호 없는 0.3 · 0.4일 ('0.5~6' 같은 범위는 건드리지 않음)
 _WL_PAREN = re.compile(r'\((\s*(?:오전|오후)\s*)?(?:0?\.\d{1,2}\s*일?|\d(?:\.\d)?\s*일)\s*\)')
+_HALF_PAREN = re.compile(r'\(\s*(오전|오후)\s*\)')     # 작업량 없이 쓴 '남진열(오후)'
 _WL_BARE = re.compile(r'(?<![\d.~(])0\.\d{1,2}(?:\s*일)?(?![\d.~])')
 RETRIES = (2, 5, 12)                                 # 구글 일시 실패 재시도 간격(초)
 SEARCH_PAD = 14                                      # 손 일정 이어받기 — 시작일 앞뒤 며칠을 볼까
@@ -239,13 +240,19 @@ def with_workload(title: str, workload: str) -> str:
     t = title or ''
     m = _WL_PAREN.search(t)
     il = lambda mm: '일' if v != 'day' and '일' in mm.group(0) and '.' in mm.group(0) else ''   # '0.5일' 로 쓰던 제목은 '일'을 남김((1일)→(0.5))
+    half_p = _HALF_PAREN.search(t) if v and v != 'day' else None
     if m:
-        rep = f'({(m.group(1) or "").strip()}{_wl_num(v)}{il(m)})' if v else ''
+        # 작업량을 없애도 '(오전0.5)'의 오전·오후는 '(오전)'으로 남김(12-04 부장님 오전·오후 고르기)
+        half = (m.group(1) or '').strip()
+        rep = f'({half}{_wl_num(v)}{il(m)})' if v else (f'({half})' if half else '')
         out = t[:m.start()] + rep + t[m.end():]
     else:
         m = _WL_BARE.search(t)
         if m:
             out = t[:m.start()] + (_wl_num(v) + il(m) if v else '') + t[m.end():]
+        elif half_p:
+            # '남진열(오후)'에 0.5 → '남진열(오후0.5)' — '(오후)(0.5)'로 두 번 안 붙임
+            out = t[:half_p.start()] + f'({half_p.group(1)}{_wl_num(v)})' + t[half_p.end():]
         else:
             c = _crew_re().search(t) if v else None
             # 작업량이 없던 제목 — 직원들이 쓰는 모양대로 시공팀 바로 뒤('노성현(0.5)', '아이티(2)(태현+상흔)(1일)'),
