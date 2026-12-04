@@ -1471,7 +1471,7 @@
           return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
         })() +
         (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + cpBtn(e.place, '장소') + '</dd></div>' : '') +
-        '</dl>' + (!offK && data && data.orders ? orderBox(e, canWrite) : '') + '<div id="scLinkBox"></div>' +
+        '</dl>' + '<div id="scLinkBox"></div>' + (!offK && data && data.orders ? orderBox(e, canWrite) : '') +   // 발주는 작업량 다음 — 조작은 한곳에(12-04 부장님)
         // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)
         (stripMemo(e.desc) ? '<dl class="gw-dl gw-sc-dl gw-sc-dl-memo"><div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div></dl>' : '') +
         acts + '<div id="scHistBox"></div>';
@@ -1479,20 +1479,22 @@
     loadLink(e, canWrite && e.can_edit);
   }
 
-  // 발주 표시(12-04 부장님) — 사무실 직원 누구나. 누른 버튼을 다시 누르면 표시 없음. 누가 언제 바꿨는지 아래 한 줄
+  // 발주 표시(12-04 부장님) — 사무실 직원 누구나, 권한 제한 없음. 세 상태(표시 없음·발주 전·발주 완료)를 작업량처럼 글자 버튼으로,
+  //   지금 상태는 눌린 버튼 하나로 보임. 아래 줄엔 누가 언제 바꿨는지만(버튼 이름을 되풀이하던 안내는 뺌, 12-04 운영 확인)
+  var ORDER_BTN = [['', '표시 없음'], ['todo', '발주 전'], ['done', '발주 완료']];
   function orderNote(e) {
     var o = e.order, st = orderOf(e);
-    if (!st) return '발주를 마쳤으면 [발주 완료], 아직이면 [발주 전]을 눌러 주세요.';
+    if (!st) return '';
     var at = String(o.at || '');
     var when = at.length >= 16 ? (+at.slice(5, 7)) + '/' + (+at.slice(8, 10)) + ' ' + at.slice(11, 16) : '';
-    return [o.by || '', when].filter(Boolean).join(' · ') + (o.by || when ? ' — ' : '') + ORDER_WORD[st] + (o.source === 'order' ? '(발주서)' : '');
+    if (o.source === 'order') return '발주서로 표시했어요' + (when ? ' · ' + when : '') + '.';
+    return o.by || when ? (o.by ? o.by + ' 님이 ' : '') + (when ? when + '에 ' : '') + '표시했어요.' : '';
   }
   function orderBox(e, canWrite) {
     var st = orderOf(e);
     var btns = canWrite
-      ? '<div class="gw-seg gw-sc-order-seg" role="group" aria-labelledby="scOrderLabel">' + ['done', 'todo'].map(function (k) {
-          return '<button type="button" class="gw-seg-btn ' + k + '" data-order="' + k + '" aria-pressed="' + (st === k) + '">' +
-            '<i class="fas ' + ORDER_ICON[k] + ' gw-sc-order-i ' + k + '" aria-hidden="true"></i>' + ORDER_WORD[k] + '</button>';
+      ? '<div class="gw-seg gw-sc-order-seg" role="group" aria-labelledby="scOrderLabel">' + ORDER_BTN.map(function (b) {
+          return '<button type="button" class="gw-seg-btn" data-order="' + b[0] + '" aria-pressed="' + (st === b[0]) + '">' + b[1] + '</button>';
         }).join('') + '</div>'
       : '<span class="gw-sc-link-v">' + (st ? orderIcon(e) + ORDER_WORD[st] : '표시 없음') + '</span>';
     return '<div class="gw-sc-order" id="scOrderBox"><div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scOrderLabel">발주</span>' + btns + '</div>' +
@@ -1502,7 +1504,8 @@
   function setOrder(e, k) {
     if (!e || orderBusy[e.id]) return;
     var cur = orderOf(e);
-    var next = cur === k ? '' : k;
+    var next = k || '';
+    if (next === cur) return;                   // 이미 골라진 상태 — 작업량 버튼과 같이 아무 일 없음
     var box = $('scOrderBox');
     var btns = box ? box.querySelectorAll('[data-order]') : [];
     var paint = function () {
@@ -1520,13 +1523,13 @@
     post('/api/schedule/events/' + encodeURIComponent(e.id) + '/order', { state: next, expect: cur, title: e.title })
       .then(function (j) {
         e.order = j.order && j.order.state ? j.order : null;
-        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = orderNote(e);
+        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = orderNote(e) || (orderOf(e) ? '' : '표시를 지웠어요.');
         settle();
       })
       .catch(function (er) {
         // 그사이 다른 사람이 바꿈(409) — 서버가 준 지금 표시로 맞추고 알림. 그 밖의 실패는 그대로 두고 알림
         if (er.order) { e.order = er.order.state ? er.order : null; settle(); }
-        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = er.message + (er.order ? ' (' + orderNote(e) + ')' : '');
+        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = er.message + (er.order && orderNote(e) ? ' (' + orderNote(e) + ')' : '');
         else if (!here() && !er.order) flash('발주 표시를 저장하지 못했어요: ' + er.message, true);   // 창을 닫은 뒤 실패해도 알림
       })
       .then(function () {
