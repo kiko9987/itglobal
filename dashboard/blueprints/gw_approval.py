@@ -45,8 +45,7 @@ def page_box():
 @gw_page
 def page_archive():
     # 옛 '플렉스 보관함' 주소(즐겨찾기) → 결재함에서 플렉스 문서만 고른 화면으로(12-04).
-    # '전체'는 결재선·인사 관리자만 있으므로 그 밖의 사람은 '내가 올린 결재'로.
-    # 옛 틀(gw/approval_archive.html)은 재시작 전 옛 서버가 아직 쓰므로 파일은 남겨 둠 — 재시작 뒤 지울 것
+    # '전체'는 결재선·인사 관리자만 있으므로 그 밖의 사람은 '내가 올린 결재'로
     box = 'all' if _v()['see_all'] else 'mine'
     return redirect(f'/approval?box={box}&form=flex%3A*')
 

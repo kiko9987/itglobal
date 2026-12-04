@@ -118,7 +118,7 @@ def test_flex_archive_import_mask_and_scope(db, tmp_path):
     assert ga.latest_export(str(tmp_path)) == str(exp)
     out = ga.import_flex_export(str(exp))
     assert out['blocked'] and out['no_card_writers'] == ['황샛별']           # 인사카드 없는 작성자 → 안 씀(5차 #9)
-    assert ga.archive_list(ga.viewer('kiko@itg-aircon.com'))['total'] == 0
+    assert ga.list_docs(ga.viewer('kiko@itg-aircon.com'), box='all')['flex_total'] == 0
     out = ga.import_flex_export(str(exp), allow_no_card=True)              # 확인 뒤 허용
     assert out['count'] == 3 and out['by_status'] == {'완료': 1, '반려': 1, '진행 중(플렉스)': 1}
     ga.import_flex_export(str(exp), allow_no_card=True)                    # 다시 돌려도 3건
@@ -127,16 +127,18 @@ def test_flex_archive_import_mask_and_scope(db, tmp_path):
         conn.execute("UPDATE hr_people SET hire_date='2024-01-02' WHERE name='박민우'")
         conn.commit()
     k, m = ga.viewer('kiko@itg-aircon.com'), ga.viewer('mw@itg-aircon.com')
-    all_ = ga.archive_list(k)
-    assert all_['total'] == 3 and set(all_['forms']) == {'자금집행요청(전자계산서용)', '법인카드 지출결의', '계약서 작성 요청'}
+    all_ = ga.list_docs(k, box='all')
+    assert all_['flex_total'] == 3 and {i['form_label'] for i in all_['items']} == {
+        '자금집행요청(전자계산서용)', '법인카드 지출결의', '계약서 작성 요청'}
     first = [i for i in all_['items'] if i['doc_no'] == '2026-1001'][0]
-    assert first['amount'] == 1100000 and first['project_code'] == 'G4100-MW' and first['partner'] == '알만상사'
+    assert first['amount'] == 1100000 and first['project_code'] == 'G4100-MW' and '알만상사' in first['what']
     card = ga.archive_detail('2026-1002', k)
     assert {'label': '카드번호', 'value': '****-3456'} in card['fields']    # 카드번호 뒤 4자리만
-    assert [i['doc_no'] for i in ga.archive_list(m)['items']] == ['2026-1001']   # 본인 것만
+    assert [i['doc_no'] for i in ga.list_docs(m, box='mine')['items']] == ['2026-1001']   # 본인 것만
     assert ga.archive_detail('2026-1002', m) is None
-    assert ga.archive_list(k, q='알만')['total'] == 1 and ga.archive_list(k, form='법인카드 지출결의')['total'] == 1
-    assert ga.archive_list(k, date_from='2026-09-01', date_to='2026-10-01')['total'] == 2
+    assert ga.list_docs(k, box='all', q='알만')['total'] == 1
+    assert ga.list_docs(k, box='all', form='flex:법인카드 지출결의')['total'] == 1
+    assert ga.list_docs(k, box='all', date_from='2026-09-01', date_to='2026-10-01')['total'] == 2
 
 
 @pytest.fixture

@@ -321,8 +321,8 @@ def _flex_filters(conn, q: str = '', form: str = '', status: str = '', date_from
     return where, args
 
 
-_FLEX_COLS = 'doc_no, title, form, status, writer, created_at, amount, project_code, partner, attachments'
-_FLEX_LIST_COLS = _FLEX_COLS + ", substr(IFNULL(memo, ''), 1, 60)"   # 목록 '내용' 칸에 쓸 메모 앞머리
+_FLEX_LIST_COLS = ("doc_no, title, form, status, writer, created_at, amount, project_code, partner, attachments, "
+                   "substr(IFNULL(memo, ''), 1, 60)")   # 목록 '내용' 칸에 쓸 메모 앞머리
 
 
 def _flex_summary(r) -> dict:
@@ -711,32 +711,6 @@ def import_flex_export(path: str, apply: bool = True, allow_no_card: bool = Fals
     from collections import Counter
     return {'count': len(rows), 'exported_at': data.get('exported_at'), 'no_card_writers': no_card, 'blocked': blocked,
             'by_status': dict(Counter(r[3] for r in rows)), 'by_form': dict(Counter(r[2] for r in rows).most_common(12))}
-
-
-def archive_list(v: dict, q: str = '', form: str = '', date_from: str = '', date_to: str = '',
-                 page: int = 1, size: int = 50) -> dict:
-    """플렉스 문서만 쪽 단위로(옛 보관함 화면용 — 12-04 부터 화면은 결재함 list_docs 가 대신한다).
-    권한·조건은 list_docs 와 같은 함수(_flex_scope·_flex_filters)를 쓴다. form = 플렉스 양식 이름."""
-    empty = {'items': [], 'total': 0, 'forms': [], 'page': 1, 'size': size}
-    scope = _flex_scope(v, own=not v['see_all'])
-    if scope is None:
-        return empty
-    page = max(1, int(page or 1))
-    with _aconn() as conn:
-        filt = _flex_filters(conn, q, FLEX_PREFIX + form if form else '', '', date_from, date_to)
-        if filt is None:
-            return empty
-        total = _flex_count(conn, scope, filt)
-        where, args = scope[0] + filt[0], scope[1] + filt[1]
-        w = ('WHERE ' + ' AND '.join(where)) if where else ''
-        rows = conn.execute(f'SELECT {_FLEX_COLS} FROM flex_approval_archive {w} '
-                            f'ORDER BY created_at DESC, doc_no DESC LIMIT ? OFFSET ?',
-                            (*args, size, (page - 1) * size)).fetchall()
-        fw = ('WHERE ' + ' AND '.join(scope[0])) if scope[0] else ''
-        forms_ = [r[0] for r in conn.execute(f'SELECT form, COUNT(*) c FROM flex_approval_archive {fw} GROUP BY form '
-                                              f'ORDER BY c DESC', scope[1]).fetchall()]
-    keys = ('doc_no', 'title', 'form', 'status', 'writer', 'created_at', 'amount', 'project_code', 'partner', 'attachments')
-    return {'items': [dict(zip(keys, r)) for r in rows], 'total': total, 'forms': forms_, 'page': page, 'size': size}
 
 
 def archive_detail(doc_no: str, v: dict) -> Optional[dict]:

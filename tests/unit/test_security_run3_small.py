@@ -65,7 +65,7 @@ def test_unrelated_combined_name_kept(staff):
 
 # ── #5 플렉스 목록 SQL ─────────────────────────────────────
 
-def test_archive_list_sql_uses_windows(monkeypatch):
+def test_flex_list_sql_uses_windows(monkeypatch):
     conn = sqlite3.connect(':memory:')
     conn.execute(ga._ARCHIVE_DDL)
     docs = [('F-1', '2019-05-01 10:00'),   # 같은 이름의 옛 작성자(입사 전)
@@ -80,6 +80,8 @@ def test_archive_list_sql_uses_windows(monkeypatch):
     monkeypatch.setattr(ga, '_aconn', fake)
     v = {'see_all': False, 'name': '홍길동',
          'archive_windows': {'mine': [('2020-01-01', '9999-12-31')], 'others': [('2023-01-01', '2023-12-31')]}}
-    r = ga.archive_list(v)
-    assert [i['doc_no'] for i in r['items']] == ['F-3'] and r['total'] == 1 and r['forms'] == ['지출결의']
-    assert ga.archive_list(dict(v, see_all=True))['total'] == 3
+    # 12-04 옛 보관함 목록(archive_list)을 없애고 결재함 목록이 같은 조건 함수를 쓴다 — 그 함수로 고정
+    own = ga._flex_scope(v, own=True)
+    assert [r[0] for r in ga._flex_rows(conn, own, ([], []), None)] == ['F-3'] and ga._flex_count(conn, own) == 1
+    assert ga._flex_scope(v, own=False) == own                     # 전부 보기 권한이 없으면 본인 범위로
+    assert ga._flex_count(conn, ga._flex_scope(dict(v, see_all=True), own=False)) == 3
