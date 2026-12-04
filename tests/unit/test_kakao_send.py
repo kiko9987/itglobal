@@ -582,7 +582,7 @@ def _ev(**kw):
 @pytest.fixture
 def staff(monkeypatch):
     r = FakeRedis()
-    r.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.9'}
+    r.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.10'}
     monkeypatch.setattr(sk, '_redis', lambda: r)
     monkeypatch.setattr(sk, '_staff_name', lambda c, u: '김민재 매니저')
     return r
@@ -694,7 +694,7 @@ def test_reaction_label_maps_kakao_six():
     assert ks.reaction_label('heart') == '하트' and ks.reaction_label('white_check_mark') == '체크'
     assert ks.reaction_label('rocket') is None
     t = ks.reaction_target('-1')                                 # 슬랙 👎 이름은 '-1'
-    assert t['names'][0] == '싫어요' and t['fallback'] == ''
+    assert t['names'][0] == '엄지내림' and t['fallback'] == ''
     assert ks.reaction_target('clap')['fallback'] == '좋아요' and ks.reaction_target('heart_hands')['label'] == '손하트'
 
 
@@ -755,12 +755,12 @@ def test_reaction_job_ok_does_not_touch_recent(staff, monkeypatch):
 
 def test_reaction_job_not_handed_to_old_app_and_can_retry(staff):
     s = FakeSlack()
-    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.8'}
+    staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.9'}
     _posted(staff)
     sk.handle_reaction(_rx(), s)
     jid = staff.lindex(ks.K_QUEUE, 0)
     assert ks.take_next(staff, NOW, client=s) is None           # 옛 앱은 공감을 '빈 보내기'로 성공 처리한다
-    assert ks.load_job(staff, jid)['status'] == ks.ST_FAILED and '2.9' in s.eph[-1]['text']
+    assert ks.load_job(staff, jid)['status'] == ks.ST_FAILED and '2.10' in s.eph[-1]['text']
     staff.kv['__hash__' + kb.K_HEARTBEAT] = {'app_version': '2.10'}
     sk.handle_reaction(_rx(), s)                                 # 앱을 올린 뒤 이모지를 다시 달면 다시 간다
     assert ks.take_next(staff, NOW, client=s)['kind'] == 'react'

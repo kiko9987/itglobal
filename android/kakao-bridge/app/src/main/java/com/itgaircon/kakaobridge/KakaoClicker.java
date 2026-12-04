@@ -439,6 +439,10 @@ public class KakaoClicker extends AccessibilityService {
                 return res;
             }
             boolean in = openRoom(s, open, room);
+            if (!in && dismissMenus(s) > 0) {   // 앞 작업에서 남은 공감 메뉴가 방을 가리고 있었으면 닫고 다시 본다
+                AccessibilityNodeInfo r0 = s.kakaoRoot();
+                in = r0 != null && titleIs(r0, room) && hasId(r0, "chat_log_recycler_list");
+            }
             if (!in) {
                 s.performGlobalAction(GLOBAL_ACTION_HOME);
                 sleep(1200);
@@ -448,6 +452,7 @@ public class KakaoClicker extends AccessibilityService {
                 res.error = "카톡방이 열리지 않음(앞 화면 " + activePkg(s) + ")";
                 return res;
             }
+            dismissMenus(s);
             sleep(700);
             AccessibilityNodeInfo bubble = null;
             for (int i = 0; i < 6; i++) {
@@ -487,14 +492,13 @@ public class KakaoClicker extends AccessibilityService {
                 }
                 if (hit == null && fallback != null && !fallback.isEmpty()) {
                     // 메뉴를 닫고 다시 길게 눌러 빠른 줄에서 대신할 공감
-                    for (int i = 0; i < (menuOpened ? 3 : 2); i++) {
-                        s.performGlobalAction(GLOBAL_ACTION_BACK);
-                        sleep(900);
-                        AccessibilityNodeInfo r0 = s.kakaoRoot();
-                        if (r0 != null && titleIs(r0, room) && findInWindows(s, "리액션 메뉴", true) == null
-                                && findAny(s, menuNames, false) == null) break;
+                    dismissMenus(s);
+                    AccessibilityNodeInfo r0 = s.kakaoRoot();
+                    if (r0 == null || !titleIs(r0, room)) {
+                        res.error = "대신할 공감(" + fallback + ")을 누르려다 방에서 나감";
+                        return res;
                     }
-                    AccessibilityNodeInfo b2 = findBubble(s.kakaoRoot(), text);
+                    AccessibilityNodeInfo b2 = findBubble(r0, text);
                     if (b2 == null || !longPress(s, b2)) {
                         res.error = "대신할 공감(" + fallback + ")을 누르려 다시 길게 누르지 못함";
                         return res;
@@ -506,25 +510,38 @@ public class KakaoClicker extends AccessibilityService {
             }
             if (hit == null) {
                 if (menuNames == null || menuNames.length == 0) dumpButtons(s, "길게 누른 뒤(공감 칸 못 찾음)", res.screens);
-                s.performGlobalAction(GLOBAL_ACTION_BACK);
-                sleep(600);
-                if (findInWindows(s, "리액션 메뉴", true) != null) s.performGlobalAction(GLOBAL_ACTION_BACK);
+                dismissMenus(s);
                 res.error = "공감(" + label + ") 칸을 찾지 못함" + (menuNames != null && menuNames.length > 0
                         && (fallback == null || fallback.isEmpty()) ? " — 비슷한 공감이 없어 누르지 않음" : "");
                 return res;
             }
             res.screens.append("고른 공감: ").append(used).append('\n');
             AccessibilityNodeInfo b = hit.isClickable() ? hit : clickable(hit);
+            boolean inMenu = menuOpen(s) && findInWindows(s, "리액션 메뉴", true) == null;   // 큰 판(리액션 메뉴) 칸인지
             boolean pressed = b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             if (!pressed) pressed = tap(s, rect(hit));
+            if (pressed && inMenu) {
+                sleep(1000);
+                if (menuOpen(s)) {   // 판이 그대로면 버튼 누르기가 안 먹은 것 — 손가락처럼 한 번 더
+                    res.screens.append("(메뉴 칸 누르기가 안 먹어 손가락으로 다시 누름)").append(NL);
+                    String nm = desc(hit).isEmpty() ? txt(hit) : desc(hit);
+                    AccessibilityNodeInfo again = findAny(s, new String[]{nm}, false);
+                    pressed = again != null && tap(s, rect(again));
+                }
+            }
             res.screens.append("공감 칸: ").append(txt(hit)).append('|').append(desc(hit)).append(pressed ? " 누름" : " 못 누름").append('\n');
             if (!pressed) {
-                s.performGlobalAction(GLOBAL_ACTION_BACK);
+                dismissMenus(s);
                 res.error = "공감 칸을 누르지 못함";
                 return res;
             }
             res.pressedSend = true;
             sleep(1000);
+            if (menuOpen(s)) {   // 그래도 메뉴가 남아 있으면 들어갔는지 모른다 — 닫고 '모름'(다시 누르면 취소될 수 있어 재시도 안 함)
+                dismissMenus(s);
+                res.error = "공감을 눌렀지만 메뉴가 닫히지 않아 들어갔는지 확인 못 함";
+                return res;
+            }
             res.ok = true;
             return res;
         } catch (Exception e) {
@@ -532,6 +549,7 @@ public class KakaoClicker extends AccessibilityService {
             return res;
         } finally {
             try {
+                dismissMenus(s);   // 홈으로 나가도 카톡 안의 메뉴는 남아 다음에 방을 열 때 가린다(12-04 실측)
                 s.performGlobalAction(GLOBAL_ACTION_HOME);
             } catch (Exception ignored) {
             }
@@ -539,6 +557,29 @@ public class KakaoClicker extends AccessibilityService {
             busyUntil = 0;
             workEnd = System.currentTimeMillis();
         }
+    }
+
+    private static final String NL = "\n";
+
+    /** 공감 빠른 줄('리액션 메뉴' 버튼)이나 리액션 메뉴 판('리액션 추천, …' 버튼)이 떠 있는지. */
+    private static boolean menuOpen(KakaoClicker s) {
+        for (AccessibilityNodeInfo root : kakaoRoots(s))
+            for (AccessibilityNodeInfo n : all(root)) {
+                String d = desc(n);
+                if (d.equals("리액션 메뉴") || d.startsWith("리액션 추천")) return true;
+            }
+        return false;
+    }
+
+    /** 떠 있는 공감 메뉴를 뒤로로 닫는다(최대 3번). 닫은 횟수. */
+    private static int dismissMenus(KakaoClicker s) {
+        int n = 0;
+        while (n < 3 && menuOpen(s)) {
+            s.performGlobalAction(GLOBAL_ACTION_BACK);
+            sleep(800);
+            n++;
+        }
+        return n;
     }
 
     /** 글자가 같은 말풍선 중 가장 아래 것. 우리 봇이 보낸 '[이름] …' 글은 뺀다. */

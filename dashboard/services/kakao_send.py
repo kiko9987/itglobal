@@ -151,23 +151,28 @@ _QUICK = {   # label: 슬랙 이모지 이름들 — 빠른 줄에 있어 확실
     '체크': ('white_check_mark', 'heavy_check_mark', 'ballot_box_with_check', 'check'),
     '웃음': ('laughing', 'satisfied', 'smile', 'grinning', 'smiley', 'grin'),
     '놀람': ('open_mouth', 'astonished', 'hushed', 'scream', 'exploding_head', 'flushed'),
-    '슬픔': ('cry', 'disappointed', 'pensive', 'slightly_frowning_face', 'white_frowning_face', 'worried'),
+    '슬픔': ('cry', 'sob', 'disappointed', 'pensive', 'slightly_frowning_face', 'white_frowning_face', 'worried'),
     '손하트': ('heart_hands',),
 }
+# 리액션 메뉴 칸 이름 — 12-04 시험 중 봇 폰 기록(폴드): 사랑·엄지척·체크·웃음·놀라움·슬픔 / 반했어·꺄·글썽·웃픔·축하해·고민 /
+# 당혹·뽀뽀쪽·눈빛·군침·슬픔·삐질 / 선글라스·웩·분노·천사·데블·엄지내림 / 알겠어요·박수·기도·손바닥·근육·손하트.
+# 색 하트·O·X 칸은 기록에 안 나옴(아래쪽이라 안 그려짐) → 짐작 이름, 못 찾으면 대신.
 _MENU = {    # 슬랙 이모지 이름: (리액션 메뉴에서 찾아볼 이름들, 못 찾으면 대신할 빠른 줄 label)
-    '-1': (('싫어요', '별로예요', '엄지 아래', '비추'), ''),
-    'thumbsdown': (('싫어요', '별로예요', '엄지 아래', '비추'), ''),
-    'eyes': (('눈', '눈알', '보는 중', '주목'), ''),
-    'ok_hand': (('오케이', 'OK', '좋아'), '좋아요'),
-    'clap': (('박수', '짝짝'), '좋아요'),
-    'pray': (('기도', '부탁해요', '감사', '합장'), '좋아요'),
-    'raised_hands': (('만세',), '좋아요'),
-    'muscle': (('근육', '힘', '화이팅', '파이팅'), '좋아요'),
-    'raised_hand': (('손', '하이파이브', '손바닥', '안녕'), ''),
-    'hand': (('손', '하이파이브', '손바닥', '안녕'), ''),
-    'wave': (('손', '하이파이브', '손바닥', '안녕'), ''),
-    'heart_eyes': (('하트 눈', '하트눈', '반함'), '하트'),
-    'kissing_heart': (('뽀뽀', '키스'), '하트'),
+    '-1': (('엄지내림',), ''),
+    'thumbsdown': (('엄지내림',), ''),
+    'eyes': (('눈빛',), ''),
+    'ok_hand': (('알겠어요',), '좋아요'),
+    'clap': (('박수',), '좋아요'),
+    'pray': (('기도',), '좋아요'),
+    'raised_hands': (('박수',), '좋아요'),
+    'muscle': (('근육',), '좋아요'),
+    'raised_hand': (('손바닥',), ''),
+    'hand': (('손바닥',), ''),
+    'wave': (('손바닥',), ''),
+    'raised_back_of_hand': (('손바닥',), ''),
+    'heart_eyes': (('반했어',), '하트'),
+    'kissing_heart': (('뽀뽀쪽',), '하트'),
+    'kissing_closed_eyes': (('뽀뽀쪽',), '하트'),
     'two_hearts': (('하트 두 개', '두 하트'), '하트'),
     'orange_heart': (('주황 하트', '주황색 하트'), '하트'),
     'yellow_heart': (('노란 하트', '노란색 하트'), '하트'),
@@ -175,26 +180,31 @@ _MENU = {    # 슬랙 이모지 이름: (리액션 메뉴에서 찾아볼 이름
     'blue_heart': (('파란 하트', '파란색 하트'), '하트'),
     'purple_heart': (('보라 하트', '보라색 하트'), '하트'),
     'broken_heart': (('깨진 하트', '상처'), ''),
-    'joy': (('눈물 웃음', '폭소', '빵 터짐'), '웃음'),
-    'rolling_on_the_floor_laughing': (('눈물 웃음', '폭소', '빵 터짐'), '웃음'),
-    'sweat_smile': (('땀 웃음', '머쓱'), '웃음'),
-    'yum': (('냠냠', '맛있어'), '웃음'),
-    'sob': (('엉엉', '통곡', '오열'), '슬픔'),
-    'pleading_face': (('글썽', '애원', '부탁'), '슬픔'),
-    'cold_sweat': (('식은땀', '당황'), '놀람'),
-    'sweat': (('땀', '난감'), ''),
-    'partying_face': (('축하', '파티'), ''),
-    'tada': (('축하', '파티'), ''),
-    'thinking_face': (('생각', '고민'), ''),
-    'sunglasses': (('선글라스', '멋짐', '쿨'), ''),
-    'rage': (('화남', '분노', '화나요'), ''),
-    'angry': (('화남', '분노', '화나요'), ''),
+    'joy': (('웃픔',), '웃음'),
+    'rolling_on_the_floor_laughing': (('웃픔',), '웃음'),
+    'sweat_smile': (('삐질',), '웃음'),
+    'sweat': (('삐질',), ''),
+    'yum': (('군침',), '웃음'),
+    'drooling_face': (('군침',), ''),
+    'pleading_face': (('글썽',), '슬픔'),
+    'cold_sweat': (('당혹',), '놀람'),
+    'confounded': (('당혹',), '놀람'),
+    'partying_face': (('축하해',), ''),
+    'tada': (('축하해',), ''),
+    'thinking_face': (('고민',), ''),
+    'sunglasses': (('선글라스',), ''),
+    'nauseated_face': (('웩',), ''),
+    'face_vomiting': (('웩',), ''),
+    'rage': (('분노',), ''),
+    'angry': (('분노',), ''),
     'innocent': (('천사',), ''),
-    'smiling_imp': (('악마',), ''),
-    'o': (('동그라미', '정답', '맞아요'), '체크'),
-    'heavy_large_circle': (('동그라미', '정답', '맞아요'), '체크'),
-    'x': (('엑스', '틀림', '아니요'), ''),
-    'negative_squared_cross_mark': (('엑스', '틀림', '아니요'), ''),
+    'smiling_imp': (('데블',), ''),
+    'imp': (('데블',), ''),
+    'xd': (('꺄',), '웃음'),
+    'o': (('동그라미', '정답'), '체크'),
+    'heavy_large_circle': (('동그라미', '정답'), '체크'),
+    'x': (('엑스', '틀림'), ''),
+    'negative_squared_cross_mark': (('엑스', '틀림'), ''),
 }
 
 
@@ -228,11 +238,11 @@ def new_react_job(*, channel: str, room: str, user_id: str, label: str, target: 
     return job
 
 
-REACT_MIN_APP = (2, 9)   # 2.9 = 리액션 메뉴·대신 누르기(옛 앱은 모르는 이름을 따봉으로 누른다)
+REACT_MIN_APP = (2, 10)  # 2.10 = 리액션 메뉴·대신 누르기·남은 메뉴 닫기(옛 앱은 모르는 이름을 따봉으로 누르거나 메뉴를 남긴다)
 
 
 def _phone_can_react(r) -> bool:
-    """봇 폰 앱이 공감을 아는 버전(2.9+)인지 — 옛 앱은 공감 작업을 '글 없는 보내기'로 알고 성공이라 답한다(12-04 실측)."""
+    """봇 폰 앱이 공감을 아는 버전(2.10+)인지 — 옛 앱은 공감 작업을 '글 없는 보내기'로 알고 성공이라 답한다(12-04 실측)."""
     try:
         from dashboard.services.kakao_bridge import K_HEARTBEAT
         v = str(r.hget(K_HEARTBEAT, 'app_version') or '')
@@ -357,7 +367,7 @@ def take_next(r, now: float, client=None) -> Optional[dict]:
             update_card(job, client, r)
             continue
         if job.get('kind') == 'react' and not _phone_can_react(r):
-            job.update(status=ST_FAILED, error='봇 폰 카톡 연결 앱이 2.9보다 낮아 공감을 남길 수 없음')
+            job.update(status=ST_FAILED, error='봇 폰 카톡 연결 앱이 2.10보다 낮아 공감을 남길 수 없음')
             save_job(r, job)
             _release_react(r, job)
             logger.warning(f"[KAKAO/보내기] 옛 앱이라 공감 작업을 넘기지 않음 (작업={job_id})")
