@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>작업지시서 보내기 시안 (12-04)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pretendard/1.3.9/static/pretendard.min.css">
+<style>
+/* 그룹웨어 1안 테마 값 그대로 — groupware-shell.css --s-*, 아코디언 공사 일정 칸 accordion-system.css .ps-* */
+:root{
+  --bg:#f2f4f6; --ink:#191f28; --ink2:#4e5968; --ink3:#6b7684; --ink4:#8b95a1; --line:#e5e8eb; --line2:#f2f4f6;
+  --input:#8b95a1; --btnline:#dcdee3; --hover:#f7f8f9; --dark:#2a3038; --dark-h:#111418;
+  --acc:#c2410c; --acc-soft:#fff1e8; --acc-ink:#9a3412;
+  --ok:#047857; --ok-soft:#ecfdf5; --warn:#92400e; --warn-soft:#fffbeb; --err:#b42318; --err-soft:#fef3f2;
+  --info:#1864ab; --info-soft:#e7f5ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:Pretendard,"Pretendard Variable",-apple-system,"Malgun Gothic",sans-serif;color:var(--ink);background:var(--bg);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;position:relative;min-height:100vh}
+::selection{background:#fed7aa;color:var(--ink)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* 시안 고르기 띠 — 시안 전용 */
+.mk{position:relative;z-index:70;background:#191f28;color:#fff;display:flex;gap:6px;align-items:center;padding:8px 16px;flex-wrap:wrap}
+.mk b{font-weight:600;margin-right:10px;font-size:13px;color:#fed7aa}
+.mk button{color:#d1d6db;background:none;border:0;padding:5px 11px;border-radius:6px;font-size:13px;cursor:pointer}
+.mk button[aria-current=true]{background:#fff;color:#191f28;font-weight:600}
+.mk span{margin-left:auto;font-size:12px;color:#8b95a1}
+
+/* 그룹웨어 틀 */
+.top{height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 20px 0 76px;gap:4px;position:relative}
+.top a{font-size:13px;color:var(--ink2);text-decoration:none;padding:6px 10px;border-radius:8px}
+.top a.on{background:var(--acc-soft);color:var(--acc);font-weight:600}
+.top .find{margin-left:auto;background:var(--bg);border-radius:8px;width:240px;height:32px;font-size:13px;color:var(--ink3);display:flex;align-items:center;padding:0 12px}
+.logo{position:absolute;left:14px;top:12px;width:30px;height:28px;border-radius:8px;background:linear-gradient(#f97316,#c2410c)}
+.rail{position:absolute;left:0;top:94px;bottom:0;width:60px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:14px;gap:6px}
+.rail i{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#8b95a1}
+.rail i.on{background:var(--acc-soft);color:var(--acc)}
+.rail svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.main{margin-left:60px;padding:20px 28px 80px}
+
+/* 버튼(그룹웨어: 주 버튼은 진한 회색, 주황은 [새 프로젝트] 하나) */
+.btn{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--btnline);background:#fff;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:#1a1c20;text-decoration:none}
+.btn:hover{background:var(--hover);border-color:#b9bdc6}
+.btn-sm{height:30px;padding:0 10px;font-size:13px}
+.btn-p{background:var(--dark);border-color:var(--dark);color:#fff;font-weight:600}
+.btn-p:hover{background:var(--dark-h);border-color:var(--dark-h)}
+.btn-p[disabled]{opacity:.45;cursor:not-allowed}
+.btn-new{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.btn-q{border-color:transparent;background:transparent;color:var(--ink2)}
+.btn-q:hover{background:var(--line2);border-color:transparent}
+.link{background:none;border:0;padding:0;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:13px}
+.ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* 프로젝트 표(줄여서) */
+.ph{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.ph h1{font-size:20px;margin:0;font-weight:700}
+.ph .sp{margin-left:auto;display:flex;gap:8px}
+.tbl{background:#fff;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.tr{display:grid;grid-template-columns:140px 110px minmax(0,1.6fr) 120px 90px 110px 110px 120px;align-items:center;padding:0 16px;height:44px;border-bottom:1px solid var(--line);font-size:14px}
+.tr.h{height:40px;font-size:13px;color:var(--ink3);font-weight:600;background:#fafbfc}
+.tr.h>div{text-align:center}
+.tr.open{background:#fff8f3}
+.tr .code{font-weight:600;font-variant-numeric:tabular-nums}
+.muted{color:var(--ink3)}
+
+/* 아코디언 */
+.acc{padding:20px 24px 24px;border-bottom:1px solid var(--line);background:#fff}
+.acc-top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.badge{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.acc-top .addr{color:var(--ink2)}
+.acc-top .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+/* 아코디언 버튼 줄 — 실제 화면(A/S 요청·세금계산서 요청·부담자 설정 묶음 + 편집 + 공사 취소) */
+.seg{display:inline-flex;border:1px solid var(--btnline);border-radius:8px;background:#fff;overflow:hidden}
+.seg button{height:32px;padding:0 12px;border:0;background:none;font-size:13px;font-weight:500;color:#1a1c20;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--btnline)}
+.seg button:hover{background:var(--hover)}
+.seg button .ico{color:#555d6d}
+.seg .new-btn{box-shadow:inset 0 0 0 2px #fed7aa}
+.seg .badge-st{font-size:11px;font-weight:700;border-radius:999px;padding:0 6px;line-height:18px}
+.seg .badge-st.ok{background:var(--ok-soft);color:var(--ok)} .seg .badge-st.err{background:var(--err-soft);color:var(--err)}
+.vbar{width:1px;height:22px;background:var(--line)}
+.danger{color:var(--err)}
+/* 작업지시서 창 */
+.wom{background:#fff;border-radius:14px;width:min(1360px,calc(100vw - 64px));height:min(92vh,1240px);display:flex;flex-direction:column;box-shadow:0 18px 48px rgba(15,23,42,.24);overflow:hidden}
+.wom:focus{outline:none}
+.wom-h{display:flex;align-items:center;gap:18px;padding:14px 16px 0 24px;border-bottom:1px solid var(--line)}
+.wom-h h2{font-size:17px;margin:0 0 12px;font-weight:700;display:flex;gap:10px;align-items:baseline}
+.wom-h h2 .muted{font-size:13px;font-weight:400}
+.wom-tabs{display:flex;gap:2px;align-self:flex-end}
+.wom-tabs button{background:none;border:0;padding:8px 12px 11px;font-size:14px;color:var(--ink2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.wom-tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+.wom-x{margin-left:auto;align-self:flex-start;width:44px;height:44px;border:0;background:none;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:var(--ink2)}
+.wom-x:hover{background:var(--line2);color:var(--ink)}
+.wom-b{flex:1;overflow:auto;padding:16px 24px 20px;overscroll-behavior:contain}
+.wom-f{display:flex;align-items:center;gap:8px;padding:12px 24px;border-top:1px solid var(--line);background:#f7f8f9}
+.wom-f .saved{font-size:12px;color:var(--ink3);margin-right:auto}
+.wom-f.confirm{background:var(--warn-soft)}
+.cf{margin-right:auto;display:grid;gap:2px;font-size:13px;color:var(--ink2)}
+.cf b{font-size:15px;color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.icard{border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-height:118px}
+.icard h3{font-size:13px;margin:0 0 8px;font-weight:700;color:var(--ink2)}
+.icard dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:13px}
+.icard dt{color:var(--ink3)} .icard dd{margin:0}
+.lc{margin-top:12px;background:#f8f9fa;border:1px solid #e2e8f0;border-radius:8px;padding:8px 16px}
+.lc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}
+.lc-label{font-weight:600;color:#495057;display:inline-flex;align-items:center;gap:8px}
+.lc-sum{font-size:13px;color:var(--ink3)}
+.lc-acts{margin-left:auto;display:flex;gap:6px;align-items:center}
+.ps-list{list-style:none;margin:4px 0 2px;padding:0;display:grid;gap:2px}
+.ps-list li{display:flex;gap:8px;align-items:baseline;padding:3px 6px;font-size:14px}
+.ps-d{min-width:7.5em;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.pill{flex:none;padding:0 7px;border-radius:999px;background:#eef2f6;font-size:12px;color:var(--ink2);line-height:20px}
+.pill.main{background:#fff1e6;color:#9a3412;font-weight:700;font-size:11px}
+
+/* ── 작업지시서 칸 ── */
+.wo{background:#fff;border-color:var(--line)}
+.wo .lc-label svg{color:var(--acc)}
+.wo-body{padding:6px 0 10px}
+.wo-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+.form{display:grid;gap:4px}
+.fs{border:0;margin:0;padding:14px 0;border-top:1px solid var(--line2);display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 20px}
+.fs:first-child{border-top:0;padding-top:6px}
+.fs>legend{float:left;padding:0}
+.fl{font-size:14px;font-weight:600;padding-top:6px;display:flex;flex-direction:column;gap:2px}
+.fl .req{font-size:12px;font-weight:500;color:var(--acc-ink)}
+.fl .opt{font-size:12px;font-weight:400;color:var(--ink3)}
+.fv{min-width:0;display:grid;gap:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inp,.sel,.ta{height:34px;border:1px solid var(--input);border-radius:6px;padding:0 10px;background:#fff;font-size:14px;min-width:0}
+.ta{height:auto;padding:8px 10px;width:100%;resize:vertical;line-height:1.5}
+.sel{appearance:none;padding-right:30px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234e5968' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center}
+.inp::placeholder,.ta::placeholder{color:#6b7684}
+.inp[readonly]{background:var(--line2);border-color:var(--line);color:var(--ink2)}
+.w-date{width:150px}.w-time{width:140px}.w-s{width:84px}.w-m{width:150px}.w-l{width:260px}.grow{flex:1 1 220px}
+.unit{display:inline-flex;align-items:center;gap:5px;width:84px;font-size:13px;color:var(--ink2)}
+.w-n{width:58px;text-align:right}
+.rl{width:56px}
+.psub{font-size:13px;font-weight:600;color:var(--ink2);margin:0}
+.src{font-size:12px;color:var(--ink3);display:inline-flex;align-items:center;gap:4px}
+.src.edit{color:var(--info)}
+.src.chk{color:var(--warn)}
+.lines{display:grid;gap:6px}
+.lines .hd{display:flex;gap:8px;font-size:12px;color:var(--ink3);padding-left:2px}
+.x{width:34px;height:34px;border:0;background:none;border-radius:6px;color:var(--ink3);cursor:pointer;display:grid;place-items:center}
+.x:hover{background:var(--line2);color:var(--ink)}
+.add{justify-self:start}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px 0 8px;border:1px solid var(--btnline);border-radius:8px;background:#fff;font-size:14px;cursor:pointer}
+.chip input[type=checkbox]{width:16px;height:16px;accent-color:var(--dark);margin:0}
+.chip.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.chip .cnt{width:52px;height:26px;border:1px solid var(--input);border-radius:5px;padding:0 6px;text-align:right;font-size:13px}
+
+/* 바뀐 칸(수정본) — 띠 대신 배경 + 표시 */
+.fs.chg{background:#fff8f1;border-radius:8px;padding-left:12px;padding-right:12px;margin:0 -12px}
+.tag-chg{display:inline-block;font-size:11px;font-weight:700;color:var(--acc-ink);background:var(--acc-soft);border-radius:999px;padding:0 7px;line-height:19px;width:max-content}
+.was{font-size:12px;color:var(--ink3);margin:0}
+.was s{color:var(--ink3)}
+
+/* 사진 */
+.pgroup{font-size:12px;color:var(--ink3);margin:2px 0 -2px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.ph-i{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:4/3;cursor:pointer;border:1px solid var(--line)}
+.ph-i .img{position:absolute;inset:0}
+.ph-i input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.ph-i .ck{position:absolute;top:6px;left:6px;width:22px;height:22px;border-radius:999px;border:2px solid #fff;background:rgba(25,31,40,.28);display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.ph-i.on{box-shadow:0 0 0 2px var(--ink)}
+.ph-i.on .ck{background:var(--dark)}
+.ph-i .nm{position:absolute;left:0;right:0;bottom:0;padding:10px 6px 4px;font-size:11px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.55));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-i:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.drop{border:1.5px dashed #c4c9d0;border-radius:8px;padding:14px;display:flex;align-items:center;gap:12px;color:var(--ink2);font-size:13px;background:#fafbfc}
+.drop b{color:var(--ink);font-weight:600}
+.pnote{margin:0;font-size:13px;color:var(--ink2);display:flex;gap:6px;align-items:center}
+.pnote.split{color:var(--warn)}
+
+/* 미리보기(카톡 글) */
+.pv{position:sticky;top:0;display:grid;gap:12px}
+.pv-box{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.pv-h{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.pv-h .muted{font-weight:400;margin-left:auto;font-size:12px}
+.chat{background:#bacee0;padding:14px 12px 12px;display:grid;gap:6px;max-height:560px;overflow:auto}
+.bubble{justify-self:end;max-width:300px;background:#fee500;border-radius:12px 4px 12px 12px;padding:8px 11px;font-size:13px;line-height:1.55;white-space:pre-wrap;color:#191f28;word-break:keep-all;overflow-wrap:anywhere}
+.bubble mark{background:none;color:inherit;font-weight:700}
+.thumbs{justify-self:end;display:grid;grid-template-columns:repeat(3,60px);gap:3px}
+.thumbs i{display:block;height:60px;border-radius:4px}
+.thumbs i.more{display:grid;place-items:center;background:#8a9aac;color:#fff;font-style:normal;font-size:12px}
+.pv-room{padding:12px 14px;display:grid;gap:4px;font-size:13px}
+.pv-room b{font-size:14px}
+.ok-line{color:var(--ok);display:inline-flex;gap:4px;align-items:center}
+.warn-line{color:var(--warn);display:inline-flex;gap:4px;align-items:flex-start}
+
+/* 기록 */
+.hist{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:6px}
+.hi{border:1px solid var(--line);border-radius:10px;background:#fff}
+.hi-row{display:flex;align-items:center;gap:12px;padding:10px 14px;flex-wrap:wrap}
+.hi-rev{font-weight:700;font-size:14px;min-width:3.5em}
+.hi-meta{font-size:13px;color:var(--ink2)}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;border-radius:999px;padding:1px 10px 1px 8px}
+.st.ok{color:var(--ok);background:var(--ok-soft)}
+.st.wait{color:var(--info);background:var(--info-soft)}
+.st.err{color:var(--err);background:var(--err-soft)}
+.st.unk{color:var(--warn);background:var(--warn-soft)}
+.hi-acts{margin-left:auto;display:flex;gap:6px}
+.hi-detail{border-top:1px solid var(--line2);padding:12px 14px;display:grid;grid-template-columns:minmax(0,640px) 320px;gap:32px}
+.sent-text{white-space:pre-wrap;font-size:13px;line-height:1.6;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0;font-family:inherit}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;margin:0}
+.kv dt{color:var(--ink3)} .kv dd{margin:0}
+.msg{font-size:13px;padding:8px 12px;border-radius:8px;display:flex;gap:8px;align-items:flex-start}
+.msg.err{background:var(--err-soft);color:var(--err)}
+.msg.unk{background:var(--warn-soft);color:var(--warn)}
+.msg .btn{margin-left:auto}
+.state-sample{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+.state-sample h4{font-size:12px;color:var(--ink3);font-weight:600;margin:0 0 6px}
+
+/* 보내기 전 확인 창 */
+.dim{position:fixed;inset:0;background:rgba(25,31,40,.42);display:none;align-items:center;justify-content:center;z-index:60}
+.dim.show{display:flex}
+
+[hidden]{display:none!important}
+@media (max-width:1700px){ .wo-grid{grid-template-columns:minmax(0,1fr) 340px} }
+@media (max-width:1500px){ .cards{grid-template-columns:repeat(3,minmax(0,1fr))} }
+</style>
+</head>
+<body>
+
+<div class="mk" role="toolbar" aria-label="시안 상태 고르기">
+  <b>작업지시서 시안</b>
+  <button type="button" data-st="acc" aria-current="true">① 아코디언 버튼</button>
+  <button type="button" data-st="fill">② 창: 쓰기</button>
+  <button type="button" data-st="confirm">③ 창: 보내기 전 확인</button>
+  <button type="button" data-st="sent">④ 창: 보낸 기록</button>
+  <button type="button" data-st="rev">⑤ 창: 수정본</button>
+  <span>가짜 정보 · 실제 화면 아님</span>
+</div>
+
+<header class="top">
+  <div class="logo" aria-hidden="true"></div>
+  <a href="#">홈</a><a href="#">일정</a><a class="on" href="#" aria-current="page">프로젝트</a><a href="#">고객 리드</a><a href="#">견적</a><a href="#">결재</a>
+  <div class="find">검색</div>
+</header>
+<nav class="rail" aria-label="메뉴">
+  <i class="on"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg></i>
+  <i><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></i>
+  <i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></i>
+</nav>
+
+<main class="main">
+  <div class="ph">
+    <h1>프로젝트 관리</h1>
+    <div class="sp"><button class="btn" type="button">필터</button><button class="btn btn-new" type="button">+ 새 프로젝트</button></div>
+  </div>
+
+  <div class="tbl">
+    <div class="tr h"><div>코드</div><div>담당</div><div>현장 주소</div><div>공사 시작</div><div>시공자</div><div>상태</div><div>금액</div><div>수금</div></div>
+    <div class="tr"><div class="code">G9100-MS</div><div>주민수</div><div class="muted">서울 ○○구 ○○로 00</div><div class="num">12/03</div><div>최○○</div><div>공사 완료</div><div class="num">-</div><div class="muted">-</div></div>
+    <div class="tr open"><div class="code">G9101-MS</div><div>주민수</div><div>서울 ○○구 ○○로 00, 2층</div><div class="num">12/08</div><div>박○○</div><div>공사 예정</div><div class="num">-</div><div class="muted">-</div></div>
+
+    <section class="acc" aria-label="G9101-MS 상세">
+      <div class="acc-top">
+        <span class="badge">G9101-MS</span><span class="addr">서울 ○○구 ○○로 00, 2층 · ○○학원</span>
+        <div class="acts">
+          <div class="seg">
+            <button type="button"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>A/S 요청</button>
+            <button type="button"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>세금계산서 요청</button>
+            <button type="button"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><path d="M2 20c.8-3 2.6-5 5-5s4.2 2 5 5M12 20c.8-3 2.6-5 5-5s4.2 2 5 5"/></svg>부담자 설정</button>
+            <button type="button" class="new-btn" data-open-wo aria-haspopup="dialog"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span data-wo-label>작업지시서</span></button>
+          </div>
+          <button type="button" class="btn btn-sm btn-p"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>편집</button>
+          <span class="vbar" aria-hidden="true"></span>
+          <button type="button" class="btn btn-sm btn-q danger">✕ 공사 취소</button>
+        </div>
+      </div>
+      <div class="cards" aria-hidden="true">
+        <div class="icard"><h3>기본정보</h3><dl><dt>거래처명</dt><dd>○○학원</dd><dt>발주처 담당자</dt><dd>김○○</dd><dt>시공자</dt><dd>박○○</dd></dl></div>
+        <div class="icard"><h3>공사정보</h3><dl><dt>공사 시작</dt><dd>2026-12-08</dd><dt>공사 종료</dt><dd>2026-12-08</dd><dt>브랜드</dt><dd>LG</dd></dl></div>
+        <div class="icard"><h3>금액정보</h3><dl><dt>공급가액</dt><dd class="muted">(시안 생략)</dd></dl></div>
+        <div class="icard"><h3>수금정보</h3><dl><dt>수금</dt><dd class="muted">(시안 생략)</dd></dl></div>
+        <div class="icard"><h3>손익정보</h3><dl><dt>마진</dt><dd class="muted">(시안 생략)</dd></dl></div>
+      </div>
+
+      <div class="lc" aria-hidden="true">
+        <div class="lc-head"><span class="lc-label">공사 일정</span><span class="lc-sum">1개 · 작업량 합계 1일</span>
+          <span class="lc-acts"><span class="btn btn-sm">+ 서브 일정 추가</span></span></div>
+        <ol class="ps-list"><li><span class="ps-d">12/8(월)</span><span class="pill">제품 설치</span><span>MS 박○○(1일) G9101-MS ○○학원</span><span class="pill main">메인</span></li></ol>
+      </div>
+
+    </section>
+
+    <div class="tr"><div class="code">G9102-JH</div><div>박지호</div><div class="muted">경기 ○○시 ○○로 00</div><div class="num">12/10</div><div>최○○</div><div>공사 예정</div><div class="num">-</div><div class="muted">-</div></div>
+  </div>
+</main>
+
+<!-- 작업지시서 창(아코디언 [작업지시서] 버튼으로 엶) -->
+<div class="dim" id="dim">
+  <div class="wom" role="dialog" aria-modal="true" aria-labelledby="wom-t" tabindex="-1">
+    <div class="wom-h">
+      <h2 id="wom-t">작업지시서 <span class="muted num">G9101-MS · 서울 ○○구 ○○로 00, 2층</span></h2>
+      <div class="wom-tabs" role="tablist" aria-label="작업지시서 보기">
+        <button type="button" role="tab" id="tab-w" aria-controls="pane-w" data-tab="w">쓰기</button>
+        <button type="button" role="tab" id="tab-h" aria-controls="pane-h" data-tab="h">보낸 기록 <span class="num">1</span></button>
+      </div>
+      <button type="button" class="wom-x" aria-label="창 닫기" data-close><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="wom-b">
+      <div role="tabpanel" id="pane-w" aria-labelledby="tab-w">
+<div class="wo-body" data-v="fill confirm rev">
+          <div class="wo-grid">
+            <form class="form" onsubmit="return false" aria-label="작업지시서 양식">
+
+              <fieldset class="fs">
+                <legend class="fl">받는 방<span class="req">필수</span></legend>
+                <div class="fv">
+                  <div class="row">
+                    <label class="sr" for="room">받는 카톡 방</label>
+                    <select class="sel w-l" id="room"><option>박○○ 팀장님 방</option><option>최○○ 팀장님 방</option><option>아이티 시공팀 방</option></select>
+                    <span class="src ok-line"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>시공자 칸의 박○○ 팀장님과 같아요</span>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs" data-chg="rev">
+                <legend class="fl">작업 일시<span class="req">필수</span><span class="tag-chg" data-v="rev">바뀜</span></legend>
+                <div class="fv">
+                  <div class="lines">
+                    <div class="hd"><span class="w-date">날짜</span><span class="w-time">시작 시각</span><span>그날 할 일</span></div>
+                    <div class="row">
+                      <label class="sr" for="d1">1일째 날짜</label><input class="inp w-date num" id="d1" type="date" value="2026-12-08" data-rv="2026-12-09">
+                      <label class="sr" for="t1">1일째 시작 시각</label><input class="inp w-time num" id="t1" type="time" value="08:30" data-rv="09:00">
+                      <label class="sr" for="w1">1일째 할 일</label><input class="inp grow" id="w1" type="text" value="" placeholder="할 일(하루짜리면 비워도 돼요)">
+                      <button class="x" type="button" aria-label="1일째 줄 빼기"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="row"><button class="btn btn-sm add" type="button">+ 날짜 추가</button><span class="src">공사 일정(메인 12/8 08:30)에서 가져옴</span></div>
+                  <p class="was" data-v="rev">1차: <s>12/8(월) 08:30</s></p>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">공사 정보<span class="req">필수</span></legend>
+                <div class="fv">
+                  <div class="row">
+                    <label class="sr" for="code">공사 코드</label><input class="inp w-m num" id="code" value="G9101-MS" readonly>
+                    <label class="sr" for="addr">주소</label><input class="inp grow" id="addr" value="서울 ○○구 ○○로 00">
+                    <label class="sr" for="addr2">상세 주소</label><input class="inp w-m" id="addr2" value="2층" placeholder="층·호">
+                  </div>
+                  <div class="row">
+                    <label class="sr" for="mgr">우리 담당자</label>
+                    <select class="sel w-l" id="mgr"><option>주민수 매니저 · 010-0000-0000</option></select>
+                    <span class="src">주소·담당자는 공사 정보에서 가져옴</span>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">현장 연락처<span class="opt">권장</span></legend>
+                <div class="fv">
+                  <div class="row">
+                    <label class="sr" for="sn">현장소장 이름</label><input class="inp w-m" id="sn" value="김○○ 소장" placeholder="이름">
+                    <label class="sr" for="sp">현장소장 전화</label><input class="inp w-m num" id="sp" type="tel" inputmode="tel" autocomplete="off" value="010-0000-0000" placeholder="전화">
+                    <span class="src chk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>발주처 담당자에서 가져옴 · 현장소장이 다르면 고쳐 주세요</span>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">장비<span class="req">필수</span></legend>
+                <div class="fv">
+                  <div class="lines">
+                    <div class="hd"><span class="w-s">구분</span><span class="w-s">브랜드</span><span class="w-m">종류</span><span class="w-s">평형</span><span class="w-s">대수</span></div>
+                    <div class="row">
+                      <label class="sr" for="e1k">1줄 구분</label><select class="sel w-s" id="e1k"><option>신규</option><option>재작업</option><option>철거</option></select>
+                      <label class="sr" for="e1b">1줄 브랜드</label><select class="sel w-s" id="e1b"><option>LG</option><option>삼성</option><option>캐리어</option></select>
+                      <label class="sr" for="e1t">1줄 종류</label><select class="sel w-m" id="e1t"><option>천장형 4way</option><option>천장형 1way</option><option>스탠드</option><option>벽걸이</option></select>
+                      <label class="sr" for="e1p">1줄 평형</label><span class="unit"><input class="inp w-n num" id="e1p" inputmode="decimal" value="23"><span>평</span></span>
+                      <label class="sr" for="e1n">1줄 대수</label><span class="unit"><input class="inp w-n num" id="e1n" inputmode="numeric" value="2"><span>대</span></span>
+                      <button class="x" type="button" aria-label="장비 1줄 빼기"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="row"><button class="btn btn-sm add" type="button">+ 장비 줄 추가</button><button class="btn btn-sm btn-q" type="button">지난 지시서 불러오기</button><span class="src">견적서 E-0000(확정안)에서 가져옴</span></div>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs" data-chg="rev">
+                <legend class="fl">배관·전원선·차단기<span class="opt">선택</span><span class="tag-chg" data-v="rev">바뀜</span></legend>
+                <div class="fv">
+                  <div class="row"><span class="src rl">배관</span>
+                    <label class="sr" for="p1">배관 규격</label><input class="inp w-m" id="p1" value="9.52/15.88" placeholder="규격" list="pipes">
+                    <label class="sr" for="p1l">배관 길이(m)</label><span class="unit"><input class="inp w-n num" id="p1l" inputmode="decimal" value="15" data-rv="20"><span>m</span></span>
+                    <button class="btn btn-sm btn-q" type="button">+ 줄</button></div>
+                  <div class="row"><span class="src rl">전원선</span>
+                    <label class="sr" for="c1">전원선 규격</label><input class="inp w-m" id="c1" value="2.5sq 3C" placeholder="규격">
+                    <label class="sr" for="c1l">전원선 길이(m)</label><span class="unit"><input class="inp w-n num" id="c1l" inputmode="decimal" value="20"><span>m</span></span>
+                    <button class="btn btn-sm btn-q" type="button">+ 줄</button></div>
+                  <div class="row"><span class="src rl">차단기</span>
+                    <label class="sr" for="b1">차단기 규격</label><input class="inp w-m" id="b1" value="30A 2P" placeholder="규격">
+                    <label class="sr" for="b1n">차단기 개수</label><span class="unit"><input class="inp w-n num" id="b1n" inputmode="numeric" value="1"><span>개</span></span>
+                    <button class="btn btn-sm btn-q" type="button">+ 줄</button></div>
+                  <datalist id="pipes"><option value="6.35/9.52"><option value="6.35/12.7"><option value="9.52/15.88"><option value="9.52/19.05"></datalist>
+                  <p class="was" data-v="rev">1차: 배관 <s>9.52/15.88 15m</s></p>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">기타 자재<span class="opt">선택</span></legend>
+                <div class="fv">
+                  <div class="chips">
+                    <label class="chip"><input type="checkbox">에어가이드</label>
+                    <label class="chip"><input type="checkbox">배수펌프</label>
+                    <label class="chip"><input type="checkbox">하이박스</label>
+                    <label class="chip on"><input type="checkbox" checked>리모컨 <input class="cnt num" value="2" aria-label="리모컨 개수"></label>
+                    <label class="chip on"><input type="checkbox" checked>보양지</label>
+                    <label class="chip on"><input type="checkbox" checked>케이블타이</label>
+                    <label class="chip"><input type="checkbox">안전장비</label>
+                    <button class="btn btn-sm btn-q" type="button">+ 자재 추가</button>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">기존 철거·재작업<span class="opt">선택</span></legend>
+                <div class="fv">
+                  <label class="sr" for="demo">기존 철거·재작업 내용</label>
+                  <textarea class="ta" id="demo" rows="1" placeholder="철거·재작업이 있으면 무엇을 어디까지 하는지"></textarea>
+                  <span class="src">장비 줄 구분을 '철거'·'재작업'으로 고르면 이 칸이 필수로 바뀌어요</span>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">현장 메모<span class="opt">선택</span></legend>
+                <div class="fv">
+                  <label class="sr" for="memo">현장 메모</label>
+                  <textarea class="ta" id="memo" rows="2">천장 점검구 2곳 있음. 엘리베이터 사용 가능(관리실에 미리 연락).</textarea>
+                </div>
+              </fieldset>
+
+              <fieldset class="fs">
+                <legend class="fl">참고 사진<span class="opt">선택</span></legend>
+                <div class="fv">
+                  <p class="psub">공사 폴더 사진 <span class="num">12장</span> 중에서 고르기</p>
+                  <p class="pgroup">방문 사진(리드 L-0000 · 현장사진) · 11/28 찍음</p>
+                  <div class="pgrid" id="pgrid"></div>
+                  <div class="drop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" style="width:20px;height:20px"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+                    <span><b>사진·PDF를 여기로 끌어다 놓거나</b> 버튼으로 고르세요. 공사 폴더의 '작업지시서' 폴더에 함께 저장돼요.</span>
+                    <button class="btn btn-sm" type="button" style="margin-left:auto">PC에서 고르기</button></div>
+                  <p class="pnote" data-v="fill confirm"><span class="num">고른 사진 6장</span> · 한 묶음으로 보내요(10장이 넘으면 나눠 보내요)</p>
+                  <p class="pnote" data-v="rev">사진은 1차와 같아 다시 보내지 않아요. <button class="link" type="button">사진 전부 다시 보내기</button></p>
+                </div>
+              </fieldset>
+
+            </form>
+
+            <aside class="pv" aria-label="카톡으로 나갈 모양">
+              <div class="pv-box">
+                <div class="pv-h">카톡 미리보기<span class="muted" data-v="fill confirm">팀장님이 받는 모양</span><span class="muted" data-v="rev">굵은 글자는 미리보기 강조</span></div>
+                <div class="chat">
+                  <div class="bubble" id="bubble"></div>
+                  <div class="thumbs" id="thumbs" aria-label="함께 갈 사진"></div>
+                </div>
+                <div class="pv-room">
+                  <span class="muted">받는 방</span>
+                  <b>박○○ 팀장님 방</b>
+                  <span class="muted">카톡 방 이름: 박○○팀장+아이티글로벌</span>
+                </div>
+              </div>
+              <div class="pv-box" style="padding:12px 14px;display:grid;gap:6px;font-size:13px">
+                <span class="ok-line"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>필수 칸 모두 채움</span>
+                <span class="warn-line" data-v="fill confirm"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>현장 연락처가 발주처 담당자와 같아요. 맞는지 확인해 주세요.</span>
+                <span class="warn-line" data-v="rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>1차와 달라진 곳: 작업 일시, 배관</span>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+      </div>
+      <div role="tabpanel" id="pane-h" aria-labelledby="tab-h">
+        <div>
+          <ol class="hist">
+            <li class="hi">
+              <div class="hi-row">
+                <span class="hi-rev">1차</span>
+                <span class="st ok"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>카톡 전송 12/5(금) 16:21</span>
+                <span class="hi-meta num">주민수 매니저 → 박○○ 팀장님 방 · 사진 6장</span>
+                <span class="hi-acts"><button class="btn btn-sm btn-q" type="button" aria-expanded="true">접기</button></span>
+              </div>
+              <div class="hi-detail">
+                <pre class="sent-text" id="sentText"></pre>
+                <div style="display:grid;gap:10px;align-content:start">
+                  <dl class="kv">
+                    <dt>보낸 사람</dt><dd>주민수 매니저</dd>
+                    <dt>받는 방</dt><dd>박○○ 팀장님 방</dd>
+                    <dt>슬랙 기록</dt><dd><a href="#" class="link">#팀장_박○○ 채널 사본 글</a></dd>
+                    <dt>사진</dt><dd>6장 · <a href="#" class="link">공사 폴더에서 보기</a></dd>
+                  </dl>
+                  <div class="thumbs" style="justify-self:start" id="thumbs2" aria-label="보낸 사진"></div>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <div class="state-sample">
+            <h4>다른 상태일 때 같은 줄의 모양(시안 설명용)</h4>
+            <ol class="hist">
+              <li class="hi"><div class="hi-row"><span class="hi-rev">1차</span><span class="st wait">카톡 보낼 차례를 기다리는 중 · 2분째</span><span class="hi-meta">주민수 매니저 → 박○○ 팀장님 방</span></div></li>
+              <li class="hi"><div class="hi-row"><span class="hi-rev">1차</span><span class="st wait">카톡 보내는 중…</span><span class="hi-meta">사진 6장 함께</span></div></li>
+              <li class="hi"><div class="hi-row"><span class="hi-rev">1차</span><span class="st err">보내지 못했어요</span>
+                <div class="msg err" role="status" style="flex:1">봇 폰에서 카톡 방을 찾지 못했어요(방 이름이 바뀌었을 수 있어요). 같은 방으로는 다시 보내도 실패해요. 경영지원에 알려 주세요.</div></div></li>
+              <li class="hi"><div class="hi-row"><span class="hi-rev">1차</span><span class="st unk">갔는지 확인 못 함</span>
+                <div class="msg unk" role="status" style="flex:1">카톡으로 갔는지 확인하지 못했어요. 카톡 방을 먼저 보고, 안 갔으면 다시 보내 주세요.<button class="btn btn-sm" type="button">카톡 방을 봤어요, 다시 보내기</button></div></div></li>
+              <li class="hi"><div class="hi-row"><span class="hi-rev">1차</span><span class="st unk">사진 일부 못 보냄</span>
+                <div class="msg unk" role="status" style="flex:1">글과 사진 10장은 갔고, 남은 사진 2장을 보내지 못했어요.<button class="btn btn-sm" type="button">남은 사진 다시 보내기</button></div></div></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="wom-f" data-v="fill rev">
+      <span class="saved">임시 저장 16:12</span>
+      <button class="btn btn-q" type="button" data-close>닫기</button>
+      <button class="btn" type="button">임시 저장</button>
+      <button class="btn btn-p" type="button" data-open-confirm>박○○ 팀장님 방으로 보내기</button>
+    </div>
+    <div class="wom-f confirm" data-v="confirm" role="group" aria-labelledby="cf-t">
+      <div class="cf">
+        <b id="cf-t">박○○ 팀장님 방으로 보낼까요?</b>
+        <span>카톡 방 이름 '박○○팀장+아이티글로벌' · 글 1개 + 사진 6장(한 번에) · 앞머리에 '[주민수 매니저]' · 보낸 뒤에는 수정본으로만 고쳐요</span>
+      </div>
+      <button class="btn" type="button" data-back>돌아가기</button>
+      <button class="btn btn-p" type="button" data-back>보내기</button>
+    </div>
+    <div class="wom-f" data-v="sent">
+      <span class="saved">1차 12/5(금) 16:21 카톡 전송</span>
+      <button class="btn btn-q" type="button" data-close>닫기</button>
+      <button class="btn btn-p" type="button" data-rev>수정본 쓰기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const TXT1 = `[주민수 매니저] 작업지시서 G9101-MS
+■ 일시: 12/8(월) 08:30
+■ 주소: 서울 ○○구 ○○로 00, 2층
+■ 담당: 주민수 매니저 010-0000-0000
+■ 현장: 김○○ 소장 010-0000-0000
+■ 장비
+- 신규 LG 천장형 4way 23평 2대
+■ 배관: 9.52/15.88 15m
+■ 전원선: 2.5sq 3C 20m
+■ 차단기: 30A 2P 1개
+■ 자재: 리모컨 2개, 보양지, 케이블타이
+■ 메모
+천장 점검구 2곳 있음. 엘리베이터 사용 가능(관리실에 미리 연락).
+사진 6장`;
+const TXT2 = `[주민수 매니저] 작업지시서 수정본(2차) G9101-MS
+<mark>※ 바뀐 곳: 일시, 배관</mark>
+■ 일시: 12/9(화) 09:00 <mark>← 수정</mark>
+■ 주소: 서울 ○○구 ○○로 00, 2층
+■ 담당: 주민수 매니저 010-0000-0000
+■ 현장: 김○○ 소장 010-0000-0000
+■ 장비
+- 신규 LG 천장형 4way 23평 2대
+■ 배관: 9.52/15.88 20m <mark>← 수정</mark>
+■ 전원선: 2.5sq 3C 20m
+■ 차단기: 30A 2P 1개
+■ 자재: 리모컨 2개, 보양지, 케이블타이
+■ 메모
+천장 점검구 2곳 있음. 엘리베이터 사용 가능(관리실에 미리 연락).
+사진은 1차와 같아 다시 보내지 않습니다.`;
+const HUES = [[28,60,72],[205,30,70],[35,25,62],[210,12,55],[25,40,58],[200,22,78],[30,18,48],[215,25,64],[40,35,70]];
+function shot(i){const h=HUES[i%HUES.length];return `linear-gradient(160deg,hsl(${h[0]} ${h[1]}% ${h[2]+12}%),hsl(${h[0]+10} ${h[1]}% ${h[2]-14}%))`;}
+const grid=document.getElementById('pgrid');
+const picked=[0,1,2,4,6,7];
+for(let i=0;i<12;i++){
+  const n=picked.indexOf(i);
+  const id='ph'+i;
+  grid.insertAdjacentHTML('beforeend',`<label class="ph-i${n>=0?' on':''}" for="${id}"><span class="img" style="background:${shot(i)}"></span>
+    <input type="checkbox" id="${id}"${n>=0?' checked':''} aria-label="IMG_${String(2400+i)}.jpg 고르기">
+    <span class="ck" aria-hidden="true">${n>=0?n+1:''}</span><span class="nm">IMG_${2400+i}.jpg</span></label>`);
+}
+function thumbs(el){el.innerHTML=picked.slice(0,5).map(i=>`<i style="background:${shot(i)}"></i>`).join('')+`<i class="more">+1</i>`;}
+thumbs(document.getElementById('thumbs'));thumbs(document.getElementById('thumbs2'));
+document.getElementById('sentText').textContent=TXT1;
+
+const dim=document.getElementById('dim');
+const wom=dim.querySelector('.wom');
+let lastFocus=null;
+function show(st){
+  document.querySelectorAll('.mk button').forEach(b=>b.setAttribute('aria-current',b.dataset.st===st));
+  document.querySelectorAll('[data-v]').forEach(el=>{el.hidden=!el.dataset.v.split(' ').includes(st);});
+  document.querySelectorAll('[data-chg]').forEach(el=>el.classList.toggle('chg',st==='rev'));
+  document.querySelectorAll('[data-rv]').forEach(el=>{el.dataset.o=el.dataset.o||el.value;el.value=st==='rev'?el.dataset.rv:el.dataset.o;});
+  const b=document.getElementById('bubble');
+  if(st==='rev'){b.innerHTML=TXT2;document.getElementById('thumbs').hidden=true;}
+  else{b.textContent=TXT1;document.getElementById('thumbs').hidden=false;}
+  document.querySelector('[data-open-confirm]').textContent=st==='rev'?'수정본을 박○○ 팀장님 방으로 보내기':'박○○ 팀장님 방으로 보내기';
+  // 기록 탭은 보낸 기록 화면에서만, 그 밖은 쓰기 탭
+  const hist=st==='sent';
+  document.getElementById('pane-w').hidden=hist; document.getElementById('pane-h').hidden=!hist;
+  document.getElementById('tab-w').setAttribute('aria-selected',!hist); document.getElementById('tab-h').setAttribute('aria-selected',hist);
+  // 아코디언 버튼 글자 — 보낸 판이 있으면 몇 차인지(부담자 설정 '(2)'와 같은 방식)
+  document.querySelector('[data-wo-label]').innerHTML=(st==='sent'||st==='rev')?'작업지시서 <span class="badge-st ok">1차 보냄</span>':'작업지시서';
+  const open=st!=='acc';
+  const was=dim.classList.contains('show');
+  dim.classList.toggle('show',open);
+  document.querySelector('main').inert=open;
+  if(open&&!was){lastFocus=document.activeElement;wom.focus();}
+  if(st==='confirm'){dim.querySelector('.wom-f.confirm .btn').focus();}
+  if(!open&&lastFocus&&document.contains(lastFocus)){lastFocus.focus();lastFocus=null;}
+}
+document.querySelectorAll('.mk button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.st)));
+document.querySelector('[data-open-wo]').addEventListener('click',()=>show('fill'));
+document.querySelector('[data-open-confirm]').addEventListener('click',()=>show('confirm'));
+dim.querySelectorAll('[data-back]').forEach(x=>x.addEventListener('click',()=>show('fill')));
+dim.querySelectorAll('[data-close]').forEach(x=>x.addEventListener('click',()=>show('acc')));
+dim.querySelectorAll('[data-rev]').forEach(x=>x.addEventListener('click',()=>show('rev')));
+dim.querySelectorAll('[data-tab]').forEach(x=>x.addEventListener('click',()=>show(x.dataset.tab==='h'?'sent':'fill')));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dim.classList.contains('show'))show(document.querySelector('.wom-f.confirm').hidden?'acc':'fill');});
+const q=new URLSearchParams(location.search).get('st');
+show(q||'acc');
+</script>
+</body>
+</html>
