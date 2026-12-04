@@ -911,3 +911,49 @@ def test_api_shows_unsure_text_after_disconnect(client, env, monkeypatch):
     assert '갔는지 알 수 없습니다' in j['error']['message']
     last = client.get('/api/project-nudge/G9001-TT/last').get_json()['data']['last']
     assert last['state'] == 'unknown' and last['label'] == '수금 · 금액 확인'
+
+
+# ── 한 번 입금이 여러 공사 몫 (12-05) ──
+_LB = '2025/09/01 12:49\n입금 5,500,000원\n리드브릿\n452***38801011\n기업'
+
+
+def _lb_rec(code, amount):
+    return {'프로젝트 코드': code, '총액 2': amount, '계약금': 0, '중도금': 0, '잔금': amount,
+            '계약금_메모': '', '중도금_메모': '', '잔금_메모': _LB, '계산서_메모': ''}
+
+
+def test_amount_reason_accepts_one_deposit_over_two_projects(monkeypatch):
+    from dashboard.services.payment_note_sum import index_from_records
+    recs = [_lb_rec('G2639-JW', 4950000), _lb_rec('G2687-JW', 550000)]
+    monkeypatch.setattr(pn, '_deposit_index', lambda: index_from_records(recs))
+    un = []
+    lines = pn._amount_lines(recs[1], None, un)
+    assert not any('입금 메모 합계' in l for l in lines) and un == []
+
+
+def test_amount_reason_names_the_other_project_when_sum_is_off(monkeypatch):
+    from dashboard.services.payment_note_sum import index_from_records
+    recs = [_lb_rec('G2639-JW', 4950000), _lb_rec('G2687-JW', 500000)]
+    monkeypatch.setattr(pn, '_deposit_index', lambda: index_from_records(recs))
+    lines = pn._amount_lines(recs[1], None, [])
+    line = next(l for l in lines if '입금 메모 합계' in l)
+    assert '잔금 칸 금액(500,000원)과 입금 메모 합계(5,500,000원)가 다릅니다.' in line
+    assert '같은 입금이 G2639-JW 잔금에도 적혀 있는데' in line
+
+
+def test_amount_reason_index_failure_keeps_old_warning(monkeypatch):
+    def boom():
+        raise RuntimeError('캐시 없음')
+    monkeypatch.setattr(pn, '_deposit_index', boom)
+    un = []
+    lines = pn._amount_lines(_lb_rec('G2687-JW', 550000), None, un)
+    assert any('입금 메모 합계(5,500,000원)가 다릅니다.' in l for l in lines)
+    assert '수금 칸과 입금 메모 합계' not in un
+
+
+def test_deposit_index_only_built_when_a_cell_is_off(monkeypatch):
+    called = []
+    monkeypatch.setattr(pn, '_deposit_index', lambda: called.append(1))
+    rec = _lb_rec('G2687-JW', 5500000)
+    pn._amount_lines(rec, None, [])
+    assert called == []

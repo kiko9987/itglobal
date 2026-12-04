@@ -250,20 +250,46 @@ def _amount_lines(rec: dict, issued, unchecked: List[str]) -> List[str]:
         unchecked.append('수금 칸과 입금 메모 합계')
     else:
         try:
-            from dashboard.services.payment_note_sum import cell_amount, cell_note_mismatch, cell_unreadable
+            from dashboard.services.payment_note_sum import (
+                cell_amount, cell_note_mismatch, cell_note_problem, cell_unreadable, shared_text)
+            code = str(rec.get('프로젝트 코드') or '').strip()
+            index = None              # None = 아직 안 만듦, False = 만들지 못함(칸 하나씩만 비교)
             for s in _STAGES:
                 if cell_unreadable(rec.get(s), rec.get(f'{s}_메모')):
                     if '수금 칸과 입금 메모 합계' not in unchecked:
                         unchecked.append('수금 칸과 입금 메모 합계')
                     continue
-                m = cell_note_mismatch(rec.get(s), rec.get(f'{s}_메모'))
-                if m is not None:
+                if cell_note_mismatch(rec.get(s), rec.get(f'{s}_메모')) is None:
+                    continue
+                if index is None:       # 어긋난 칸이 있을 때만 — 한 번 입금이 여러 공사 몫인지(12-05)
+                    try:
+                        index = _deposit_index()
+                    except Exception as exc:
+                        # 못 풀어 줄 뿐 숨기지 않는다 — 예전처럼 칸 하나만 보고 '다릅니다'를 그대로 낸다
+                        logger.warning(f'[알리기] 같은 입금 색인 실패 — 칸 하나씩만 비교 ({code}): {exc}', exc_info=True)
+                        index = False
+                prob = cell_note_problem(code, s, rec.get(s), rec.get(f'{s}_메모'), index or None)
+                if prob is not None:
                     # 문장의 칸 금액도 비교와 같은 함수로 — '같은 숫자인데 다르다'가 나올 수 없게(12-04 G4123-MJ)
-                    lines.append(f'{s} 칸 금액({_won(cell_amount(rec.get(s)))})과 입금 메모 합계({_won(m)})가 다릅니다.')
+                    line = f"{s} 칸 금액({_won(cell_amount(rec.get(s)))})과 입금 메모 합계({_won(prob['note_total'])})가 다릅니다."
+                    if prob['shared_with']:
+                        line += f" 같은 입금이 {shared_text(prob['shared_with'])}에도 적혀 있는데 칸 금액 합이 입금액과 맞지 않습니다."
+                    lines.append(line)
         except Exception as exc:
             logger.warning(f"[알리기] 입금 메모 합계 점검 실패 ({rec.get('프로젝트 코드')}): {exc}", exc_info=True)
             unchecked.append('수금 칸과 입금 메모 합계')
     return lines
+
+
+def _deposit_index():
+    """같은 입금 색인 — 이미 올려 둔 공사 목록(캐시)으로 만든다. 시트를 따로 읽지 않는다.
+    실패하면 예외를 올린다 — 부른 쪽은 칸 하나씩만 비교해 어긋남을 그대로 알린다(맞음으로 넘기지 않게)."""
+    from dashboard.services.payment_note_sum import index_from_records
+    from dashboard.services.project_service import get_project_records
+    records = get_project_records()
+    if not records:
+        raise RuntimeError('공사 목록이 비어 같은 입금을 찾을 수 없음')
+    return index_from_records(records)
 
 
 def _issued_summary(code: str):
