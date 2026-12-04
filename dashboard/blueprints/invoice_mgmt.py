@@ -120,6 +120,10 @@ def api_invoice_issued(code):
         iss = _project_issued_invoice(code)
         if iss:
             data['active'] = (iss.get('active') or [])[:10]
+            # 요청 창 세액 줄이 서버 카드와 같은 '남은 받을 돈'으로 계산하게(12-04)
+            data['total2'] = int(iss.get('total2') or 0)
+            data['issued_gross'] = int(iss.get('issued_gross') or 0)
+            data['uncertain'] = bool(iss.get('uncertain'))
             if iss.get('issued_supply', 0) > 0 or iss.get('uncertain'):
                 data['has_issued'] = True
                 data['warn'] = _plain(_fmt_issued_warn(iss))

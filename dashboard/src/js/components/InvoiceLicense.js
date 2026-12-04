@@ -462,20 +462,28 @@ export default class InvoiceLicense {
           const amtN = Number(String((el.querySelector('#ilAmt') || {}).value || '').replace(/[^\d]/g, '')) || 0;
           const vatV = (el.querySelector('#ilVat') || {}).value || 'sep';
           const py = split && sel ? payers[sel.value] : null;
+          // 남은 받을 돈 — 서버(_invoice_request_tax_parts)와 같은 계산: 받을 돈 − 이미 발행 + 이번에 대체할 장
+          const repSum = [...el.querySelectorAll('input[data-rep]:checked')]
+            .map((cb) => active[Number(cb.dataset.rep)])
+            .filter((it) => it && (!py || it.stage === sel.value))
+            .reduce((a, it) => a + (Number(it.amt) || 0), 0);
           let left = 0;
           if (py) left = Math.max(0, py.amount - issuedOf(sel.value));
+          else if (!split && iss && iss.uncertain) left = 0;
+          else if (!split && iss && iss.total2 != null) left = Math.max(0, Number(iss.total2) - (Number(iss.issued_gross) || 0));
           else if (!split && !(iss && iss.has_issued)) left = Number(String(p['총액 2'] ?? '').replace(/,/g, '')) || 0;
+          if (!(iss && iss.uncertain && !py)) left += repSum;
           if (!projVat || !amtN || (py && py.vatFree) || (split && !py)) { taxLine.style.display = 'none'; return; }
           const t = invoiceTaxParts(amtN, vatV, left);
           const fmtW = (n) => n.toLocaleString('ko-KR');
-          taxLine.textContent = `공급가액 ${fmtW(t.supply)}원 · 세액 ${fmtW(t.tax)}원 · 합계 ${fmtW(t.total)}원`
-            + (t.tax !== Math.floor(t.supply / 10) ? ' · 세액이 10% 절사와 달라요' : '');
+          taxLine.textContent = `공급가액 ${fmtW(t.supply)}원 · 세액 ${fmtW(t.tax)}원 · 합계 ${fmtW(t.total)}원`;
           taxLine.style.display = '';
         };
         ['input', 'change'].forEach((ev) => {
           const a = el.querySelector('#ilAmt'); if (a) a.addEventListener(ev, refreshTax);
           const v = el.querySelector('#ilVat'); if (v) v.addEventListener(ev, refreshTax);
         });
+        el.querySelectorAll('input[data-rep]').forEach((cb) => cb.addEventListener('change', refreshTax));
         refreshTax();
         if (!sel || !hint) return;
         const amtByStage = Object.fromEntries(stageInfo.map((x) => [x.s, x.amt]));
@@ -566,6 +574,16 @@ export default class InvoiceLicense {
     //   총액 비율 아님 — '현금 · 부가세 없음' 몫이 있으면 총액 2 가 줄어 비율이 틀어짐).
     //   현금을 부가세 없이 받는 사람('현금 · 부가세 없음')은 나누지 않음 — G4148 임대인 600만, G4151·52 현금은 부가세 포함.
     const proj = this._findProject(c) || {};
+    // 사람(칸)별 계산서 발행액 — 끊은 사람은 자동 채움이 부담액을 바꾸지 않게. 조회 실패면 시트의 '○○ 계산서' 표시로.
+    let issAll = null;
+    try { issAll = await (this._issuedP[c] || (this._issuedP[c] = this._fetchIssued(c))); } catch (_) { issAll = null; }
+    const issuedOfStage = (s) => {
+      if (!s) return 0;
+      const one = issAll && issAll.payers ? issAll.payers[s] : null;
+      if (one) return Number(one.issued) || 0;
+      const tok = String(proj[`${s} 계산서`] ?? '').trim();
+      return tok === '발행' || tok === '일반' ? 1 : 0;   // 금액은 몰라도 '끊었음'만 알면 됨
+    };
     const total1 = Number(info.total1 != null ? info.total1 : num(proj['총액 1'])) || 0;
     const ratio = Number(info.vat_ratio) || (vatFlag({ ...proj, '총액 1': total1, '총액 2': total2 }) ? 1.1 : 1);
     const vatSep = ratio > 1;
@@ -589,7 +607,7 @@ export default class InvoiceLicense {
       return `
       <div class="pl-row mb-2" style="border:1px solid var(--gray-200); border-radius:8px; padding:.6rem .7rem;"
            data-kind="${kind}" data-pair-gross="${vf ? 0 : gross}" data-pair-share="${vf || !gross ? '' : share}" data-touched=""
-           data-received="${Number(p.received) || 0}" data-saved-stage="${esc(p.stage || '')}">
+           data-received="${Number(p.received) || 0}" data-issued="${issuedOfStage(p.stage)}" data-saved-stage="${esc(p.stage || '')}">
         <div class="d-flex gap-2 mb-2">
           <input class="form-control form-control-sm" data-f="role" list="plRoleList" value="${esc(p.role || '')}"
                  placeholder="구분 (예: 임대인)" aria-label="구분" style="max-width:128px;">
@@ -625,8 +643,8 @@ export default class InvoiceLicense {
     const rowState = (r) => ({
       kind: vatSep ? (fv(r, 'kind') || 'supply') : 'supply', value: num(fv(r, 'amount')),
       pairGross: Number(r.dataset.pairGross) || 0, pairShare: r.dataset.pairShare == null ? '' : r.dataset.pairShare,
-      // 이미 돈을 받은 사람은 자동 채움이 부담액을 바꾸지 않는다(받은 돈 대비 과입금·미수가 말없이 생김)
-      touched: r.dataset.touched === '1' || (Number(r.dataset.received) || 0) > 0,
+      // 이미 돈을 받았거나 계산서를 끊은 사람은 자동 채움이 부담액을 바꾸지 않는다(과입금·수정발행이 말없이 생김)
+      touched: r.dataset.touched === '1' || (Number(r.dataset.received) || 0) > 0 || (Number(r.dataset.issued) || 0) > 0,
     });
     const rowGrossOf = (r) => rowGross(rowState(r), vatSep);
     // 줄 아래 안내 — VAT 포함: '공급가액 X원 + 세액 Y원', 그 밖: '받을 돈 X원 (VAT 포함/부가세 없음)', 저장된 줄은 칸·받은 돈
@@ -648,8 +666,10 @@ export default class InvoiceLicense {
         const got = Number(r.dataset.received) || 0;
         const left = gross - got;
         parts.push(`${stage} 칸 · 받은 돈 ${fmt(got)}원 · ${left <= 0 ? '완납' : `남음 ${fmt(left)}원`}`);
+        if ((Number(r.dataset.issued) || 0) > 0) parts.push('계산서 끊음');
       }
       if (r.dataset.autoFilled === '1' && gross) parts.push('남은 금액으로 채웠어요');
+      if (r.dataset.grossNote) parts.push(r.dataset.grossNote);
       box.textContent = parts.join(' · ');
       box.style.display = parts.length ? '' : 'none';
     };
@@ -750,6 +770,8 @@ export default class InvoiceLicense {
           // 직접 넣은 줄 — 자동 채움이 덮어쓰지 않는다. 비우면 다시 채울 수 있는 줄로
           r.dataset.touched = num(amt.value) ? '1' : '';
           r.dataset.autoFilled = '';
+          r.dataset.grossNote = '';
+          r.dataset.grossBase = '';
           afterChange(el, r);
         });
         amt.addEventListener('blur', () => {
@@ -765,11 +787,19 @@ export default class InvoiceLicense {
           // 공급가 몫을 그대로 두고 그 방식의 숫자로 바꿈(rowSwitchKind) — 별도 6,042,000 → 없음 6,042,000.
           //   받을 돈을 유지하면 부가세 없는 사람이 부가세만큼 더 내는 것처럼 남는다(11-03 G4151 가짜 과입금).
           const st = { ...rowState(r), kind: prev };
+          const grossBefore = rowGross(st, vatSep);
           const nx = rowSwitchKind(st, kindSel.value, vatSep);
           if (amt) amt.value = nx.value ? fmt(nx.value) : '';
           r.dataset.pairGross = String(nx.pairGross || 0);
           r.dataset.pairShare = nx.pairShare === '' || nx.pairShare == null ? '' : String(nx.pairShare);
           prev = kindSel.value;
+          // 받을 돈이 바뀌면 한 번 알려 줌(VAT 없음 ↔ 별도·포함) — 받을 돈을 그대로 두려면 금액을 다시 넣으면 됨
+          const grossAfter = rowGrossOf(r);
+          //   비교 기준은 처음 방식을 바꾸기 전 받을 돈 — 원래대로 돌리면 안내도 사라짐
+          if (!r.dataset.grossBase) r.dataset.grossBase = String(grossBefore || 0);
+          const base = Number(r.dataset.grossBase) || 0;
+          r.dataset.grossNote = base && grossAfter && base !== grossAfter
+            ? `받을 돈 ${fmt(base)}원 → ${fmt(grossAfter)}원으로 바뀌었어요` : '';
           // VAT 없음 = 현금 · 부가세 없음 — 결제 방식은 현금으로 고정
           if (meth) {
             const none = kindSel.value === 'none';
