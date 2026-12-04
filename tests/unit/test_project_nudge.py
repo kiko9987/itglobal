@@ -79,6 +79,32 @@ def test_collected_but_no_invoice_suggests_invoice():
     assert ev['reasons']['collect']['lines'] == []
 
 
+@pytest.mark.parametrize('biz', ['-', ' - ', '–', '', None, '·'])
+def test_blank_business_name_marker_is_not_shown_as_site(biz):
+    # 12-04 G4123-MJ: 사업자명 '-' 가 그대로 실려 DM 현장 줄이 '- · 서초구 …' 가 됐다
+    rec = _rec(사업자명=biz, **{'현장 주소': '서초구 서초대로 274 블루콤타워 13층'})
+    assert pn.site_name(rec) == '서초구 서초대로 274 블루콤타워 13층'
+
+
+def test_site_name_keeps_real_values_and_falls_back_to_dash():
+    assert pn.site_name(_rec()) == '(주)시험상사 · 서울 시험구 시험로 1'
+    assert pn.site_name(_rec(**{'현장 주소': '-'})) == '(주)시험상사'
+    assert pn.site_name(_rec(사업자명='-', **{'현장 주소': ' - '})) == '-'
+    for biz in ('한', 'LG', '7', '三星商事'):     # 한 글자·영문·숫자·한자 상호는 지우지 않는다
+        assert pn.site_name(_rec(사업자명=biz)) == f'{biz} · 서울 시험구 시험로 1'
+
+
+def test_dm_site_line_has_no_blank_marker(env):
+    env['rec'] = _rec(사업자명='-', 중도금=550_000, 잔금=550_000, 미수금=0,
+                      **{'현장 주소': '서초구 서초대로 274', '수금 확인': True, '공사 종료': '2026-09-23',
+                         '계약금 계산서': '-', '중도금 계산서': '미발행', '잔금 계산서': '미발행'})
+    _, client = _send()
+    text = client.posted[0]['blocks'][0]['text']['text']
+    assert '현장: 서초구 서초대로 274\n' in text
+    assert '지금 상태: 수금은 끝났는데 중도금·잔금 계산서가 아직 없습니다.' in text
+    assert pn.status('G9001-TT')['site'] == '서초구 서초대로 274'
+
+
 def test_finished_with_unpaid_suggests_collect():
     rec = _rec(계약금=500_000, 미수금=600_000, **{'계약금 계산서': '발행', '공사 종료': '2026-11-20'})
     ev = pn.evaluate(rec, today=TODAY)

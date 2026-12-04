@@ -117,13 +117,21 @@ def is_cancelled(rec: dict) -> bool:
 
 
 _DATE = re.compile(r'\d{2,4}[.\-/]\d{1,2}[.\-/]\d{1,2}')
+_HAS_TEXT = re.compile(r'[^\W_]')    # 글자·숫자 하나라도(한자·일본어 상호 포함)
+
+
+def _shown(v) -> str:
+    """시트의 빈 표시 값('-' 등 글자·숫자가 하나도 없는 값)은 빈칸으로 — 그대로 실으면 DM 에 '현장: - · 주소'가 된다
+    (12-04 G4123-MJ: 사업자등록증이 아직 없어 사업자명 '-', 시트 전체 약 400건이 '-')."""
+    s = str(v if v is not None else '').strip()
+    return s if _HAS_TEXT.search(s) else ''
 
 
 def site_name(rec: dict) -> str:
     """현장 이름 — 사업자명, 없으면 현장 주소(끝에 붙은 날짜·'최종수정' 꼬리 뺌)."""
-    biz = str((rec or {}).get('사업자명') or '').strip()
+    biz = _shown((rec or {}).get('사업자명'))
     addr = str((rec or {}).get('현장 주소') or '').split('최종수정')[0]
-    addr = _DATE.sub('', addr).strip(' \n·-')
+    addr = _shown(_DATE.sub('', addr).strip(' \n·-'))
     if biz and addr:
         return f'{biz} · {addr}'
     return biz or addr or '-'
