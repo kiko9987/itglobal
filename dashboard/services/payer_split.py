@@ -527,6 +527,20 @@ def payer_vat_parts(gross, ratio: float = 1.1, vat_free: bool = False) -> Tuple[
     return supply, g - supply
 
 
+def payer_invoice_fit(payer: dict, req_gross, issued_gross=0, tol: int = 1) -> dict:
+    """계산서 한 장(합계 req_gross)이 그 칸 부담자 몫에 맞는가 — 첨부 자동 기록 전 대조(2026-12-05 R4227-JK).
+
+    맞음 = 몫 전액(±tol) 또는 아직 안 끊은 몫(몫 − 이미 발행) 이하의 나눠 끊기(+tol).
+    tol 은 payer_bill_state 의 끝자리 1원 허용과 같다.
+    → {'ok', 'amount' 몫, 'issued' 이미 발행, 'left' 남은 몫, 'req' 요청 합계}"""
+    amount = _num((payer or {}).get('amount'))
+    issued = max(0, _num(issued_gross))
+    req = _num(req_gross)
+    left = max(0, amount - issued)
+    ok = req > 0 and amount > 0 and (abs(req - amount) <= tol or req <= left + tol)
+    return {'ok': ok, 'amount': amount, 'issued': issued, 'left': left, 'req': req}
+
+
 def invoice_tax_parts(amount, vat: str = 'sep', left_gross: int = 0) -> Tuple[int, int, int]:
     """계산서 한 장의 (공급가액, 세액, 합계) — 끝자리를 받을 돈에 맞춘다 (2026-12-04 부장님 결정).
 
