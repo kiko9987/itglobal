@@ -383,15 +383,19 @@ public class KakaoClicker extends AccessibilityService {
         }
     }
 
-    /** 카톡 공감 여섯 가지 — 길게 누른 뒤 뜨는 공감 칸의 이름 후보(12-04, 첫 시험에서 실제 이름 확인). */
+    /**
+     * 카톡 공감 칸 이름 — 길게 누르면 뜨는 줄(12-04 폴드 실측): 손하트·엄지척·하트·따봉·확인·웃음·놀라움·슬픔.
+     * 서버가 주는 이름(좋아요·체크·놀람 …)을 실제 칸 이름으로 바꾼다.
+     */
     private static String[] reactionNames(String label) {
         switch (label) {
             case "하트": return new String[]{"하트"};
-            case "체크": return new String[]{"체크"};
-            case "웃음": return new String[]{"웃음", "웃겨요", "기뻐요"};
-            case "놀람": return new String[]{"놀람", "놀라워요"};
-            case "슬픔": return new String[]{"슬픔", "슬퍼요"};
-            default: return new String[]{"좋아요", "엄지", "최고"};
+            case "체크": return new String[]{"확인", "체크"};
+            case "웃음": return new String[]{"웃음"};
+            case "놀람": return new String[]{"놀라움", "놀람"};
+            case "슬픔": return new String[]{"슬픔"};
+            case "손하트": return new String[]{"손하트"};
+            default: return new String[]{"엄지척", "좋아요"};
         }
     }
 
@@ -568,6 +572,8 @@ public class KakaoClicker extends AccessibilityService {
         for (AccessibilityNodeInfo root : roots) {
             for (AccessibilityNodeInfo n : all(root)) {
                 if (idIs(n, "message")) continue;
+                // 공감 칸은 버튼이다 — 말풍선·메뉴 글자('확인' 같은)를 잘못 누르지 않게 버튼만
+                if (n.getClassName() == null || !n.getClassName().toString().contains("Button")) continue;
                 String t = txt(n), d = desc(n);
                 if (name.equals(t) || name.equals(d) || d.startsWith(name + " ") || d.startsWith(name + ",")) return n;
             }
