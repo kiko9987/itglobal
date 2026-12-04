@@ -91,7 +91,9 @@ def test_read_notice_saves_and_shows_in_list(db, monkeypatch):
     assert v['status'] == 'ok' and v['file_name'] == '★ 공고문.hwpx'
     assert g.list_bids()['items'] == []                           # 12-04: 등급 미달이면 '입찰 불가능' 탭으로
     item = g.list_bids(g.BLOCKED)['items'][0]
-    assert item['reason'] == '신용평가등급 BB- 이상(우리 B+) — 공고문 기준'
+    assert item['reason'] == '신용평가등급 BB- 이상(우리 B+) — 공고문 기준'   # 화면 분류: 켠 규칙에 걸려 불가 + 사유
+    assert item['category'] == g.OTHER and item['base_category'] == g.ELIGIBLE and item['blocked_by'] == ['credit_rating']
+    assert item['rules'] == [{'code': 'credit_rating', 'label': '신용등급 미달', 'why': '신용평가등급 BB- 이상(우리 B+) — 공고문 기준'}]
     credit = [f for f in item['notice']['flags'] if f['key'] == 'credit'][0]
     assert credit['ok'] is False                                  # B+ < BB- 이상
     assert [s['title'] for s in item['notice']['sections']] == ['입찰참가자격', '현장설명']

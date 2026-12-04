@@ -30,8 +30,11 @@ def page_bids():
 def api_list():
     a = request.args
     try:
+        # hide = 화면에서 켠 제외 규칙(쉼표). 값이 없으면 모두 켬 — 빈 값('hide=')은 모두 끔
+        hide = a.get('hide')
         data = g2b_bids.list_bids(tab=a.get('tab', g2b_bids.ELIGIBLE), include_closed=a.get('closed') == '1',
-                                  q=a.get('q', '').strip()[:40])
+                                  q=a.get('q', '').strip()[:40],
+                                  hide=None if hide is None else [x for x in hide.split(',') if x][:10])
     except Exception as e:
         logger.error(f'[입찰공고] 목록 실패: {e}', exc_info=True)
         return jsonify({'success': False, 'message': '공고를 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.'}), 500
@@ -78,7 +81,8 @@ def api_notice(bid_no):
         logger.error(f'[입찰공고] 공고문 읽기 실패 {bid_no}: {g2b_bids._safe_err(e)}')
         return jsonify({'success': False, 'message': '공고문을 읽지 못했어요. 잠시 뒤 다시 해 주세요.'}), 500
     try:   # 공고문의 신용등급 기준에 따라 분류가 바뀌었을 수 있어 그 공고의 새 값도 함께(12-04)
-        item = g2b_bids.get_view(bid_no[:40])
+        hide = request.args.get('hide')   # 화면에서 켠 제외 규칙(목록과 같은 뜻, 12-05)
+        item = g2b_bids.get_view(bid_no[:40], None if hide is None else [x for x in hide.split(',') if x][:10])
     except Exception as e:
         logger.error(f'[입찰공고] 공고문 읽은 뒤 공고 다시 읽기 실패 {bid_no}: {g2b_bids._safe_err(e)}')
         item = None
