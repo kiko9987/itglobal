@@ -6017,7 +6017,7 @@ def _register_invoice_handlers(app):
                         meta.get('code'), meta.get('stages'), meta.get('amt'),
                         vat_val=meta.get('vat', 'sep'), biz=meta.get('biz', ''),
                         card_key=f'{channel}:{thread_ts}', replace=meta.get('replace') or [],
-                        doc=meta.get('doc') or 'tax')
+                        doc=meta.get('doc') or 'tax', gross_hint=meta.get('gross') or 0)
                     # 발행한 계산서 읽기 — 같은 법인 발행이면 자금 이동 요청 정리, 공급받는자는 거래처 탭에
                     #   (현금영수증은 세금계산서 OCR 대상이 아님)
                     if meta.get('doc') != 'cash':
@@ -15548,7 +15548,7 @@ def _notify_payer_share_after_amount_edit(channel: str, ts: str, code: str, proj
         from dashboard.services.payer_split import split_share_notice, SHARE_NOTICE_ACTION
         msg = split_share_notice(proj)
     except Exception as exc:
-        logger.debug(f'[SLACK/공사금액] 부담액 합계 점검 실패 ({code}): {exc}')
+        logger.warning(f'[SLACK/공사금액] 부담액 합계 점검 실패 — 부담자 안내를 못 보냄 ({code}): {exc}')
         return
     if not msg:
         return
@@ -16537,7 +16537,7 @@ def _build_invoice_stage_block(code, doc='tax'):
 
 
 def _mark_invoice_issued_in_sheet(code, stages_csv, invoice_amt='', vat_val='sep', biz='',
-                                  card_key='', replace=None, doc='tax'):
+                                  card_key='', replace=None, doc='tax', gross_hint=0):
     """계산서 첨부 완료 → 선택 단계 '계산서' 열='발행' 기록 + Y요약 재계산.
 
     입금 SMS 흐름의 _commit_intake_to_sheet 대칭. update_cell_value(values.update)라
@@ -16684,8 +16684,12 @@ def _mark_invoice_issued_in_sheet(code, stages_csv, invoice_amt='', vat_val='sep
                         _vf_mix = bool(_prec) and _vfa_m(_prec) > 0
                     except Exception:
                         _vf_mix = False
+                    _gh = _bill_to_num(gross_hint)
                     if vat_val == 'incl':
                         inv_gross = inv_amt
+                    elif _gh > inv_amt:
+                        # 요청 카드에 적은 합계(공급가액 + 끝자리 맞춘 세액, 12-04) — 카드와 메모가 같은 금액
+                        inv_gross = _gh
                     elif _vf_mix:
                         inv_gross = round(inv_amt * 1.1)
                     elif total1 > 0 and total2 > 0:
@@ -17425,9 +17429,18 @@ def _build_split_invoice_modal(client, view_id, code, payers, biz, addr, total_a
         amt_input = f"{int(_iss.get('remaining_supply') or 0):,}" if _iss else ''
         if int(_iss.get('issued_gross') or 0) > 0:
             issued_warn = _fmt_issued_warn(_iss)
+        # 채운 공급가액의 세액·합계 — 끝자리를 그 사람 받을 돈에 맞춘 값(12-04). 금액을 고치면 카드에서 다시 계산
+        # 부가세 있는 공사만(받을 돈 > 공급가 몫) — 부가세 없는 공사엔 세액 줄을 붙이지 않는다
+        _proj_vat = int(_iss.get('total2') or 0) > int(_iss.get('total_supply') or 0) if _iss else False
+        if _iss and _proj_vat and int(_iss.get('remaining_supply') or 0) > 0 and not p.get('vat_free'):
+            from dashboard.services.payer_split import invoice_tax_parts as _itp
+            _left = max(0, int(_iss.get('total2') or 0) - int(_iss.get('issued_gross') or 0))
+            _tp = _itp(int(_iss['remaining_supply']), 'sep', _left)
+            _tl = f":receipt: {_invoice_tax_line(_tp).strip()}"
+            issued_warn = f"{issued_warn}\n{_tl}" if issued_warn else _tl
         active = [it for it in (_iss.get('active') or []) if it.get('stage') == payer_stage][:10]
     except Exception as _exc:
-        logger.debug(f'[SLACK/계산서] 부담자 이미발행 계산 실패 ({code} {payer_stage}): {_exc}')
+        logger.warning(f'[SLACK/계산서] 부담자 이미발행 계산 실패 — 이미 발행 안내·세액 줄 없이 ({code} {payer_stage}): {_exc}')
     # 현금·카드로 내기로 한 사람이면 확인 안내(PM 계산서 창과 같은 문구, 2026-10-21)
     _cash = {'현금': ':dollar: 이 사람은 계산서 없이 현금으로 내기로 돼 있습니다. 맞는지 확인하세요.',
              '카드': ':credit_card: 이 사람은 카드로 내기로 돼 있습니다. 맞는지 확인하세요.'}.get(p.get('method'))
@@ -17942,6 +17955,52 @@ def _split_payer_license(code, biz):
         return None
 
 
+def _invoice_request_tax_parts(code, stage, amt_digits, vat_val, with_close=False):
+    """요청 카드용 (공급가액, 세액, 합계) — 그 사람(나눠 내는 공사면 그 칸)·그 공사의 아직 안 끊은 받을 돈에
+    끝자리를 맞춘다(payer_split.invoice_tax_parts). 부가세 없는 공사·'현금 · 부가세 없음' 사람은 None(세액 없음).
+    공사를 못 찾으면 None — 부가세 여부를 모르니 세액을 붙이지 않는다(카드는 그대로 나감 — 표시용).
+    with_close=True 면 (parts, closes) — closes = 합계가 아직 안 끊은 받을 돈과 딱 맞음(발행 메모에 그 합계를 써도 됨)."""
+    from dashboard.services.payer_split import invoice_tax_parts, stage_payers
+    none = (None, False) if with_close else None
+    rec, left = None, 0
+    try:
+        from dashboard.services.project_service import get_project_records
+        rec = next((r for r in (get_project_records() or [])
+                    if str(r.get('프로젝트 코드') or '').strip() == code), None)
+    except Exception as exc:
+        logger.warning(f'[SLACK/계산서] 세액 계산용 공사 조회 실패 ({code}) — 세액 줄 없이 보냄: {exc}')
+        return none
+    if rec is None:
+        logger.warning(f'[SLACK/계산서] 세액 계산용 공사를 못 찾음 ({code}) — 세액 줄 없이 보냄')
+        return none
+    if _bill_to_num(rec.get('총액 2')) <= _bill_to_num(rec.get('총액 1')) and vat_val != 'incl':
+        return none    # 부가세 없는 공사 — 세액 없음
+    payer = stage_payers(rec).get(stage) if stage else None
+    if payer and payer.get('vat_free'):
+        return none
+    try:
+        iss = _project_issued_invoice(code, stage=stage) if payer else _project_issued_invoice(code)
+        if iss and not iss.get('uncertain'):
+            left = int(iss.get('total2') or 0) - int(iss.get('issued_gross') or 0)
+        elif not iss:
+            left = int(payer['amount']) if payer else int(_bill_to_num(rec.get('총액 2')))
+    except Exception as exc:
+        logger.warning(f'[SLACK/계산서] 세액 계산용 발행 요약 실패 ({code}) — 끝자리 보정 없이: {exc}')
+    parts = invoice_tax_parts(amt_digits, vat_val, max(0, left))
+    if parts[0] <= 0:
+        return none
+    return (parts, left > 0 and parts[2] == left) if with_close else parts
+
+
+def _invoice_tax_line(parts) -> str:
+    """'      ↳ 공급가액 9,090,909원 · 세액 909,091원 · 합계 10,000,000원' (10% 절사와 다르면 홈택스 안내 덧붙임)."""
+    supply, tax, total = parts
+    line = f"      ↳ 공급가액 {supply:,}원 · 세액 {tax:,}원 · 합계 {total:,}원"
+    if tax != supply // 10:
+        line += f" (홈택스 세액 칸을 {tax:,}원으로 맞춰 주세요)"
+    return line
+
+
 def _vat_incl_to_supply(amt_digits, vat_val):
     """'VAT 포함' 금액이 1.1로 딱 나누어떨어지면 (합계, 공급가), 아니면 None (2026-11-09)."""
     if (vat_val or 'sep') != 'incl':
@@ -18020,6 +18079,16 @@ def post_invoice_request(code, biz, addr, amt_digits, vat_val, email, memo,
     amt_display = _money_kr(amt_digits)
     if amt_display != '-':
         amt_display = f"{amt_display} ({vat_label})"
+    # 공급가액·세액·합계 (2026-12-04 부장님 결정) — 발행 담당이 홈택스 세액 칸을 이 값으로 맞춰 발행하게.
+    #   공급가액 + 세액 = 그 사람(공사)의 받을 돈이 되도록 끝자리를 맞춘다(payer_split.invoice_tax_parts).
+    tax_parts, tax_closes = None, False
+    if not cash and amt_digits:
+        try:
+            tax_parts, tax_closes = _invoice_request_tax_parts(
+                code, stages_list[-1] if stages_list else '', amt_digits, vat_val, with_close=True)
+        except Exception as _tp_exc:   # 표시용 계산 — 실패해도 요청 카드는 나가야 함
+            logger.warning(f'[SLACK/계산서] 세액 줄 계산 실패 ({code}) — 세액 줄 없이 보냄: {_tp_exc}')
+            tax_parts, tax_closes = None, False
 
     now_str = datetime.now().strftime('%m.%d %H:%M')
     initial = requester_initial or '-'
@@ -18051,6 +18120,7 @@ def post_invoice_request(code, biz, addr, amt_digits, vat_val, email, memo,
             f"💲 금액 : {amt_display}",
             *([f"      ↳ 원 요청 금액: {vat_converted[0]:,}원(VAT 포함) → VAT 별도로 전환"]
               if vat_converted else []),
+            *([_invoice_tax_line(tax_parts)] if tax_parts else []),
             f"✉️ 이메일 : {email_d}",
         ]
     if stages_csv:
@@ -18133,6 +18203,9 @@ def post_invoice_request(code, biz, addr, amt_digits, vat_val, email, memo,
             'code': code, 'biz': biz, 'amt': amt_digits, 'vat': vat_val,
             'email': email, 'thread_url': thread_url, 'orig_text': text,
             'stages': stages_csv, 'replace': replace, 'doc': doc, 'crno': crno,
+            # 이 장의 합계(공급가액+세액) — 발행 뒤 계산서_메모 장 금액을 카드와 같게 적는다(12-04)
+            # 발행 메모 합계 — 받을 돈과 딱 맞을 때만(아니면 예전처럼 총액 비율 환산)
+            'gross': int(tax_parts[2]) if tax_parts and tax_closes else 0,
         }, ensure_ascii=False)
         from dashboard.utils import durable_kv as _dkv   # DB 사본 — Redis 가 비면 되채움(11-16)
         _dkv.put(f'invoice_card:{channel_id}:{ts}', _meta, 86400 * 730)

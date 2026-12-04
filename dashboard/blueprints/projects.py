@@ -1561,7 +1561,7 @@ def update_project(project_code):
                 if payer_warning:
                     logger.info(f"[PUT] 나눠 내는 공사 부담액 불일치 안내: {final_project_code} — {payer_warning}")
         except Exception as _pw_exc:
-            logger.debug(f"[PUT] 부담액 합계 점검 실패(무시): {_pw_exc}")
+            logger.warning(f"[PUT] 부담액 합계 점검 실패 — 부담자 안내를 못 띄움: {_pw_exc}")
 
         return jsonify({
             'success': True,

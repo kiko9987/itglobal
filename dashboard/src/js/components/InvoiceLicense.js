@@ -11,7 +11,7 @@ import logger from '../utils/logger.js';
 import { activeInvoiceLines, overIssuedAmount, sameBizName } from '../utils/billStatus.js';
 import {
   stagePayers, payerTitle, PAYER_ORDER, vatFlag,
-  payerSupplyOf, payerVatParts, payerRowGross, payerRowSwitch, shareCheck,
+  payerSupplyOf, payerVatParts, rowShare, rowGross, rowSwitchKind, fillRemaining, shareCheck, invoiceTaxParts,
 } from '../utils/payerSplit.js';
 
 function esc(v) {
@@ -404,6 +404,7 @@ export default class InvoiceLicense {
             <option value="incl" ${vatSep ? '' : 'selected'}>VAT 포함</option>
           </select></div>
       </div>
+      <div id="ilTaxLine" class="small text-muted mb-2" role="status" style="display:none; font-variant-numeric:tabular-nums;"></div>
       <div class="mb-2"><label class="form-label" for="ilEmail">이메일 <span class="text-muted small">(계산서 수신)</span></label>
         <input id="ilEmail" type="email" autocomplete="email" spellcheck="false" class="form-control" value="${esc(split ? '' : email)}" placeholder="${split ? SPLIT_PH : 'example@company.com'}"></div>
       ${split ? '' : stageBlock}
@@ -451,6 +452,31 @@ export default class InvoiceLicense {
         }
         const sel = el.querySelector('#ilStage');
         const hint = el.querySelector('#ilStageHint');
+        // 공급가액·세액·합계 (2026-12-04 부장님 결정) — 공급가액 + 세액 = 그 사람(공사)의 받을 돈이 되게 끝자리를 맞춘 값.
+        //   카드에도 같은 계산(서버 payer_split.invoice_tax_parts)으로 적혀 발행 담당이 홈택스 세액 칸을 맞춘다.
+        const taxLine = el.querySelector('#ilTaxLine');
+        const projVat = (Number(String(p['총액 2'] ?? '').replace(/,/g, '')) || 0)
+          > (Number(String(p['총액 1'] ?? '').replace(/,/g, '')) || 0);
+        const refreshTax = () => {
+          if (!taxLine) return;
+          const amtN = Number(String((el.querySelector('#ilAmt') || {}).value || '').replace(/[^\d]/g, '')) || 0;
+          const vatV = (el.querySelector('#ilVat') || {}).value || 'sep';
+          const py = split && sel ? payers[sel.value] : null;
+          let left = 0;
+          if (py) left = Math.max(0, py.amount - issuedOf(sel.value));
+          else if (!split && !(iss && iss.has_issued)) left = Number(String(p['총액 2'] ?? '').replace(/,/g, '')) || 0;
+          if (!projVat || !amtN || (py && py.vatFree) || (split && !py)) { taxLine.style.display = 'none'; return; }
+          const t = invoiceTaxParts(amtN, vatV, left);
+          const fmtW = (n) => n.toLocaleString('ko-KR');
+          taxLine.textContent = `공급가액 ${fmtW(t.supply)}원 · 세액 ${fmtW(t.tax)}원 · 합계 ${fmtW(t.total)}원`
+            + (t.tax !== Math.floor(t.supply / 10) ? ' · 세액이 10% 절사와 달라요' : '');
+          taxLine.style.display = '';
+        };
+        ['input', 'change'].forEach((ev) => {
+          const a = el.querySelector('#ilAmt'); if (a) a.addEventListener(ev, refreshTax);
+          const v = el.querySelector('#ilVat'); if (v) v.addEventListener(ev, refreshTax);
+        });
+        refreshTax();
         if (!sel || !hint) return;
         const amtByStage = Object.fromEntries(stageInfo.map((x) => [x.s, x.amt]));
         sel.addEventListener('change', () => {
@@ -507,6 +533,7 @@ export default class InvoiceLicense {
           hint.style.whiteSpace = 'pre-line';
           hint.style.display = notes.length ? '' : 'none';
         });
+        sel.addEventListener('change', refreshTax);   // 위 처리(발행 금액 채움) 뒤에 다시 계산
       },
     });
   }
@@ -542,83 +569,79 @@ export default class InvoiceLicense {
     const total1 = Number(info.total1 != null ? info.total1 : num(proj['총액 1'])) || 0;
     const ratio = Number(info.vat_ratio) || (vatFlag({ ...proj, '총액 1': total1, '총액 2': total2 }) ? 1.1 : 1);
     const vatSep = ratio > 1;
-    const NOVAT = '현금·부가세없음';   // 결제 방식 select 값(서버엔 method=현금 + vat_free 로 보냄)
-    const supplyOf = (gross, vatFree) => payerSupplyOf(gross, vatSep, vatFree);
-    // 입력 기준(2026-12-04 부장님 요청 — '부가세 포함 천만원'은 공급가액이 딱 떨어지지 않음): 창 전체에 하나.
-    //   'supply' = VAT 별도(기본, 예전과 같음) / 'gross' = VAT 포함(넣은 금액이 그대로 받을 돈, 환산 없음).
-    //   시트 칸에는 받을 돈만 있어 어느 기준으로 넣었는지는 남지 않는다 → 다시 열면 늘 VAT 별도로 보이고,
-    //   안 고친 줄은 data-orig-gross 로 원래 받을 돈 그대로 저장된다. 금액 규칙은 utils/payerSplit.js(시험 대상).
-    let basis = 'supply';
-    const amtPlaceholder = () => (!vatSep ? '부담액' : `부담액 (VAT ${basis === 'gross' ? '포함' : '별도'})`);
+    // 금액 방식(2026-12-04 부장님 — 부담자마다 'VAT 별도·VAT 포함·VAT 없음'). 칸에는 늘 받을 돈(부가세 포함)을 적는다.
+    //   VAT 별도(기본) = ×1.1 / VAT 포함 = 넣은 값 그대로 / VAT 없음 = 현금 · 부가세 없음(vat_free, 결제 방식은 현금 고정).
+    //   부가세 없는 공사는 금액이 하나라 방식 고르기를 숨긴다. 금액 규칙은 utils/payerSplit.js(시험 대상).
+    const KIND_LABEL = { supply: 'VAT 별도', gross: 'VAT 포함', none: 'VAT 없음' };
     // 저장된 사람은 칸 배정 순서(계약금 → 잔금 → 중도금)대로 — 서버가 줄 순서로 칸을 정하므로 다시 저장해도 그대로
     const saved = (info.payers || []).slice()
       .sort((a, b) => PAYER_ORDER.indexOf(a.stage) - PAYER_ORDER.indexOf(b.stage));
     const init = saved.length ? saved : [{ role: '', method: '계산서' }, { role: '', method: '계산서' }];
-    const methodOpts = [['계산서', '계산서'], ['현금', '현금'], ['카드', '카드']]
-      .concat(vatSep ? [[NOVAT, '현금 · 부가세 없음']] : []);
+    const methodOpts = ['계산서', '현금', '카드'];
     const rowHtml = (p) => {
-      const vf = !!p.vat_free;
+      const vf = !!p.vat_free && vatSep;
       const gross = Number(p.amount) || 0;
-      const sup = gross ? supplyOf(gross, vf) : 0;
-      const mval = vf && vatSep ? NOVAT : (p.method || '계산서');
-      // data-*: 손대지 않고 저장하면 원래 받을 돈 그대로 보냄(1원 반올림 어긋남 방지), 받은 돈·칸은 안내 줄용
+      const kind = vf ? 'none' : 'supply';
+      const share = gross ? payerSupplyOf(gross, vatSep, vf) : 0;
+      const method = vf ? '현금' : (p.method || '계산서');
+      // data-pair-*: 손대지 않고 저장하면 원래 받을 돈 그대로 보냄(1원 반올림 어긋남 방지). VAT 없음 줄은 짝 없음.
+      //   data-touched: 입력자가 금액을 직접 넣은 줄 — 자동 채움이 덮어쓰지 않는다(저장된 줄도 처음엔 손 안 댄 줄)
       return `
       <div class="pl-row mb-2" style="border:1px solid var(--gray-200); border-radius:8px; padding:.6rem .7rem;"
-           data-orig-gross="${gross}" data-orig-supply="${sup}"
+           data-kind="${kind}" data-pair-gross="${vf ? 0 : gross}" data-pair-share="${vf || !gross ? '' : share}" data-touched=""
            data-received="${Number(p.received) || 0}" data-saved-stage="${esc(p.stage || '')}">
         <div class="d-flex gap-2 mb-2">
           <input class="form-control form-control-sm" data-f="role" list="plRoleList" value="${esc(p.role || '')}"
-                 placeholder="구분 (예: 임대인)" style="max-width:128px;">
+                 placeholder="구분 (예: 임대인)" aria-label="구분" style="max-width:128px;">
           <input class="form-control form-control-sm" data-f="name" value="${esc(p.name || '')}"
-                 placeholder="사업자명 (거래처 탭에서 검색)" autocomplete="off">
-          <button type="button" class="btn btn-sm btn-outline-danger" data-pl-del title="이 줄 빼기">
-            <i class="fas fa-xmark"></i></button>
+                 placeholder="사업자명 (거래처 탭에서 검색)" aria-label="사업자명" autocomplete="off">
+          <button type="button" class="btn btn-sm btn-outline-danger" data-pl-del title="이 줄 빼기" aria-label="이 줄 빼기">
+            <i class="fas fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="d-flex gap-2 flex-wrap">
-          <input class="form-control form-control-sm" data-f="amount" inputmode="numeric"
-                 value="${sup ? fmt(sup) : ''}" placeholder="${amtPlaceholder()}" aria-label="부담액" style="max-width:150px;">
-          <select class="form-select form-select-sm" data-f="method" style="max-width:${vatSep ? 160 : 96}px;">
-            ${methodOpts.map(([v, label]) => `<option value="${v}" ${mval === v ? 'selected' : ''}>${label}</option>`).join('')}
+          ${vatSep ? `<select class="form-select form-select-sm" data-f="kind" aria-label="금액 방식" style="max-width:112px;">
+            ${['supply', 'gross', 'none'].map((k) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}
+          </select>` : ''}
+          <input class="form-control form-control-sm" data-f="amount" inputmode="numeric" aria-label="부담액"
+                 value="${share ? fmt(share) : ''}" placeholder="부담액" style="max-width:140px; font-variant-numeric:tabular-nums;">
+          <select class="form-select form-select-sm" data-f="method" aria-label="결제 방식" style="max-width:96px;" ${vf ? 'disabled' : ''}
+                  title="${vf ? 'VAT 없음은 현금으로만 받아요' : '결제 방식'}">
+            ${methodOpts.map((m) => `<option value="${m}" ${method === m ? 'selected' : ''}>${m}</option>`).join('')}
           </select>
-          <select class="form-select form-select-sm" data-f="stage" style="max-width:120px;" title="이 사람 돈이 쌓일 칸 (보통은 자동)">
+          <select class="form-select form-select-sm" data-f="stage" aria-label="돈이 쌓일 칸" style="max-width:112px;" title="이 사람 돈이 쌓일 칸 (보통은 자동)">
             <option value="">칸 자동</option>
             ${PAYER_ORDER.map((s) => `<option value="${s}" ${p.stage === s ? 'selected' : ''}>${s} 칸</option>`).join('')}
           </select>
           <input class="form-control form-control-sm" data-f="biz_no" value="${esc(p.biz_no || '')}"
-                 placeholder="사업자번호" style="max-width:130px;">
+                 placeholder="사업자번호" aria-label="사업자번호" style="max-width:130px;">
           <input class="form-control form-control-sm" data-f="email" value="${esc(p.email || '')}"
-                 placeholder="계산서 받을 이메일" style="min-width:150px; flex:1;">
+                 placeholder="계산서 받을 이메일" aria-label="계산서 받을 이메일" style="min-width:150px; flex:1;">
         </div>
         <div class="pl-suggest small" style="display:none; margin-top:.35rem;"></div>
         <div class="pl-info small text-muted" style="margin-top:.35rem;"></div>
       </div>`;
     };
-    // 줄 아래 안내: '받을 돈 X원 (VAT 포함) · 계약금 칸 · 받은 돈 Y원 · 남음 Z원' — 금액·결제 방식 바꾸면 바로 갱신
-    // 금액 칸을 손대지 않았으면(마지막으로 창이 채운 값 그대로) 받을 돈 = 원래 값 — 결제 방식만 바꿔도 받을 돈은 유지
-    //   autoSupply = 창이 금액 칸에 채운 VAT 별도 값('' = 짝 없음: 직접 넣은 금액으로 봄), orig-gross = 그 짝의 받을 돈
-    const autoSupply = (r) => {
-      const a = r.dataset.autoSupply != null ? r.dataset.autoSupply : r.dataset.origSupply;
-      return a === '' || a == null ? NaN : Number(a);
-    };
-    const rowState = (r) => {
-      const v = (f) => ((r.querySelector(`[data-f="${f}"]`) || {}).value || '').trim();
-      const a = autoSupply(r);
-      return { basis, value: num(v('amount')), pairGross: Number(r.dataset.origGross) || 0,
-        pairSupply: Number.isNaN(a) ? '' : a, vatFree: v('method') === NOVAT };
-    };
-    const rowGross = (r) => payerRowGross(rowState(r), vatSep);
+    const fv = (r, f) => ((r.querySelector(`[data-f="${f}"]`) || {}).value || '').trim();
+    const rowState = (r) => ({
+      kind: vatSep ? (fv(r, 'kind') || 'supply') : 'supply', value: num(fv(r, 'amount')),
+      pairGross: Number(r.dataset.pairGross) || 0, pairShare: r.dataset.pairShare == null ? '' : r.dataset.pairShare,
+      // 이미 돈을 받은 사람은 자동 채움이 부담액을 바꾸지 않는다(받은 돈 대비 과입금·미수가 말없이 생김)
+      touched: r.dataset.touched === '1' || (Number(r.dataset.received) || 0) > 0,
+    });
+    const rowGrossOf = (r) => rowGross(rowState(r), vatSep);
+    // 줄 아래 안내 — VAT 포함: '공급가액 X원 + 세액 Y원', 그 밖: '받을 돈 X원 (VAT 포함/부가세 없음)', 저장된 줄은 칸·받은 돈
     const refreshInfo = (r) => {
       const box = r.querySelector('.pl-info');
       if (!box) return;
-      const gross = rowGross(r);
-      const vf = ((r.querySelector('[data-f="method"]') || {}).value || '') === NOVAT;
+      const st = rowState(r);
+      const gross = rowGrossOf(r);
       const parts = [];
-      if (vatSep && gross && basis === 'gross' && !vf) {
-        // VAT 포함으로 넣을 때: 세액 = 넣은 금액 − 공급가액 → 둘의 합이 늘 넣은 금액 (10,000,000 = 9,090,909 + 909,091)
+      if (vatSep && gross && st.kind === 'gross') {
+        // 세액 = 넣은 금액 − 공급가액 → 둘의 합이 늘 넣은 금액 (10,000,000 = 9,090,909 + 909,091)
         const pt = payerVatParts(gross, vatSep, false);
         parts.push(`공급가액 ${fmt(pt.supply)}원 + 세액 ${fmt(pt.vat)}원`);
       } else if (vatSep && gross) {
-        parts.push(`받을 돈 ${fmt(gross)}원 (${vf ? '부가세 없음' : 'VAT 포함'})`);
+        parts.push(`받을 돈 ${fmt(gross)}원 (${st.kind === 'none' ? '부가세 없음' : 'VAT 포함'})`);
       }
       const stage = r.dataset.savedStage;
       if (stage && gross) {
@@ -626,154 +649,138 @@ export default class InvoiceLicense {
         const left = gross - got;
         parts.push(`${stage} 칸 · 받은 돈 ${fmt(got)}원 · ${left <= 0 ? '완납' : `남음 ${fmt(left)}원`}`);
       }
+      if (r.dataset.autoFilled === '1' && gross) parts.push('남은 금액으로 채웠어요');
       box.textContent = parts.join(' · ');
       box.style.display = parts.length ? '' : 'none';
     };
-    const deposits = STAGES3.map((s) => `${s} ${fmt(sv[s])}`).join(' · ');
-    const totalTxt = () => (!vatSep ? `${fmt(total2)}원`
-      : (basis === 'gross' ? `${fmt(total2)}원 (VAT 포함)` : `${fmt(total1)}원 (VAT 별도)`));
-    // 입력 기준 전환 — 부가세 별도 공사에만(부가세 없는 공사는 금액이 하나뿐이라 고를 것이 없음)
-    const basisHtml = vatSep ? `
-      <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
-        <span class="small" id="plBasisLabel">금액 입력 기준</span>
-        <div class="btn-group btn-group-sm" role="group" aria-labelledby="plBasisLabel">
-          <input type="radio" class="btn-check" name="plBasis" id="plBasisSupply" value="supply" autocomplete="off" checked>
-          <label class="btn btn-outline-secondary" for="plBasisSupply">VAT 별도</label>
-          <input type="radio" class="btn-check" name="plBasis" id="plBasisGross" value="gross" autocomplete="off">
-          <label class="btn btn-outline-secondary" for="plBasisGross">VAT 포함</label>
-        </div>
-        <span class="small text-muted" id="plBasisHint"></span>
-      </div>` : '';
-    const BASIS_HINT = { supply: '', gross: '넣은 금액이 그대로 받을 돈이 됩니다.' };
+    const deposits = STAGES3.map((s) => `${s} ${fmt(sv[s])}원`).join(' · ');
+    const totalTxt = vatSep ? `${fmt(total1)}원 (VAT 별도)` : `${fmt(total2)}원`;
     // 기본 예시는 흔한 경우만 (병원·원장 같은 특수한 경우는 직접 입력 — 2026-10-21 사용자 결정)
     const ROLE_EXAMPLES = ['임대인', '임차인', '본점', '지점', '법인', '개인사업자'];
     const body = `
-      <div class="small text-muted mb-2">한 공사를 여러 사람이 나눠 낼 때만 설정합니다.
+      <div class="small text-muted mb-2">한 공사를 여러 사람이 나눠 낼 때만 설정해요.
         예: 임대인과 임차인, 한 법인의 두 사업자.<br>
-        사람마다 칸이 하나씩 정해집니다(첫째 계약금 칸, 둘째 잔금 칸, 셋째 중도금 칸). 각자 낸 돈은 자기 칸에 쌓이고,
-        몇 번째 돈인지(계약금·중도금·잔금·일시불)는 입금 메모에 차수로 남습니다.</div>
-      <div class="small mb-2" style="background:#f8f9fa; border:1px solid var(--gray-200); border-radius:6px; padding:.4rem .6rem;">
-        지금까지 입금 — ${deposits}원 · 공사 총액 <span id="plTotal">${totalTxt()}</span></div>
-      ${basisHtml}
+        사람마다 칸이 하나씩 정해져요(첫째 계약금 칸, 둘째 잔금 칸, 셋째 중도금 칸). 각자 낸 돈은 자기 칸에 쌓이고,
+        몇 번째 돈인지(계약금·중도금·잔금·일시불)는 입금 메모에 차수로 남아요.</div>
+      <div class="small mb-2" style="background:#f8f9fa; border-radius:8px; padding:.45rem .65rem;">
+        지금까지 입금: ${deposits} · 공사 총액: ${totalTxt}</div>
+      ${vatSep ? `<div class="small text-muted mb-2">금액은 사람마다 VAT 별도·포함·없음 중 골라 넣어요.
+        한 사람 금액을 넣으면 손대지 않은 마지막 사람에게 남은 금액이 채워지고, 그 금액도 고칠 수 있어요.</div>` : ''}
       <datalist id="plRoleList">${ROLE_EXAMPLES.map((r) => `<option value="${r}"></option>`).join('')}</datalist>
       <div id="plRows">${init.map(rowHtml).join('')}</div>
-      <button type="button" class="btn btn-sm btn-outline-secondary" id="plAdd"><i class="fas fa-plus"></i> 부담자 추가</button>
-      <div id="plSum" class="small mt-2" role="status"></div>
-      <div class="small text-muted mt-1">모두 빼고 저장하면 나눠 내기가 해제됩니다.</div>`;
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="plAdd"><i class="fas fa-plus" aria-hidden="true"></i> 부담자 추가</button>
+      <div id="plSum" class="small mt-2" role="status" style="white-space:pre-line;"></div>
+      <div class="small text-muted mt-1">모두 빼고 저장하면 나눠 내기가 해제돼요.</div>`;
 
-    // 서버로는 늘 받을 돈(부가세 포함)을 보냄 — VAT 별도 입력은 환산, VAT 포함 입력은 넣은 값 그대로.
-    //   amount = 받을 돈, vat_free = 현금·부가세 없음 (supply 는 예전부터 같이 보내던 참고값: 금액 칸 숫자)
+    // 서버로는 늘 받을 돈(부가세 포함)을 보냄. kind = 금액 방식(서버는 VAT 포함 줄이 있으면 합계를 정확히 맞는지 봄)
     const collect = (el) => [...el.querySelectorAll('.pl-row')].map((r) => {
-      const v = (f) => ((r.querySelector(`[data-f="${f}"]`) || {}).value || '').trim();
-      const m = v('method');
-      const supply = num(v('amount'));
-      return { role: v('role'), name: v('name'), amount: supply ? String(rowGross(r)) : '', supply,
-        method: m === NOVAT ? '현금' : m, vat_free: m === NOVAT,
-        stage: v('stage'), biz_no: v('biz_no'), email: v('email') };
+      const st = rowState(r);
+      const none = vatSep && st.kind === 'none';
+      return { role: fv(r, 'role'), name: fv(r, 'name'), amount: st.value ? String(rowGrossOf(r)) : '',
+        kind: st.kind, method: none ? '현금' : fv(r, 'method'), vat_free: none,
+        stage: fv(r, 'stage'), biz_no: fv(r, 'biz_no'), email: fv(r, 'email') };
     }).filter((p) => p.name || p.amount);
+    const basisOf = (payers) => (payers.some((p) => p.kind === 'gross') ? 'gross' : 'supply');
 
     // 합계 확인 — 판정은 utils/payerSplit.shareCheck(서버 payer_split.share_check 미러: 저장 경고·밤 정합성 점검과 같음).
-    //   VAT 별도 기준이면 별도 합 ↔ 총액1, VAT 포함 기준이면 받을 돈 합 ↔ 저장 뒤 총액2 로 보여 준다(판정은 같음).
+    //   VAT 포함 줄이 있으면 받을 돈 합이 저장 뒤 총액2와 정확히 같아야 맞음.
     const refreshSum = (el) => {
       const rows = collect(el);
       const box = el.querySelector('#plSum');
       if (!box) return;
       const list = rows.map((p) => ({ amount: Number(p.amount) || 0, vatFree: !!p.vat_free }));
+      const basis = basisOf(rows);
       const chk = shareCheck(list, { total1, total2, vatSep, basis });
       if (!vatSep || !total1) {
         box.textContent = `부담액 합계 ${fmt(chk.gross)}원 / 공사 총액 ${fmt(total2)}원${chk.ok ? '' : ` (차이 ${fmt(total2 - chk.gross)}원)`}`;
         box.style.color = chk.ok ? '#1c7c3d' : '#d9480f';
         return;
       }
-      const inGross = basis === 'gross';
-      let txt = inGross
-        ? `부담액 합계 ${fmt(chk.gross)}원 / 공사 총액 ${fmt(chk.want)}원 (VAT 포함)`
-          + (chk.kind === 'supply' ? ` — 차이 ${fmt(chk.want - chk.gross)}원` : '')
-        : `부담액 합계 ${fmt(chk.supply)}원 / 공사 총액 ${fmt(total1)}원 (VAT 별도)`
-          + (chk.kind === 'supply' ? ` — 차이 ${fmt(total1 - chk.supply)}원` : '');
-      // 시트 총액2 만 따로 고쳐진 공사 — 별도 합은 맞는데 받을 돈 합이 총액2와 다름(서버도 저장 때 같은 것을 묻는다)
-      if (chk.kind === 'total2') {
-        txt += `\n받을 돈 합계 ${fmt(chk.gross)}원이 총액2(${fmt(total2)}원)와 ${fmt(total2 - chk.gross)}원 다릅니다.`;
+      const shareSum = [...el.querySelectorAll('.pl-row')].reduce((a, r) => a + rowShare(rowState(r), true), 0);
+      let txt = `부담액 합계 ${fmt(shareSum)}원 / 공사 총액 ${fmt(total1)}원 (VAT 별도)`
+        + (shareSum !== total1 && !chk.ok ? ` · 차이 ${fmt(total1 - shareSum)}원` : '');
+      // 받을 돈(부가세 포함) — 저장 뒤 총액2와 비교. VAT 포함 줄이 있거나 어긋날 때만 보여 줌(늘 보이면 숫자만 많아짐)
+      if (basis === 'gross' || chk.gross !== chk.want) {
+        txt += `\n받을 돈 합계 ${fmt(chk.gross)}원 / 총액2: ${fmt(chk.want)}원`
+          + (chk.gross !== chk.want && !chk.ok ? ` · 차이 ${fmt(chk.want - chk.gross)}원` : '');
       }
-      // '현금 · 부가세 없음' 몫엔 부가세를 안 붙여 총액 2 를 시스템이 다시 계산(저장 때 시트·PM 반영 + 경영지원 알림)
+      // 시트 총액2 만 따로 고쳐진 공사 — 별도 합은 맞는데 받을 돈 합이 시트 총액2와 다름(서버도 저장 때 같은 것을 묻는다)
+      if (chk.kind === 'total2') {
+        txt += `\n받을 돈 합계가 지금 총액2(${fmt(total2)}원)와 ${fmt(total2 - chk.gross)}원 달라요.`;
+      }
+      // 'VAT 없음' 몫엔 부가세를 안 붙여 총액 2 를 시스템이 다시 계산(저장 때 시트·PM 반영 + 경영지원 알림)
       const vf = list.filter((p) => p.vatFree).reduce((a, p) => a + p.amount, 0);
       const hadVf = (info.payers || []).some((p) => p.vat_free);   // 원래 있었다가 빼면 표준 계산으로 되돌아감
-      const newT2 = chk.want;
-      const t2Changes = (vf > 0 || hadVf) && total2 > 0 && newT2 !== total2;
+      const t2Changes = (vf > 0 || hadVf) && total2 > 0 && chk.want !== total2;
       // 표기는 PM 화면과 같게 '총액2'(붙여 씀), 금액과는 콜론으로 구분 — '총액 2 17,046,200원'이 2억으로 읽혔음(10-21)
-      if (vf > 0) {
-        txt += inGross ? `\n부가세 없이 받는 몫 ${fmt(vf)}원엔 부가세를 붙이지 않은 총액입니다.`
-          : `\n총액2: ${fmt(newT2)}원 (부가세 없이 받는 몫 ${fmt(vf)}원엔 부가세를 붙이지 않음)`;
-      }
-      if (t2Changes) txt += `\n저장하면 총액2가 ${fmt(total2)}원 → ${fmt(newT2)}원으로 바뀌고 경영지원에 알림이 갑니다.`;
+      if (vf > 0) txt += `\nVAT 없음 ${fmt(vf)}원엔 부가세를 붙이지 않아요.`;
+      if (t2Changes) txt += `\n저장하면 총액2가 ${fmt(total2)}원 → ${fmt(chk.want)}원으로 바뀌고 경영지원에 알림이 가요.`;
       box.textContent = txt;
-      box.style.whiteSpace = 'pre-line';
       box.style.color = !chk.ok ? '#d9480f' : (t2Changes ? '#0a7ea4' : '#1c7c3d');
     };
 
-    // 입력 기준 바꾸기 — 받을 돈은 그대로 두고 금액 칸 표시만 바꾼다(왕복해도 1원도 안 바뀜: payerRowSwitch)
-    const setBasis = (el, to) => {
-      if (to !== 'supply' && to !== 'gross') return;
-      el.querySelectorAll('.pl-row').forEach((r) => {
-        const amt = r.querySelector('[data-f="amount"]');
-        if (!amt) return;
-        const st = rowState(r);
-        const nx = payerRowSwitch(st, to, vatSep);
-        if (st.value && to === 'supply' && st.basis !== to) {
-          r.dataset.origGross = String(nx.pairGross);
-          r.dataset.autoSupply = String(nx.pairSupply);
-        }
-        amt.value = nx.value ? fmt(nx.value) : '';
-      });
-      basis = to;
-      el.querySelectorAll('.pl-row').forEach((r) => {
-        const amt = r.querySelector('[data-f="amount"]');
-        if (amt) amt.placeholder = amtPlaceholder();
-        refreshInfo(r);
-      });
-      const tot = el.querySelector('#plTotal');
-      if (tot) tot.textContent = totalTxt();
-      const hint = el.querySelector('#plBasisHint');
-      if (hint) hint.textContent = BASIS_HINT[to];
+    // 나머지 자동 채움 — 손대지 않은 마지막 줄(지금 고친 줄 빼고)에 남은 금액(utils/payerSplit.fillRemaining)
+    const autoFill = (el, editedRow) => {
+      const rows = [...el.querySelectorAll('.pl-row')];
+      const res = fillRemaining(rows.map(rowState), rows.indexOf(editedRow), { total1, total2, vatSep });
+      if (!res) return;
+      const r = rows[res.idx];
+      const amt = r.querySelector('[data-f="amount"]');
+      if (!amt) return;
+      const before = num(amt.value);
+      amt.value = res.value ? fmt(res.value) : '';
+      r.dataset.pairGross = String(res.pairGross || 0);
+      r.dataset.pairShare = res.pairShare === '' || res.pairShare == null ? '' : String(res.pairShare);
+      // '남은 금액으로 채웠어요'는 숫자가 실제로 바뀐 때만(같은 값이면 원래 표시 그대로)
+      if (res.value !== before) r.dataset.autoFilled = res.value ? '1' : '';
+      refreshInfo(r);
+    };
+    const afterChange = (el, r) => {
+      autoFill(el, r);
+      el.querySelectorAll('.pl-row').forEach(refreshInfo);
       refreshSum(el);
     };
 
     const bindRow = (el, r) => {
       const del = r.querySelector('[data-pl-del]');
-      if (del) del.addEventListener('click', () => { r.remove(); refreshSum(el); });
+      if (del) del.addEventListener('click', () => { r.remove(); afterChange(el, null); });
       const amt = r.querySelector('[data-f="amount"]');
       if (amt) {
-        amt.addEventListener('input', () => { refreshInfo(r); refreshSum(el); });
+        amt.addEventListener('input', () => {
+          // 직접 넣은 줄 — 자동 채움이 덮어쓰지 않는다. 비우면 다시 채울 수 있는 줄로
+          r.dataset.touched = num(amt.value) ? '1' : '';
+          r.dataset.autoFilled = '';
+          afterChange(el, r);
+        });
         amt.addEventListener('blur', () => {
           const n = num(amt.value);
           amt.value = n ? fmt(n) : '';
         });
       }
+      const kindSel = r.querySelector('[data-f="kind"]');
       const meth = r.querySelector('[data-f="method"]');
-      if (meth) {
-        meth.addEventListener('change', () => {
-          // 저장된 줄을 '현금 · 부가세 없음'으로 바꾸면(또는 되돌리면) 받을 돈은 그대로 두고 금액 칸만 맞춰 바꿈
-          //   (G4148 임대인 600만: 5,454,545 → 6,000,000). 금액을 직접 고친 줄은 건드리지 않음.
-          //   단, 그러면 부담액 합계가 총액 1과 어긋나고 금액 칸을 그대로 두면 맞을 때는 부가세 별도 금액을 부가세 없이
-          //   받는 것 — 금액 칸 유지(G4151 308호 임차인 6,042,000: 2026-11-03 받을 돈 6,646,200이 남아 가짜 과입금).
-          //   VAT 포함 기준에서는 금액 칸이 곧 받을 돈이라 결제 방식을 바꿔도 금액 칸은 그대로 둔다(합계 줄이 알려 줌).
-          const og = Number(r.dataset.origGross);
-          if (basis === 'supply' && amt && og && num(amt.value) === autoSupply(r)) {
-            const cur = num(amt.value);
-            const ns = supplyOf(og, meth.value === NOVAT);
-            const rows = [...el.querySelectorAll('.pl-row')];
-            const others = rows.filter((x) => x !== r)
-              .reduce((a, x) => a + num((x.querySelector('[data-f="amount"]') || {}).value), 0);
-            const fits = (s) => total1 > 0 && Math.abs(others + s - total1) <= Math.max(1, rows.length);
-            if (ns !== cur && !fits(ns) && fits(cur)) {
-              r.dataset.autoSupply = '';   // 이제부터 직접 입력한 금액처럼 — 받을 돈 = 금액 칸 기준으로 계산
-            } else {
-              amt.value = fmt(ns);
-              r.dataset.autoSupply = String(ns);
-            }
+      if (kindSel) {
+        let prev = kindSel.value;
+        kindSel.addEventListener('change', () => {
+          // 공급가 몫을 그대로 두고 그 방식의 숫자로 바꿈(rowSwitchKind) — 별도 6,042,000 → 없음 6,042,000.
+          //   받을 돈을 유지하면 부가세 없는 사람이 부가세만큼 더 내는 것처럼 남는다(11-03 G4151 가짜 과입금).
+          const st = { ...rowState(r), kind: prev };
+          const nx = rowSwitchKind(st, kindSel.value, vatSep);
+          if (amt) amt.value = nx.value ? fmt(nx.value) : '';
+          r.dataset.pairGross = String(nx.pairGross || 0);
+          r.dataset.pairShare = nx.pairShare === '' || nx.pairShare == null ? '' : String(nx.pairShare);
+          prev = kindSel.value;
+          // VAT 없음 = 현금 · 부가세 없음 — 결제 방식은 현금으로 고정
+          if (meth) {
+            const none = kindSel.value === 'none';
+            // VAT 없음으로 가기 전 결제 방식을 기억했다가 되돌릴 때 복원(계산서 사람이 '현금'으로 남지 않게)
+            if (none && !meth.disabled) r.dataset.prevMethod = meth.value;
+            if (!none && meth.disabled && r.dataset.prevMethod) meth.value = r.dataset.prevMethod;
+            if (none) meth.value = '현금';
+            meth.disabled = none;
+            meth.title = none ? 'VAT 없음은 현금으로만 받아요' : '결제 방식';
           }
-          refreshInfo(r);
-          refreshSum(el);
+          afterChange(el, r);
         });
       }
       refreshInfo(r);
@@ -813,7 +820,7 @@ export default class InvoiceLicense {
 
     this._showModal(`부담자 설정 — ${c}`, body, async (el) => {
       const payers = collect(el);
-      // basis = 넣은 기준(서버는 합계 경고 문구만 이 기준으로 — 금액은 늘 받을 돈)
+      const basis = basisOf(payers);   // 서버는 VAT 포함 줄이 있으면 합계를 정확히 맞는지 봄(경고 문구도 그 기준)
       let r = await this._postRaw(`/api/invoice/payers/${encodeURIComponent(c)}`, { payers, basis });
       if (!r.ok && r.code === 'PAYER_TOTAL_CHECK') {
         if (!window.confirm(`${r.message}\n\n그대로 저장할까요?`)) return r.message;
@@ -827,26 +834,25 @@ export default class InvoiceLicense {
           window.projectRowAccordion.applyExternalFields(c, fields);
         }
       } catch (_) { /* noop */ }
-      this._toast(payers.length ? '부담자를 저장했습니다.' : '나눠 내기를 해제했습니다.', 'success');
+      this._toast(payers.length ? '부담자를 저장했어요.' : '나눠 내기를 해제했어요.', 'success');
       return null;
     }, {
       icon: 'fa-people-arrows', submitLabel: '저장', maxWidth: 640,
       onRender: (el) => {
         el.querySelectorAll('.pl-row').forEach((r) => bindRow(el, r));
         refreshSum(el);
-        el.querySelectorAll('input[name="plBasis"]').forEach((rb) => {
-          rb.addEventListener('change', () => { if (rb.checked) setBasis(el, rb.value); });
-        });
         const add = el.querySelector('#plAdd');
         if (add) {
           add.addEventListener('click', () => {
             const rows = el.querySelector('#plRows');
             if (!rows || rows.querySelectorAll('.pl-row').length >= 3) {
-              this._toast('부담자는 3명까지 정할 수 있습니다.', 'warning');
+              this._toast('부담자는 3명까지 정할 수 있어요.', 'warning');
               return;
             }
             rows.insertAdjacentHTML('beforeend', rowHtml({ method: '계산서' }));
-            bindRow(el, rows.lastElementChild);
+            const nr = rows.lastElementChild;
+            bindRow(el, nr);
+            afterChange(el, null);   // 새 줄에 남은 금액(없으면 빈 칸)
           });
         }
       },

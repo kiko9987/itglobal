@@ -527,6 +527,30 @@ def payer_vat_parts(gross, ratio: float = 1.1, vat_free: bool = False) -> Tuple[
     return supply, g - supply
 
 
+def invoice_tax_parts(amount, vat: str = 'sep', left_gross: int = 0) -> Tuple[int, int, int]:
+    """계산서 한 장의 (공급가액, 세액, 합계) — 끝자리를 받을 돈에 맞춘다 (2026-12-04 부장님 결정).
+
+    vat='sep'(VAT 별도, 기본): amount = 공급가액.
+      - left_gross(그 사람·그 공사의 아직 계산서 안 끊은 받을 돈)가 있고 공급가액이 그 돈 ÷ 1.1 반올림과 같으면
+        합계 = left_gross, 세액 = left_gross − 공급가액. 예: 받을 돈 10,000,000 → 9,090,909 + 909,091.
+        (10% 절사만 하면 909,090 → 합계 9,999,999 로 부담액보다 1원 적게 발행됨)
+      - 아니면 총액 2 와 같은 규칙: 세액 = 10% 절사, 합계 끝자리 1이면 −1·9면 +1(1+9·4+6 처럼 끝자리를 맞춤).
+    vat='incl'(VAT 포함): amount = 합계. 공급가액 = ÷1.1 반올림, 세액 = 합계 − 공급가액.
+    부가세 없는 계산서(면세·영세)는 이 함수를 쓰지 않는다. JS invoiceTaxParts 미러."""
+    a = _num(amount)
+    if a <= 0:
+        return 0, 0, 0
+    if (vat or 'sep') == 'incl':
+        supply = int(round(a / 1.1))
+        return supply, a - supply, a
+    lg = _num(left_gross)
+    if lg > 0 and int(round(lg / 1.1)) == a:
+        return a, lg - a, lg
+    from dashboard.services.project_service import _calculate_total2
+    total = int(_calculate_total2(float(a), True))
+    return a, total - a, total
+
+
 def expected_total2(rec: dict, payers: list) -> int:
     """이 부담자들로 저장한 뒤의 총액 2 — 부가세 없는 몫은 그대로, 나머지에 부가세(절사 + 끝자리 1/9원 보정).
     sync_total2_formula·project_service 와 같은 규칙. 부가세 별도 공사가 아니면 총액 1 그대로."""
