@@ -1,5 +1,6 @@
-/* 그룹웨어 결재함·플렉스 보관함 (2026-11-10).
+/* 그룹웨어 결재함 (2026-11-10).
    결재함: 내 차례·내가 올린·전체 → 줄을 누르면 오른쪽 창에 상세 + 처리 단추(슬랙 카드와 같은 처리).
+   플렉스 옛 문서는 '내가 올린 결재'·'전체'에 '플렉스' 표시로 섞여 나온다(12-04) — 보기만, 처리 단추 없음.
    서버에서 온 글자는 모두 esc() 로만 넣는다. */
 (function () {
   'use strict';
@@ -51,6 +52,12 @@
     if (isNaN(d)) return s;
     return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ') ' + s.slice(11, 16);
   }
+  // 목록 '올린 때' — 올해 것은 '11/17(화) 10:12', 지난해 것은 해를 앞에 '2025. 11/17(월) 10:12'
+  // (플렉스 옛 문서가 섞여 여러 해가 한 목록에 나온다, 12-04)
+  function listWhen(s) {
+    if (!s) return '';
+    return s.slice(0, 4) === String(new Date().getFullYear()) ? when(s) : s.slice(0, 4) + '. ' + when(s);
+  }
 
   // ── 오른쪽 창 ─────────────────────────────────────
   var drawer = $('apDrawer');
@@ -76,8 +83,8 @@
   function closeDrawer() {
     drawer.hidden = true;
     document.body.classList.remove('gw-drawer-open');
-    if (history.replaceState && /[?&]id=/.test(location.search)) {
-      var u = new URL(location.href); u.searchParams.delete('id'); history.replaceState({}, '', u);
+    if (history.replaceState && /[?&](id|doc)=/.test(location.search)) {
+      var u = new URL(location.href); u.searchParams.delete('id'); u.searchParams.delete('doc'); history.replaceState({}, '', u);
     }
     if (drawerOpener && document.contains(drawerOpener)) {
       try { drawerOpener.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
@@ -143,6 +150,46 @@
     return h + '</dl>';
   }
 
+  // ── 플렉스 옛 문서 상세(읽기 전용) — 결재함 오른쪽 창 틀 그대로, 처리 단추·진행 단계 없음 ──
+  // 플렉스에서 옮긴 금액 칸은 '5900000'처럼 숫자만 — 금액 칸이면 쉼표를 넣어 보여 줌(값은 그대로, 11-28 점검)
+  var MONEY_LABEL = /(금액|금\(|금$|대금|비용|합계|단가|공급가|부가세|VAT|원\))/;
+  var NOT_MONEY = /(번호|코드|연락처|전화|계좌|사업자|일자|날짜)/;
+  function archiveMoney(fields) {
+    return (fields || []).map(function (f) {
+      var v = String(f.value == null ? '' : f.value).trim();
+      if (f.label && MONEY_LABEL.test(f.label) && !NOT_MONEY.test(f.label) && /^-?\d{4,}$/.test(v)) {
+        var o = {}; Object.keys(f).forEach(function (k) { o[k] = f[k]; });
+        o.value = Number(v).toLocaleString('ko-KR') + '원';
+        return o;
+      }
+      return f;
+    });
+  }
+  var FLEX_BADGE = '<span class="gw-badge gw-badge-flex">플렉스</span>';
+  var flexSeq = 0;   // 오른쪽 창 요청 번호 — 문서를 잇달아 누르면 늦게 온 앞 문서가 창을 덮어쓰지 않게
+  function openArchive(no) {
+    var seq = ++flexSeq;
+    openDrawer('문서 ' + no, '<div class="gw-empty">불러오는 중…</div>');
+    api('/api/approval/archive/' + encodeURIComponent(no)).then(function (j) {
+      if (seq !== flexSeq) return;
+      var d = j.doc;
+      $('apDocTitle').textContent = d.title || ('문서 ' + no);
+      // status_key·created_kst 는 12-04 부터 — 재시작 전 옛 서버 응답이면 예전 표시로
+      var stCls = d.status_key ? 'st-' + d.status_key : 'flex-' + d.status;
+      // 상태 '진행 중(플렉스)'는 옆에 '플렉스' 표시가 있어 괄호를 뗀다. 문서 번호는 목록과 같게 맨 앞에
+      var h = '<div class="gw-ap-doc-top"><span class="gw-ap-st ' + esc(stCls) + '">' + esc(String(d.status || '').replace('(플렉스)', '')) + '</span> ' + FLEX_BADGE +
+        '<span class="gw-ap-doc-meta">' + esc(d.doc_no || no) + ' · ' + esc(d.form) + ' · ' + esc(d.writer) + ' · ' + esc(listWhen(d.created_kst || d.created_at || '')) + '</span></div>';
+      h += '<div class="gw-ap-flex-note">플렉스에서 옮겨 온 옛 문서예요. 볼 수만 있어요.</div>';
+      h += '<div class="gw-sec-title">내용</div>' + fieldsHtml(archiveMoney(d.fields));
+      if (d.memo) h += '<div class="gw-sec-title">메모</div><div class="gw-ap-memo">' + esc(d.memo).replace(/\n/g, '<br>') + '</div>';
+      if (d.attachments) h += '<div class="gw-log mt-2">플렉스 첨부 파일 ' + d.attachments + '개 — 파일은 옮기지 않았어요(목록·내용만 보관).</div>';
+      $('apDoc').innerHTML = h;
+    }).catch(function (e) {
+      if (seq !== flexSeq) return;
+      $('apDoc').innerHTML = '<div class="gw-empty">' + esc(e.message) + '</div>';
+    });
+  }
+
   // ── 휴대폰 필터 접기(11-15 부장님 제보: 결재함 화면이 엉망) ──────────────────
   // 양식·상태·날짜 칩이 네 줄을 차지해 목록이 화면 중간부터 시작했다 → 휴대폰에선 검색 + [필터 n] 만,
   // 누르면 펼침. 넓은 화면에선 [필터] 단추를 CSS 로 숨겨 지금 그대로
@@ -176,12 +223,26 @@
   // ── 결재함 ────────────────────────────────────────
   var page = $('apPage');
   if (page) {
-    var state = { box: 'todo', loaded: false };
+    // items = 지금까지 받아 그린 줄(더 보기로 이어 붙임), total = 조건에 맞는 전체 건수
+    var state = { box: 'todo', loaded: false, items: [], total: 0, hasMore: false, flexTotal: 0, flexError: false, key: null, seeAll: false };
     var params = new URLSearchParams(location.search);
     if (params.get('box')) state.box = params.get('box');
+    // 주소로 온 양식(옛 보관함 주소 → form=flex:*) — 양식 목록을 받기 전이라 select 에 아직 없다. 첫 응답 뒤 select 로 옮김
+    var pendingForm = params.get('form') || '';
+    var PAGE = 100;
+
+    // 표 아래 줄 — 몇 건 중 몇 건, [더 보기], 플렉스 안내. 틀(템플릿)에 없으면 만들어 붙인다
+    var foot = $('apFoot');
+    if (!foot) {
+      foot = document.createElement('div');
+      foot.id = 'apFoot';
+      foot.className = 'gw-ap-pager gw-ap-foot';
+      foot.hidden = true;
+      page.querySelector('.gw-ap-tablewrap').appendChild(foot);
+    }
 
     function filters() {
-      return { box: state.box, form: $('apForm').value, status: $('apStatus').value,
+      return { box: state.box, form: pendingForm || $('apForm').value, status: $('apStatus').value,
                from: $('apFrom').value, to: $('apTo').value, q: $('apQ').value.trim() };
     }
     function qs(f) {
@@ -205,12 +266,27 @@
     // 요청 번호 — 탭·필터를 빨리 바꾸면 먼저 보낸 요청의 응답이 늦게 와서 지금 고른 탭을 덮어쓰던 것(11-16 점검).
     // 마지막으로 보낸 요청의 응답만 그린다
     var listSeq = 0;
-    function load() {
+    function addOption(parent, value, text) {
+      var o = document.createElement('option'); o.value = value; o.textContent = text; parent.appendChild(o);
+    }
+    // more = [더 보기] — 지금 줄 뒤에 다음 100건을 이어 붙인다. 아니면 처음부터 다시
+    function load(more) {
       setTabs();
       var f = filters();
-      $('apExcel').href = '/api/approval/export.xlsx?' + qs(f);
+      // 엑셀엔 슬랙 결재만 담긴다 — 플렉스 양식을 고른 동안엔 빈 파일이 되므로 버튼을 끈다
+      var ex = $('apExcel');
+      var flexOnly = String(f.form || '').indexOf('flex:') === 0;
+      if (flexOnly) { ex.removeAttribute('href'); ex.setAttribute('aria-disabled', 'true'); ex.classList.add('disabled'); ex.title = '플렉스 옛 문서는 엑셀에 담기지 않아요.'; }
+      else { ex.href = '/api/approval/export.xlsx?' + qs(f); ex.removeAttribute('aria-disabled'); ex.classList.remove('disabled'); ex.title = '슬랙 결재만 담겨요. 플렉스 옛 문서는 빠져요.'; }
+      var key = qs(f);
+      // 조건이 바뀐 뒤(탭·필터·검색 요청이 가는 중)에 옛 [더 보기]를 누르면 옛 줄 뒤에 새 조건 줄이 붙던 것 —
+      // 지금 그려진 목록의 조건과 다르면 이어 붙이지 않고 처음부터(12-04 점검)
+      if (more && key !== state.key) more = false;
       var seq = ++listSeq;
-      api('/api/approval/list?' + qs(f)).then(function (j) {
+      var offset = more ? state.items.length : 0;
+      var moreBtn = foot.querySelector('button[data-more]');
+      if (moreBtn) { moreBtn.disabled = true; if (more) moreBtn.textContent = '불러오는 중…'; }
+      api('/api/approval/list?' + qs(f) + '&limit=' + PAGE + (offset ? '&offset=' + offset : '')).then(function (j) {
         if (seq !== listSeq) return;
         state.box = j.box;
         $('apCntTodo').textContent = j.counts.todo;
@@ -220,32 +296,119 @@
         if (!j.linked) {
           $('apUnlinked').textContent = j.sid_unavailable
             ? '슬랙 확인이 잠시 안 돼요. 잠시 뒤 새로 고쳐 주세요.'
-            : '인사카드에 슬랙 계정이 연결되지 않아 결재함을 쓸 수 없어요. 경영지원에 말씀해 주세요.';
+            : '인사카드에 슬랙 계정이 연결되지 않아 슬랙 결재는 보이지 않아요. 경영지원에 말씀해 주세요.';
         }
         if (!state.loaded) {
           var sel = $('apForm');
-          j.forms.forEach(function (x) { var o = document.createElement('option'); o.value = x.key; o.textContent = x.label; sel.appendChild(o); });
+          j.forms.forEach(function (x) { addOption(sel, x.key, x.label); });
+          // 지금 양식에 없는 플렉스 양식(사직서 등)과 '플렉스 문서만' — 볼 수 있는 플렉스 문서가 있는 사람에게만
+          if (j.flex_forms && j.flex_forms.length) {
+            var og = document.createElement('optgroup');
+            og.label = '플렉스에만 있는 양식';
+            j.flex_forms.forEach(function (name) { addOption(og, 'flex:' + name, name); });
+            sel.appendChild(og);
+          }
+          if (j.has_flex) addOption(sel, 'flex:*', '플렉스 문서만');
           state.loaded = true;
+          if (pendingForm) {
+            var want = pendingForm;
+            pendingForm = '';
+            sel.value = want;
+            if (sel.value !== want) { sel.value = ''; load(); return; }   // 고를 수 없는 양식 — 조건 없이 다시
+            // 휴대폰 [필터 n] 숫자는 누를 때 다시 센다 — 코드로 넣은 값도 잡히게 한 번 알림
+            $('apFilters').dispatchEvent(new Event('click'));
+          }
         }
+        // total·has_more 는 12-04 부터 — 재시작 전 옛 서버는 전부 한 번에 보낸다
+        // 이어 받는 사이 플렉스 읽기 성공·실패가 바뀌면 줄 번호 기준이 달라진다 — 처음부터 다시
+        if (more && !!j.flex_error !== state.flexError) { state.key = null; load(); return; }
+        if (more) {   // 받는 사이 새 결재가 생기면 경계 줄이 한 번 더 온다 — 이미 그린 줄은 뺀다
+          var have = {};
+          state.items.forEach(function (x) { have[(x.src || 'ea') + ':' + x.id] = 1; });
+          j.items = j.items.filter(function (x) { return !have[(x.src || 'ea') + ':' + x.id]; });
+        }
+        state.key = key;
+        state.items = more ? state.items.concat(j.items) : j.items;
+        state.total = j.total != null ? j.total : state.items.length;
+        state.hasMore = !!j.has_more;
+        state.flexTotal = j.flex_total || 0;
+        state.flexError = !!j.flex_error;
+        state.seeAll = !!j.see_all;
         setTabs();
-        renderRows(j.items);
+        renderRows(state.items, more ? offset : -1);
       }).catch(function (e) {
         if (seq !== listSeq) return;
+        if (more) {   // 이미 그린 줄은 두고 아래 줄에만 알림
+          renderFoot(e.message);
+          var again = foot.querySelector('button[data-more]');   // 버튼이 다시 그려져 포커스를 잃지 않게
+          if (again) again.focus({ preventScroll: true });
+          return;
+        }
+        state.items = []; state.total = 0; state.hasMore = false; state.key = null;
+        foot.hidden = true;
         $('apRows').innerHTML = '<tr><td colspan="8" class="gw-empty">' + esc(e.message) + '</td></tr>';
       });
     }
 
-    function renderRows(items) {
-      $('apCount').textContent = items.length.toLocaleString('ko-KR') + '건';
+    function renderFoot(error) {
+      var shown = state.items.length;
+      var parts = [];
+      if (state.hasMore) {
+        parts.push('<span>' + state.total.toLocaleString('ko-KR') + '건 중 ' + shown.toLocaleString('ko-KR') + '건</span>');
+        parts.push('<button type="button" class="btn btn-sm btn-outline-secondary" data-more>더 보기</button>');
+      }
+      if (error) parts.push('<span class="gw-ap-foot-err" role="alert">' + esc(error) + '</span>');
+      if (state.flexError) {
+        // 목록을 불러올 때마다 다시 그려진다 — alert 면 검색 글자마다 읽히므로 status
+        parts.push('<span class="gw-ap-foot-err" role="status">플렉스 옛 문서를 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.</span>');
+      } else if (state.flexTotal && state.flexTotal >= state.total) {
+        parts.push('<span class="gw-ap-foot-note">플렉스 옛 문서는 엑셀에 담기지 않아요</span>');
+      } else if (state.flexTotal) {
+        parts.push('<span class="gw-ap-foot-note">플렉스 옛 문서 ' + state.flexTotal.toLocaleString('ko-KR') + '건 포함 · 엑셀에는 슬랙 결재만 담겨요</span>');
+      }
+      foot.innerHTML = parts.join('');
+      foot.hidden = !parts.length;
+    }
+    foot.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-more]');
+      if (b && !b.disabled) load(true);
+    });
+
+    // focusFrom = [더 보기]로 이어 붙였을 때 새로 온 첫 줄 번호(그 줄로 포커스 — 단추가 다시 그려져 포커스를 잃지 않게)
+    function renderRows(items, focusFrom) {
+      $('apCount').textContent = state.total.toLocaleString('ko-KR') + '건';
+      renderFoot();
       if (!items.length) {
         // 빈 화면 — 글 한 줄 대신 무엇을 하면 되는지까지(11-28 점검)
-        var es = state.box === 'todo'
-          ? emptyState('fa-check', '지금 내 차례인 결재가 없어요', '새 결재가 오면 슬랙과 위쪽 알림 종으로 알려 드려요.')
-          : emptyState('fa-filter', '맞는 결재가 없어요', '거르기 조건을 바꾸거나 [초기화]를 눌러 보세요.');
+        var f = filters();
+        var filtered = f.form || f.status || f.from || f.to || f.q;
+        var es = state.flexError && state.box !== 'todo'
+          ? emptyState('fa-triangle-exclamation', '플렉스 옛 문서를 불러오지 못했어요', '슬랙 결재 중에는 맞는 것이 없어요. 잠시 뒤 새로 고쳐 주세요.')
+          : state.box !== 'todo'
+          ? emptyState('fa-filter', '맞는 결재가 없어요', '거르기 조건을 바꾸거나 [초기화]를 눌러 보세요.')
+          : filtered
+            ? emptyState('fa-filter', '내 차례인 결재 중에는 맞는 것이 없어요', '지난 결재와 플렉스 옛 문서는 ' +
+                (state.seeAll ? '[내가 올린 결재]나 [전체]' : '[내가 올린 결재]') + '에서 찾을 수 있어요.')
+            : emptyState('fa-check', '지금 내 차례인 결재가 없어요', '새 결재가 오면 슬랙과 위쪽 알림 종으로 알려 드려요.');
         $('apRows').innerHTML = '<tr><td colspan="8" class="gw-empty-cell">' + es + '</td></tr>';
         return;
       }
       $('apRows').innerHTML = items.map(function (it) {
+        if (it.src === 'flex') {
+          // 플렉스 옛 문서 — 같은 여덟 칸에, 양식 앞에 '플렉스' 표시
+          var flabel = '플렉스 문서 ' + it.doc_no + ' ' + (it.what || '') + ', ' + (it.status_label || '') +
+            (it.attachments ? ', 첨부 ' + it.attachments + '개' : '') + ' 열기';
+          // data-id 도 같이 — 줄 모양(가리킴·포커스·휴대폰 카드) CSS 가 tr[data-id] 기준이라 지금 결재 줄과 똑같이 보이게
+          return '<tr data-id="' + esc(it.doc_no) + '" data-doc="' + esc(it.doc_no) + '" tabindex="0" role="button" aria-label="' + esc(flabel) + '">' +
+            '<td class="muted">' + esc(it.doc_no) + '</td>' +
+            '<td>' + FLEX_BADGE + ' ' + esc(it.form_label) + '</td>' +
+            '<td class="main">' + esc(it.what) + (it.attachments ? ' <i class="fas fa-paperclip muted" role="img" aria-label="플렉스 첨부 ' + it.attachments + '개" title="플렉스 첨부 ' + it.attachments + '개(파일은 옮기지 않았어요)"></i>' : '') + '</td>' +
+            '<td>' + esc(it.project_code) + '</td>' +
+            '<td class="num">' + (it.amount ? won(it.amount) : '') + '</td>' +
+            '<td>' + esc(it.requester) + '</td>' +
+            '<td><span class="gw-ap-st st-' + esc(it.status) + '">' + esc(it.status_label) + '</span></td>' +
+            '<td class="muted">' + esc(listWhen(it.created_at)) + '</td></tr>';
+        }
         // 줄 전체가 누르는 자리 — 화면 읽기엔 '단추'로, 이름은 번호·내용·상태(Enter·Space 로 열림, 아래 keydown)
         var label = '결재 #' + it.id + ' ' + (it.what || it.form_label || '') + ', ' + (it.status_label || '') +
           (it.my_turn ? ', 내 차례' : '') + ' 열기';
@@ -257,17 +420,31 @@
           '<td class="num">' + (it.amount ? won(it.amount) : '') + '</td>' +
           '<td>' + esc(it.requester) + '</td>' +
           '<td><span class="gw-ap-st st-' + esc(it.status) + '">' + esc(it.status_label) + '</span>' + (it.my_turn ? ' <span class="gw-ap-turn">내 차례</span>' : '') + '</td>' +
-          '<td class="muted">' + esc(when(it.created_at)) + '</td></tr>';
+          '<td class="muted">' + esc(listWhen(it.created_at)) + '</td></tr>';
       }).join('');
+      if (focusFrom >= 0) {
+        var next = $('apRows').children[focusFrom];
+        if (next) next.focus({ preventScroll: true });
+      }
     }
 
+    function openFlex(no) {
+      openArchive(no);
+      if (history.replaceState) {
+        var u = new URL(location.href); u.searchParams.delete('id'); u.searchParams.set('doc', no); history.replaceState({}, '', u);
+      }
+    }
+    function openRow(tr) {
+      if (tr.hasAttribute('data-doc')) openFlex(tr.getAttribute('data-doc'));
+      else openDoc(Number(tr.getAttribute('data-id')));
+    }
     $('apRows').addEventListener('click', function (e) {
-      var tr = e.target.closest('tr[data-id]');
-      if (tr) openDoc(Number(tr.getAttribute('data-id')));
+      var tr = e.target.closest('tr[data-id], tr[data-doc]');
+      if (tr) openRow(tr);
     });
     $('apRows').addEventListener('keydown', function (e) {
-      var tr = e.target.closest('tr[data-id]');
-      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDoc(Number(tr.getAttribute('data-id'))); }
+      var tr = e.target.closest('tr[data-id], tr[data-doc]');
+      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openRow(tr); }
     });
     $('apTabs').addEventListener('keydown', function (e) {
       if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) === -1) return;
@@ -285,18 +462,23 @@
       state.box = b.getAttribute('data-box');
       load();
     });
-    ['apForm', 'apStatus', 'apFrom', 'apTo'].forEach(function (id) { $(id).addEventListener('change', load); });
-    $('apQ').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(load, 250); });
+    // 이벤트를 그대로 넘기면 load(more) 가 참으로 읽힌다 — 꼭 감싸서 부른다
+    ['apForm', 'apStatus', 'apFrom', 'apTo'].forEach(function (id) { $(id).addEventListener('change', function () { load(); }); });
+    $('apQ').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { load(); }, 250); });
     $('apReset').addEventListener('click', function () {
       ['apForm', 'apStatus', 'apFrom', 'apTo', 'apQ'].forEach(function (id) { $(id).value = ''; });
+      pendingForm = '';
       load();
     });
 
     function openDoc(id) {
+      var seq = ++flexSeq;   // 먼저 누른 문서가 늦게 와서 이 창을 덮어쓰지 않게(플렉스 문서와 같은 번호를 씀)
       openDrawer('결재 #' + id, '<div class="gw-empty">불러오는 중…</div>');
-      if (history.replaceState) { var u = new URL(location.href); u.searchParams.set('id', id); history.replaceState({}, '', u); }
-      api('/api/approval/' + id).then(function (j) { renderDoc(j.doc); })
-        .catch(function (e) { $('apDoc').innerHTML = '<div class="gw-empty">' + esc(e.message) + '</div>'; });
+      if (history.replaceState) {
+        var u = new URL(location.href); u.searchParams.delete('doc'); u.searchParams.set('id', id); history.replaceState({}, '', u);
+      }
+      api('/api/approval/' + id).then(function (j) { if (seq === flexSeq) renderDoc(j.doc); })
+        .catch(function (e) { if (seq === flexSeq) $('apDoc').innerHTML = '<div class="gw-empty">' + esc(e.message) + '</div>'; });
     }
 
     function renderDoc(d) {
@@ -419,8 +601,9 @@
         if (busy) busy.textContent = '처리하는 중…';
         function restore() { if (busy && document.contains(busy)) busy.innerHTML = busyHtml; }
         // rev = 이 화면을 그릴 때의 수정 회차 — 그 사이 요청자가 고쳤으면 서버가 거절한다(11-14)
+        var shown = flexSeq;   // 응답 전에 다른 문서를 열었으면 그 창을 덮어쓰지 않고 목록만 새로
         api('/api/approval/' + d.id + '/act', { method: 'POST', body: { action: act, reason: reason, rev: d.rev } })
-          .then(function (j) { renderDoc(j.doc); load(); })
+          .then(function (j) { if (shown === flexSeq) renderDoc(j.doc); load(); })
           .catch(function (e) {
             // 내용이 바뀌었거나(stale) 다른 사람이 먼저 처리해 409 '이미 처리된 결재예요'가 오면 —
             // 옛 단추가 그대로 남아 또 누르게 되던 것(11-16 점검) → 지금 상태로 다시 그리고 목록도 새로
@@ -453,11 +636,14 @@
       }
     }
 
-    if (params.get('id')) openDoc(Number(params.get('id')));
+    if (params.get('doc')) openFlex(params.get('doc'));
+    else if (params.get('id')) openDoc(Number(params.get('id')));
     load();
   }
 
-  // ── 플렉스 보관함 ──────────────────────────────────
+  // ── 옛 플렉스 보관함 화면 ───────────────────────────
+  // 12-04 화면을 없앰(주소는 결재함으로 넘김). 틀(템플릿)은 서버를 다시 켜야 바뀌므로, 그때까지 열려 있는 옛 화면이
+  // 멈추지 않게 남겨 둔 것 — 재시작 뒤엔 #arPage 가 없어 돌지 않는다. 재시작이 끝나면 이 묶음은 지워도 된다
   var arPage = $('arPage');
   if (arPage) {
     var ar = { page: 1, loaded: false };
@@ -514,33 +700,6 @@
       ['arForm', 'arFrom', 'arTo', 'arQ'].forEach(function (id) { $(id).value = ''; });
       ar.page = 1; arLoad();
     });
-    // 플렉스에서 옮긴 금액 칸은 '5900000'처럼 숫자만 — 금액 칸이면 쉼표를 넣어 보여 줌(값은 그대로, 11-28 점검)
-    var MONEY_LABEL = /(금액|금\(|금$|대금|비용|합계|단가|공급가|부가세|VAT|원\))/;
-    var NOT_MONEY = /(번호|코드|연락처|전화|계좌|사업자|일자|날짜)/;
-    function archiveMoney(fields) {
-      return (fields || []).map(function (f) {
-        var v = String(f.value == null ? '' : f.value).trim();
-        if (f.label && MONEY_LABEL.test(f.label) && !NOT_MONEY.test(f.label) && /^-?\d{4,}$/.test(v)) {
-          var o = {}; Object.keys(f).forEach(function (k) { o[k] = f[k]; });
-          o.value = Number(v).toLocaleString('ko-KR');
-          return o;
-        }
-        return f;
-      });
-    }
-    function openArchive(no) {
-      openDrawer('문서 ' + no, '<div class="gw-empty">불러오는 중…</div>');
-      api('/api/approval/archive/' + encodeURIComponent(no)).then(function (j) {
-        var d = j.doc;
-        $('apDocTitle').textContent = d.title;
-        var h = '<div class="gw-ap-doc-top"><span class="gw-ap-st flex-' + esc(d.status) + '">' + esc(d.status) + '</span>' +
-          '<span class="gw-ap-doc-meta">' + esc(d.form) + ' · ' + esc(d.writer) + ' · ' + esc((d.created_at || '').slice(0, 16)) + '</span></div>';
-        h += '<div class="gw-sec-title">내용</div>' + fieldsHtml(archiveMoney(d.fields));
-        if (d.memo) h += '<div class="gw-sec-title">메모</div><div class="gw-ap-memo">' + esc(d.memo).replace(/\n/g, '<br>') + '</div>';
-        if (d.attachments) h += '<div class="gw-log mt-2">플렉스 첨부 파일 ' + d.attachments + '개 — 파일은 옮기지 않았어요(목록·내용만 보관).</div>';
-        $('apDoc').innerHTML = h;
-      }).catch(function (e) { $('apDoc').innerHTML = '<div class="gw-empty">' + esc(e.message) + '</div>'; });
-    }
     $('arRows').addEventListener('click', function (e) {
       var tr = e.target.closest('tr[data-doc]');
       if (tr) openArchive(tr.getAttribute('data-doc'));

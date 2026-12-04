@@ -7,12 +7,13 @@
 {% endblock %}
 
 {% block content %}
-{# 결재함 — 슬랙 전자결재와 같은 장부. 작성은 슬랙, 여기서는 찾기·보기·처리(승인 단추는 슬랙 카드와 같이 바뀜) #}
+{# 결재함 — 슬랙 전자결재와 같은 장부. 작성은 슬랙, 여기서는 찾기·보기·처리(승인 단추는 슬랙 카드와 같이 바뀜).
+   플렉스 옛 문서는 '내가 올린 결재'·'전체'에 '플렉스' 표시로 섞여 나온다(12-04, 옛 플렉스 보관함) — 보기만 #}
 <div class="gw-page gw-approval" id="apPage">
   <div class="gw-page-head">
     <h1 class="gw-page-title">결재함</h1>
     <div class="gw-page-actions">
-      <a class="btn btn-sm btn-outline-secondary" id="apExcel" href="/api/approval/export.xlsx"><i class="fas fa-file-excel me-1" aria-hidden="true"></i>엑셀 내려받기</a>
+      <a class="btn btn-sm btn-outline-secondary" id="apExcel" href="/api/approval/export.xlsx" title="슬랙 결재만 담겨요. 플렉스 옛 문서는 빠져요."><i class="fas fa-file-excel me-1" aria-hidden="true"></i>엑셀 내려받기</a>
       <a class="btn btn-sm btn-primary" id="apNew" href="https://w1679118856-ybv966043.slack.com/archives/C0CDJUXRQGL" target="_blank" rel="noopener"
          title="새 결재는 슬랙 #전자_결재 채널 메뉴에서 올려요"><i class="fab fa-slack me-1" aria-hidden="true"></i>새 결재 (슬랙)</a>
     </div>
@@ -42,7 +43,7 @@
   </div>
 
   <div class="gw-callout gw-callout-sm" id="apUnlinked" hidden>
-    인사카드에 슬랙 계정이 연결되지 않아 결재함을 쓸 수 없어요. 경영지원에 말씀해 주세요.
+    인사카드에 슬랙 계정이 연결되지 않아 슬랙 결재는 보이지 않아요. 경영지원에 말씀해 주세요.
   </div>
 
   <div class="gw-panel gw-ap-tablewrap">
@@ -52,6 +53,8 @@
       </tr></thead>
       <tbody id="apRows"><tr><td colspan="8" class="gw-empty">불러오는 중…</td></tr></tbody>
     </table>
+    {# 몇 건 중 몇 건 · [더 보기] · 플렉스 안내 — gw-approval.js 가 채운다 #}
+    <div class="gw-ap-pager gw-ap-foot" id="apFoot" hidden></div>
   </div>
 </div>
 

@@ -175,11 +175,11 @@ AREAS = [
                   {'href': '/devnotes', 'label': '개발 노트', 'icon': 'fas fa-code-branch'}],
     },
     {
-        # 결재(11-10) — 슬랙 전자결재와 같은 장부. 작성은 슬랙, 결재함·처리 단추·플렉스 보관함은 여기
+        # 결재(11-10) — 슬랙 전자결재와 같은 장부. 작성은 슬랙, 결재함·처리 단추는 여기.
+        # 플렉스 보관함 메뉴는 없앰(12-04 부장님) — 옛 문서는 결재함 목록에 '플렉스' 표시로 섞여 나온다
         'key': 'approval', 'label': '결재', 'icon': 'fas fa-file-signature',
         'items': [
             {'href': '/approval', 'label': '결재함', 'icon': 'fas fa-inbox'},
-            {'href': '/approval/archive', 'label': '플렉스 보관함', 'icon': 'fas fa-box-archive'},
         ],
     },
     {
