@@ -6006,23 +6006,7 @@ def _register_invoice_handlers(app):
 
         def _bg():
             try:
-                # 사업자등록증만 올라왔으면 발행 완료로 바꾸지 않고 등록증으로 저장 (2026-10-22 G4159)
-                #   현금영수증 카드는 건너뛴다 — 등록증을 받는 흐름이 아니고 영수증 사진을 OCR 로 볼 이유도 없다(11-05 점검)
-                if meta.get('doc') != 'cash' and _save_license_from_invoice_thread(client, channel, thread_ts, event, meta):
-                    return
-                done = _auto_complete_invoice_card(client, channel, thread_ts, event, meta)
-                # 첨부 완료 → 시트 해당 단계 계산서='발행' 자동기록 (⚠️ 미발행 자동 해소)
-                # 요청 금액(meta['amt'])==총액2면 나머지 단계 '-'(전체발행 covered) 처리
-                if done:
-                    _mark_invoice_issued_in_sheet(
-                        meta.get('code'), meta.get('stages'), meta.get('amt'),
-                        vat_val=meta.get('vat', 'sep'), biz=meta.get('biz', ''),
-                        card_key=f'{channel}:{thread_ts}', replace=meta.get('replace') or [],
-                        doc=meta.get('doc') or 'tax', gross_hint=meta.get('gross') or 0)
-                    # 발행한 계산서 읽기 — 같은 법인 발행이면 자금 이동 요청 정리, 공급받는자는 거래처 탭에
-                    #   (현금영수증은 세금계산서 OCR 대상이 아님)
-                    if meta.get('doc') != 'cash':
-                        _learn_if_checker_upload(client, event, meta)
+                _process_invoice_thread_upload(client, channel, thread_ts, event, meta)
             except Exception as exc:
                 logger.error(f"[SLACK/계산서] 자동 완료 예외: {exc}", exc_info=True)
         threading.Thread(target=_bg, daemon=True).start()
@@ -17995,6 +17979,171 @@ def _invoice_request_tax_parts(code, stage, amt_digits, vat_val, with_close=Fals
     if parts[0] <= 0:
         return none
     return (parts, left > 0 and parts[2] == left) if with_close else parts
+
+
+def _process_invoice_thread_upload(client, channel, thread_ts, event, meta) -> None:
+    """계산서 요청 카드 스레드에 사무실 직원이 파일을 올렸을 때 — 등록증 저장 / 부담자 몫 대조 /
+    카드 완료 → 시트 '발행' 기록 → 계산서 읽기. handle_invoice_thread_message 의 백그라운드 본문(시험용으로 분리)."""
+    # 사업자등록증만 올라왔으면 발행 완료로 바꾸지 않고 등록증으로 저장 (2026-10-22 G4159)
+    #   현금영수증 카드는 건너뛴다 — 등록증을 받는 흐름이 아니고 영수증 사진을 OCR 로 볼 이유도 없다(11-05 점검)
+    if meta.get('doc') != 'cash' and _save_license_from_invoice_thread(client, channel, thread_ts, event, meta):
+        return
+    # 나눠 내는 공사: 카드의 단계·금액이 그 칸 부담자 몫과 어긋나면(나누기 전 옛 카드 등) 카드 완료·
+    #   시트 기록·계산서 읽기(부담자 칸 채움·자금 이동 정리)를 모두 멈추고 스레드에 안내 (2026-12-05 R4227-JK).
+    #   대조 자체가 실패하면 기존대로 기록 — 일시 오류로 진짜 발행 기록이 빠지는 쪽이 더 나쁨.
+    #   계산서 파일(이미지·PDF)이 없는 첨부, 이미 기록한 카드에 또 올린 파일은 대조하지 않음
+    #   (방금 기록한 이 카드 장이 '이미 발행'에 잡혀 맞는 카드가 어긋남으로 보이는 것 방지 — 기존 흐름이 처리).
+    _mis = None
+    try:
+        if _invoice_upload_has_doc(event) and not _invoice_card_recorded(f'{channel}:{thread_ts}'):
+            _mis = _invoice_payer_mismatch(meta)
+    except Exception as _mexc:
+        _mis = None
+        logger.error(f"[SLACK/계산서] 부담자 몫 대조 실패 — 기존대로 기록, 부담자 칸 확인 필요 ({meta.get('code')}): "
+                     f"{_mexc}", exc_info=True, extra={'force_alert': True})
+    if _mis:
+        _notify_invoice_payer_mismatch(client, channel, thread_ts, meta, _mis)
+        return
+    done = _auto_complete_invoice_card(client, channel, thread_ts, event, meta)
+    # 첨부 완료 → 시트 해당 단계 계산서='발행' 자동기록 (⚠️ 미발행 자동 해소)
+    # 요청 금액(meta['amt'])==총액2면 나머지 단계 '-'(전체발행 covered) 처리
+    if done:
+        _mark_invoice_issued_in_sheet(
+            meta.get('code'), meta.get('stages'), meta.get('amt'),
+            vat_val=meta.get('vat', 'sep'), biz=meta.get('biz', ''),
+            card_key=f'{channel}:{thread_ts}', replace=meta.get('replace') or [],
+            doc=meta.get('doc') or 'tax', gross_hint=meta.get('gross') or 0)
+        # 발행한 계산서 읽기 — 같은 법인 발행이면 자금 이동 요청 정리, 공급받는자는 거래처 탭에
+        #   (현금영수증은 세금계산서 OCR 대상이 아님)
+        if meta.get('doc') != 'cash':
+            _learn_if_checker_upload(client, event, meta)
+
+
+def _invoice_upload_has_doc(event) -> bool:
+    """첨부에 계산서 파일(이미지·PDF)이 있나 — _auto_complete_invoice_card 와 같은 기준."""
+    return any((f.get('mimetype') or '').startswith('image/') or f.get('mimetype') == 'application/pdf'
+               for f in (event.get('files') or []))
+
+
+def _invoice_card_recorded(card_key) -> bool:
+    """이 요청 카드의 발행 메모 줄을 이미 적었나(_mark_invoice_issued_in_sheet 의 invoice_memo_card 표시).
+    Redis 를 못 읽으면 False — 대조를 한다(어긋난 카드를 기록하는 것보다 안내가 남는 쪽)."""
+    try:
+        from dashboard.utils.redis_client import get_redis_client
+        return bool(get_redis_client().redis.exists(f'invoice_memo_card:{card_key}'))
+    except Exception as exc:
+        logger.warning(f'[SLACK/계산서] 카드 기록 여부 확인 실패 — 부담자 몫 대조는 함 ({card_key}): {exc}')
+        return False
+
+
+def _invoice_payer_mismatch(meta):
+    """계산서 스레드 첨부로 자동 기록하기 전 — 요청 카드가 그 칸 부담자 몫과 맞는지 대조 (2026-12-05 R4227-JK).
+
+    나누기 전 전체 금액으로 만든 옛 카드에 파일이 붙으면 그 금액·사업자명이 부담자 칸에 '발행'으로 적혀
+    다른 사람 몫까지 발행된 것처럼 보이고 미발행 알림이 사라졌다.
+    대조 대상 아님 → None: 현금영수증, 수정발행(replace), 단계·금액 없는 옛 카드, 공사를 못 찾음, 부담자 없는 공사.
+    맞음 → None. 어긋남 → {'code','stage','payer'(없으면 None),'req'(요청 합계),'fit'(payer_invoice_fit)}.
+    예외는 호출부가 받는다(기존대로 기록 + WARNING)."""
+    from dashboard.services.payer_split import (
+        invoice_tax_parts, payer_invoice_fit, stage_payers, vat_flag)
+    if (meta.get('doc') or 'tax') == 'cash' or meta.get('replace'):
+        return None
+    code = str(meta.get('code') or '').strip()
+    if not code or code == '-':
+        return None
+    picked = {x.strip() for x in str(meta.get('stages') or '').split(',')}
+    sel = [s for s in _BILL_STAGES if s in picked]
+    amt = int(_bill_to_num(meta.get('amt')))
+    if not sel or amt <= 0:
+        return None
+    stage = sel[-1]   # _mark_invoice_issued_in_sheet 와 같은 귀속 단계
+    from dashboard.services.project_service import get_project_records
+    recs = get_project_records() or []
+    if not recs:
+        # 공사 목록 자체를 못 불러옴(빈 캐시) — 나눠 내는 공사인지 모른 채 기존대로 기록되니 알림까지
+        logger.error(f'[SLACK/계산서] 부담자 몫 대조 — 공사 목록이 비어 대조 없이 기록, 부담자 칸 확인 필요 ({code})',
+                     extra={'force_alert': True})
+        return None
+    rec = next((r for r in recs if str(r.get('프로젝트 코드') or '').strip() == code), None)
+    if rec is None:
+        logger.info(f'[SLACK/계산서] 부담자 몫 대조 — 공사를 못 찾음, 대조 없이 진행 ({code})')
+        return None
+    payers = stage_payers(rec)
+    if not payers:
+        return None
+    payer = payers.get(stage)
+    vat = meta.get('vat') or 'sep'
+    hint = int(_bill_to_num(meta.get('gross')))
+    issued = 0
+    if payer:
+        iss = _project_issued_invoice(code, stage=stage)
+        if iss and not iss.get('uncertain'):
+            issued = int(iss.get('issued_gross') or 0)
+    left = max(0, int(payer['amount']) - issued) if payer else 0
+    # 요청 합계(VAT 포함) — 카드에 적은 합계가 있으면 그것, 없으면 요청 때와 같은 규칙으로
+    if vat == 'incl':
+        req = amt
+    elif hint > amt:
+        req = hint
+    elif not vat_flag(rec) or (payer and payer.get('vat_free')):
+        req = amt
+    else:
+        req = invoice_tax_parts(amt, 'sep', left)[2]
+    if not payer:
+        return {'code': code, 'stage': stage, 'payer': None, 'req': req, 'fit': None}
+    fit = payer_invoice_fit(payer, req, issued)
+    if fit['ok']:
+        return None
+    return {'code': code, 'stage': stage, 'payer': payer, 'req': req, 'fit': fit}
+
+
+def _invoice_payer_mismatch_text(mis) -> str:
+    """부담자 몫과 다른 요청 카드에 파일이 붙었을 때 스레드 안내 문구(합니다체, 사람 이름은 그냥 글자)."""
+    stage, req, payer, fit = mis['stage'], int(mis['req']), mis.get('payer'), mis.get('fit')
+    if payer:
+        why = (f"요청 금액(합계) {req:,}원이 {stage} 칸 부담자({payer.get('name') or '-'}) "
+               f"몫 {fit['amount']:,}원과 맞지 않습니다.")
+        if fit['issued'] > 0:
+            why += f" 이미 {fit['issued']:,}원을 발행해 남은 몫은 {fit['left']:,}원입니다."
+    else:
+        why = f"나눠 내는 공사인데 {stage} 칸에는 부담자가 없습니다(요청 금액(합계) {req:,}원)."
+    return ("시트에 자동으로 기록하지 않았습니다. " + why + "\n"
+            "요청 카드도 완료로 바꾸지 않았습니다. 부담자를 골라 계산서 요청을 다시 보내고, "
+            "새 카드에 파일을 올려 주세요. 금액이 맞다면 부담자 설정을 먼저 확인해 주세요.")
+
+
+def _notify_invoice_payer_mismatch(client, channel, thread_ts, meta, mis) -> bool:
+    """어긋난 요청 카드 스레드에 안내 댓글 한 번(재첨부·재시도에도 한 번 — Redis 30일 표시).
+    Returns 댓글을 실제로 남겼는지."""
+    code, stage = mis['code'], mis['stage']
+    fit = mis.get('fit') or {}
+    logger.warning(f"[SLACK/계산서] 부담자 몫과 다른 요청 카드에 첨부 — 카드 완료·시트 기록 안 함 "
+                   f"({code} {stage} 요청 {int(mis['req']):,} / 몫 {int(fit.get('amount') or 0):,} "
+                   f"/ 이미 발행 {int(fit.get('issued') or 0):,})")
+    key = f'invoice_payer_mismatch:{channel}:{thread_ts}'
+    rc = None
+    try:
+        from dashboard.utils.redis_client import get_redis_client
+        rc = get_redis_client().redis
+        if not rc.set(key, '1', nx=True, ex=60 * 60 * 24 * 30):
+            logger.info(f"[SLACK/계산서] 부담자 몫 안내 이미 남김 — 다시 안 씀 ({code} {thread_ts})")
+            return False
+    except Exception as exc:
+        # 중복 막기를 못 해도 안내는 남김 — 겹친 댓글이 조용히 빠진 안내보다 낫다
+        rc = None
+        logger.warning(f"[SLACK/계산서] 부담자 몫 안내 중복 확인 실패 — 그대로 남김 ({code}): {exc}")
+    try:
+        client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=_invoice_payer_mismatch_text(mis))
+        return True
+    except Exception as exc:
+        logger.error(f"[SLACK/계산서] 부담자 몫 안내 댓글 실패 — 카드 완료·시트 기록 안 된 채 안내 없음, "
+                     f"스레드 확인 필요 ({code} {stage} {thread_ts}): {exc}", extra={'force_alert': True})
+        if rc is not None:
+            try:
+                rc.delete(key)   # 다음 첨부 때 다시 남길 수 있게
+            except Exception:
+                pass
+        return False
 
 
 def _invoice_tax_line(parts) -> str:
