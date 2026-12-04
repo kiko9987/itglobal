@@ -434,7 +434,8 @@ def build_dm(code: str, site: str, reason: str, lines: List[str], memo: str, by_
 
 def _client():
     from slack_sdk import WebClient
-    tok = os.getenv('SLACK_BOT_TOKEN', '').strip()
+    from dashboard.services.slack_notify_bot import notify_bot_token
+    tok = notify_bot_token()   # 공용 알림 봇(없으면 메인봇) — 메인봇 이름이 '온라인 문의 알림 봇'이라 헷갈렸다(12-04)
     if not tok:
         return None
     return WebClient(token=tok, timeout=10)
@@ -523,7 +524,7 @@ def send(code: str, reason: str, memo: str, by_name: str, by_email: str,
                                          '슬랙에 등록된 메일이 그룹웨어 로그인 메일과 같은지 확인해 주세요.', 409)
         client = client or _client()
         if client is None:
-            logger.error('[알리기] SLACK_BOT_TOKEN 이 없어 담당자 알림을 보낼 수 없음', extra={'force_alert': True})
+            logger.error('[알리기] SLACK_NOTIFY_BOT_TOKEN·SLACK_BOT_TOKEN 이 모두 없어 담당자 알림을 보낼 수 없음', extra={'force_alert': True})
             raise NudgeError('SLACK_UNAVAILABLE', _MSG_PERMANENT, 503)
         today = today or date.today()
         ev = evaluate(rec, _issued_summary(code), today)

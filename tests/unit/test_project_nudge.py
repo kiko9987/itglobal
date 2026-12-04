@@ -519,3 +519,27 @@ def test_non_object_body_is_a_validation_error_not_a_crash(client):
     _login(client, ADMIN)
     r = client.post('/api/project-nudge/G9001-TT', json=['collect'])
     assert r.status_code == 400 and client.fake.posted == []
+
+
+# ── 공용 알림 봇 (12-04) ─────────────────────────────────────────────
+@pytest.mark.parametrize('notify, main, want', [
+    ('xoxb-notify', 'xoxb-main', 'xoxb-notify'),   # 공용 알림 봇이 있으면 그 봇
+    ('', 'xoxb-main', 'xoxb-main'),                # 아직 설치 전이면 지금까지처럼 메인봇
+    ('  ', '', ''),                                # 둘 다 없으면 빈 값 → 발송처가 '보낼 수 없음'으로 처리
+])
+def test_notify_bot_token_prefers_notify_bot(monkeypatch, notify, main, want):
+    from dashboard.services.slack_notify_bot import notify_bot_token
+    monkeypatch.setenv('SLACK_NOTIFY_BOT_TOKEN', notify)
+    monkeypatch.setenv('SLACK_BOT_TOKEN', main)
+    assert notify_bot_token() == want
+
+
+def test_nudge_and_dm_clients_use_notify_bot(monkeypatch):
+    monkeypatch.setenv('SLACK_NOTIFY_BOT_TOKEN', 'xoxb-notify')
+    monkeypatch.setenv('SLACK_BOT_TOKEN', 'xoxb-main')
+    assert pn._client().token == 'xoxb-notify'
+    from dashboard.blueprints.slack_bot import _dm_client
+    assert _dm_client().token == 'xoxb-notify'
+    monkeypatch.setenv('SLACK_NOTIFY_BOT_TOKEN', '')
+    monkeypatch.setenv('SLACK_BOT_TOKEN', '')
+    assert pn._client() is None and _dm_client() is None

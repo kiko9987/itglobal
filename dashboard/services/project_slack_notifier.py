@@ -617,7 +617,8 @@ def notify_info_edit_to_settlement(code: str, field_changes: list,
     _to = info_notice_ids(editor_email)
     if not _to:
         return False
-    token = os.getenv('SLACK_BOT_TOKEN', '').strip()  # DM 은 im:write 있는 메인봇
+    from dashboard.services.slack_notify_bot import notify_bot_token
+    token = notify_bot_token()  # DM 은 공용 알림 봇(없으면 메인봇) — im:write 필요
     if not token:
         return False
 
@@ -695,7 +696,8 @@ def notify_amount_edit_to_settlement(code: str, field_changes: list,
     if not _to:
         return False
 
-    token = os.getenv('SLACK_BOT_TOKEN', '').strip()  # DM 은 im:write 있는 메인봇
+    from dashboard.services.slack_notify_bot import notify_bot_token
+    token = notify_bot_token()  # DM 은 공용 알림 봇(없으면 메인봇) — im:write 필요
     if not token:
         return False
 

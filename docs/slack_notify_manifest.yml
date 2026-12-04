@@ -1,0 +1,28 @@
+# 공용 알림 봇 슬랙 앱 manifest (2026-12-04) — 메인봇('온라인 문의 알림 봇')은 온라인 문의 전용으로 두고,
+# 직원에게 가는 글만 있는 개인 DM(담당자에게 알리기·공사 정보/금액 변경 알림·정산 완료 DM 등)을 이 봇으로 보낸다.
+# 코드: services/slack_notify_bot.py (토큰 없으면 메인봇으로 보냄)
+# api.slack.com/apps → Create New App → From an app manifest → 워크스페이스 선택 → 아래를 붙여넣기 → Create → Install.
+# 설치 후 .env 에:
+#   SLACK_NOTIFY_BOT_TOKEN=xoxb-...       (OAuth & Permissions 의 Bot User OAuth Token)
+# → 서버 재시작. 버튼·이벤트를 받지 않으므로 Signing Secret·요청 주소는 필요 없다.
+display_information:
+  name: 아이티글로벌 알림
+  description: 공사·계산서·수금 관련 알림을 담당자에게 개인 메시지로 보냅니다.
+  background_color: "#1e3a5f"
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: true   # 받은 사람이 봇에게 답장을 쓰지 못하게(받는 처리기가 없음)
+  bot_user:
+    display_name: itgnotify   # 슬랙이 봇 표시 이름에 한글을 거부(앱 이름 name 은 한글 OK)
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - im:write
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
