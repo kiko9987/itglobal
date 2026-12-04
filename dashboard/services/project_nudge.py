@@ -137,6 +137,18 @@ def site_name(rec: dict) -> str:
     return biz or addr or '-'
 
 
+NOTE_MAX = MEMO_MAX    # 공사 메모(수금 관련 특이사항)를 DM 에 실을 때 최대 글자 수 — 메모 칸과 같은 기준
+
+
+def project_note(rec: dict) -> str:
+    """공사 메모 한 줄 — '수금 관련 특이사항' 칸(12-04 부장님: G4123-MJ 처럼 사정이 적힌 공사는 DM 에도 보이게).
+    빈 표시 값('-')이면 '', 줄바꿈·겹친 빈칸은 한 칸으로 접고, 길면 잘라 '…'를 붙인다. 창에 미리 보이고 DM 에 그대로 실린다."""
+    s = re.sub(r'\s+', ' ', _shown((rec or {}).get('수금 관련 특이사항'))).strip()
+    if len(s) > NOTE_MAX:
+        s = s[:NOTE_MAX - 1].rstrip() + '…'
+    return s
+
+
 def _end_date(rec: dict) -> Optional[date]:
     m = re.search(r'(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})', str((rec or {}).get('공사 종료') or ''))
     if not m:
@@ -391,6 +403,7 @@ def status(code: str, today: Optional[date] = None) -> dict:
         'code': code,
         'site': site_name(rec),
         'cancelled': is_cancelled(rec),
+        'note': project_note(rec),
         'manager': resolve_manager(code, rec),
         'reasons': [{'key': k, 'label': REASONS[k], 'lines': ev['reasons'][k]['lines'],
                      'unchecked': ev['reasons'][k]['unchecked'],
@@ -417,12 +430,14 @@ def _esc(s) -> str:
 
 
 def build_dm(code: str, site: str, reason: str, lines: List[str], memo: str, by_name: str,
-             cancelled: bool = False) -> dict:
+             cancelled: bool = False, note: str = '') -> dict:
     """DM 글·블록. 금액은 근거 줄에만 들어간다(담당자 본인만 보는 DM)."""
     head = f'{code} 공사, {_HEAD[reason]}.'
     body = [f'*{_esc(head)}*', f'현장: {_esc(site)}' + (' (취소된 공사)' if cancelled else '')]
     if lines:
         body.append('지금 상태: ' + ' '.join(_esc(x) for x in lines))
+    if note:
+        body.append(f'공사 메모: {_esc(note)}')
     if memo:
         body.append(f'메모: {_esc(memo)}')
     body.append(f'보낸 사람: {_esc(by_name)}')
@@ -434,7 +449,8 @@ def build_dm(code: str, site: str, reason: str, lines: List[str], memo: str, by_
 
 def _client():
     from slack_sdk import WebClient
-    tok = os.getenv('SLACK_BOT_TOKEN', '').strip()
+    from dashboard.services.slack_notify_bot import notify_bot_token
+    tok = notify_bot_token()   # 공용 알림 봇(없으면 메인봇) — 메인봇 이름이 '온라인 문의 알림 봇'이라 헷갈렸다(12-04)
     if not tok:
         return None
     return WebClient(token=tok, timeout=10)
@@ -523,12 +539,13 @@ def send(code: str, reason: str, memo: str, by_name: str, by_email: str,
                                          '슬랙에 등록된 메일이 그룹웨어 로그인 메일과 같은지 확인해 주세요.', 409)
         client = client or _client()
         if client is None:
-            logger.error('[알리기] SLACK_BOT_TOKEN 이 없어 담당자 알림을 보낼 수 없음', extra={'force_alert': True})
+            logger.error('[알리기] SLACK_NOTIFY_BOT_TOKEN·SLACK_BOT_TOKEN 이 모두 없어 담당자 알림을 보낼 수 없음', extra={'force_alert': True})
             raise NudgeError('SLACK_UNAVAILABLE', _MSG_PERMANENT, 503)
         today = today or date.today()
         ev = evaluate(rec, _issued_summary(code), today)
         lines = ev['reasons'][reason]['lines']
-        dm = build_dm(code, site_name(rec), reason, lines, memo, by_name, cancelled=is_cancelled(rec))
+        dm = build_dm(code, site_name(rec), reason, lines, memo, by_name, cancelled=is_cancelled(rec),
+                      note=project_note(rec))
         now = _now()
         with _conn() as conn:
             row_id, prev = _claim(conn, code, reason, today.isoformat(), now, {

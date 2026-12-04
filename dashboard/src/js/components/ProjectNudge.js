@@ -198,6 +198,7 @@ export default class ProjectNudge {
         <span class="pn-code">${esc(code)}</span><span class="pn-site">${esc(st.site)}</span>
         ${st.cancelled ? '<span class="pn-cancelled">취소된 공사</span>' : ''}
       </div>
+      ${st.note ? `<div class="pn-projnote"><span class="pn-projnote-label">공사 메모</span><span class="pn-projnote-text">${esc(st.note)}</span><span class="pn-projnote-hint">메시지에 함께 보냅니다</span></div>` : ''}
       ${to}
       ${mgr.ok && mgr.note ? `<div class="pn-notice" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i><span>${esc(mgr.note)}</span></div>` : ''}
       ${mgr.ok ? '' : `<div class="pn-notice" role="alert"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(mgr.why)}</span></div>`}

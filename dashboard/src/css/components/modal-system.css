@@ -980,6 +980,34 @@
   overflow-wrap: anywhere;
 }
 
+/* 공사 메모(수금 관련 특이사항) — 보내기 전에 DM 에 함께 실릴 줄을 미리 보여 준다 (12-04) */
+.pn-projnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f4f6f9;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pn-projnote-label {
+  font-weight: 600;
+  color: #3f4654;
+}
+.pn-projnote-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: #1a1c20;
+  overflow-wrap: anywhere;
+}
+.pn-projnote-hint {
+  font-size: 12px;
+  color: #6b7280;
+}
+
 /* 확인하지 못한 항목 — '문제 없음'과 구분해 보여 준다 (창에만, DM 에는 넣지 않음) */
 .pn-unchecked {
   display: flex;

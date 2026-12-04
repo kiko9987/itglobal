@@ -5455,10 +5455,11 @@ def _dm_client():
     """개인 DM 발송용 WebClient — im:write 있는 메인봇 토큰 사용.
 
     계산서봇·공사봇은 im:write 가 없어 conversations.open(DM 개설) 불가.
-    메인봇(SLACK_BOT_TOKEN)은 DM 가능(검증됨) → 완료 DM 은 메인봇으로 발송.
+    12-04: 공용 알림 봇(SLACK_NOTIFY_BOT_TOKEN, im:write)으로 보낸다 — 토큰이 없으면 메인봇.
     """
     from slack_sdk import WebClient
-    tok = os.getenv('SLACK_BOT_TOKEN', '').strip()
+    from dashboard.services.slack_notify_bot import notify_bot_token
+    tok = notify_bot_token()   # 12-04: 공용 알림 봇(없으면 메인봇) — 메인봇은 온라인 문의 전용
     return WebClient(token=tok) if tok else None
 
 
