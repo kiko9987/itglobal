@@ -1683,6 +1683,7 @@ def _safe_g2b_digest():
     from dashboard.services import g2b_bids
     try:
         g2b_bids.collect(days=2)          # 07:20 이후 올라온 것까지 담아서
+        _safe_g2b_notice()                # 방금 들어온 공고도 공고문(신용등급 기준)을 읽고 나서 알림(12-04)
         r = g2b_bids.send_morning_digest()
         logger.info(f'[SCHED] 나라장터 아침 알림 — {r}')
     except Exception as e:

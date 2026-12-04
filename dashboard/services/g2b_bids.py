@@ -14,6 +14,8 @@
   보유 면허 = G2B_LICENSES(기본 기계설비ㆍ가스공사업). 냉매회수업은 준비 중(G2B_LICENSES_PLANNED) —
   그것만 없어서 못 들어가는 공고는 '면허만 없음'으로 따로 보여 준다.
 - 신규 면허라 까다로운 조건 제외: 실적제한·사전심사(PQ)·지명경쟁, 추정가격 4억 이상 적격심사.
+- 공고문(첨부)에 적힌 신용평가등급 기준이 우리 등급보다 높으면 '입찰 불가능'(12-04, SB 문의 — g2b_notice.credit_block).
+  공고문을 아직 못 읽었거나 읽지 못한 공고는 '입찰 가능'에 두되 화면·아침 DM 에 '공고문 확인 전'으로 표시.
 
 API 메모: 조회기간 최대 7일(26-11-10 축소), 개발계정 오퍼레이션당 하루 1,000건.
 참가가능지역·면허제한 조회는 inqryDiv=2 + bidNtceNo + bidNtceOrd 셋 다 있어야 한다(ord 빠지면 08 에러).
@@ -140,6 +142,8 @@ def _conn():
                 conn.execute("ALTER TABLE g2b_bids ADD COLUMN source TEXT NOT NULL DEFAULT '나라장터'")
             from dashboard.services.g2b_notice import DDL as _NOTICE_DDL   # 11-20 공고문 자동 읽기
             conn.execute(_NOTICE_DDL)
+            if 'ver' not in {r[1] for r in conn.execute('PRAGMA table_info(g2b_notice)').fetchall()}:   # 12-04
+                conn.execute('ALTER TABLE g2b_notice ADD COLUMN ver INTEGER NOT NULL DEFAULT 0')
             if 'kind' not in cols:   # 11-19 물품(구매·설치) 추가 — 그 전 줄은 모두 공사
                 conn.execute("ALTER TABLE g2b_bids ADD COLUMN kind TEXT NOT NULL DEFAULT '공사'")
             conn.commit()
@@ -206,7 +210,10 @@ def get_profile() -> dict:
             val.update(json.loads(row[0]))
             val['_saved'] = True
     except Exception as e:
+        # 못 읽은 기본값(등급 없음)을 기억해 두면 그 사이 다시 분류가 신용등급 사유를 통째로 풀어 버린다 → 기억하지 않고 표시
         logger.warning(f'[G2B] 회사 정보 읽기 실패: {e}')
+        val['_error'] = True
+        return val
     _profile_cache.update(at=time.time(), val=val)
     return val
 
@@ -371,9 +378,11 @@ def is_relevant(title: str, kind: str = '공사') -> bool:
 
 
 def classify(item: dict, regions: List[str], groups: List[List[str]],
-             held: Iterable[str], planned: Iterable[str]) -> dict:
+             held: Iterable[str], planned: Iterable[str],
+             notice_flags: Optional[List[dict]] = None, grade: str = '') -> dict:
     """입찰 불가능 사유는 걸리는 것 모두 적는다(11-18 부장님: 탭은 가능/불가능, 사유는 내용에).
-    분류: eligible=가능 / license_only=준비 중 면허만 없으면 됨 / other=그 밖에 불가능."""
+    분류: eligible=가능 / license_only=준비 중 면허만 없으면 됨 / other=그 밖에 불가능.
+    notice_flags = 공고문에서 읽은 조건 문구(읽은 공고만) — 신용평가등급 기준이 우리 등급(grade)보다 높으면 사유에 넣는다."""
     hard = hard_reason(item)
     lic_ok, missing = license_status(groups, held, planned)
     reasons = []
@@ -393,6 +402,11 @@ def classify(item: dict, regions: List[str], groups: List[List[str]],
             reasons.append(f"{', '.join(missing)} 면허 없음")
         else:
             reasons.append('면허 안 맞음(' + ' 또는 '.join(' + '.join(g) for g in groups) + ')')
+    if notice_flags and grade:
+        from dashboard.services.g2b_notice import credit_block
+        credit = credit_block(notice_flags, grade)
+        if credit:
+            reasons.append(f'{credit} — 공고문 기준')
     if not reasons:
         return {'category': ELIGIBLE, 'reason': '', 'missing': []}
     only_license = len(reasons) == 1 and not lic_ok and bool(missing)
@@ -856,6 +870,8 @@ def _products(raw: str) -> List[str]:
 
 
 def _save(it: dict, regions, groups, held, planned, is_new: bool) -> None:
+    # 공고문 조건(신용등급)은 여기서 안 본다 — 새 공고는 아직 안 읽었고, 정정공고는 공고문이 바뀌었을 수 있어
+    #   예전에 읽은 것을 지우고 다시 읽는다(모으기 바로 뒤 run_pending → read_notice 가 분류에 반영)
     c = classify(it, regions, groups, held, planned)
     row = {
         'bid_no': it['bidNtceNo'], 'bid_ord': it.get('bidNtceOrd') or '000',
@@ -885,14 +901,45 @@ def _save(it: dict, regions, groups, held, planned, is_new: bool) -> None:
         else:   # 정정공고 — 표시(검토 중 등)·처음 본 때·알림 보낸 때는 그대로
             conn.execute(f"UPDATE g2b_bids SET {','.join(c + '=?' for c in cols if c != 'bid_no')} WHERE bid_no=?",
                          [row[c] for c in cols if c != 'bid_no'] + [row['bid_no']])
+            conn.execute('DELETE FROM g2b_notice WHERE bid_no=?', (row['bid_no'],))
 
 
-def reclassify() -> int:
-    """보유 면허를 바꾼 뒤(냉매회수업 취득 등) 저장된 공고를 다시 분류. API 는 부르지 않는다."""
+def _notice_flags(conn, bid_nos: Optional[List[str]] = None) -> Dict[str, List[dict]]:
+    """읽기에 성공한 공고문의 조건 문구 — 공고번호 → 목록. 못 읽은 공고는 없다(= 공고문 조건으로는 판단 안 함)."""
+    sql, args = "SELECT bid_no, flags FROM g2b_notice WHERE status='ok'", []
+    if bid_nos is not None:
+        sql += ' AND bid_no IN (%s)' % ','.join('?' * len(bid_nos))
+        args = list(bid_nos)
+    out = {}
+    for no, flags in conn.execute(sql, args).fetchall():
+        try:
+            val = json.loads(flags or '[]')
+        except ValueError:
+            logger.warning(f'[G2B] 공고문 조건 문구가 깨져 있음 {no} — 공고문 조건 없이 분류')
+            continue
+        out[no] = val if isinstance(val, list) else []
+    return out
+
+
+def reclassify(bid_nos: Optional[List[str]] = None) -> int:
+    """보유 면허·신용등급을 바꾼 뒤(냉매회수업 취득 등)나 공고문을 읽은 뒤 저장된 공고를 다시 분류. API 는 부르지 않는다.
+    bid_nos 를 주면 그 공고만(최대 500건)."""
+    prof = get_profile()
+    if prof.get('_error'):   # 등급·면허를 모르는 채로 다시 분류하면 막아 둔 공고가 전부 '입찰 가능'으로 풀린다
+        raise RuntimeError('회사 정보를 읽지 못해 다시 분류하지 않았어요.')
     held, planned = held_licenses(), planned_licenses()
+    grade = prof.get('credit_grade') or ''
     n = 0
     with _conn() as conn:
-        rows = [dict(r) for r in conn.execute('SELECT * FROM g2b_bids').fetchall()]
+        if bid_nos is None:
+            rows = [dict(r) for r in conn.execute('SELECT * FROM g2b_bids').fetchall()]
+        else:
+            bid_nos = list(bid_nos)[:500]
+            if not bid_nos:
+                return 0
+            rows = [dict(r) for r in conn.execute(
+                'SELECT * FROM g2b_bids WHERE bid_no IN (%s)' % ','.join('?' * len(bid_nos)), bid_nos).fetchall()]
+        flags = _notice_flags(conn, bid_nos)
         for r in rows:
             try:
                 full = json.loads(r.get('raw') or '{}')
@@ -907,7 +954,8 @@ def reclassify() -> int:
                 item = {**full}
             item['_kind'] = r.get('kind') or '공사'
             item['_source'] = r.get('source') or '나라장터'
-            c = classify(item, json.loads(r['regions']), json.loads(r['license_groups']), held, planned)
+            c = classify(item, json.loads(r['regions']), json.loads(r['license_groups']), held, planned,
+                         flags.get(r['bid_no']), grade)
             hr = hard_reason(item)
             if c['category'] != r['category'] or c['reason'] != r['reason'] or hr != r['hard_reason']:
                 conn.execute('UPDATE g2b_bids SET category=?, reason=?, missing_licenses=?, hard_reason=? WHERE bid_no=?',
@@ -929,8 +977,8 @@ def maybe_bootstrap() -> None:
             n = reclassify()
             if n:
                 logger.info(f'[G2B] 다시 분류 {n}건')
-    except Exception as e:
-        logger.warning(f'[G2B] 첫 채우기 실패: {_safe_err(e)}')
+    except Exception as e:   # 다시 분류가 안 되면 새 기준이 반영 안 된 채로 보인다 — 경고가 아니라 오류로
+        logger.error(f'[G2B] 첫 채우기·다시 분류 실패: {_safe_err(e)}')
 
 
 # ── 화면용 ────────────────────────────────────────────────────────────
@@ -1011,6 +1059,34 @@ def _ours(r: dict) -> dict:
     return out
 
 
+def notice_state(source: str, status: Optional[str], has_files: bool = True, credit: str = '') -> str:
+    """공고문 조건을 확인했는지 — 'ok'(읽음) / 'pending'(아직 안 읽음) / 'fail'(읽지 못함) / 'none'(첨부에 공고문 없음)
+    / 'check'(읽었지만 신용평가등급 기준을 자동으로 판정 못 함 — g2b_notice.credit_verdict)
+    / 'na'(누리장터·공동주택: 자격이 공고서에만 있어 줄에 따로 '공고서 참조'로 표시).
+    ok 가 아니면 '입찰 가능'에 있어도 공고문 조건(신용등급 등)은 아직 안 따진 것 — 화면·DM 에 표시."""
+    if (source or '나라장터') != '나라장터':
+        return 'na'
+    if status == 'ok' and credit == 'check':
+        return 'check'
+    if status in ('ok', 'fail', 'none'):
+        return status
+    return 'pending' if has_files else 'none'   # 첨부가 없으면 자동 읽기 대상이 아니라 계속 '안 읽음'으로 남는다
+
+
+def get_view(bid_no: str) -> Optional[dict]:
+    """공고 하나의 화면용 값(공고문 포함) — 공고문을 읽은 뒤 바뀐 분류를 화면에 돌려주려고."""
+    from dashboard.services import g2b_notice
+    with _conn() as conn:
+        r = conn.execute('SELECT * FROM g2b_bids WHERE bid_no=?', (bid_no,)).fetchone()
+    if not r:
+        return None
+    v = _view(dict(r), datetime.now().strftime('%Y-%m-%d %H:%M'))
+    v['notice'] = g2b_notice.views_for([bid_no]).get(bid_no)
+    nv = v['notice'] or {}
+    v['notice_state'] = notice_state(v['source'], nv.get('status'), bool(v['files']), nv.get('credit') or '')
+    return v
+
+
 def list_bids(tab: str = ELIGIBLE, include_closed: bool = False, q: str = '', limit: int = 300) -> dict:
     now_s = datetime.now().strftime('%Y-%m-%d %H:%M')
     with _conn() as conn:
@@ -1043,8 +1119,10 @@ def list_bids(tab: str = ELIGIBLE, include_closed: bool = False, q: str = '', li
     for r in rows:
         v = _view(r, now_s)
         v['notice'] = notices.get(r['bid_no'])
+        nv = v['notice'] or {}
+        v['notice_state'] = notice_state(v['source'], nv.get('status'), bool(v['files']), nv.get('credit') or '')
         items.append(v)
-    return {'items': items, 'counts': counts,
+    return {'items': items, 'counts': counts, 'notice_rule': True,   # 화면 '입찰 가능 기준'의 공고문 줄 — 이 값이 올 때만 보임
             'held': held_licenses(), 'planned': planned_licenses(),
             'last_collect': last[0] if last else '', 'enabled': enabled(),
             'collect_status': _status_view()}
@@ -1121,6 +1199,7 @@ def _when(s: str) -> str:
 
 
 def format_digest(rows: List[dict], license_only: int, page_url: str) -> str:
+    """rows 의 '_notice' = 공고문 확인 상태(notice_state). ok 가 아닌 나라장터 공고에는 '공고문 확인 전' 한 줄."""
     lines = [f'*나라장터 새 입찰 공고 {len(rows)}건* (경기·김포 업체 참가 가능, 지금 면허로 들어갈 수 있는 것)']
     for r in rows:
         files = sort_files(json.loads(r.get('files') or '[]'))
@@ -1140,7 +1219,7 @@ def format_digest(rows: List[dict], license_only: int, page_url: str) -> str:
             f"{(r['award_method'] or r['contract_method']).split('-')[0]} · "
             f"추정가격 {_won(r['price'])}\n"
             f"   마감 {_when(r['close_at'])} · 참가가능지역: {', '.join(json.loads(r['regions']))}\n"
-            + _briefing_line(r) +
+            + _briefing_line(r) + _unread_line(r) +
             f"   {' · '.join(links)}")
     if license_only:
         lines.append(f"\n냉매회수업 등 면허만 없어서 못 들어가는 새 공고도 {license_only}건 있어요.")
@@ -1157,6 +1236,18 @@ def _briefing_line(r: dict) -> str:
     place = f" · {d['briefing_place']}" if d.get('briefing_place') else ''
     warn = ' — 이미 지났어요(참석 필수인지 공고문 확인)' if gone else ''
     return f"   :warning: 현장설명회 {_when(at)}{place}{warn}\n"
+
+
+_UNREAD = {'pending': '공고문을 아직 읽지 않았어요', 'fail': '공고문을 읽지 못했어요', 'none': '첨부에서 공고문을 찾지 못했어요'}
+
+
+def _unread_line(r: dict) -> str:
+    if r.get('_notice') == 'check':
+        return "   :warning: 신용평가등급 확인 필요 — 공고문의 등급 기준을 자동으로 판정하지 못했어요. 공고문에서 확인해 주세요.\n"
+    why = _UNREAD.get(r.get('_notice') or '')
+    if not why:
+        return ''
+    return f"   :warning: 공고문 확인 전 — {why}. 신용평가등급·실적 조건은 공고문에서 확인해 주세요.\n"
 
 
 def _post_slack(channel: str, text: str) -> bool:
@@ -1187,6 +1278,12 @@ def send_morning_digest(force: bool = False, today=None) -> dict:
         lic_only = conn.execute(
             "SELECT COUNT(*) FROM g2b_bids WHERE category=? AND notified_at='' AND close_at >= ?",
             (LICENSE_ONLY, now_s)).fetchone()[0]
+    from dashboard.services import g2b_notice
+    views = g2b_notice.views_for([r['bid_no'] for r in rows])
+    for r in rows:
+        nv = views.get(r['bid_no']) or {}
+        r['_notice'] = notice_state(r.get('source') or '', nv.get('status'),
+                                    (r.get('files') or '[]') not in ('', '[]'), nv.get('credit') or '')
     if not rows:
         logger.info(f'[G2B] 아침 알림 — 새 공고 없음(면허만 없음 {lic_only}건) → 안 보냄')
         return {'sent': False, 'eligible': 0, 'license_only': lic_only}
