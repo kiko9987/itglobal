@@ -453,8 +453,8 @@
     box.className = 'gw-bd-rules';
     box.id = 'bdRules';
     box.hidden = true;   // 옛 서버(규칙 목록 없음)에서는 숨김
-    box.innerHTML = '<legend>제외 규칙</legend><div class="gw-bd-rules-list" id="bdRuleList"></div>' +
-      '<span class="gw-bd-sub gw-bd-rules-help">켜 둔 규칙에 걸린 공고는 「입찰 불가능한 공고」에 사유와 함께 보여요</span>' +
+    box.innerHTML = '<legend>입찰 불가로 볼 조건</legend><div class="gw-bd-rules-list" id="bdRuleList"></div>' +
+      '<span class="gw-bd-sub gw-bd-rules-help">체크한 조건에 걸린 공고는 「입찰 불가능한 공고」로 옮겨 사유와 함께 보여요</span>' +
       '<span class="visually-hidden" id="bdRuleLive" aria-live="polite"></span>';
     $('bdTabs').insertAdjacentElement('afterend', box);
     box.addEventListener('change', function (ev) {
@@ -465,8 +465,8 @@
       if (!cb.checked) state.off.push(code);
       savePref();
       var name = cb.getAttribute('data-label');
-      $('bdRuleLive').textContent = name + ' 규칙을 ' + (cb.checked ? '켰어요. 걸린 공고는 「입찰 불가능한 공고」에 보여요.'
-        : '껐어요. 걸린 공고도 「입찰 가능한 공고」에 보여요.');
+      $('bdRuleLive').textContent = name + (cb.checked ? ' 체크 — 걸린 공고를 「입찰 불가능한 공고」로 옮겼어요.'
+        : ' 체크 해제 — 걸린 공고도 「입찰 가능한 공고」에 사유와 함께 보여요.');
       load();
     });
     return box;
@@ -502,7 +502,7 @@
         '<li>지금 면허(' + esc((j.held || []).join(', ')) + ')로 참가 가능</li>' +
         '<li>실적제한·사전심사(PQ)·지명경쟁·4억 이상 적격심사 없음</li>' +
         (j.rules   // 12-05 제외 규칙 — 서버가 새 규칙을 쓸 때만(재시작 전 옛 서버에서는 틀린 안내가 됨)
-          ? '<li>켜 둔 제외 규칙(신용등급 미달·납품 실적 조건 등)에 걸리지 않음</li>' +
+          ? '<li>위 「입찰 불가로 볼 조건」에서 체크한 조건(신용등급 미달·납품 실적 조건 등)에 걸리지 않음</li>' +
             '<li>공고문을 아직 못 읽었거나 조건을 판정하지 못한 공고는 줄에 표시</li>'
           : j.notice_rule ? '<li>공고문의 신용평가등급 기준이 우리 등급 이하. 못 읽었거나 판정 못 한 공고는 줄에 표시</li>' : '') +
         (j.planned && j.planned.length ? '<li>준비 중인 면허: ' + esc(j.planned.join(', ')) + '</li>' : '') +
