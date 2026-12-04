@@ -33,6 +33,51 @@ public class KakaoClicker extends AccessibilityService {
         return instance != null;
     }
 
+    /** 앱이 화면을 쓰는 중(방 읽기·카톡 보내기)인 동안은 지킴이가 손대지 않는다. 끝나면 0. */
+    private static volatile long busyUntil = 0;
+    private static long roomOpenSince = 0;
+    private static volatile long workEnd = 0;
+    static final long ROOM_OPEN_MAX_MS = 60_000;
+
+    /**
+     * 방 지킴이(5초마다, 알림 받는 쪽에서 부름). 카톡은 화면에 열려 있는 방의 새 글엔 알림을 띄우지 않는다 —
+     * 방이 늦게 열려 그대로 남으면 그 뒤 글이 전부 빠진다(12-04 실측: 방 열기 실패 뒤 방이 열린 채 멈춤).
+     * 앱이 화면을 쓰지 않는데 카톡 방이 1분 넘게 앞에 떠 있으면 홈으로 나간다. 봇 폰 전용이라 사람이 볼 일은 드묾.
+     */
+    static String guardIdleRoom() {
+        KakaoClicker s = instance;
+        long now = System.currentTimeMillis();
+        if (s == null || now < busyUntil) {
+            roomOpenSince = 0;
+            return null;
+        }
+        boolean open = false;
+        try {
+            AccessibilityNodeInfo r = s.kakaoRoot();
+            open = r != null && !r.findAccessibilityNodeInfosByViewId(
+                    KakaoListener.KAKAO + ":id/chat_log_recycler_list").isEmpty();
+        } catch (Exception ignored) {
+        }
+        if (!open) {
+            roomOpenSince = 0;
+            return null;
+        }
+        // 앱 작업이 막 끝났는데 방이 떠 있으면 작업이 남긴 것(늦게 열린 방) — 기다리지 않고 바로 나간다
+        if (now - workEnd < 30_000) {
+            roomOpenSince = 0;
+            s.performGlobalAction(GLOBAL_ACTION_HOME);
+            return "작업 뒤 늦게 열린 카톡 방을 닫음(열려 있으면 알림이 안 옴)";
+        }
+        if (roomOpenSince == 0) {
+            roomOpenSince = now;
+            return null;
+        }
+        if (now - roomOpenSince < ROOM_OPEN_MAX_MS) return null;
+        roomOpenSince = 0;
+        s.performGlobalAction(GLOBAL_ACTION_HOME);
+        return "카톡 방이 1분 넘게 열려 있어 홈으로 나감(열려 있으면 알림이 안 옴)";
+    }
+
     @Override
     protected void onServiceConnected() {
         instance = this;
@@ -72,6 +117,7 @@ public class KakaoClicker extends AccessibilityService {
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
                 | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kakaobridge:send");
         wl.acquire(90_000);
+        busyUntil = Long.MAX_VALUE;
         try {
             sleep(800);
             KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
@@ -186,6 +232,8 @@ public class KakaoClicker extends AccessibilityService {
             } catch (Exception ignored) {
             }
             if (wl.isHeld()) wl.release();
+            busyUntil = 0;
+            workEnd = System.currentTimeMillis();
         }
     }
 
@@ -238,6 +286,7 @@ public class KakaoClicker extends AccessibilityService {
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
                 | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kakaobridge:read");
         wl.acquire(60_000 + 50_000L * targets.size());
+        busyUntil = Long.MAX_VALUE;
         try {
             sleep(600);
             KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
@@ -329,6 +378,8 @@ public class KakaoClicker extends AccessibilityService {
             } catch (Exception ignored) {
             }
             if (wl.isHeld()) wl.release();
+            busyUntil = 0;
+            workEnd = System.currentTimeMillis();
         }
     }
 

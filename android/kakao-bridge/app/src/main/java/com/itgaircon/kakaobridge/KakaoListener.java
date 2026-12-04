@@ -37,6 +37,8 @@ public class KakaoListener extends NotificationListenerService {
         @Override
         public void run() {
             OutSender.poll(KakaoListener.this);
+            String g = KakaoClicker.guardIdleRoom();   // 카톡 방이 열린 채 남으면 알림이 안 와 글이 빠진다
+            if (g != null) Sender.status(KakaoListener.this, g);
             // 방 읽기를 기다리는 글이 있으면 자주 깨운다 — 대기 시간이 지난 글은 원래 글 없이라도 나가게
             if (RoomReader.holdPending()) Sender.kick(KakaoListener.this);
             handler.postDelayed(this, POLL_MS);
