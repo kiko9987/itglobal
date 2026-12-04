@@ -15,8 +15,8 @@ android {
         applicationId 'com.itgaircon.kakaobridge'
         minSdk 29
         targetSdk 34
-        versionCode 27
-        versionName '2.7'
+        versionCode 28
+        versionName '2.8'
         buildConfigField 'String', 'SERVER_URL', '"https://pm.itg-aircon.com"'
         buildConfigField 'String', 'TOKEN', "\"${secrets.getProperty('KAKAO_BRIDGE_TOKEN', '')}\""
     }

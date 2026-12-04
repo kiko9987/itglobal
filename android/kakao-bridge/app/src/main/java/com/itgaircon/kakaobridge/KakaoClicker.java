@@ -395,7 +395,7 @@ public class KakaoClicker extends AccessibilityService {
             case "놀람": return new String[]{"놀라움", "놀람"};
             case "슬픔": return new String[]{"슬픔"};
             case "손하트": return new String[]{"손하트"};
-            default: return new String[]{"엄지척", "좋아요"};
+            default: return new String[]{"따봉", "엄지척", "좋아요"};   // 노란 엄지(따봉)가 흔히 쓰는 것 — 살색 엄지척보다 먼저(12-04 부장님)
         }
     }
 
