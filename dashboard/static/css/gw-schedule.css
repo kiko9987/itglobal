@@ -222,7 +222,7 @@
 .gw-sc-d-filter { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--s-bg, #f2f4f6); font-size: 0.8125rem; color: var(--sc-ink-2); }
 .gw-sc-retry { padding: 0 4px; vertical-align: baseline; color: var(--sc-accent-text); }
 .gw-sc-n { margin-left: auto; font-size: 0.8125rem; color: var(--sc-ink-2); font-variant-numeric: tabular-nums; }
-.gw-sc-owner.zero .gw-sc-n { color: var(--sc-ink-3); }   /* 0건은 흐린 0 — 담당자·시공팀 같게(12-04). 못 불러오면 숫자 자체를 지움 */
+.gw-sc-owner.zero .gw-sc-n { color: #8b95a1; }   /* 0건은 흐린 0 — 담당자·시공팀 같게(12-04). 12-05 한 단계 더 흐리게: 다른 숫자 #4e5968 와 바로 구분되면서 흰 바탕 대비 3:1(토스 회색 500, 입력 칸 테두리와 같은 값). 못 불러오면 숫자 자체를 지움 */
 .gw-sc-oname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gw-sc-code {
   display: inline-block;
