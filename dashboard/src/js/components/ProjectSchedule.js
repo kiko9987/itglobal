@@ -131,10 +131,13 @@ export default class ProjectSchedule {
     const today = todayIso();
     let sum = 0, noWl = 0;
     list.forEach((x) => { const d = wlDays(x.title); if (d) sum += d; else noWl++; });
+    // 공정 분리 공사는 등록 때 적은 공정 이름이 먼저 — 제목 낱말로 짐작하면 '옥상 공사'가 '철거·이전'(제목의 '이전설치')으로 보였음(12-04 부장님)
+    const named = {};
+    (c.stages || []).forEach((s) => { if (s.event_id && s.stage) named[s.event_id] = s.stage; });
     const items = list.map((x) => {
       const end = x.end || x.start;
       const span = md(x.start) + (end && end !== x.start ? ' ~ ' + md(end) : '');
-      const st = stageOf(x.title);
+      const st = named[x.id] || stageOf(x.title);
       const past = end < today;
       const day = String(x.start).slice(0, 10);
       return `<li class="${past ? 'past' : ''}">

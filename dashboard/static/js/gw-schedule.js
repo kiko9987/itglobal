@@ -1474,10 +1474,12 @@
         list.forEach(function (x) { var d = wlDays(x.title); if (d) sum += d; else noWl++; if ((x.end || x.start) > last) last = x.end || x.start; });
         var known = {};
         (data.events || []).forEach(function (x) { known[x.id] = true; });
+        var named = {};      // 공정 분리 공사 — 등록 때 적은 공정 이름이 먼저(12-04 부장님, 제목 짐작은 '이전설치'를 '철거·이전'으로 읽었음)
+        ((j && j.stages) || []).forEach(function (s) { if (s.event_id && s.stage) named[s.event_id] = s.stage; });
         var items = list.map(function (x) {
           var cur = x.id === e.id, past = (x.end || x.start) < todayIso;
           var span = shortMd(x.start) + (x.end && x.end !== x.start ? '~' + shortMd(x.end) : '');
-          var st = stageOf(x.title);
+          var st = named[x.id] || stageOf(x.title);
           var inner = '<span class="gw-sc-hist-d">' + esc(span) + '</span>' + (st ? '<span class="gw-sc-hist-s">' + esc(st) + '</span>' : '') +
             '<span class="gw-sc-hist-t">' + esc(x.title) + '</span>' + (x.origin === 'auto' ? '<span class="gw-sc-link-tag">메인</span>' : '');
           return '<li class="gw-sc-hist-i' + (cur ? ' cur' : '') + (past && !cur ? ' past' : '') + '">' +
