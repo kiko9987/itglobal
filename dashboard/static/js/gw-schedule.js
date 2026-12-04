@@ -363,7 +363,7 @@
     var q = norm(state.q);
     return data.events.filter(function (e) {
       if (!state.layers[offKind(e.title) ? 'off' : 'field']) return false;   // 외주 휴무·개인일정은 따로 켜고 끔
-      if (state.orderOnly && data.orders && (offKind(e.title) || orderOf(e) === 'done')) return false;   // 휴무·개인일정은 발주와 무관
+      if (state.orderOnly && data.orders && (!workEv(e) || orderOf(e) === 'done')) return false;   // 공사 일정만(휴무·개인일정·미팅은 발주와 무관)
       if (state.onlyMe && data.me) { if (!isMine(e)) return false; }
       else if (state.hidden.indexOf(e.owner || '-') >= 0) return false;
       if (state.hiddenCrew.length) {      // 시공팀 — 두 팀이 함께 간 일정은 한 팀이라도 켜져 있으면 보임
@@ -566,9 +566,11 @@
   var ORDER_WORD = { done: '발주 완료', todo: '발주 전' };
   var ORDER_ICON = { done: 'fa-box', todo: 'fa-box-open' };
   function orderOf(e) { var o = e && e.order; return o && ORDER_WORD[o.state] ? o.state : ''; }
+  // 발주는 공사 일정에만(12-04 부장님 — 거래처 미팅 같은 일정은 필터·개수·창에 안 보임). 공사가 이어졌거나 제목에 시공팀이 있는 일정 — 작업량 줄과 같은 기준
+  function workEv(e) { return !!e && !offKind(e.title) && !!((e.projects && e.projects.length) || (e.crew && e.crew.length)); }
   function orderIcon(e) {
     var st = orderOf(e);
-    return st ? '<i class="fas ' + ORDER_ICON[st] + ' gw-sc-order-i ' + st + '" aria-hidden="true" title="' + ORDER_WORD[st] + '"></i> ' : '';
+    return st && workEv(e) ? '<i class="fas ' + ORDER_ICON[st] + ' gw-sc-order-i ' + st + '" aria-hidden="true" title="' + ORDER_WORD[st] + '"></i> ' : '';
   }
   function evLead(it) { return it.off ? OFF_ICON[it.off] + ' ' : orderIcon(it.ev); }
   function label(it) {
@@ -609,7 +611,7 @@
     if (it.ev) {
       var span = it.ev.start === it.ev.end ? md(it.ev.start) : md(it.ev.start) + '부터 ' + md(it.ev.end) + '까지';
       return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : it.kind === 'proxy' ? ', 내가 대신 올린 일정' : '') +
-        (!it.off && orderOf(it.ev) ? ', ' + ORDER_WORD[orderOf(it.ev)] : '');
+        (!it.off && orderOf(it.ev) && workEv(it.ev) ? ', ' + ORDER_WORD[orderOf(it.ev)] : '');
     }
     if (it.lv) return '휴가 ' + it.lv.name + ' ' + it.lv.what + ', ' + (it.lv.start === it.lv.end ? md(it.lv.start) : md(it.lv.start) + '부터 ' + md(it.lv.end) + '까지');
     return (it.sat.full ? '전체 ' + SAT_WORD + ', ' : SAT_WORD + ' ' + it.sat.names.join(', ') + ', ') + md(it.sat.day);
@@ -823,7 +825,7 @@
     row.hidden = !on;
     if ($('scOrderLegend')) $('scOrderLegend').hidden = !on;
     $('scOrderOnly').checked = !!state.orderOnly;
-    var n = on ? (data.events || []).filter(function (e) { return !offKind(e.title) && orderOf(e) !== 'done'; }).length : 0;
+    var n = on ? (data.events || []).filter(function (e) { return workEv(e) && orderOf(e) !== 'done'; }).length : 0;
     $('scOrderN').textContent = n ? n : '';
   }
 
@@ -1471,7 +1473,7 @@
           return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
         })() +
         (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + cpBtn(e.place, '장소') + '</dd></div>' : '') +
-        '</dl>' + '<div id="scLinkBox"></div>' + (!offK && data && data.orders ? orderBox(e, canWrite) : '') +   // 발주는 작업량 다음 — 조작은 한곳에(12-04 부장님)
+        '</dl>' + '<div id="scLinkBox"></div>' + (workEv(e) && data && data.orders ? orderBox(e, canWrite) : '') +   // 발주는 작업량 다음 — 조작은 한곳에(12-04 부장님)
         // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)
         (stripMemo(e.desc) ? '<dl class="gw-dl gw-sc-dl gw-sc-dl-memo"><div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div></dl>' : '') +
         acts + '<div id="scHistBox"></div>';
