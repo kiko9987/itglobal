@@ -1556,6 +1556,9 @@
   //   작업량(11-30 부장님): 많이 쓰는 0.3·0.5·0.7·하루는 버튼, 그 밖의 0.1~0.9 는 [다른 값]
   var WL = [['0.3', '0.3'], ['0.5', '0.5'], ['0.7', '0.7'], ['day', '하루'], ['', '없음']];
   var WL_OTHER = ['0.1', '0.2', '0.4', '0.6', '0.8', '0.9'];
+  // 작업량 저장 중인 일정(12-05 부장님 '왜 이렇게 느리지?') — 누르면 바로 보이고 저장은 뒤에서. 한 일정에 저장은 한 번에 하나:
+  //   서버가 구글에서 읽고 → 고치는 길이라, 두 요청이 겹치면 늦게 온 옛 응답이 새 값을 덮을 수 있음. 그래서 저장 중엔 버튼을 잠금
+  var wlBusy = {};
   function wlOther(cur) {
     var on = WL_OTHER.indexOf(cur) >= 0;
     return '<select class="form-select form-select-sm gw-sc-wl-other' + (on ? ' on' : '') + '" data-wl-other aria-label="다른 작업량">' +
@@ -1639,31 +1642,72 @@
             return { title: j2.event && j2.event.title };
           });
         }
+        // 지금 이 일정 창의 작업량 칸 — 저장 중 창을 닫았거나 다른 일정을 열었으면 null(같은 일정을 다시 열었으면 새 칸)
+        var liveBox = function () {
+          var bx = $('scLinkBox');
+          return !drawer.hidden && curEv && curEv.id === e.id && bx && bx.querySelector('[data-wl]') ? bx : null;
+        };
+        var paintWl = function (bx, w, lock) {
+          bx.querySelectorAll('[data-wl]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-wl') === w)); });
+          var o = bx.querySelector('[data-wl-other]');
+          if (o) { o.value = WL_OTHER.indexOf(w) >= 0 ? w : ''; o.classList.toggle('on', !!o.value); }
+          bx.querySelectorAll('[data-wl], [data-wl-other]').forEach(function (x) { x.disabled = !!lock; });
+        };
+        var say = function (msg) { var m = liveBox() && $('scWlMsg'); if (m) m.textContent = msg; return !!m; };
+        // 제목을 창·달력에 — 받은 자료가 따라올 때까지 이 모습으로(keepSaved), 이 창에서 [고치기]도 이 제목 기준
+        var showTitle = function (t) {
+          e.title = t;
+          var td = liveBox() && drawer.querySelector('.gw-sc-d-title');
+          if (td) td.textContent = t;
+          keepSaved(Object.assign({}, e), null);
+          if (data && data.events) { applySavedEvents(); renderAll(); }
+        };
+        // 다시 연 같은 일정 창이면 저장이 끝날 때까지 잠근 채로
+        if (wlBusy[e.id]) { paintWl(box, wlBusy[e.id].wl, true); say('저장하고 있어요.'); }
         function sendWl(wl) {
-          if (wl === wlCur) return;
-          var ctl = box.querySelectorAll('[data-wl], [data-wl-other]');
-          ctl.forEach(function (x) { x.disabled = true; });
-          (ln ? post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }) : wlByEdit(wl)).then(function (r) {
-            ctl.forEach(function (x) { x.disabled = false; });
-            box.querySelectorAll('[data-wl]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-wl') === wl)); });
-            if (other) { other.value = WL_OTHER.indexOf(wl) >= 0 ? wl : ''; other.classList.toggle('on', !!other.value); }
+          var bx = liveBox();
+          if (!bx || wlBusy[e.id]) return;
+          var pressed = bx.querySelector('[data-wl][aria-pressed="true"]'), ob = bx.querySelector('[data-wl-other]');
+          var cur = pressed ? pressed.getAttribute('data-wl') : (ob && ob.value) || '';
+          if (wl === cur) return;
+          var was = { wl: cur, title: e.title, saved: saved[e.id], lnWl: ln && ln.workload };
+          wlBusy[e.id] = { wl: wl };
+          paintWl(bx, wl, true);
+          say('저장하고 있어요.');
+          // 요청을 먼저 만듦 — wlByEdit 은 지금 제목·내용 서명(expect_sig)을 보내서, 미리 보기 제목을 먼저 넣으면 늘 409 가 남
+          var req = ln ? post('/api/schedule/links/workload', { code: ln.code, event_id: e.id, workload: wl }) : wlByEdit(wl);
+          var pre = withWl(e.title, wl);
+          if (pre !== e.title) showTitle(pre);
+          var done = function () { delete wlBusy[e.id]; var b2 = liveBox(); if (b2) paintWl(b2, wlCur, false); };
+          // 성공·실패 두 갈래를 따로(then(ok, fail)) — 성공 뒤 그리기에서 오류가 나도 '못 바꿨어요'로 되돌리지 않게.
+          //   잠금 풀기(done)는 어느 쪽이든 먼저 — 그리기 오류로 이 일정 작업량이 새로 고칠 때까지 잠기지 않게(12-05 점검)
+          req.then(function (r) {
             wlCur = wl;
             if (ln) ln.workload = wl;
-            var t = drawer.querySelector('.gw-sc-d-title');
-            if (t && r.title) t.textContent = r.title;
-            if (r.title) {
-              // 바뀐 제목을 달력에도 — 받은 자료가 따라올 때까지 이 모습으로, 창을 닫으면 다시 그림(11-30 점검:
-              //   닫은 뒤에도 막대에 옛 작업량이 보였음). 이 창에서 [고치기]도 새 제목 기준으로
-              e.title = r.title;
-              keepSaved(Object.assign({}, e), null);
-              dirty = true;
-            }
-            if ($('scWlMsg')) $('scWlMsg').textContent = '작업량을 바꿨어요.';
-            load(true, true);
-          }).catch(function (er) {
-            box.querySelectorAll('[data-wl], [data-wl-other]').forEach(function (x) { x.disabled = false; });
-            if (other) { other.value = WL_OTHER.indexOf(wlCur) >= 0 ? wlCur : ''; other.classList.toggle('on', !!other.value); }
-            if ($('scWlMsg')) $('scWlMsg').textContent = er.message;
+            done();
+            say('작업량을 바꿨어요.');
+            dirty = true;
+            try { if (r.title) showTitle(r.title); }   // 서버가 만든 제목이 맞음(미리 보기와 다르면 이걸로)
+            finally { load(true, true); }
+          }, function (er) {
+            // 되돌림 — 버튼·창 제목·달력 막대를 누르기 전 값으로, 이유는 그 자리(창을 닫았으면 위쪽 알림).
+            //   그사이 다시 연 창에서 [고치기]로 제목을 바꿨으면(지금 제목이 내 미리 보기가 아님) 그건 덮지 않음
+            wlCur = was.wl;
+            if (ln) ln.workload = was.lnWl;
+            done();
+            var why = '작업량을 바꾸지 못해 원래대로 돌려 놓았어요. ' + er.message;
+            if (!say(why)) flash(why, true);
+            try {
+              if (e.title === pre) e.title = was.title;
+              var sv = saved[e.id];
+              if (sv && sv.ev && sv.ev.title === pre) { if (was.saved) saved[e.id] = was.saved; else delete saved[e.id]; }
+              var td = liveBox() && drawer.querySelector('.gw-sc-d-title');
+              if (td && td.textContent === pre) td.textContent = was.title;
+              if (data && data.events) {
+                data.events.forEach(function (x) { if (x.id === e.id && x.title === pre) x.title = was.title; });
+                renderAll();
+              }
+            } finally { load(true, true); }         // 연결이 끊겼으면 저장됐을 수도 있어 — 새로 받아 서버 값으로 맞춤
           });
         }
         box.addEventListener('click', function (ev) {
