@@ -20,7 +20,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -89,11 +91,27 @@ final class Sender {
             // 방을 열어 [공유]로 꺼낸 사진 묶음·파일 — 나눠 보내고, 다 가면 받은 파일을 지운다
             JSONObject media = RoomReader.enrichmentMedia(c, item.optString("ikey"));
             if (media != null) {
-                if (!sendWithFiles(c, f, item, media)) return;
+                // 같은 사람이 1분 안에 연달아 보낸 파일은 슬랙 한 글로 묶는다(12-04 부장님)
+                List<File> mf = new ArrayList<>();
+                List<JSONObject> mi = new ArrayList<>();
+                JSONObject send = mergeFiles(c, f, item, media, mf, mi);
+                if (!sendWithFiles(c, f, item, send)) return;
+                // 줄 글을 먼저 지운다 — 그 사이 앱이 죽어도 두 번 올라가지 않게.
+                // 묶인 글부터 지우고 맨 앞 글은 나중에: 중간에 죽으면 맨 앞 글만 남는데, 그 글은 조각을 다 보낸 기록이 있어 다시 올라가지 않는다.
+                for (int k = 0; k < mf.size(); k++) {
+                    JSONObject o = mi.get(k);
+                    RoomReader.rememberSent(c, o.optString("room"), o.optString("sender"), o.optString("text"));
+                    mf.get(k).delete();
+                }
                 RoomReader.rememberSent(c, item.optString("room"), item.optString("sender"), item.optString("text"));
-                f.delete();                                   // 줄 글을 먼저 지운다 — 그 사이 앱이 죽어도 두 번 올라가지 않게
+                f.delete();
                 RoomReader.dropMedia(c, item.optString("ikey"));
-                status(c, "보냄(사진·파일)");
+                for (JSONObject o : mi) RoomReader.dropMedia(c, o.optString("ikey"));
+                status(c, "보냄(사진·파일" + (mf.isEmpty() ? "" : " " + (mf.size() + 1) + "건 묶음") + ")");
+                if (!mf.isEmpty()) {   // 묶어 보낸 뒤 줄이 바뀌었으니 처음부터 다시 훑는다
+                    kick(c);
+                    return;
+                }
                 continue;
             }
             int code;
@@ -187,6 +205,88 @@ final class Sender {
         }
     }
 
+    static final long MERGE_GAP_MS = 60_000;
+
+    private static boolean isFileItem(JSONObject it) {
+        return RoomReader.isMedia(it.optString("text")) && it.optString("text").trim().startsWith("파일:");
+    }
+
+    private static boolean hasFiles(JSONObject media) {
+        org.json.JSONArray a = media == null ? null : media.optJSONArray("files");
+        return a != null && a.length() > 0;
+    }
+
+    /**
+     * 이 파일 글 뒤로, 같은 방·같은 사람이 앞 글과 1분 안에 이어 보낸 파일 글(꺼내기 끝남)을 모아
+     * 파일 목록을 합친 기록을 돌려준다. 묶은 글의 줄 파일·내용은 mf·mi 에 담는다(다 보낸 뒤 지우게).
+     * 처음 묶을 때 고른 글(ikey)을 이 글에 적어 두고 다시 보낼 때 그대로 쓴다 — 나눠 보내던 중 끊겨도 조각이 어긋나지 않게.
+     * 같은 방의 다른 글(글·사진 묶음·실패한 파일)이 끼면 거기서 멈춘다(순서를 지키게).
+     */
+    private static JSONObject mergeFiles(Context c, File f, JSONObject item, JSONObject media,
+                                         List<File> mf, List<JSONObject> mi) {
+        if (!isFileItem(item) || !hasFiles(media)) return media;
+        String room = item.optString("room"), sender = item.optString("sender");
+        org.json.JSONArray fixed = item.optJSONArray("merge_keys");
+        List<String> keys = new ArrayList<>();
+        File[] all = Outbox.list(c);
+        boolean after = false;
+        long prevAt = item.optLong("sent_at");
+        for (File g : all) {
+            if (!after) {
+                after = g.getName().equals(f.getName());
+                continue;
+            }
+            JSONObject it;
+            try {
+                it = Outbox.read(g);
+            } catch (Exception e) {
+                break;
+            }
+            if (!room.equals(it.optString("room"))) continue;   // 다른 방 글은 순서와 상관없음
+            String ik = it.optString("ikey");
+            if (fixed != null) {   // 다시 보낼 때 — 처음 고른 글만
+                boolean pick = false;
+                for (int i = 0; i < fixed.length(); i++) if (ik.equals(fixed.optString(i))) pick = true;
+                if (!pick) continue;
+            } else {
+                long at = it.optLong("sent_at");
+                if (!sender.equals(it.optString("sender")) || !isFileItem(it) || at - prevAt > MERGE_GAP_MS
+                        || at < prevAt - 5_000 || !hasFiles(RoomReader.enrichmentMedia(c, ik))) break;
+                prevAt = at;
+            }
+            JSONObject m = RoomReader.enrichmentMedia(c, ik);
+            if (!hasFiles(m)) continue;
+            keys.add(ik);
+            mf.add(g);
+            mi.add(it);
+            if (fixed == null && mf.size() >= PART_FILES - 1) break;   // 한 글에 10개까지
+        }
+        if (mf.isEmpty()) return media;
+        try {
+            if (fixed == null) {
+                item.put("merge_keys", new org.json.JSONArray(keys));
+                JSONObject keep = new JSONObject(item.toString());
+                keep.remove("token");
+                Outbox.write(f, keep);
+            }
+            JSONObject out = new JSONObject(media.toString());
+            org.json.JSONArray files = out.getJSONArray("files");
+            StringBuilder why = new StringBuilder(media.optString("why"));
+            for (String k : keys) {
+                JSONObject m = RoomReader.enrichmentMedia(c, k);
+                org.json.JSONArray a = m.optJSONArray("files");
+                for (int i = 0; a != null && i < a.length(); i++) files.put(a.get(i));
+                if (!m.optString("why").isEmpty()) why.append(why.length() > 0 ? "; " : "").append(m.optString("why"));
+            }
+            out.put("why", why.toString());
+            return out;
+        } catch (Exception e) {   // 묶기 실패 — 따로 보낸다
+            mf.clear();
+            mi.clear();
+            return media;
+        }
+    }
+
     /**
      * 꺼낸 사진·파일을 서버로. 많으면 5MB·10개씩 나눠 보내고(part '2/3'), 보낸 조각 수를 줄 파일에 적어
      * 중간에 끊겨도 앞 조각을 다시 보내지 않는다. 다 가면 true. 5MB 넘는 파일 하나는 빼고 까닭을 붙인다.
@@ -244,6 +344,7 @@ final class Sender {
             try {
                 body = new JSONObject(item.toString());
                 body.remove("parts_done");
+                body.remove("merge_keys");
                 if (p > 0) {
                     body.put("text", "");
                     body.remove("reply_to");
