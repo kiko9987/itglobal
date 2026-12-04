@@ -282,7 +282,7 @@ export default class InvoiceLicense {
     const d = this._status[c] || {};
     if (d.required && !d.exists) {
       this._showAlert('사업자등록증 필요',
-        '이 프로젝트는 세금계산서 발행 전에 사업자등록증이 필요합니다.\n먼저 [등록증 업로드]로 파일을 올려주세요.');
+        '이 공사는 세금계산서를 발행하기 전에 사업자등록증이 있어야 해요.\n먼저 [등록증 업로드]로 파일을 올려 주세요.');
       return;
     }
     // 이미 발행된 계산서 → 슬랙 모달과 동일하게 안내 + 발행 금액 '잔여 공급가' 프리필 (전액 재요청 방지)
@@ -366,7 +366,7 @@ export default class InvoiceLicense {
             <label class="form-check-label small" for="ilRep${i}">${esc(`${it.date ? it.date.slice(5) : '날짜없음'} ${it.stage} ${it.amt.toLocaleString()}원${it.biz ? ` · ${it.biz}` : ''}`)}</label>
           </div>`).join('')}
         <div class="small text-muted mt-1"><i class="fas fa-rotate me-1" aria-hidden="true"></i>기존 계산서 수정발행이 필요한 경우에만 체크</div>
-        ${over ? `<div class="small mt-1" style="color:#d9480f;"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>발행 계산서 합계 ${over.toLocaleString()}원이 총액을 넘습니다 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.</div>` : ''}
+        ${over ? `<div class="small mt-1" style="color:#d9480f;"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>발행 계산서 합계 ${over.toLocaleString()}원이 총액을 넘어요. 예전 수정발행에서 대체 표시가 빠졌는지 확인해 주세요.</div>` : ''}
       </div>` : '';
 
     // 부담자 설정이 안 된 나눠 내는 공사 의심 — 이미 다른 사업자로 발행된 계산서가 있으면 안내 (2026-10-19).
@@ -374,16 +374,17 @@ export default class InvoiceLicense {
     const otherBiz = !Object.keys(payers).length && biz
       && active.some((it) => it.biz && !sameBizName(it.biz, biz));
     const payerHint = otherBiz ? `
-      <div class="small mb-2" style="padding:.45rem .6rem; border-radius:6px; background:#fff7ed; color:#9a3412;"><i class="fas fa-users me-1" aria-hidden="true"></i>이 공사에 다른 사업자로 발행된 계산서가 있습니다.
+      <div class="small mb-2" style="padding:.45rem .6rem; border-radius:6px; background:#fff7ed; color:#9a3412;"><i class="fas fa-users me-1" aria-hidden="true"></i>이 공사에 다른 사업자로 발행한 계산서가 있어요.
         여러 사람이 나눠 내는 공사라면 <a href="#" data-pl-open style="color:inherit; font-weight:600; text-decoration:underline;">부담자 설정</a>을 먼저 해 주세요.</div>` : '';
 
     const stageBlock = split ? `
       <div class="mb-2"><label class="form-label" for="ilStage">누구 계산서인가요</label>
         <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
-        <div class="small text-muted mt-1">나눠 내는 공사입니다. 고른 사람 기준으로 아래 칸이 채워집니다.</div>
+        <div class="small text-muted mt-1">나눠 내는 공사예요. 고른 사람 기준으로 아래 칸이 채워져요.</div>
         <div id="ilStageHint" class="small mt-1" style="display:none; color:#4e5968;"></div></div>` : `
-      <div class="mb-2"><label class="form-label" for="ilStage">발행 단계 <span class="text-muted small">(금액=총액이면 나머지 자동 '-')</span></label>
-        <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
+      <div class="mb-2"><label class="form-label" for="ilStage">발행 단계</label>
+        <select id="ilStage" class="form-select" style="width:100%;" aria-describedby="ilStageHelp">${stageOptions}</select>
+        <div id="ilStageHelp" class="small text-muted mt-1">총액을 한 번에 발행하면 나머지 단계는 '-'(발행 없음)로 적혀요.</div>
         <div id="ilStageHint" class="small mt-1" style="display:none; color:#4e5968;"></div></div>`;
     // 나눠 내는 공사: 부담자를 고르기 전엔 사업자명·금액·이메일이 비어 있음 — 왜 비었는지 안내 (2026-10-28)
     //   발행 금액 칸(약 210px)에도 다 보이게 짧게 (12-05)
@@ -417,7 +418,7 @@ export default class InvoiceLicense {
     this._showModal(`세금계산서 발행 요청 — ${c}`, body, async (el) => {
       const amt = (el.querySelector('#ilAmt').value || '').replace(/[^\d]/g, '');
       const stage = (el.querySelector('#ilStage') || {}).value || '';
-      if (!stage) return split ? '누구 계산서인지 골라 주세요.' : '발행 단계를 선택해주세요.';
+      if (!stage) return split ? '누구 계산서인지 골라 주세요.' : '발행 단계를 골라 주세요.';
       const payload = {
         code: c,
         biz: (el.querySelector('#ilBiz').value || '').trim(),
@@ -438,10 +439,10 @@ export default class InvoiceLicense {
       }
       if (!err.ok) return err.message;
       delete this._issuedP[c];   // 다음에 열 땐 새로 조회
-      this._toast('세금계산서 요청을 #계산서_관리로 발송했습니다.', 'success');
+      this._toast('세금계산서 요청을 #계산서_관리 채널에 보냈어요.', 'success');
       return null;
     }, {
-      icon: 'fa-file-invoice-dollar', submitLabel: '요청 발송',
+      icon: 'fa-file-invoice-dollar', submitLabel: '요청 보내기',
       // 선발행 안내(최소 가이드): 입금 없는 단계를 고르면 조용히 힌트만 — 차단하지 않음.
       onRender: (el) => {
         const plOpen = el.querySelector('[data-pl-open]');
@@ -501,7 +502,10 @@ export default class InvoiceLicense {
             const emailEl = el.querySelector('#ilEmail');
             const amtEl = el.querySelector('#ilAmt');
             if (bizEl) bizEl.value = pre.name || py.name;
-            if (emailEl) emailEl.value = pre.email || py.email || '';
+            if (emailEl) {
+              emailEl.value = pre.email || py.email || '';
+              emailEl.placeholder = emailEl.value ? '' : '이 사람 이메일이 없어요. 넣어 주세요.';
+            }
             const per = perIssued[s] || {};
             const got = issuedOf(s);
             // 남은 공급가 = 서버 계산(총액1/총액2 비율) 우선, 조회 실패면 부가세 설정대로 환산
@@ -531,13 +535,13 @@ export default class InvoiceLicense {
               repBox.style.display = shown ? '' : 'none';
             }
             if (got >= py.amount - 1) {
-              notes.push(['fa-file-invoice', `${payerTitle(py)} 계산서는 부담액만큼 이미 발행됐습니다. 수정발행이면 기존 계산서를 체크하세요.`]);
+              notes.push(['fa-file-invoice', `${payerTitle(py)} 계산서는 부담액만큼 이미 발행됐어요. 수정발행이면 기존 계산서를 체크해 주세요.`]);
             }
-            if (py.method === '현금') notes.push(['fa-money-bill', '이 사람은 계산서 없이 현금으로 내기로 돼 있습니다. 맞는지 확인하세요.']);
-            if (py.method === '카드') notes.push(['fa-credit-card', '이 사람은 카드로 내기로 돼 있습니다. 맞는지 확인하세요.']);
-            if ((Number(py.received) || 0) <= 0) notes.push(['fa-clock', '선발행 — 이 사람은 아직 입금이 없습니다. 발행 금액을 확인하세요.']);
+            if (py.method === '현금') notes.push(['fa-money-bill', '이 사람은 계산서 없이 현금으로 내기로 돼 있어요. 맞는지 확인해 주세요.']);
+            if (py.method === '카드') notes.push(['fa-credit-card', '이 사람은 카드로 내기로 돼 있어요. 맞는지 확인해 주세요.']);
+            if ((Number(py.received) || 0) <= 0) notes.push(['fa-clock', '선발행이에요. 이 사람은 아직 입금이 없으니 발행 금액을 확인해 주세요.']);
           } else if (sel.value && paid <= 0) {
-            notes.push(['fa-clock', '선발행 — 이 단계는 아직 입금 내역이 없습니다. 발행 금액을 확인하세요.']);
+            notes.push(['fa-clock', '선발행이에요. 이 단계는 아직 입금이 없으니 발행 금액을 확인해 주세요.']);
           }
           // 안내 줄 = [아이콘, 글] — 글은 textContent 로만 넣는다
           hint.replaceChildren(...notes.map(([ic, txt]) => {
@@ -569,7 +573,7 @@ export default class InvoiceLicense {
       info = await this._fetchPayers(c);
     }
     if (!info) {
-      this._toast('부담자 정보를 불러오지 못했습니다. 새로고침 후 다시 시도하세요.', 'error');
+      this._toast('부담자 정보를 불러오지 못했어요. 화면을 새로 고친 뒤 다시 열어 주세요.', 'error');
       return;
     }
     const total2 = Number(info.total2 || 0);
@@ -925,10 +929,10 @@ export default class InvoiceLicense {
       const ok = resp.ok && json.success !== false;
       const e = json.error;
       const isObj = e && typeof e === 'object';
-      const message = (isObj ? e.message : e) || json.message || (ok ? '' : `요청 실패 (HTTP ${resp.status})`);
+      const message = (isObj ? e.message : e) || json.message || (ok ? '' : `요청이 실패했어요(HTTP ${resp.status}).`);
       return { ok, code: (isObj ? e.code : '') || '', message, data: json.data };
     } catch (_) {
-      return { ok: false, code: 'NETWORK', message: '네트워크 오류로 실패했습니다.' };
+      return { ok: false, code: 'NETWORK', message: '서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 해 주세요.' };
     }
   }
 
