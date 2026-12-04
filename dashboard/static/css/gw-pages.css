@@ -1577,6 +1577,15 @@ td .gw-badge { vertical-align: 1px; line-height: 1.3; }
   color: #555d6d;
 }
 
+/* 결재함 표 아래 줄 — '몇 건 중 몇 건 [더 보기]'와 플렉스 안내(12-04, 플렉스 옛 문서를 결재함에 섞음) */
+.gw-ap-foot { flex-wrap: wrap; border-top: 1px solid #eef0f3; }
+.gw-ap-foot[hidden] { display: none; }
+.gw-ap-foot-note { color: #555d6d; }
+.gw-ap-foot-err { color: #b42318; }
+/* 플렉스 문서 줄: 양식 이름이 길다('자금집행요청(N/기타영수증용)') — 줄바꿈 허용 */
+.gw-ap-table tr[data-doc] td:nth-child(2) { white-space: normal; min-width: 150px; max-width: 240px; }
+.gw-ap-flex-note { margin: 2px 0 10px; font-size: 13px; color: #555d6d; }
+
 /* 오른쪽 창 */
 .gw-drawer {
   position: fixed;

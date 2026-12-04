@@ -192,3 +192,204 @@ def test_api_list_detail_act_export_and_field_blocked(client, db, monkeypatch):
     client.get(f'/gw/login/{tok}')
     assert client.get('/approval').headers['Location'].endswith('/home')            # 현장은 결재함 X
     assert client.get('/api/approval/list').status_code == 403
+
+
+# ── 12-04 플렉스 옛 문서를 결재함 목록에 섞기 ─────────────────────────
+def _flex(d, doc_no, writer, at, form='자금집행요청', status='완료', title=None, amount=0, fields=None, partner=''):
+    with ga._aconn() as conn:
+        conn.execute('INSERT INTO flex_approval_archive (doc_no, title, form, status, writer, created_at, amount, partner, fields) '
+                     'VALUES (?,?,?,?,?,?,?,?,?)',
+                     (doc_no, title or form, form, status, writer, at, amount, partner,
+                      json.dumps(fields or {}, ensure_ascii=False)))
+
+
+def _hire(d, name, hire, resign='', birth=''):
+    with d._get_connection() as conn:
+        conn.execute('UPDATE hr_people SET hire_date=?, resign_date=?, birth_date=? WHERE name=?', (hire, resign, birth, name))
+        conn.commit()
+
+
+def _set_created(d, aid, at):
+    with d._get_connection() as conn:
+        conn.execute('UPDATE approvals SET created_at=? WHERE id=?', (at, aid))
+        conn.commit()
+
+
+def test_merged_list_mixes_flex_by_date_but_not_in_todo(db):
+    _hire(db, '박민우', '2024-01-02')
+    new = _approval(db, ea.PENDING, MW)
+    old = _approval(db, ea.DONE, MW)
+    _set_created(db, new, '2026-11-20 10:00:00')
+    _set_created(db, old, '2026-11-05 09:00:00')
+    _flex(db, 'F-1', '박민우', '2026-11-10 01:00')                # 한국 시각 11-10 10:00 — 두 결재 사이
+    _flex(db, 'F-2', '김다른', '2026-11-25 01:00', status='반려')   # 남의 문서(가장 최근)
+    k, m = ga.viewer('kiko@itg-aircon.com'), ga.viewer('mw@itg-aircon.com')
+
+    al = ga.list_docs(k, box='all')
+    assert [(i['src'], i['id']) for i in al['items']] == [('flex', 'F-2'), ('ea', new), ('flex', 'F-1'), ('ea', old)]
+    assert al['total'] == 4 and al['counts']['all'] == 4 and al['flex_total'] == 2 and not al['has_more']
+    f1 = al['items'][2]
+    assert f1['created_at'] == '2026-11-10 10:00' and f1['status'] == 'done' and f1['status_label'] == '완료'
+    assert f1['requester'] == '박민우' and not f1['my_turn'] and f1['form'] == 'flex:자금집행요청'
+
+    td = ga.list_docs(k, box='todo')                               # 내 차례엔 안 섞임
+    assert [i['src'] for i in td['items']] == ['ea'] and td['flex_total'] == 0 and td['total'] == 1
+
+    ml = ga.list_docs(m, box='mine')                               # 본인 것만 — 남의 플렉스 문서는 없다
+    assert [(i['src'], i['id']) for i in ml['items']] == [('ea', new), ('flex', 'F-1'), ('ea', old)]
+    assert ml['counts'] == {'todo': 0, 'mine': 3} and 'all' not in ml['counts']
+    assert ga.list_docs(m, box='all')['box'] == 'todo'             # 전체는 결재선 사람만(그대로)
+    # 결재선 사람의 '내가 올린 결재'도 본인 이름 문서만 — 전부 보는 권한은 '전체'에서만
+    assert ga.list_docs(k, box='mine')['total'] == 0
+
+
+def test_merged_list_never_shows_other_peoples_flex_docs(db):
+    """합친 뒤에도 남의 옛 결재가 안 보인다 — 이름 다름·근무 기간 밖·동명이인 겹침·이름 없음·검색·양식 필터 모두."""
+    _hire(db, '박민우', '2025-03-01', birth='1990-01-01')
+    hr.upsert_from_flex({'flex_id': 'M0', 'name': '박민우', 'status': '퇴사', 'login_email': 'old@itg-aircon.com',
+                         'work_email': 'old@itg-aircon.com', 'slack_id': 'UOLD'}, [])
+    with db._get_connection() as conn:   # 생년월일이 다른 동명이인(먼저 다니다 퇴사)
+        conn.execute("UPDATE hr_people SET hire_date='2023-01-01', resign_date='2025-03-31', birth_date='1980-05-05' "
+                     "WHERE login_email='old@itg-aircon.com'")
+        conn.commit()
+    _flex(db, 'OLD-1', '박민우', '2024-06-01 01:00', fields={'상호명': '비밀상사'})   # 옛 박민우 것(내 입사 전)
+    _flex(db, 'MIX-1', '박민우', '2025-03-15 01:00', fields={'상호명': '비밀상사'})   # 둘이 겹쳐 다닌 날 — 누구 것인지 모름
+    _flex(db, 'ME-1', '박민우', '2025-06-01 01:00', fields={'상호명': '비밀상사'})    # 내 것
+    _flex(db, 'OTH-1', '김다른', '2025-06-02 01:00', fields={'상호명': '비밀상사'})   # 이름 다름
+    _flex(db, 'NON-1', '', '2025-06-03 01:00', fields={'상호명': '비밀상사'})         # 작성자 빈 문서
+    m = ga.viewer('mw@itg-aircon.com')
+    assert not m['see_all']
+
+    def docs(v, **kw):
+        return sorted(i['id'] for i in ga.list_docs(v, **kw)['items'] if i['src'] == 'flex')
+    for box in ('mine', 'all', 'todo', 'nope'):
+        for kw in ({}, {'q': '비밀상사'}, {'q': '박민우'}, {'form': 'flex:*'}, {'form': 'fund'}, {'form': 'flex:자금집행요청'},
+                   {'status': 'done'}, {'date_from': '2020-01-01', 'date_to': '2030-01-01'}):
+            got = docs(m, box=box, **kw)
+            assert got in ([], ['ME-1']), (box, kw, got)
+    assert docs(m, box='mine') == ['ME-1'] and ga.list_docs(m, box='mine')['counts']['mine'] == 1
+    assert ga.list_docs(m, box='mine')['flex_forms'] == [] and ga.list_docs(m, box='mine')['has_flex']
+    for no in ('OLD-1', 'MIX-1', 'OTH-1', 'NON-1'):
+        assert ga.archive_detail(no, m) is None
+    assert ga.archive_detail('ME-1', m)['src'] == 'flex'
+
+    # 인사카드 없는 사람(이름 없음)·슬랙 미연결: 작성자 빈 문서도, 남의 문서도 안 보인다
+    nobody = ga.viewer('ghost@itg-aircon.com')
+    assert not nobody['name'] and docs(nobody, box='mine') == [] and ga.list_docs(nobody, box='mine')['counts']['mine'] == 0
+    assert docs(ga.viewer('none@itg-aircon.com'), box='mine') == []
+    # see_all 이 아닌 사람을 전부 보기 범위로 불러도 본인 범위로 좁혀진다
+    assert ga._flex_scope(m, own=False) == ga._flex_scope(m, own=True)
+    assert ga._flex_scope(nobody, own=False) is None
+    # 결재선 사람은 '전체'에서 다 본다(지금 보관함과 같음)
+    assert docs(ga.viewer('kiko@itg-aircon.com'), box='all') == ['ME-1', 'MIX-1', 'NON-1', 'OLD-1', 'OTH-1']
+
+
+def test_merged_filters_apply_to_both_sides(db):
+    cur = _approval(db, ea.DONE, MW)                      # 지금 결재: 자금집행·완료
+    cancelled = _approval(db, ea.CANCELLED, MW, form='supply')
+    _set_created(db, cur, '2026-11-20 10:00:00')
+    _set_created(db, cancelled, '2026-11-21 10:00:00')
+    _flex(db, 'A', '박민우', '2026-10-01 01:00', form='자금집행요청(전자계산서용)', status='완료', partner='알만 상사')
+    _flex(db, 'B', '박민우', '2026-10-02 01:00', form='비품 신청(프로젝트0)', status='취소')
+    _flex(db, 'C', '박민우', '2026-10-03 01:00', form='사직서', status='반려')
+    _flex(db, 'D', '박민우', '2026-10-04 01:00', form='계약서 작성 요청', status='진행 중(플렉스)')
+    _flex(db, 'E', '박민우', '2026-10-05 20:00', form='자금집행요청', status='완료')   # 한국 시각 10-06 05:00
+    k = ga.viewer('kiko@itg-aircon.com')
+
+    def ids(**kw):
+        return [i['id'] for i in ga.list_docs(k, box='all', **kw)['items']]
+    assert ids(form='fund') == [cur, 'E', 'A']                       # 지금 양식을 고르면 같은 플렉스 양식도
+    assert ids(form='supply') == [cancelled, 'B']
+    assert ids(form='flex:사직서') == ['C'] and ids(form='flex:*') == ['E', 'D', 'C', 'B', 'A']
+    assert ids(form='waste') == [] and ids(form='nope') == []
+    assert ids(status='done') == [cur, 'E', 'A'] and ids(status='cancelled') == [cancelled, 'B']
+    assert ids(status='rejected') == ['C'] and ids(status='open') == ['D']
+    assert ids(date_from='2026-10-06', date_to='2026-11-20') == [cur, 'E']   # 플렉스 날짜는 한국 시각으로 거름
+    assert ids(date_to='2026-10-05') == ['D', 'C', 'B', 'A']
+    assert ids(q='알만상사') == [cancelled, cur, 'A'] and ids(q='ALMAN') == []    # 띄어쓰기 무시(양쪽 같음)
+    assert ids(q='%') == [] and ids(q='_') == []                       # LIKE 기호는 글자 그대로
+    what = {i['id']: i['what'] for i in ga.list_docs(k, box='all', form='flex:*')['items']}
+    assert what['A'] == '알만 상사' and what['C'] == '사직서'      # 제목=양식이면 거래처만, 거래처·메모 없으면 제목
+    out = ga.list_docs(k, box='all')
+    assert out['flex_forms'] == ['사직서'] and out['has_flex']          # 지금 양식에 없는 것만 따로
+    assert {f['key'] for f in out['forms']} == {'fund', 'supply', 'contract'}
+    assert ga.flex_form_key('(매출)카드결제요청') == 'cardpay' and ga.flex_form_key('법인카드 지출결의') == 'cardexp'
+    assert ga.flex_form_key('육아휴직신청서') == ''
+
+
+def test_merged_paging(db):
+    for i in range(5):
+        _set_created(db, _approval(db, ea.DONE, MW), f'2026-11-{10 + i:02d} 10:00:00')
+    for i in range(7):
+        _flex(db, f'P-{i}', '박민우', f'2026-10-{10 + i:02d} 01:00')
+    k = ga.viewer('kiko@itg-aircon.com')
+    full = [i['id'] for i in ga.list_docs(k, box='all')['items']]
+    assert len(full) == 12
+    got, off = [], 0
+    while True:
+        r = ga.list_docs(k, box='all', offset=off, limit=5)
+        got += [i['id'] for i in r['items']]
+        off += len(r['items'])
+        assert r['total'] == 12
+        if not r['has_more']:
+            break
+    assert got == full and len(set(map(str, got))) == 12              # 빠지거나 겹치는 줄 없이 같은 순서
+    assert ga.list_docs(k, box='all', offset=50, limit=5)['items'] == []
+
+
+def test_export_keeps_current_ledger_only_and_flex_failure_degrades(db, monkeypatch):
+    import io as _io
+    import openpyxl
+    aid = _approval(db, ea.DONE, MW)
+    _flex(db, 'X-1', '박민우', '2026-10-01 01:00')
+    k = ga.viewer('kiko@itg-aircon.com')
+    ws = openpyxl.load_workbook(_io.BytesIO(ga.export_xlsx(k, box='all'))).active
+    assert [r[0].value for r in ws.iter_rows(min_row=2)] == [str(aid)] or [r[0].value for r in ws.iter_rows(min_row=2)] == [aid]
+    assert ws.max_row == 2                                            # 엑셀엔 지금 결재만(지금 동작 유지)
+
+    # 플렉스 표를 못 읽어도 지금 결재는 그대로 나오고, 화면에 알릴 표시가 붙는다
+    def boom(*a, **kw):
+        raise RuntimeError('db locked')
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ga, '_flex_scope', boom)
+        r = ga.list_docs(k, box='all')
+    assert [i['id'] for i in r['items']] == [aid] and r['flex_error'] and r['total'] == 1
+
+    # 건수를 센 뒤 줄을 읽다 실패해도 탭 건수·양식 목록이 반쯤 더해진 채 나가지 않는다
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ga, '_flex_rows', boom)
+        r = ga.list_docs(k, box='all')
+    assert r['flex_error'] and r['counts'] == {'todo': 0, 'mine': 0, 'all': 1} and [f['key'] for f in r['forms']] == ['fund']
+    assert ga.list_docs(k, box='all', status='nope')['total'] == 2      # 모르는 상태 값은 양쪽 다 무시
+
+    # 동명이인 조회가 안 되면 본인 플렉스 문서를 숨기되(닫는 쪽) '못 불러옴'으로 알린다
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(hr, 'same_name_people', boom)
+        m = ga.viewer('mw@itg-aircon.com')
+    r = ga.list_docs(m, box='mine')
+    assert r['flex_error'] and [i['src'] for i in r['items']] == ['ea'] and r['counts']['mine'] == 1
+
+
+def test_api_merged_list_archive_redirect_and_readonly(client, db):
+    _hire(db, '박민우', '2024-01-02')
+    _flex(db, 'R-1', '박민우', '2026-10-01 01:00', fields={'카드번호': '****-3456', '청구 금액': '50000'})
+    _flex(db, 'R-2', '김다른', '2026-10-02 01:00')
+    with client.session_transaction() as s:
+        s['user'] = {'email': 'mw@itg-aircon.com', 'name': '박민우', 'permission_level': 'editor'}
+    j = client.get('/api/approval/list?box=mine&limit=1').get_json()
+    assert [i['id'] for i in j['items']] == ['R-1'] and j['total'] == 1 and not j['has_more']
+    assert client.get('/api/approval/list?box=mine&limit=abc&offset=-3').get_json()['total'] == 1   # 이상한 값은 기본값
+    # limit 을 안 보내는 옛 화면(재시작 전부터 열려 있던 탭)엔 예전처럼 슬랙 결재만 전부 — 플렉스 줄 없음
+    old_js = client.get('/api/approval/list?box=mine').get_json()
+    assert old_js['items'] == [] and old_js['flex_total'] == 0 and not old_js['has_more']
+    r = client.get('/approval/archive')                               # 옛 주소 → 결재함(본인 문서 쪽)
+    assert r.status_code == 302 and r.headers['Location'].endswith('/approval?box=mine&form=flex%3A*')
+    assert client.get('/api/approval/archive/R-2').status_code == 404  # 남의 문서
+    doc = client.get('/api/approval/archive/R-1').get_json()['doc']
+    assert doc['status_key'] == 'done' and doc['created_kst'] == '2026-10-01 10:00' and 'actions' not in doc
+    # 플렉스 문서엔 처리 길이 없다 — 문서 번호로 처리 API 를 불러도 닿지 않음
+    assert client.post('/api/approval/R-1/act', json={'action': 'approve', 'rev': 0}).status_code == 404
+    assert client.get('/api/approval/archive').status_code == 404      # 옛 목록 API 는 없앰
+    with client.session_transaction() as s:
+        s['user'] = {'email': 'kiko@itg-aircon.com', 'name': '고광일', 'permission_level': 'super_admin'}
+    assert client.get('/approval/archive').headers['Location'].endswith('/approval?box=all&form=flex%3A*')

@@ -1,12 +1,14 @@
 """그룹웨어 결재함 (2026-11-10, KiKO 결정 C안).
 
-역할 나눔: 슬랙 = 알림·작성·빠른 처리, 그룹웨어 = 결재함(목록·검색·엑셀)·문서 상세·처리 단추·플렉스 보관함.
+역할 나눔: 슬랙 = 알림·작성·빠른 처리, 그룹웨어 = 결재함(목록·검색·엑셀)·문서 상세·처리 단추.
 - 장부는 슬랙 전자결재와 같은 표(approvals·approval_steps, services/e_approval.py) 하나.
 - 처리 단추는 슬랙 버튼과 같은 함수(blueprints/slack_eapproval.apply_action)를 부른다 →
   권한·상태 전환(동시 클릭 한 번만)·슬랙 카드 갱신·다음 사람 DM 이 슬랙에서 누른 것과 똑같다.
 - 사람 구분은 인사카드의 슬랙 ID(로그인 메일 → 인사카드 → slack_id).
 - 플렉스 보관함: 플렉스 「내 문서함」 내보내기(instance/flex_export/flex_workflow_export_*.json)를
   flex_approval_archive 표로 옮겨 읽기 전용으로 보여 준다(12/7 플렉스 해지 대비). 카드번호는 뒤 4자리만.
+- 12-04 부장님 결정: 보관함 화면을 없애고 결재함의 '내가 올린 결재'·'전체'에 플렉스 옛 문서를 날짜순으로 섞는다
+  ('내 차례'엔 안 섞음). 보는 권한은 각자 그대로 — 지금 결재 = 슬랙 계정, 플렉스 = 이름 + 근무 기간(_flex_scope).
 """
 from __future__ import annotations
 
@@ -138,8 +140,11 @@ def _archive_windows(p: Optional[dict]) -> Optional[dict]:
     me_birth = (p.get('birth_date') or '').strip()
     try:
         cards = hr.same_name_people(p['name'])
-    except Exception:
-        return {'mine': [], 'others': []}
+    except Exception as e:
+        # 동명이인을 못 가리면 아무 문서도 안 보여 준다(닫는 쪽). 예전엔 로그도 없어 '옛 문서 0건'으로만 보였다(12-04 점검)
+        # — error 표시를 실어 결재함이 '옛 문서를 불러오지 못했어요'라고 알린다
+        logger.error(f'[GW결재] 동명이인 조회 실패 — 플렉스 옛 문서를 숨김: {e}', exc_info=True, extra={'force_alert': True})
+        return {'mine': [], 'others': [], 'error': True}
     if not any(x.get('id') == p.get('id') for x in cards):
         cards = [p] + list(cards)
 
@@ -210,6 +215,7 @@ def _all_rows() -> List[dict]:
 def _summary(row: dict, v: dict) -> dict:
     emoji, label = ea.status_label(row)
     return {
+        'src': 'ea',
         'id': row['id'], 'title': ea.title(row), 'form': row.get('form'),
         'form_label': ea.FORM_LABELS.get(row.get('form'), row.get('form') or ''),
         'status': row.get('status'), 'status_label': label, 'status_emoji': emoji,
@@ -231,8 +237,142 @@ def _match(row: dict, q: str) -> bool:
     return q in hay
 
 
+# ── 플렉스 옛 문서를 결재함 목록에 섞기(12-04) ────────────────────────
+FLEX_PREFIX = 'flex:'          # 양식 필터 값 — 'flex:<플렉스 양식 이름>' = 그 양식만, 'flex:*' = 플렉스 문서만
+FLEX_ONLY = FLEX_PREFIX + '*'
+# 상태 필터(진행 중·완료·반려·취소) ↔ 플렉스 한글 상태. 12-04 운영 표엔 이 네 값뿐
+FLEX_STATUS_GROUPS = {'open': ('진행 중(플렉스)',), 'done': ('완료',), 'rejected': ('반려',), 'cancelled': ('취소',)}
+_FLEX_STATUS_KEY = {name: key for key, names in FLEX_STATUS_GROUPS.items() for name in names}
+# 플렉스 양식 이름 → 지금 양식. '자금집행요청(전자계산서용)'처럼 갈래가 붙어도 같은 양식으로 본다.
+# 여기 없는 양식(사직서 등)은 필터에 '플렉스에만 있는 양식'으로 따로 나온다
+_FLEX_FORM_WORDS = (('자금집행', 'fund'), ('비품', 'supply'), ('계약서', 'contract'), ('법인카드', 'cardexp'),
+                    ('개인경비', 'expense'), ('보증보험', 'insurance'), ('카드결제', 'cardpay'), ('법인서류', 'corpdocs'))
+# 플렉스 시각은 UTC 로 들어 있다(내보내기 'at' 이 ...Z) — 지금 결재(한국 시각)와 날짜순으로 섞으려면 9시간 더한다.
+# 권한(근무 기간 창)은 예전 그대로 원래 값으로 견준다
+_FLEX_KST_SQL = "datetime(created_at, '+9 hours')"
+
+
+def flex_form_key(name: str) -> str:
+    """플렉스 양식 이름 → 지금 양식 키(없으면 '')."""
+    n = (name or '').replace(' ', '')
+    return next((key for word, key in _FLEX_FORM_WORDS if word in n and key in ea.FORM_LABELS), '')
+
+
+def _kst(s: str) -> str:
+    """플렉스 시각(UTC 'YYYY-MM-DD HH:MM') → 한국 시각. 못 읽으면 그대로."""
+    from datetime import datetime, timedelta
+    try:
+        return (datetime.strptime((s or '')[:16], '%Y-%m-%d %H:%M') + timedelta(hours=9)).strftime('%Y-%m-%d %H:%M')
+    except ValueError:
+        return (s or '')[:16]
+
+
+def _flex_scope(v: dict, own: bool) -> Optional[Tuple[list, list]]:
+    """플렉스 문서를 볼 수 있는 범위(SQL 조건, 값). None = 하나도 못 봄.
+    own=True 는 본인 문서만(이름 + 근무 기간, 동명이인 겹침 숨김). 전부 보기(own=False)는 결재선·인사 관리자(see_all)만 —
+    see_all 이 아닌데 own=False 로 불러도 본인 범위로 좁힌다."""
+    if not own and v.get('see_all'):
+        return [], []
+    if not v.get('name'):
+        return None
+    where, args = ['writer = ?'], [v['name']]
+    ws, wa = _window_sql(v.get('archive_windows'))
+    if ws:
+        where.append(ws)
+        args += wa
+    return where, args
+
+
+def _like(q: str) -> str:
+    q = (q or '').lower().replace(' ', '')
+    return '%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+
+
+def _flex_filters(conn, q: str = '', form: str = '', status: str = '', date_from: str = '',
+                  date_to: str = '') -> Optional[Tuple[list, list]]:
+    """검색·양식·상태·기간 → SQL 조건. None = 이 조건엔 플렉스 문서가 없음(지금 양식에만 있는 양식 등)."""
+    where, args = [], []
+    if form and form != FLEX_ONLY:
+        if form.startswith(FLEX_PREFIX):
+            where.append('form = ?')
+            args.append(form[len(FLEX_PREFIX):])
+        else:   # 지금 양식 키 → 같은 양식으로 보는 플렉스 양식들
+            names = [r[0] for r in conn.execute('SELECT DISTINCT form FROM flex_approval_archive').fetchall()
+                     if flex_form_key(r[0]) == form]
+            if not names:
+                return None
+            where.append('form IN (' + ','.join('?' * len(names)) + ')')
+            args += names
+    if status in FLEX_STATUS_GROUPS:   # 모르는 값은 지금 결재 쪽(STATUS_GROUPS)처럼 무시
+        names = FLEX_STATUS_GROUPS[status]
+        where.append('status IN (' + ','.join('?' * len(names)) + ')')
+        args += list(names)
+    if date_from:
+        where.append(f'{_FLEX_KST_SQL} >= ?')
+        args.append(date_from)
+    if date_to:
+        where.append(f'{_FLEX_KST_SQL} <= ?')
+        args.append(date_to + ' 99')
+    if (q or '').strip():   # 지금 결재(_match)처럼 띄어쓰기·영문 대소문자를 가리지 않는다
+        where.append("REPLACE(LOWER(title || ' ' || IFNULL(writer,'') || ' ' || IFNULL(partner,'') || ' ' || "
+                     "IFNULL(project_code,'') || ' ' || IFNULL(memo,'') || ' ' || fields || ' ' || doc_no), ' ', '') "
+                     "LIKE ? ESCAPE '\\'")
+        args.append(_like(q))
+    return where, args
+
+
+_FLEX_COLS = 'doc_no, title, form, status, writer, created_at, amount, project_code, partner, attachments'
+_FLEX_LIST_COLS = _FLEX_COLS + ", substr(IFNULL(memo, ''), 1, 60)"   # 목록 '내용' 칸에 쓸 메모 앞머리
+
+
+def _flex_summary(r) -> dict:
+    d = dict(zip(('doc_no', 'title', 'form', 'status', 'writer', 'created_at', 'amount', 'project_code', 'partner',
+                  'attachments', 'memo'), r))
+    # '내용' 칸 — 지금 결재처럼 '무엇'(거래처)을 앞세운다. 제목이 양식 이름과 같으면 옆 칸과 겹치니 빼고,
+    # 다르면(법인 구분 G·R, 법인카드 달·사람) 제목도 같이. 거래처가 없으면 메모 첫 줄, 그것도 없으면 제목
+    title = (d['title'] or '').strip()
+    head = '' if title == (d['form'] or '') else title
+    memo = (d.get('memo') or '').strip().splitlines()[0][:40] if (d.get('memo') or '').strip() else ''
+    what = ' · '.join(x for x in (head, (d['partner'] or '').strip()) if x) or memo or title
+    return {
+        'src': 'flex', 'id': d['doc_no'], 'doc_no': d['doc_no'], 'title': d['title'] or '',
+        'form': FLEX_PREFIX + (d['form'] or ''), 'form_label': d['form'] or '',
+        # '진행 중(플렉스)' → 목록엔 옆에 '플렉스' 표시가 있어 괄호를 뗀다
+        'status': _FLEX_STATUS_KEY.get(d['status'], ''), 'status_label': (d['status'] or '').replace('(플렉스)', ''),
+        'status_emoji': '',
+        'requester': d['writer'] or '', 'project_code': d['project_code'] or '', 'what': what,
+        'amount': int(d['amount'] or 0), 'urgent': False, 'grn': '',
+        'created_at': _kst(d['created_at']), 'updated_at': '', 'my_turn': False,
+        'attachments': int(d['attachments'] or 0),
+    }
+
+
+def _flex_count(conn, scope: Optional[Tuple[list, list]], filt: Optional[Tuple[list, list]] = ([], [])) -> int:
+    if scope is None or filt is None:
+        return 0
+    where, args = scope[0] + filt[0], scope[1] + filt[1]
+    w = ('WHERE ' + ' AND '.join(where)) if where else ''
+    return conn.execute(f'SELECT COUNT(*) FROM flex_approval_archive {w}', args).fetchone()[0]
+
+
+def _flex_rows(conn, scope, filt, limit: Optional[int]) -> list:
+    """날짜 내림차순으로 앞에서 limit 건(None = 전부). 목록 칸만 읽는다(fields 본문은 검색 조건에만)."""
+    if scope is None or filt is None:
+        return []
+    where, args = scope[0] + filt[0], scope[1] + filt[1]
+    w = ('WHERE ' + ' AND '.join(where)) if where else ''
+    sql = f'SELECT {_FLEX_LIST_COLS} FROM flex_approval_archive {w} ORDER BY created_at DESC, doc_no DESC'
+    if limit is not None:
+        sql += ' LIMIT ?'
+        args = args + [int(limit)]
+    return conn.execute(sql, args).fetchall()
+
+
 def list_docs(v: dict, box: str = 'todo', q: str = '', form: str = '', status: str = '',
-              date_from: str = '', date_to: str = '') -> dict:
+              date_from: str = '', date_to: str = '', offset: int = 0, limit: Optional[int] = None,
+              flex: bool = True) -> dict:
+    """결재함 목록. '내가 올린 결재'·'전체'엔 플렉스 옛 문서를 날짜순으로 섞는다(flex=False 면 지금 결재만 — 엑셀).
+    offset·limit = 섞은 목록에서 잘라 보내는 범위(limit None = 전부). total = 조건에 맞는 전체 건수."""
     rows = _all_rows()
     sid = v['slack_id']
     todo = [r for r in rows if _waiting_on(r, sid)]
@@ -242,9 +382,13 @@ def list_docs(v: dict, box: str = 'todo', q: str = '', form: str = '', status: s
         boxes['all'] = rows
     if box not in boxes:
         box = 'todo'
-    pick = boxes[box]
-    if form:
-        pick = [r for r in pick if r.get('form') == form]
+    form = form or ''
+    if form.startswith(FLEX_PREFIX):     # 플렉스 양식을 골랐으면 지금 결재는 없음
+        pick = []
+    else:
+        pick = boxes[box]
+        if form:
+            pick = [r for r in pick if r.get('form') == form]
     if status in STATUS_GROUPS:
         pick = [r for r in pick if r.get('status') in STATUS_GROUPS[status]]
     if date_from:
@@ -252,11 +396,65 @@ def list_docs(v: dict, box: str = 'todo', q: str = '', form: str = '', status: s
     if date_to:
         pick = [r for r in pick if (r.get('created_at') or '')[:10] <= date_to]
     pick = [r for r in pick if _match(r, q)]
-    forms_seen = sorted({r.get('form') for r in rows if r.get('form')}, key=lambda f: ea.FORM_LABELS.get(f, f))
+    counts = {k: len(b) for k, b in boxes.items()}
+    form_keys = {r.get('form') for r in rows if r.get('form')}
+
+    offset = max(0, int(offset or 0))
+    end = None if limit is None else offset + max(1, int(limit))
+    flex_rows, flex_total, flex_forms, has_flex = [], 0, [], False
+    # 동명이인 조회가 안 돼 본인 문서를 숨긴 경우도 '못 불러옴'으로 알린다
+    flex_error = bool(flex and (v.get('archive_windows') or {}).get('error'))
+    if flex:
+        # 플렉스 표를 못 읽어도 지금 결재(특히 '내 차례' 처리)는 막지 않는다 — 대신 화면에 '옛 문서를 못 불러왔다'고 알림
+        try:
+            with _aconn() as conn:
+                own = _flex_scope(v, own=True)
+                wide = _flex_scope(v, own=False) if v['see_all'] else own
+                # 건수·양식은 따로 모았다가 다 읽은 뒤에만 더한다 — 중간에 실패하면 탭 건수만 부풀던 것(12-04 점검)
+                add_mine, add_all, add_keys = _flex_count(conn, own), 0, set()
+                if 'all' in counts:
+                    add_all = _flex_count(conn, wide)
+                if wide is not None:   # 양식 필터 목록 — 이 사람이 볼 수 있는 플렉스 양식만
+                    w = ('WHERE ' + ' AND '.join(wide[0])) if wide[0] else ''
+                    for name, in conn.execute(f'SELECT form FROM flex_approval_archive {w} GROUP BY form '
+                                              f'ORDER BY COUNT(*) DESC', wide[1]).fetchall():
+                        has_flex = True
+                        key = flex_form_key(name)
+                        if key:
+                            add_keys.add(key)
+                        elif name:
+                            flex_forms.append(name)
+                if box in ('mine', 'all'):
+                    scope = own if box == 'mine' else wide
+                    filt = _flex_filters(conn, q, form, status, date_from, date_to)
+                    flex_total = _flex_count(conn, scope, filt)
+                    flex_rows = _flex_rows(conn, scope, filt, end)
+            counts['mine'] += add_mine
+            if 'all' in counts:
+                counts['all'] += add_all
+            form_keys |= add_keys
+        except Exception as e:
+            logger.error(f'[GW결재] 플렉스 옛 문서 읽기 실패 — 지금 결재만 보냄: {e}', exc_info=True,
+                         extra={'force_alert': True})
+            flex_rows, flex_total, flex_forms, has_flex, flex_error = [], 0, [], False, True
+
+    if flex_rows:
+        # 날짜 내림차순으로 섞기 — 같은 분이면 지금 결재가 먼저(정렬이 안정적이라 각자 순서는 그대로)
+        merged = [((r.get('created_at') or '')[:16], r, None) for r in pick]
+        merged += [(_kst(r[5]), None, r) for r in flex_rows]
+        merged.sort(key=lambda x: x[0], reverse=True)
+    else:
+        merged = [('', r, None) for r in pick]
+    page = merged[offset:end]
+    total = len(pick) + flex_total
+    forms_seen = sorted(form_keys, key=lambda f: ea.FORM_LABELS.get(f, f))
     return {
-        'box': box, 'counts': {k: len(b) for k, b in boxes.items()},
-        'items': [_summary(r, v) for r in pick],
+        'box': box, 'counts': counts,
+        'items': [_summary(r, v) if r is not None else _flex_summary(fr) for _, r, fr in page],
+        'total': total, 'offset': offset, 'has_more': offset + len(page) < total,
+        'flex_total': flex_total, 'flex_error': flex_error,
         'forms': [{'key': f, 'label': ea.FORM_LABELS.get(f, f)} for f in forms_seen],
+        'flex_forms': flex_forms, 'has_flex': has_flex,
         'see_all': v['see_all'], 'linked': v['linked'], 'sid_unavailable': v.get('sid_unavailable', False),
     }
 
@@ -390,7 +588,9 @@ def act(aid: int, action: str, v: dict, reason: str = '', rev: Optional[int] = N
 def export_xlsx(v: dict, **filters) -> bytes:
     import openpyxl
     from openpyxl.styles import Font
-    data = list_docs(v, **filters)
+    # 엑셀은 지금 결재만(12-04) — 열(통장·긴급·마지막 변경)이 지금 장부 기준이고, 경영지원이 합계를 내는 파일에
+    # 옛 문서 1,300여 건이 말없이 섞이면 안 된다. 화면에 '엑셀에는 지금 결재만 담겨요'라고 적어 둠
+    data = list_docs(v, flex=False, **filters)
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = '결재함'
@@ -496,6 +696,9 @@ def import_flex_export(path: str, apply: bool = True, allow_no_card: bool = Fals
                      int(d.get('att') or 0), d.get('memo') or '', json.dumps(f, ensure_ascii=False), amount,
                      (f.get('프로젝트 코드') or f.get('프로젝트코드') or '').strip(), (f.get('상호명') or '').strip()))
     rows = [r for r in rows if r[0]]
+    odd = sorted({r[3] for r in rows if r[3] not in _FLEX_STATUS_KEY})
+    if odd:   # 결재함 상태 필터(진행 중·완료·반려·취소)에 안 잡히는 상태 — FLEX_STATUS·FLEX_STATUS_GROUPS 에 더할 것
+        logger.warning(f'[GW/플렉스] 모르는 상태 값 {odd} — 결재함 상태 필터에 안 잡힘')
     no_card = _no_card_writers(rows)
     blocked = bool(apply and no_card and not allow_no_card)
     if blocked:
@@ -512,44 +715,26 @@ def import_flex_export(path: str, apply: bool = True, allow_no_card: bool = Fals
 
 def archive_list(v: dict, q: str = '', form: str = '', date_from: str = '', date_to: str = '',
                  page: int = 1, size: int = 50) -> dict:
-    where, args = [], []
-    if not v['see_all']:
-        if not v['name']:
-            return {'items': [], 'total': 0, 'forms': [], 'page': 1, 'size': size}
-        where.append('writer = ?')
-        args.append(v['name'])
-        _ws, _wa = _window_sql(v.get('archive_windows'))
-        if _ws:
-            where.append(_ws)
-            args += _wa
-    if form:
-        where.append('form = ?')
-        args.append(form)
-    if date_from:
-        where.append('created_at >= ?')
-        args.append(date_from)
-    if date_to:
-        where.append('created_at <= ?')
-        args.append(date_to + ' 99')
-    if q:
-        where.append("(title || ' ' || writer || ' ' || IFNULL(partner,'') || ' ' || IFNULL(project_code,'') || ' ' || "
-                     "IFNULL(memo,'') || ' ' || fields || ' ' || doc_no) LIKE ?")
-        args.append(f'%{q.strip()}%')
-    w = ('WHERE ' + ' AND '.join(where)) if where else ''
+    """플렉스 문서만 쪽 단위로(옛 보관함 화면용 — 12-04 부터 화면은 결재함 list_docs 가 대신한다).
+    권한·조건은 list_docs 와 같은 함수(_flex_scope·_flex_filters)를 쓴다. form = 플렉스 양식 이름."""
+    empty = {'items': [], 'total': 0, 'forms': [], 'page': 1, 'size': size}
+    scope = _flex_scope(v, own=not v['see_all'])
+    if scope is None:
+        return empty
     page = max(1, int(page or 1))
     with _aconn() as conn:
-        total = conn.execute(f'SELECT COUNT(*) FROM flex_approval_archive {w}', args).fetchone()[0]
-        rows = conn.execute(f'SELECT doc_no, title, form, status, writer, created_at, amount, project_code, partner, attachments '
-                            f'FROM flex_approval_archive {w} ORDER BY created_at DESC, doc_no DESC LIMIT ? OFFSET ?',
+        filt = _flex_filters(conn, q, FLEX_PREFIX + form if form else '', '', date_from, date_to)
+        if filt is None:
+            return empty
+        total = _flex_count(conn, scope, filt)
+        where, args = scope[0] + filt[0], scope[1] + filt[1]
+        w = ('WHERE ' + ' AND '.join(where)) if where else ''
+        rows = conn.execute(f'SELECT {_FLEX_COLS} FROM flex_approval_archive {w} '
+                            f'ORDER BY created_at DESC, doc_no DESC LIMIT ? OFFSET ?',
                             (*args, size, (page - 1) * size)).fetchall()
-        fw, fa = '', []
-        if not v['see_all']:
-            fw, fa = 'WHERE writer = ?', [v['name']]
-            _ws, _wa = _window_sql(v.get('archive_windows'))
-            if _ws:
-                fw, fa = f'{fw} AND {_ws}', fa + _wa
+        fw = ('WHERE ' + ' AND '.join(scope[0])) if scope[0] else ''
         forms_ = [r[0] for r in conn.execute(f'SELECT form, COUNT(*) c FROM flex_approval_archive {fw} GROUP BY form '
-                                              f'ORDER BY c DESC', fa).fetchall()]
+                                              f'ORDER BY c DESC', scope[1]).fetchall()]
     keys = ('doc_no', 'title', 'form', 'status', 'writer', 'created_at', 'amount', 'project_code', 'partner', 'attachments')
     return {'items': [dict(zip(keys, r)) for r in rows], 'total': total, 'forms': forms_, 'page': page, 'size': size}
 
@@ -571,4 +756,7 @@ def archive_detail(doc_no: str, v: dict) -> Optional[dict]:
     except ValueError:
         fields = {}
     d['fields'] = [{'label': k, 'value': str(val)} for k, val in fields.items() if str(val or '').strip()]
+    d['src'] = 'flex'
+    d['status_key'] = _FLEX_STATUS_KEY.get(d['status'], '')
+    d['created_kst'] = _kst(d['created_at'])   # 화면엔 한국 시각(저장은 UTC)
     return d
