@@ -20,8 +20,59 @@
     staff: '회사 구글 계정',
     field: '로그인 번호·슬랙 휴가 앱 링크 (현장·미화 · 내 정보·휴가만)'
   };
+  // 구성원 화면(12-04 SB 제안) — 이름 버튼 목록 대신 기본 정보 표, 줄을 누르면 오른쪽 창에 인사카드.
+  // 표·창은 여기서 만든다: JS·CSS 는 고치면 바로 나가지만 템플릿은 서버를 다시 켜야 바뀌어서,
+  // 옛 템플릿(.gw-split)이 내려와도 같은 화면이 되게 한다. 창은 .gw-page 안에 둔다(카드 안 입력칸 모양이 .gw-page 규칙을 따름).
+  var PEOPLE_HTML =
+    '<div class="gw-stats" id="hrStats" role="group" aria-label="상태로 거르기"></div>' +
+    '<div class="gw-ap-filters gw-hp-filters" id="hrFilters">' +
+    '<select class="gw-chip-select" id="hrDept" aria-label="부서"><option value="">부서 전체</option></select>' +
+    '<input type="search" class="gw-chip-search" id="hrSearch" name="q" autocomplete="off" spellcheck="false" ' +
+    'placeholder="이름·부서·직급·연락처 찾기…" aria-label="이름, 부서, 직급, 연락처로 찾기">' +
+    '<div class="form-check form-switch gw-hp-switch"><input class="form-check-input" type="checkbox" role="switch" id="hrShowResigned">' +
+    '<label class="form-check-label" for="hrShowResigned">퇴사자 보기</label></div>' +
+    '<button type="button" class="gw-chip-reset" id="hrReset">거르기 풀기</button>' +
+    '<span class="gw-ap-count" id="hrCount" aria-live="polite"></span></div>' +
+    '<div class="gw-panel gw-ap-tablewrap"><table class="gw-table gw-table-click gw-hp-table">' +
+    '<thead><tr>' +
+    '<th scope="col" data-sort="name"><button type="button" class="gw-hp-sort">이름</button></th>' +
+    '<th scope="col" data-sort="department"><button type="button" class="gw-hp-sort">부서</button></th>' +
+    '<th scope="col">직급·직책</th>' +
+    '<th scope="col" data-sort="hire_date"><button type="button" class="gw-hp-sort">입사일</button></th>' +
+    '<th scope="col">연락처</th><th scope="col">상태</th>' +
+    '</tr></thead>' +
+    '<tbody id="hrRows"><tr><td colspan="6" class="gw-empty">불러오는 중…</td></tr></tbody></table></div>';
+  var DRAWER_HTML =
+    '<div class="gw-drawer-backdrop" data-close></div>' +
+    '<aside class="gw-drawer-panel gw-hp-panel" role="dialog" aria-modal="true" aria-labelledby="hrDrawerTitle">' +
+    '<div class="gw-drawer-head"><h2 id="hrDrawerTitle" tabindex="-1">인사카드</h2>' +
+    '<button type="button" class="btn-close" data-close aria-label="닫기"></button></div>' +
+    '<div class="gw-drawer-body"><section id="hrCard"></section></div></aside>';
+  var drawerEl = null;
+
+  function mountPeople() {
+    var page = document.querySelector('.gw-page');
+    var mount = document.getElementById('hrPeople') || document.querySelector('.gw-split');
+    if (!page || !mount) return false;
+    page.classList.add('gw-hp');
+    var box = document.createElement('div');
+    box.id = 'hrPeople';
+    box.innerHTML = PEOPLE_HTML;
+    mount.parentNode.replaceChild(box, mount);   // 옛 템플릿이면 그 안의 옛 #hrCard 도 같이 빠진다
+    drawerEl = document.createElement('div');
+    drawerEl.className = 'gw-drawer';
+    drawerEl.id = 'hrDrawer';
+    drawerEl.hidden = true;
+    drawerEl.innerHTML = DRAWER_HTML;
+    page.appendChild(drawerEl);
+    return true;
+  }
+
+  var peopleReady = CFG.mode === 'people' && mountPeople();
+  if (CFG.mode === 'people' && !peopleReady && window.console) console.error('[gw-hr] 구성원 화면 틀(#hrPeople)을 찾지 못했어요.');
   var cardEl = document.getElementById('hrCard');
-  var state = { people: [], selectedId: null, showResigned: false, query: '', current: null };
+  var state = { people: [], selectedId: null, showResigned: false, query: '', dept: '', status: '',
+                sort: '', sortDir: 1, current: null, loadError: '', loadedResigned: false };
 
   // ── 공통 ──────────────────────────────────────────
   function esc(v) {
@@ -109,6 +160,8 @@
     state.current = p;
     var sr = document.getElementById('hrCardSr');
     if (sr) sr.textContent = (p.name || '') + ' 인사카드를 불러왔어요.';
+    var dt = document.getElementById('hrDrawerTitle');   // 구성원 화면 오른쪽 창 제목 — 누구 카드인지
+    if (dt) dt.textContent = (p.name ? p.name + ' ' : '') + '인사카드';
     var resigned = p.status === '퇴사';
     var h = '<div class="gw-card">';
     h += '<div class="gw-card-head"><div class="gw-avatar gw-avatar-lg" aria-hidden="true">' + initial(p.name) + '</div>' +
@@ -317,7 +370,7 @@
       sb.disabled = true; err.textContent = '';
       reqPost(CFG.mode === 'me' ? '/api/hr/me/emergency' : '/api/hr/people/' + p.id + '/emergency', { rows: out })
         .then(function () { return loadCard(p.id); })
-        .catch(function (x) { err.textContent = x.message; sb.disabled = false; });
+        .catch(function (x) { cardErr(err, x.message, p, '비상연락망 저장'); sb.disabled = false; });
     });
   }
   function bindRequests(p) {
@@ -471,7 +524,7 @@
               if (b2) b2.focus();
             });
           })
-          .catch(function (x) { err.textContent = x.message; sb.disabled = false; });
+          .catch(function (x) { cardErr(err, x.message, p, '서류 올리기'); sb.disabled = false; });
       });
     });
   }
@@ -552,7 +605,7 @@
       }).catch(function (e) {
         go.disabled = false;
         msg.className = 'gw-cert-msg text-danger';
-        msg.textContent = e.message;
+        cardErr(msg, e.message, p, '증명서 발급');
       });
     });
   }
@@ -744,11 +797,26 @@
     bindDocUpload(p);
   }
 
+  // 구성원 화면: 그 사이 창을 닫았거나 다른 사람을 열었으면 늦게 온 답은 버린다(닫은 창에 그리거나 다른 사람 카드를 덮지 않게)
+  // 카드 안 작업(서류 올리기·증명서 발급·비상연락망 저장)이 실패했는데 그 사이 창을 닫아 오류 칸이 화면에 없으면 알림 창으로 알린다
+  function cardErr(el, msg, p, what) {
+    if (el && document.contains(el)) { el.textContent = msg; return; }
+    window.alert((p && p.name ? p.name + ' 님 ' : '') + what + ' 실패: ' + msg);
+  }
+
+  function stale(id) {
+    return CFG.mode === 'people' && state.selectedId !== id;
+  }
+
   function loadCard(id) {
+    // 창을 닫았거나 다른 사람을 연 뒤에 끝난 작업(서류 올리기·증명서 등)이 지금 카드를 '불러오는 중…'으로 지우지 않게 먼저 확인
+    if (stale(id)) return Promise.resolve();
     cardEl.innerHTML = '<div class="gw-empty">불러오는 중…</div>';
     return api('/api/hr/people/' + id).then(function (j) {
+      if (stale(id)) return;
       renderCard(j.person);
     }).catch(function (e) {
+      if (stale(id)) return;
       cardEl.innerHTML = '<div class="gw-empty">' + esc(e.message) + '</div>';
     });
   }
@@ -785,53 +853,183 @@
     });
   }
 
-  // ── 구성원 목록 ────────────────────────────────────
-  var listEl = document.getElementById('hrList');
+  // ── 구성원 표 ──────────────────────────────────────
+  var rowsEl = document.getElementById('hrRows');
   var countEl = document.getElementById('hrCount');
+  var STATUS_ORDER = ['재직', '휴직', '퇴사'];
+
+  function none() {
+    return '<span class="gw-hp-none">-</span>';   // 빈 값은 인사카드와 같은 '-'(임의로 채우지 않음)
+  }
+
+  function digits(v) {
+    return String(v || '').replace(/\D/g, '');
+  }
+
+  function matches(p) {
+    if (state.dept && (p.department || '') !== state.dept) return false;
+    if (state.status && p.status !== state.status) return false;
+    var q = state.query.trim().toLowerCase();
+    if (!q) return true;
+    var text = [p.name, p.department, p.job_role, p.job_rank, p.job_title, p.work_email, phone(p.phone)].join(' ').toLowerCase();
+    if (text.indexOf(q) !== -1) return true;
+    var qd = digits(q);     // 010-1234 처럼 줄표를 넣든 빼든 찾게
+    return qd.length >= 3 && qd.length === q.replace(/[\s-]/g, '').length && digits(p.phone).indexOf(qd) !== -1;
+  }
+
+  function sorted(rows) {
+    if (!state.sort) return rows;   // 기본 = 서버 순서(재직 → 휴직 → 퇴사, 입사일 순)
+    var k = state.sort, dir = state.sortDir;
+    return rows.slice().sort(function (a, b) {
+      var x = a[k] || '', y = b[k] || '';
+      if (!x !== !y) return x ? -1 : 1;   // 빈 값은 방향과 상관없이 맨 아래
+      return String(x).localeCompare(String(y), 'ko') * dir;
+    });
+  }
+
+  function renderStats() {
+    var box = document.getElementById('hrStats');
+    if (!box) return;
+    var n = {};
+    state.people.forEach(function (p) { n[p.status] = (n[p.status] || 0) + 1; });
+    var tiles = [['', '전체', state.people.length]].concat(STATUS_ORDER.filter(function (s) {
+      return s !== '퇴사' || state.showResigned;
+    }).map(function (s) { return [s, s, n[s] || 0]; }));
+    box.innerHTML = tiles.map(function (t) {
+      var on = state.status === t[0];
+      return '<button type="button" class="gw-stat gw-ck-stat' + (on ? ' active' : '') + '" data-st="' + esc(t[0]) +
+        '" aria-pressed="' + on + '"><span class="k">' + esc(t[1]) + '</span><span class="v">' + t[2] + '<small>명</small></span></button>';
+    }).join('');
+  }
+
+  function renderDepts() {
+    var sel = document.getElementById('hrDept');
+    if (!sel) return;
+    var seen = {}, list = [];
+    state.people.forEach(function (p) {
+      var d = p.department || '';
+      if (d && !seen[d]) { seen[d] = true; list.push(d); }
+    });
+    list.sort(function (a, b) { return a.localeCompare(b, 'ko'); });
+    if (state.dept && !seen[state.dept]) state.dept = '';   // 고른 부서가 명단에서 사라졌으면 풀기
+    sel.innerHTML = '<option value="">부서 전체</option>' + list.map(function (d) {
+      return '<option value="' + esc(d) + '"' + (d === state.dept ? ' selected' : '') + '>' + esc(d) + '</option>';
+    }).join('');
+    sel.classList.toggle('on', !!state.dept);
+  }
 
   function renderList() {
-    if (!listEl) return;
-    var q = state.query.trim().toLowerCase();
-    var rows = state.people.filter(function (p) {
-      if (!q) return true;
-      return [p.name, p.department, p.job_role, p.job_rank, p.job_title].join(' ').toLowerCase().indexOf(q) !== -1;
+    if (!rowsEl) return;
+    if (state.loadError) {   // 못 불러온 것을 '구성원 없음'으로 그리지 않는다 — 찾기·정렬을 눌러도 오류가 남게
+      countEl.textContent = '';
+      rowsEl.innerHTML = '<tr><td colspan="6" class="gw-empty" role="alert">' + esc(state.loadError) +
+        ' <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="hrRetry">다시 불러오기</button></td></tr>';
+      return;
+    }
+    var rows = sorted(state.people.filter(matches));
+    var filtered = !!(state.query.trim() || state.dept || state.status);
+    countEl.textContent = filtered ? state.people.length + '명 중 ' + rows.length + '명' : rows.length + '명';
+    document.getElementById('hrFilters').classList.toggle('has-active-filters', filtered);
+    document.querySelectorAll('.gw-hp-table th[data-sort]').forEach(function (th) {
+      var on = th.getAttribute('data-sort') === state.sort;
+      if (on) th.setAttribute('aria-sort', state.sortDir === 1 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
     });
-    countEl.textContent = rows.length + '명';
     // 다시 그려도 키보드 포커스가 같은 사람 줄에 남게
     var ae = document.activeElement;
-    var focusId = ae && listEl.contains(ae) && ae.getAttribute('data-id');
-    // 목록은 보통 단추 목록(listbox·option 역할은 화살표 키 조작까지 약속하므로 뺌) — 고른 사람은 aria-current 로
-    listEl.innerHTML = rows.map(function (p) {
-      var sub = [p.department, p.job_rank].filter(Boolean).join(' · ');
-      return '<li><button type="button" class="gw-list-item' + (p.status === '퇴사' ? ' resigned' : '') +
-        '" data-id="' + p.id + '"' + (p.id === state.selectedId ? ' aria-current="true"' : '') + '>' +
-        '<span class="gw-avatar" aria-hidden="true">' + initial(p.name) + '</span>' +
-        '<span><span class="gw-list-name">' + esc(p.name) + '</span>' +
-        (p.status !== '재직' ? ' ' + statusBadge(p.status) : '') +
-        (p.status !== '퇴사' ? fieldBadge(p) : '') + incentiveBadge(p) +
-        '<br><span class="gw-list-sub">' + esc(sub || '-') + '</span></span></button></li>';
-    }).join('') || '<li class="gw-empty">맞는 구성원이 없습니다.</li>';
+    var focusId = ae && rowsEl.contains(ae) && ae.getAttribute('data-id');
+    rowsEl.innerHTML = rows.map(function (p) {
+      var resigned = p.status === '퇴사';
+      var rank = [p.job_rank, p.job_title].filter(Boolean).map(esc).join(' · ');
+      var hireSub = resigned ? (p.resign_date ? '퇴사 ' + p.resign_date : '') : tenure(p.hire_date, null);
+      var tel = phone(p.phone);
+      var contact = [tel ? '<span class="gw-hp-tel">' + esc(tel) + '</span>' : '',
+                     p.work_email ? '<span class="gw-hp-sub">' + esc(p.work_email) + '</span>' : ''].join('');
+      return '<tr data-id="' + p.id + '"' + (resigned ? ' class="resigned"' : '') +
+        (p.id === state.selectedId ? ' aria-current="true"' : '') + '>' +
+        '<td><button type="button" class="gw-hp-name" data-id="' + p.id + '" aria-haspopup="dialog" aria-label="' +
+        esc(p.name) + ' 인사카드 열기">' + esc(p.name) + '</button>' +
+        (resigned ? '' : fieldBadge(p)) + incentiveBadge(p) + '</td>' +
+        '<td>' + (p.department ? esc(p.department) : none()) + '</td>' +
+        '<td>' + (rank || none()) + '</td>' +
+        '<td class="gw-hp-date">' + (p.hire_date ? esc(p.hire_date) : none()) +
+        (hireSub ? '<span class="gw-hp-sub">' + esc(hireSub) + '</span>' : '') + '</td>' +
+        '<td class="gw-hp-contact">' + (contact || none()) + '</td>' +
+        '<td>' + statusBadge(p.status) + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="gw-empty">' +
+      (filtered ? '조건에 맞는 구성원이 없어요. 찾는 말이나 거르기를 바꿔 보세요.'
+                : '등록된 구성원이 없어요. [구성원 추가]를 눌러 등록해 주세요.') + '</td></tr>';
     if (focusId) {
-      var back = listEl.querySelector('.gw-list-item[data-id="' + focusId + '"]');
+      var back = rowsEl.querySelector('.gw-hp-name[data-id="' + focusId + '"]');
       if (back) back.focus({ preventScroll: true });
     }
+  }
+
+  function renderAll() {
+    renderStats();
+    renderDepts();
+    renderList();
+  }
+
+  // ── 오른쪽 창(인사카드) ─────────────────────────────
+  function openDrawer() {
+    if (!drawerEl.hidden) return;
+    drawerEl.hidden = false;
+    document.body.classList.add('gw-drawer-open');
+    document.getElementById('hrDrawerTitle').focus();
+  }
+
+  function closeDrawer() {
+    if (!drawerEl || drawerEl.hidden) return;
+    var id = state.selectedId;
+    drawerEl.hidden = true;
+    document.body.classList.remove('gw-drawer-open');
+    state.selectedId = null;     // 늦게 오는 카드 답은 stale() 이 버린다
+    state.current = null;
+    cardEl.innerHTML = '';       // 닫힌 창에 남의 인사 정보를 남겨 두지 않음
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 무시 */ }
+    renderList();
+    // 그 사람 줄이 표에 없으면(퇴사 처리 뒤, #번호 링크로 연 경우) 포커스가 사라지지 않게 찾기 칸으로
+    var back = (id && rowsEl.querySelector('.gw-hp-name[data-id="' + id + '"]')) || document.getElementById('hrSearch');
+    if (back) back.focus();
+    document.getElementById('hrDrawerTitle').textContent = '인사카드';
   }
 
   function select(id) {
     state.selectedId = id;
     renderList();
     try { history.replaceState(null, '', '#' + id); } catch (e) { /* 무시 */ }
+    openDrawer();
     return loadCard(id);
   }
 
+  // keepId = 방금 저장한 사람(명단에서 빠졌어도 — 예: 퇴사 처리 — 저장된 카드를 보여 줌). 없으면 주소의 #번호(슬랙 알림 링크)
+  var listSeq = 0;
   function loadList(keepId) {
-    return api('/api/hr/people' + (state.showResigned ? '?resigned=1' : '')).then(function (j) {
+    var seq = ++listSeq, resigned = state.showResigned;
+    return api('/api/hr/people' + (resigned ? '?resigned=1' : '')).then(function (j) {
+      if (seq !== listSeq) return;   // 스위치를 연달아 눌렀을 때 늦게 온 앞 답은 버림(스위치와 명단이 어긋나지 않게)
+      state.loadError = '';
       state.people = j.people || [];
-      renderList();
+      state.loadedResigned = resigned;
+      if (!resigned && state.status === '퇴사') state.status = '';
+      renderAll();
       var want = keepId || parseInt((location.hash || '').slice(1), 10);
-      if (want && state.people.some(function (p) { return p.id === want; })) select(want);
+      if (want) select(want);
     }).catch(function (e) {
-      listEl.innerHTML = '<li class="gw-empty">' + esc(e.message) + '</li>';
+      if (seq !== listSeq) return;
+      // 스위치만 바꾸다 실패했으면 스위치를 되돌리고 보던 명단은 그대로 둔다(켜진 스위치 + 퇴사자 없는 명단이 되지 않게)
+      var sw = document.getElementById('hrShowResigned');
+      if (state.people.length && state.loadedResigned !== resigned) {
+        state.showResigned = state.loadedResigned;
+        if (sw) sw.checked = state.showResigned;
+        window.alert('명단을 다시 불러오지 못했어요: ' + e.message);
+      } else {
+        state.loadError = e.message || '명단을 불러오지 못했어요.';
+        renderList();
+      }
+      // 저장 뒤 다시 불러오기가 실패해도 열린 창의 카드는 새로 받는다(저장 전 값이 남아 안 된 것처럼 보이지 않게)
+      if (keepId) select(keepId);
     });
   }
 
@@ -955,27 +1153,72 @@
     return;
   }
 
-  if (CFG.mode === 'people') {
-    listEl.addEventListener('click', function (e) {
-      var btn = e.target.closest('.gw-list-item');
-      if (!btn) return;
-      var loaded = select(parseInt(btn.getAttribute('data-id'), 10));
-      // 휴대폰은 목록 아래에 카드가 나오므로 카드로 내려 줌(고른 게 화면 밖이라 안 바뀐 것처럼 보였다, 11-15 점검).
-      // 카드가 다 그려진 뒤에 내려야 함 — '불러오는 중…' 한 줄일 땐 페이지가 짧아 카드 위까지 못 내려갔음(11-28)
-      if (window.matchMedia('(max-width: 767.98px)').matches) {
-        loaded.then(function () {
-          var card = document.getElementById('hrCard');
-          if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
-        });
-      }
+  if (peopleReady) {
+    rowsEl.addEventListener('click', function (e) {
+      if (e.target.closest('#hrRetry')) { state.loadError = ''; rowsEl.innerHTML = '<tr><td colspan="6" class="gw-empty">불러오는 중…</td></tr>'; loadList(); return; }
+      var tr = e.target.closest('tr[data-id]');
+      if (!tr) return;
+      // 그 줄의 전화·메일을 끌어서 고르는 중이면 열지 않음. 이름 버튼은 언제나 연다(다른 곳에 남은 선택 때문에 안 열리지 않게)
+      var sel = window.getSelection && window.getSelection();
+      if (!e.target.closest('button') && sel && !sel.isCollapsed && tr.contains(sel.anchorNode)) return;
+      select(parseInt(tr.getAttribute('data-id'), 10));
+    });
+    document.getElementById('hrStats').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-st]');
+      if (!b) return;
+      state.status = b.getAttribute('data-st');
+      renderStats();
+      renderList();
+    });
+    document.querySelector('.gw-hp-table thead').addEventListener('click', function (e) {
+      var b = e.target.closest('.gw-hp-sort');
+      if (!b) return;
+      var k = b.parentNode.getAttribute('data-sort');
+      // 누를 때마다 오름 → 내림 → 기본 순서
+      if (state.sort !== k) { state.sort = k; state.sortDir = 1; }
+      else if (state.sortDir === 1) state.sortDir = -1;
+      else { state.sort = ''; state.sortDir = 1; }
+      renderList();
+    });
+    document.getElementById('hrDept').addEventListener('change', function (e) {
+      state.dept = e.target.value;
+      e.target.classList.toggle('on', !!state.dept);
+      renderList();
     });
     document.getElementById('hrSearch').addEventListener('input', function (e) {
       state.query = e.target.value;
       renderList();
     });
+    document.getElementById('hrReset').addEventListener('click', function () {
+      state.query = ''; state.dept = ''; state.status = '';
+      document.getElementById('hrSearch').value = '';
+      renderAll();
+    });
     document.getElementById('hrShowResigned').addEventListener('change', function (e) {
       state.showResigned = e.target.checked;
-      loadList(state.selectedId);
+      loadList();
+    });
+    drawerEl.addEventListener('click', function (e) {
+      if (e.target.closest('[data-close]')) closeDrawer();
+    });
+    document.addEventListener('keydown', function (e) {
+      // 수정 창(부트스트랩)이 위에 떠 있으면 그 창이 Esc·Tab 을 맡는다
+      if (drawerEl.hidden || document.body.classList.contains('modal-open')) return;
+      if (e.key === 'Escape') { closeDrawer(); return; }
+      if (e.key !== 'Tab') return;   // 창 안에서만 돈다
+      var els = Array.prototype.filter.call(
+        drawerEl.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'),
+        function (x) { return !x.disabled && x.offsetParent !== null; });
+      if (!els.length) { e.preventDefault(); return; }
+      var first = els[0], last = els[els.length - 1], cur = document.activeElement;
+      if (els.indexOf(cur) === -1) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && cur === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
+    });
+    // 화면을 연 채로 주소의 #번호만 바뀐 경우(슬랙 알림 링크를 같은 탭에서 엶)
+    window.addEventListener('hashchange', function () {
+      var id = parseInt((location.hash || '').slice(1), 10);
+      if (id && id !== state.selectedId && !document.body.classList.contains('modal-open')) select(id);
     });
     var addBtn = document.getElementById('hrAddBtn');
     if (addBtn) addBtn.addEventListener('click', function () { openEdit(null); });

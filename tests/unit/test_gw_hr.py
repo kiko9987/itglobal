@@ -226,3 +226,87 @@ def test_reimport_after_human_edit_only_follows_resignation(db):
     hr.upsert_from_flex(_flex(status='퇴사', resign_date='2026-12-01', job_title='매니저'), [])
     p = hr.get_person(pid)
     assert p['status'] == '퇴사' and p['resign_date'] == '2026-12-01' and p['job_title'] is None
+
+
+# ── 구성원 표(12-04 SB 제안) — 목록에 기본 정보, 줄을 누르면 오른쪽 창에 인사카드 ─────────────────
+def _log_count(db):
+    with db._get_connection() as conn:
+        return conn.execute('SELECT COUNT(*) FROM hr_access_log').fetchone()[0]
+
+
+def test_people_table_list_has_contact_but_no_sensitive(client, db):
+    staff_id = hr.find_by_email(STAFF)['id']
+    hr.update_person(staff_id, {'job_rank': '대리', 'address': '서울시 어딘가 1', 'personal_email': 'me@example.com',
+                                'birth_date': '1990-01-01', 'memo': '관리 메모'}, ADMIN)
+    _as(client, ADMIN, 'super_admin')
+    row = next(p for p in client.get('/api/hr/people').get_json()['people'] if p['id'] == staff_id)
+    # 표에 쓰는 칸: 이름·부서·직급(직책)·입사일·연락처(전화·회사 메일)·상태
+    assert (row['name'], row['department'], row['job_rank'], row['hire_date'], row['status']) == \
+        ('박민우', '영업', '대리', '2022-02-03', '재직')
+    assert row['phone'] == '01012345678' and row['work_email'] == STAFF
+    # 주민번호·주소·개인 메일·생년월일·메모는 목록에 올리지 않는다(인사카드를 열 때만)
+    for k in ('ssn_enc', 'ssn_masked', 'ssn', 'address', 'personal_email', 'birth_date', 'memo', 'gender'):
+        assert k not in row
+    body = client.get('/api/hr/people').get_data(as_text=True)
+    assert '서울시 어딘가' not in body and 'me@example.com' not in body and '900101' not in body
+
+
+def test_list_people_default_keeps_phone_out(db):
+    """전화는 인사카드 관리자 화면만 — 휴가·일정·공지 쪽이 쓰는 기본 목록엔 딸려 가지 않는다."""
+    hr.upsert_from_flex(_flex(), [])
+    assert all('phone' not in p for p in hr.list_people(include_resigned=True))
+    assert hr.list_people(with_contact=True)[0]['phone'] == '01012345678'
+
+
+def test_people_table_empty_org_stays_empty(client):
+    """부서·직급이 빈 사람은 빈 값 그대로 내려간다(화면이 '-' 로 그림) — 서버가 임의로 채우지 않음."""
+    _as(client, ADMIN, 'super_admin')
+    new = client.post('/api/hr/people', json={'name': '새직원'}).get_json()['person']
+    row = next(p for p in client.get('/api/hr/people').get_json()['people'] if p['id'] == new['id'])
+    assert not row['department'] and not row['job_rank'] and not row['job_title'] and not row['phone']
+
+
+def test_people_table_resigned_only_with_switch(client):
+    staff_id = hr.find_by_email(STAFF)['id']
+    hr.update_person(staff_id, {'status': '퇴사', 'resign_date': '2026-11-30'}, ADMIN)
+    _as(client, ADMIN, 'super_admin')
+    assert staff_id not in {p['id'] for p in client.get('/api/hr/people').get_json()['people']}
+    row = next(p for p in client.get('/api/hr/people?resigned=1').get_json()['people'] if p['id'] == staff_id)
+    assert row['status'] == '퇴사' and row['resign_date'] == '2026-11-30' and row['phone'] == '01012345678'
+
+
+def test_list_and_card_view_leave_no_access_log(client, db):
+    """표를 보거나 카드를 열기만 해서는 hr_access_log 가 늘지 않는다(보기 기록은 안 남김, 11-10 결정 그대로).
+    수정하면 지금처럼 남고, 카드의 '수정 기록'에 보인다."""
+    staff_id = hr.find_by_email(STAFF)['id']
+    _as(client, ADMIN, 'super_admin')
+    before = _log_count(db)
+    for _ in range(3):
+        assert client.get('/api/hr/people').get_json()['success']
+        assert client.get('/api/hr/people?resigned=1').get_json()['success']
+    assert _log_count(db) == before
+    card = client.get(f'/api/hr/people/{staff_id}').get_json()['person']
+    assert card['can_edit'] and card['access_log'] == [] and _log_count(db) == before
+    client.put(f'/api/hr/people/{staff_id}', json={'job_rank': '과장'})
+    assert _log_count(db) == before + 1
+    log = client.get(f'/api/hr/people/{staff_id}').get_json()['person']['access_log']
+    assert [l['action'] for l in log] == ['edit'] and _log_count(db) == before + 1
+
+
+def test_people_screen_wiring():
+    """구성원 화면 틀은 gw-hr.js 가 만든다 — 새 템플릿(#hrPeople)·서버를 다시 켜기 전 옛 템플릿(.gw-split) 둘 다 받고,
+    인사카드는 예전과 같은 #hrCard 에 그린다(카드 안 기능이 그대로 돌게). 내 정보 화면은 틀을 만들지 않는다."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2] / 'dashboard'
+    js = (root / 'static/js/gw-hr.js').read_text(encoding='utf-8')
+    people = (root / 'templates/gw/hr_people.html').read_text(encoding='utf-8')
+    me = (root / 'templates/gw/hr_me.html').read_text(encoding='utf-8')
+    assert "getElementById('hrPeople') || document.querySelector('.gw-split')" in js
+    assert "CFG.mode === 'people' && mountPeople()" in js
+    assert '<section id="hrCard">' in js and 'id="hrRows"' in js and 'gw-table gw-table-click gw-hp-table' in js
+    assert 'id="hrPeople"' in people and "mode: 'people'" in people and '_hr_edit_modal.html' in people
+    assert 'id="hrCard"' in me and "mode: 'me'" in me
+    # 표에 민감한 칸을 그리지 않는다 — 목록 줄을 만드는 곳에 주민번호·주소·개인 메일이 없다
+    list_part = js[js.index('function renderList()'):js.index('function renderAll()')]
+    for k in ('ssn', 'address', 'personal_email', 'birth_date'):
+        assert k not in list_part

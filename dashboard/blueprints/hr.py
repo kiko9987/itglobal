@@ -120,7 +120,7 @@ def page_admin():
 def api_list():
     if not _hr_admin():
         return jsonify({'success': False, 'message': '구성원 목록은 경영지원·대표만 볼 수 있습니다.'}), 403
-    return jsonify({'success': True, 'people': hr.list_people(include_resigned=request.args.get('resigned') == '1')})
+    return jsonify({'success': True, 'people': hr.list_people(include_resigned=request.args.get('resigned') == '1', with_contact=True)})
 
 
 @hr_bp.route('/api/hr/people/<int:pid>', methods=['GET'])

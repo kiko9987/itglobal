@@ -5584,3 +5584,46 @@ html.gw-tb:not(.gw-soft) .gw-eqs-unpick:focus-visible { outline-color: var(--tb-
   .gw-eq-actions .btn, .gw-eq-tabacts .btn, .gw-eq-addrow .btn, .gw-eq-ladd .btn, .gw-eq-addbtn { min-height: 44px; }
   .gw-eqs-date { flex-wrap: wrap; }
 }
+
+/* ══ 인사 > 구성원(12-04 SB 제안) — 이름 버튼 목록을 기본 정보 표로. 표 화면 틀(1400·gw-stats·gw-ap-filters·gw-table·오른쪽 창)은
+   견적서·매입 확인과 같다. 표·창은 gw-hr.js 가 만든다(mountPeople). 인사카드는 오른쪽 창(760) 안 #hrCard ══ */
+.gw-page.gw-hp { max-width: 1400px; margin-left: auto; margin-right: auto; }
+body.gw-shell .gw-hp .gw-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }   /* 퇴사자 보기를 켜도(타일 3→4) 타일 폭이 그대로 */
+.gw-hp .gw-stats .gw-ck-stat { text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.gw-hp .gw-ck-stat .k, .gw-hp .gw-ck-stat .v { display: block; }
+.gw-hp .gw-ck-stat .v small { margin-left: 2px; }
+.gw-hp .gw-stats .gw-ck-stat:focus-visible { outline: 2px solid #2a3038; outline-offset: 2px; }
+.gw-hp-switch.form-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 4px; padding-left: 0; font-size: 14px; }
+.gw-hp-switch .form-check-input { float: none; margin: 0; flex-shrink: 0; cursor: pointer; }
+.gw-hp-switch .form-check-label { cursor: pointer; color: #1a1c20; }
+.gw-hp-table { min-width: 860px; }
+.gw-hp-table th, .gw-hp-table td { padding: 10px 12px; text-align: center; vertical-align: middle; }   /* 머리 칸·짧은 값은 가운데(11-25·11-26 부장님) */
+.gw-hp-table tbody tr { height: 56px; }   /* 한 줄짜리(연락처 없는 사람)와 두 줄짜리 줄 높이를 같게 */
+.gw-hp-sort { border: 0; background: none; padding: 2px 4px; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
+.gw-hp-sort::after { content: '↕' / ''; margin-left: 4px; color: #64748b; font-weight: 400; }   /* 화살표는 낭독기가 읽지 않게(정렬 상태는 aria-sort) */
+.gw-hp-table th[aria-sort="ascending"] .gw-hp-sort::after { content: '↑' / ''; color: #1a1c20; }
+.gw-hp-table th[aria-sort="descending"] .gw-hp-sort::after { content: '↓' / ''; color: #1a1c20; }
+.gw-hp-table th[aria-sort] .gw-hp-sort { color: #1a1c20; }
+.gw-hp-sort:hover { color: #1a1c20; }
+.gw-hp-sort:focus-visible { outline: 2px solid #2a3038; outline-offset: 1px; }
+.gw-hp-name { border: 0; background: none; padding: 2px 4px; border-radius: 4px; font-size: 0.92rem; font-weight: 600; color: #0f172a; cursor: pointer; }
+.gw-hp-name:focus-visible { outline: 2px solid #2a3038; outline-offset: 1px; }
+.gw-hp-table tr.resigned .gw-hp-name { color: #64748b; }
+.gw-hp-table tbody tr[aria-current="true"] { background: #fff7ed; box-shadow: inset 3px 0 0 #2a3038; }
+.gw-hp-sub { display: block; margin-top: 1px; font-size: 0.78rem; color: #64748b; }
+.gw-hp-table tbody tr[aria-current="true"] .gw-hp-sub, .gw-hp-table tbody tr:hover .gw-hp-sub { color: #475569; }   /* 주황 바탕 위 보조 글자 4.5:1 이상 */
+.gw-hp-none { color: #6b7280; }
+.gw-hp-date, .gw-hp-tel { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gw-hp-contact .gw-hp-sub { overflow-wrap: anywhere; }
+.gw-hp-panel { width: min(760px, 100vw); }
+.gw-hp-panel .gw-drawer-body { padding: 0 0 32px; }           /* 인사카드(.gw-card)가 제 여백을 가짐 */
+body.modal-open #hrDrawer { z-index: 1039; }                   /* 수정 창(1050)이 뜨면 그 어두운 막(1040) 아래로 — 오른쪽 창(1055)이 수정 창을 덮지 않게 */
+@media (max-width: 767.98px) {
+  body.gw-shell .gw-hp .gw-stats { display: flex; overflow-x: auto; gap: 8px; }   /* 매입 확인처럼 가로 한 줄 — 표가 너무 아래에서 시작하지 않게 */
+  body.gw-shell .gw-hp .gw-stats .gw-ck-stat { flex: none; min-width: 96px; padding: 8px 12px; }
+  .gw-hp-switch.form-switch { min-height: 44px; }
+  .gw-hp-switch .form-check-input { width: 2.5em; height: 1.4em; }
+  .gw-hp-name, .gw-hp-sort { min-height: 44px; }
+  .gw-hp-filters .gw-chip-search { flex: 1 1 100%; }
+  .gw-ap-filters.gw-hp-filters:not(.open) .gw-chip-select { display: block; flex: 1 1 100%; }   /* 거르기가 부서 하나라 [필터]로 접지 않음 */
+}

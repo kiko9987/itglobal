@@ -245,8 +245,11 @@ _LIST_COLS = ('id, name, status, department, job_role, job_rank, job_title, hire
               'work_email, incentive_from')
 
 
-def list_people(include_resigned: bool = False) -> List[dict]:
-    sql = f'SELECT {_LIST_COLS} FROM hr_people'
+def list_people(include_resigned: bool = False, with_contact: bool = False) -> List[dict]:
+    """구성원 목록. with_contact=True 는 전화까지 — 인사카드 관리자 화면(/hr/people 표, 12-04)만 켠다.
+    휴가·일정·공지처럼 다른 직원에게도 나가는 목록에 전화가 딸려 가지 않게 기본은 뺀다.
+    주민번호·주소·개인 메일은 어느 쪽에도 넣지 않는다(인사카드를 열 때만)."""
+    sql = f"SELECT {_LIST_COLS}{', phone' if with_contact else ''} FROM hr_people"
     if not include_resigned:
         sql += " WHERE status != '퇴사'"
     sql += " ORDER BY CASE status WHEN '재직' THEN 0 WHEN '휴직' THEN 1 ELSE 2 END, hire_date, name"
