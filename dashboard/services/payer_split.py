@@ -516,12 +516,41 @@ def total2_formula(row: int, r_col: str, s_col: str, vat_free: int = 0) -> str:
     return f'=IF({S}=TRUE, MIN({R},{vf})+{b} + IF(MOD({b}, 10)=1, -1, IF(MOD({b}, 10)=9, 1, 0)), {R})'
 
 
-def share_check(payers: list, rec: dict) -> str:
+def payer_vat_parts(gross, ratio: float = 1.1, vat_free: bool = False) -> Tuple[int, int]:
+    """받을 돈(부가세 포함) → (공급가액, 세액). 세액 = 받을 돈 − 공급가액(곱해서 구하지 않음)이라 둘의 합은 늘
+    받을 돈과 같다 — 10,000,000 → (9,090,909, 909,091). 부가세 없는 공사·'현금 · 부가세 없음'은 (받을 돈, 0).
+    [부담자 설정] 창의 '부가세 포함' 입력 안내와 같은 값(2026-12-04, JS payerVatParts 미러)."""
+    g = _num(gross)
+    if vat_free or ratio <= 1:
+        return g, 0
+    supply = int(round(g / ratio))
+    return supply, g - supply
+
+
+def expected_total2(rec: dict, payers: list) -> int:
+    """이 부담자들로 저장한 뒤의 총액 2 — 부가세 없는 몫은 그대로, 나머지에 부가세(절사 + 끝자리 1/9원 보정).
+    sync_total2_formula·project_service 와 같은 규칙. 부가세 별도 공사가 아니면 총액 1 그대로."""
+    t1 = _num((rec or {}).get('총액 1'))
+    if not vat_flag(rec or {}):
+        return t1
+    from dashboard.services.project_service import _calculate_total2
+    vf = sum(int(p.get('amount') or 0) for p in payers if p.get('vat_free'))
+    return int(_calculate_total2(float(t1), True, vf))
+
+
+def share_check(payers: list, rec: dict, basis: str = 'supply') -> str:
     """부담액 합계 점검 문구(맞으면 '') — PM 저장 경고·정합성 점검 공용 (2026-10-21 부가세 별도 기준).
 
     부가세 별도 공사: ① 부가세 별도 금액 합 ↔ 총액 1  ② 받을 돈 합 ↔ 총액 2 (총액 2 만 따로 고쳐진 경우).
     ②는 '현금 · 부가세 없음' 사람이 있으면 건너뜀 — 총액 2 는 저장 때 시스템이 그 몫을 빼고 맞추므로(저장 전
     시트의 옛 총액 2 와 비교하면 엉뚱한 경고). 부가세 없는 공사나 총액 1 이 없으면: 받을 돈 합 ↔ 총액 2.
+
+    2026-12-04 부가세 포함 입력: 받을 돈 합이 저장 뒤 총액 2(expected_total2)와 **정확히 같으면 ①을 건너뛴다**.
+    포함 금액으로 딱 맞춘 것인데(천만원 = 9,090,909 + 909,091) 사람별 공급가 반올림과 총액 2 끝자리 보정이
+    겹치면 별도 합이 허용 오차를 1원 넘을 수 있어서다(부담자 1명 + 끝자리 보정).
+    basis='gross'(창에서 부가세 포함으로 넣음)는 받을 돈을 직접 정확히 넣는 것이라 **받을 돈 합 == 저장 뒤 총액 2**
+    만 통과(사람별 공급가 반올림이 1~3원 부족을 감추지 않게 — 12-04 조용한 실패 점검). 밤 정합성 점검은 basis 를
+    모르고 기본 규칙(더 느슨함)을 쓰므로, 저장 때 통과한 값이 밤에 걸리는 일은 없다.
     """
     rec = rec or {}
     t1, t2 = _num(rec.get('총액 1')), _num(rec.get('총액 2'))
@@ -529,8 +558,11 @@ def share_check(payers: list, rec: dict) -> str:
     gross = sum(int(p.get('amount') or 0) for p in payers)
     tol = max(1, len(payers))   # 사람마다 원 단위 반올림
     if ratio > 1 and t1 > 0:
+        want = expected_total2(rec, payers)
         supply = sum(payer_supply(p, ratio) for p in payers)
-        if abs(t1 - supply) > tol:
+        if basis == 'gross' and gross != want:
+            return f"부담액 합계(VAT 포함) {gross:,}원이 공사 총액(총액2: {want:,}원)과 {want - gross:+,}원 다릅니다."
+        if gross != want and abs(t1 - supply) > tol:
             return f"부담액 합계(VAT 별도) {supply:,}원이 공사 총액(총액1) {t1:,}원과 {t1 - supply:+,}원 다릅니다."
         if t2 > 0 and abs(t2 - gross) > tol and not any(p.get('vat_free') for p in payers):
             # 표기는 PM 화면과 같게 '총액2', 금액과는 괄호로 구분('총액 2 16,446,200원'이 2억으로 읽힘, 10-21)
@@ -595,11 +627,12 @@ def normalize_payer_names(plan: Dict[str, dict]) -> Dict[str, dict]:
     return plan
 
 
-def plan_payers(rows: list, rec: dict) -> Tuple[Dict[str, dict], List[str], List[str]]:
+def plan_payers(rows: list, rec: dict, basis: str = 'supply') -> Tuple[Dict[str, dict], List[str], List[str]]:
     """PM [부담자 설정] 입력 → (칸 배정 {단계: 부담자}, 오류 목록, 경고 목록). 순수 함수.
 
     rows: [{role, name, biz_no, email, amount, method, vat_free?, stage?}] — amount = 받을 돈(부가세 포함, 화면이
-    부가세 별도 입력을 환산해 보냄). 빈 줄(이름·금액 모두 없음)은 무시, 최대 3명.
+    부가세 별도 입력을 환산해 보냄 — '부가세 포함'으로 넣었으면 넣은 값 그대로). 빈 줄(이름·금액 모두 없음)은 무시,
+    최대 3명. basis = 창의 입력 기준('supply' 별도 / 'gross' 포함) — 합계 경고 문구만 그 기준으로(판정은 같음).
     칸: 요청한 stage(중복 불가) → 기존에 같은 사람(번호·이름)이 있던 칸 → 남은 칸(계약금→잔금→중도금).
     오류: 구분·이름·금액 누락, 4명 이상, 같은 칸 중복, 입금이 있는 칸에 부담자가 빠짐(그 돈 주인 미상).
     경고: share_check(부가세 별도 합 ≠ 총액 1 등).  rows 가 비면 '나눠 내기 해제'(입금 있어도 허용).
@@ -660,7 +693,7 @@ def plan_payers(rows: list, rec: dict) -> Tuple[Dict[str, dict], List[str], List
         got = _num((rec or {}).get(s))
         if got > 0 and s not in taken:
             errors.append(f"{s} 칸에 이미 입금 {got:,}원이 있습니다 — 그 돈을 낸 부담자를 {s} 칸에 지정해 주세요.")
-    msg = share_check(clean, rec)
+    msg = share_check(clean, rec, 'gross' if basis == 'gross' else 'supply')
     if msg:
         warns.append(msg)
     return ({p['stage']: p for p in clean} if not errors else {}), errors, warns

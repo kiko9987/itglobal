@@ -265,3 +265,94 @@ export function payerBillIcon(st) {
   return { issued: '발행', needed: '미발행', pending: '발행예정', cash: 'N입금', card: '카드', other: '기타' }[st.state]
     || 'none';
 }
+
+// ───────────── [부담자 설정] 창 금액 규칙 (2026-12-04 부가세 포함 입력) ─────────────
+// 칸에 적히는 값은 늘 '받을 돈'(부가세 포함). 창은 부가세 별도(기본) 또는 부가세 포함으로 입력받는다.
+// 파이썬 payer_split.payer_supply · payer_vat_parts · expected_total2 · share_check 미러 — 규칙 바꾸면 같이 바꿀 것.
+const VAT = 1.1;
+
+/** 받을 돈 → 부가세 별도 금액 (부가세 없는 공사·'현금 · 부가세 없음'은 그대로) */
+export function payerSupplyOf(gross, vatSep, vatFree = false) {
+  const g = Number(gross) || 0;
+  return vatFree || !vatSep ? g : Math.round(g / VAT);
+}
+
+/** 부가세 별도 금액 → 받을 돈 */
+export function payerGrossOf(supply, vatSep, vatFree = false) {
+  const s = Number(supply) || 0;
+  return vatFree || !vatSep ? s : Math.round(s * VAT);
+}
+
+/**
+ * 받을 돈 → {supply 공급가액, vat 세액}. 세액 = 받을 돈 − 공급가액(곱해서 구하지 않음) → 합이 늘 받을 돈.
+ * 10,000,000 → 9,090,909 + 909,091
+ */
+export function payerVatParts(gross, vatSep, vatFree = false) {
+  const g = Number(gross) || 0;
+  const supply = payerSupplyOf(g, vatSep, vatFree);
+  return { supply, vat: g - supply };
+}
+
+/**
+ * 창 한 줄의 받을 돈. st = {basis 'supply'|'gross', value 금액 칸 숫자, pairGross, pairSupply, vatFree}
+ *  - 포함 기준: 금액 칸 그대로.
+ *  - 별도 기준: 금액 칸이 창이 채운 값(pairSupply) 그대로면 그 짝의 받을 돈(pairGross) — 저장된 줄을 안 고치고
+ *    저장하거나 포함으로 넣고 별도로 바꿔 봤을 때 1원도 안 바뀌게. 고쳤으면 ×1.1 반올림.
+ */
+export function payerRowGross(st, vatSep) {
+  const value = Number(st.value) || 0;
+  if (st.basis === 'gross') return value;
+  if (Number(st.pairGross) && st.pairSupply !== '' && st.pairSupply != null && value === Number(st.pairSupply)) {
+    return Number(st.pairGross);
+  }
+  return payerGrossOf(value, vatSep, st.vatFree);
+}
+
+/**
+ * 입력 기준을 바꿀 때 한 줄이 어떻게 바뀌나 → {value, pairGross, pairSupply}. 받을 돈은 그대로 두고 표시만 바꾼다.
+ * 포함 → 별도: 지금 받을 돈과 그 별도 금액을 짝으로 기억(되돌아오면 원래 값). 빈 줄은 그대로 빈 줄.
+ */
+export function payerRowSwitch(st, toBasis, vatSep) {
+  const keep = { value: Number(st.value) || 0, pairGross: st.pairGross, pairSupply: st.pairSupply };
+  if (!keep.value || st.basis === toBasis) return keep;
+  const gross = payerRowGross(st, vatSep);
+  if (toBasis === 'gross') return { ...keep, value: gross };
+  const supply = payerSupplyOf(gross, vatSep, st.vatFree);
+  return { value: supply, pairGross: gross, pairSupply: supply };
+}
+
+/** 이 부담자들로 저장한 뒤의 총액 2 (payer_split.expected_total2 미러). payers = [{amount 받을 돈, vatFree}] */
+export function expectedTotal2(total1, vatSep, payers) {
+  const vf = (payers || []).filter((p) => p.vatFree).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  return calcTotal2(total1, vatSep, vf);
+}
+
+/**
+ * 부담액 합계 점검 (payer_split.share_check 미러 — 판정이 서버 저장 경고·밤 정합성 점검과 같아야 한다).
+ * payers = [{amount 받을 돈, vatFree}], t = {total1, total2, vatSep}
+ * → {ok, kind '' | 'supply'(별도 합 ≠ 총액1) | 'total2'(받을 돈 합 ≠ 시트 총액2) | 'flat'(부가세 없는 공사),
+ *    gross, supply, want(저장 뒤 총액2)}
+ * 받을 돈 합이 want 와 정확히 같으면 별도 합 비교는 건너뜀(포함 금액으로 딱 맞춘 것).
+ * t.basis === 'gross'(VAT 포함으로 넣음)면 받을 돈 합 === want 일 때만 통과(서버 share_check basis='gross' 와 같음).
+ */
+export function shareCheck(payers, t) {
+  const list = payers || [];
+  const total1 = Number(t.total1) || 0;
+  const total2 = Number(t.total2) || 0;
+  const gross = list.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  const tol = Math.max(1, list.length);
+  if (t.vatSep && total1 > 0) {
+    const want = expectedTotal2(total1, true, list);
+    const supply = list.reduce((a, p) => a + payerSupplyOf(p.amount, true, p.vatFree), 0);
+    const base = { gross, supply, want };
+    if (t.basis === 'gross' && gross !== want) return { ok: false, kind: 'supply', ...base };
+    if (gross !== want && Math.abs(total1 - supply) > tol) return { ok: false, kind: 'supply', ...base };
+    if (total2 > 0 && Math.abs(total2 - gross) > tol && !list.some((p) => p.vatFree)) {
+      return { ok: false, kind: 'total2', ...base };
+    }
+    return { ok: true, kind: '', ...base };
+  }
+  const flat = { gross, supply: gross, want: total2 };
+  if (total2 > 0 && Math.abs(total2 - gross) > 1) return { ok: false, kind: 'flat', ...flat };
+  return { ok: true, kind: '', ...flat };
+}
