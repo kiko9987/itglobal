@@ -502,6 +502,12 @@
     q.innerHTML = '<span class="gw-sc-sw proxy" aria-hidden="true"></span>보라는 대신 올린 일정이에요.';
     p.parentNode.insertBefore(q, p.nextSibling);
   })();
+  // 점선 설명도 세 줄 길이를 맞춤('개인 일정', 12-04 부장님) — 템플릿은 재시작 뒤에 바뀌어서 화면이 먼저 고침
+  (function () {
+    var sw = document.querySelector('.gw-sc-legend .gw-sc-sw.off-part');
+    var p = sw && sw.parentNode;
+    if (p && p.lastChild && p.lastChild.nodeType === 3) p.lastChild.nodeValue = '점선은 외주 개인 일정이에요.';
+  })();
 
   // 찾기 칸 안내 — 템플릿은 재시작 뒤에 바뀌어서 화면이 바로 맞춤(11-30 부장님 '현장 이름으로만 찾는 거 맞아?')
   (function () {
