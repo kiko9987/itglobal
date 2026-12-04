@@ -547,8 +547,10 @@ def share_check(payers: list, rec: dict, basis: str = 'supply') -> str:
 
     2026-12-04 부가세 포함 입력: 받을 돈 합이 저장 뒤 총액 2(expected_total2)와 **정확히 같으면 ①을 건너뛴다**.
     포함 금액으로 딱 맞춘 것인데(천만원 = 9,090,909 + 909,091) 사람별 공급가 반올림과 총액 2 끝자리 보정이
-    겹치면 별도 합이 허용 오차를 1원 넘을 수 있어서다(부담자 1명 + 끝자리 보정). 판정은 basis 와 무관하고,
-    basis='gross'(창에서 부가세 포함으로 넣음)는 ①의 문구만 포함 금액 기준으로 바꾼다.
+    겹치면 별도 합이 허용 오차를 1원 넘을 수 있어서다(부담자 1명 + 끝자리 보정).
+    basis='gross'(창에서 부가세 포함으로 넣음)는 받을 돈을 직접 정확히 넣는 것이라 **받을 돈 합 == 저장 뒤 총액 2**
+    만 통과(사람별 공급가 반올림이 1~3원 부족을 감추지 않게 — 12-04 조용한 실패 점검). 밤 정합성 점검은 basis 를
+    모르고 기본 규칙(더 느슨함)을 쓰므로, 저장 때 통과한 값이 밤에 걸리는 일은 없다.
     """
     rec = rec or {}
     t1, t2 = _num(rec.get('총액 1')), _num(rec.get('총액 2'))
@@ -558,9 +560,9 @@ def share_check(payers: list, rec: dict, basis: str = 'supply') -> str:
     if ratio > 1 and t1 > 0:
         want = expected_total2(rec, payers)
         supply = sum(payer_supply(p, ratio) for p in payers)
+        if basis == 'gross' and gross != want:
+            return f"부담액 합계(VAT 포함) {gross:,}원이 공사 총액(총액2: {want:,}원)과 {want - gross:+,}원 다릅니다."
         if gross != want and abs(t1 - supply) > tol:
-            if basis == 'gross':
-                return f"부담액 합계(VAT 포함) {gross:,}원이 공사 총액(총액2: {want:,}원)과 {want - gross:+,}원 다릅니다."
             return f"부담액 합계(VAT 별도) {supply:,}원이 공사 총액(총액1) {t1:,}원과 {t1 - supply:+,}원 다릅니다."
         if t2 > 0 and abs(t2 - gross) > tol and not any(p.get('vat_free') for p in payers):
             # 표기는 PM 화면과 같게 '총액2', 금액과는 괄호로 구분('총액 2 16,446,200원'이 2억으로 읽힘, 10-21)

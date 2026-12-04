@@ -679,7 +679,7 @@ export default class InvoiceLicense {
       const box = el.querySelector('#plSum');
       if (!box) return;
       const list = rows.map((p) => ({ amount: Number(p.amount) || 0, vatFree: !!p.vat_free }));
-      const chk = shareCheck(list, { total1, total2, vatSep });
+      const chk = shareCheck(list, { total1, total2, vatSep, basis });
       if (!vatSep || !total1) {
         box.textContent = `부담액 합계 ${fmt(chk.gross)}원 / 공사 총액 ${fmt(total2)}원${chk.ok ? '' : ` (차이 ${fmt(total2 - chk.gross)}원)`}`;
         box.style.color = chk.ok ? '#1c7c3d' : '#d9480f';

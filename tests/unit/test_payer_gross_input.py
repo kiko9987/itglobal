@@ -101,8 +101,17 @@ def test_gross_basis_message_and_supply_basis_message():
     assert m_gross == '부담액 합계(VAT 포함) 9,000,000원이 공사 총액(총액2: 10,000,000원)과 +1,000,000원 다릅니다.'
     m_supply = ps.share_check(payers, rec)
     assert m_supply.startswith('부담액 합계(VAT 별도) 8,181,818원') and '총액1' in m_supply
-    # 판정은 기준과 무관 — 문구만 다르다
     assert bool(m_gross) == bool(m_supply)
+
+
+def test_gross_basis_requires_exact_total():
+    """VAT 포함으로 넣을 땐 1~3원 모자라도 경고 — 사람별 공급가 반올림이 부족분을 감추지 않게(12-04 점검).
+    기본(별도) 판정은 예전처럼 느슨해서 밤 정합성 점검이 저장 때 통과한 값을 잡는 일은 없다."""
+    rec = _rec(9_090_909, {})
+    for shares in ([5_000_000, 4_999_999], [3_333_333, 3_333_333, 3_333_331], [9_999_998], [5_000_000, 5_000_001]):
+        payers = [_p(a) for a in shares]
+        assert ps.share_check(payers, rec, 'gross').startswith('부담액 합계(VAT 포함)'), shares
+    assert ps.share_check([_p(5_000_000), _p(4_999_999)], rec) == ''      # 기본 판정은 반올림 허용 그대로
 
 
 def test_supply_input_rule_unchanged():
@@ -198,7 +207,7 @@ const cases = JSON.parse(process.argv[3]);
 const out = { check: [], parts: [], trips: [] };
 for (const c of cases.check) {
   const r = m.shareCheck(c.payers.map((p) => ({ amount: p.amount, vatFree: p.vat_free })),
-    { total1: c.t1, total2: c.t2, vatSep: c.vat });
+    { total1: c.t1, total2: c.t2, vatSep: c.vat, basis: c.basis });
   out.check.push({ ok: r.ok, kind: r.kind, want: r.want, supply: r.supply, gross: r.gross });
 }
 for (const g of cases.parts) { const p = m.payerVatParts(g, true, false); out.parts.push([p.supply, p.vat]); }
@@ -257,7 +266,8 @@ def js(tmp_path_factory):
                 elif mode == 'off_big':
                     rest[0]['amount'] += rnd.choice([-1, 1]) * rnd.randint(5, 900_000)
         sheet_t2 = t2 if rnd.random() < 0.9 else t2 + rnd.choice([-50_000, 7, 300_000])
-        check.append({'t1': t1, 't2': sheet_t2, 'vat': vat, 'payers': payers})
+        check.append({'t1': t1, 't2': sheet_t2, 'vat': vat, 'payers': payers,
+                      'basis': rnd.choice(['supply', 'gross'])})
     parts = [10_000_000, 1_000_005, 11, 5, 999_999] + [rnd.randint(1_000, 99_999_999) for _ in range(300)]
     trips = [{'basis': 'gross', 'value': 10_000_000}, {'basis': 'gross', 'value': 1_000_005},
              {'basis': 'gross', 'value': 6_000_000, 'vatFree': True},
@@ -286,13 +296,14 @@ def test_js_share_check_matches_python(js):
     for c, r in zip(cases['check'], out['check']):
         rec = {'총액 1': c['t1'], '총액 2': c['t2'], '부가세': c['vat']}
         payers = [dict(p, method='현금' if p['vat_free'] else '계산서') for p in c['payers']]
-        msg = ps.share_check(payers, rec)
+        msg = ps.share_check(payers, rec, c['basis'])
         assert r['ok'] == (msg == ''), (c, r, msg)
-        assert bool(ps.share_check(payers, rec, 'gross')) == bool(msg)
+        if c['basis'] == 'supply':      # 포함 기준은 같거나 더 엄격
+            assert not msg or ps.share_check(payers, rec, 'gross')
         if c['vat']:
             assert r['want'] == ps.expected_total2(rec, payers), c
             assert r['supply'] == sum(ps.payer_supply(p, 1.1) for p in payers), c
-        want_kind = ('' if not msg else 'supply' if '(VAT 별도)' in msg
+        want_kind = ('' if not msg else 'supply' if ('(VAT 별도)' in msg or '(VAT 포함)' in msg)
                      else 'total2' if '(받을 돈)' in msg else 'flat')
         assert r['kind'] == want_kind, (c, r, msg)
         kinds.add(r['kind'])

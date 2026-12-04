@@ -333,6 +333,7 @@ export function expectedTotal2(total1, vatSep, payers) {
  * → {ok, kind '' | 'supply'(별도 합 ≠ 총액1) | 'total2'(받을 돈 합 ≠ 시트 총액2) | 'flat'(부가세 없는 공사),
  *    gross, supply, want(저장 뒤 총액2)}
  * 받을 돈 합이 want 와 정확히 같으면 별도 합 비교는 건너뜀(포함 금액으로 딱 맞춘 것).
+ * t.basis === 'gross'(VAT 포함으로 넣음)면 받을 돈 합 === want 일 때만 통과(서버 share_check basis='gross' 와 같음).
  */
 export function shareCheck(payers, t) {
   const list = payers || [];
@@ -344,6 +345,7 @@ export function shareCheck(payers, t) {
     const want = expectedTotal2(total1, true, list);
     const supply = list.reduce((a, p) => a + payerSupplyOf(p.amount, true, p.vatFree), 0);
     const base = { gross, supply, want };
+    if (t.basis === 'gross' && gross !== want) return { ok: false, kind: 'supply', ...base };
     if (gross !== want && Math.abs(total1 - supply) > tol) return { ok: false, kind: 'supply', ...base };
     if (total2 > 0 && Math.abs(total2 - gross) > tol && !list.some((p) => p.vatFree)) {
       return { ok: false, kind: 'total2', ...base };
