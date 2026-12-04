@@ -293,32 +293,107 @@ export function payerVatParts(gross, vatSep, vatFree = false) {
   return { supply, vat: g - supply };
 }
 
-/**
- * 창 한 줄의 받을 돈. st = {basis 'supply'|'gross', value 금액 칸 숫자, pairGross, pairSupply, vatFree}
- *  - 포함 기준: 금액 칸 그대로.
- *  - 별도 기준: 금액 칸이 창이 채운 값(pairSupply) 그대로면 그 짝의 받을 돈(pairGross) — 저장된 줄을 안 고치고
- *    저장하거나 포함으로 넣고 별도로 바꿔 봤을 때 1원도 안 바뀌게. 고쳤으면 ×1.1 반올림.
- */
-export function payerRowGross(st, vatSep) {
-  const value = Number(st.value) || 0;
-  if (st.basis === 'gross') return value;
-  if (Number(st.pairGross) && st.pairSupply !== '' && st.pairSupply != null && value === Number(st.pairSupply)) {
-    return Number(st.pairGross);
-  }
-  return payerGrossOf(value, vatSep, st.vatFree);
+// ── 줄마다 금액 방식(2026-12-04 부장님: "부담자마다 VAT 별도·VAT 포함·VAT 없음으로") ──
+// 한 줄 상태 st = {kind, value, pairGross, pairShare}
+//   kind: 'supply' VAT 별도(기본) / 'gross' VAT 포함 / 'none' VAT 없음(= 현금 · 부가세 없음)
+//   value: 금액 칸 숫자(그 줄 방식 그대로)
+//   pairGross·pairShare: 창이 채운 짝 — 금액 칸이 pairShare 그대로면 받을 돈 = pairGross(1원 반올림 어긋남 방지).
+//     저장된 줄을 안 고치고 저장하거나, 방식을 바꿨다 되돌릴 때 원래 받을 돈이 그대로 남는다.
+export const AMOUNT_KINDS = ['supply', 'gross', 'none'];
+const hasPair = (st) => Number(st.pairGross) > 0 && st.pairShare !== '' && st.pairShare != null;
+
+/** 그 줄이 공사 총액 1(공급가 합)에서 차지하는 몫 — 남은 금액 계산은 이 기준(VAT 없음 줄이 섞여도 맞음) */
+export function rowShare(st, vatSep) {
+  const v = Number(st.value) || 0;
+  if (!vatSep || st.kind !== 'gross') return v;
+  return Math.round(v / VAT);
+}
+
+/** 그 줄의 받을 돈(칸에 적히는 값) */
+export function rowGross(st, vatSep) {
+  const v = Number(st.value) || 0;
+  if (!vatSep || st.kind === 'gross' || st.kind === 'none') return v;
+  if (hasPair(st) && v === Number(st.pairShare)) return Number(st.pairGross);
+  return Math.round(v * VAT);
 }
 
 /**
- * 입력 기준을 바꿀 때 한 줄이 어떻게 바뀌나 → {value, pairGross, pairSupply}. 받을 돈은 그대로 두고 표시만 바꾼다.
- * 포함 → 별도: 지금 받을 돈과 그 별도 금액을 짝으로 기억(되돌아오면 원래 값). 빈 줄은 그대로 빈 줄.
+ * 금액 방식 바꾸기 → 새 상태. 공급가 몫(rowShare)을 그대로 둔다 — 그래야 다른 줄과 합이 총액 1과 계속 맞는다.
+ *  - 별도 6,042,000 → 없음: 6,042,000 을 부가세 없이(받을 돈 6,646,200 을 남기지 않음 — 11-03 G4151 가짜 과입금).
+ *  - 별도 ↔ 포함 ↔ 별도: 짝으로 원래 받을 돈 그대로(9,090,909 ↔ 10,000,000).
+ *  - 없음 → 포함: 짝이 있으면 원래 받을 돈, 없으면 몫 × 1.1.
  */
-export function payerRowSwitch(st, toBasis, vatSep) {
-  const keep = { value: Number(st.value) || 0, pairGross: st.pairGross, pairSupply: st.pairSupply };
-  if (!keep.value || st.basis === toBasis) return keep;
-  const gross = payerRowGross(st, vatSep);
-  if (toBasis === 'gross') return { ...keep, value: gross };
-  const supply = payerSupplyOf(gross, vatSep, st.vatFree);
-  return { value: supply, pairGross: gross, pairSupply: supply };
+export function rowSwitchKind(st, to, vatSep) {
+  const keep = { kind: to, value: Number(st.value) || 0, pairGross: st.pairGross || 0,
+    pairShare: st.pairShare == null ? '' : st.pairShare };
+  if (!AMOUNT_KINDS.includes(to) || st.kind === to || !keep.value || !vatSep) return keep;
+  const share = rowShare(st, vatSep);
+  let { pairGross, pairShare } = keep;
+  if (st.kind !== 'none') { pairGross = rowGross(st, vatSep); pairShare = share; }
+  if (to === 'gross') {
+    const value = hasPair({ pairGross, pairShare }) && share === Number(pairShare) ? Number(pairGross)
+      : Math.round(share * VAT);
+    return { kind: to, value, pairGross, pairShare };
+  }
+  return { kind: to, value: share, pairGross, pairShare };
+}
+
+/**
+ * 나머지 자동 채움 — 손대지 않은 줄 중 마지막 줄(지금 고친 줄 빼고)에 남은 금액을 그 줄 방식대로 넣는다.
+ * rows = [{kind, value, pairGross, pairShare, touched}], edited = 지금 고친 줄 번호(-1 이면 없음)
+ * t = {total1, total2, vatSep}
+ * → {idx, value, pairGross, pairShare} (남은 금액이 없으면 value 0 = 칸 비움) 또는 null(채울 줄 없음)
+ *  - VAT 별도·포함 줄: 받을 돈 = 저장 뒤 총액2 − 다른 줄 받을 돈 → 받을 돈 합이 총액2와 1원도 안 어긋남.
+ *    별도 줄은 그 ÷1.1 반올림을 보여 주고 짝으로 받을 돈을 기억.
+ *  - VAT 없음 줄: 총액1 − 다른 줄 공급가 몫(부가세 없는 몫은 총액2 계산에서 그대로 빠지므로).
+ *  - 부가세 없는 공사: 총액 − 다른 줄 합.
+ */
+export function fillRemaining(rows, edited, t) {
+  const list = rows || [];
+  let idx = -1;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (i !== edited && !list[i].touched) { idx = i; break; }
+  }
+  if (idx < 0) return null;
+  const vatSep = !!t.vatSep;
+  const total1 = Number(t.total1) || 0;
+  const total2 = Number(t.total2) || 0;
+  const others = list.filter((_, i) => i !== idx);
+  const tgt = list[idx];
+  const clamp = (n) => (n > 0 ? n : 0);
+  if (!vatSep || !total1) {
+    const base = vatSep ? total1 : (total2 || total1);
+    if (!base) return null;
+    const g = clamp(base - others.reduce((a, r) => a + rowGross(r, vatSep), 0));
+    return { idx, value: g, pairGross: 0, pairShare: '' };
+  }
+  if (tgt.kind === 'none') {
+    const x = clamp(total1 - others.reduce((a, r) => a + rowShare(r, true), 0));
+    return { idx, value: x, pairGross: tgt.pairGross || 0, pairShare: tgt.pairShare == null ? '' : tgt.pairShare };
+  }
+  const vf = others.filter((r) => r.kind === 'none').reduce((a, r) => a + (Number(r.value) || 0), 0);
+  const want = calcTotal2(total1, true, vf);
+  const g = clamp(want - others.reduce((a, r) => a + rowGross(r, true), 0));
+  if (!g) return { idx, value: 0, pairGross: 0, pairShare: '' };
+  const s = Math.round(g / VAT);
+  if (tgt.kind === 'gross') return { idx, value: g, pairGross: g, pairShare: s };
+  return { idx, value: s, pairGross: g, pairShare: s };
+}
+
+/**
+ * 계산서 한 장의 {supply 공급가액, tax 세액, total 합계} — payer_split.invoice_tax_parts 미러(2026-12-04).
+ * VAT 별도: 그 사람(공사)의 아직 안 끊은 받을 돈 leftGross 를 ÷1.1 반올림한 값이면 합계 = leftGross
+ *   (10,000,000 → 9,090,909 + 909,091), 아니면 총액2 규칙(10% 절사 + 끝자리 1·9원 보정).
+ * VAT 포함: 공급가액 = ÷1.1 반올림, 세액 = 합계 − 공급가액.
+ */
+export function invoiceTaxParts(amount, vat = 'sep', leftGross = 0) {
+  const a = Number(amount) || 0;
+  if (a <= 0) return { supply: 0, tax: 0, total: 0 };
+  if (vat === 'incl') { const s = Math.round(a / VAT); return { supply: s, tax: a - s, total: a }; }
+  const lg = Number(leftGross) || 0;
+  if (lg > 0 && Math.round(lg / VAT) === a) return { supply: a, tax: lg - a, total: lg };
+  const total = calcTotal2(a, true);
+  return { supply: a, tax: total - a, total };
 }
 
 /** 이 부담자들로 저장한 뒤의 총액 2 (payer_split.expected_total2 미러). payers = [{amount 받을 돈, vatFree}] */

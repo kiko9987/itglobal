@@ -290,7 +290,9 @@ def api_payers_save(code):
                                  error_code=APIErrorCode.PROJECT_NOT_FOUND, status_code=404)
     from ..services.payer_split import plan_payers, save_payers, normalize_payer_names, PAYER_FIELD
     # basis: 창의 입력 기준(부가세 별도/포함, 2026-12-04) — 합계 경고 문구만 넣은 기준으로. 금액은 늘 받을 돈.
-    plan, errors, warns = plan_payers(rows, rec, 'gross' if data.get('basis') == 'gross' else 'supply')
+    #   줄마다 금액 방식(kind, 12-04)이 오면 VAT 포함 줄이 하나라도 있을 때 'gross'(합계를 정확히 맞는지 봄)
+    _gross = data.get('basis') == 'gross' or any(isinstance(r, dict) and r.get('kind') == 'gross' for r in rows)
+    plan, errors, warns = plan_payers(rows, rec, 'gross' if _gross else 'supply')
     plan = normalize_payer_names(plan)   # 번호가 거래처 탭에 있으면 이름 = 발행 상호(대표자) (2026-10-28)
     if errors:
         return APIResponse.error(message='\n'.join(errors),

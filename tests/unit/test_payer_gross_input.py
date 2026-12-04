@@ -200,35 +200,46 @@ def test_api_passes_basis(monkeypatch):
 
 
 # ── JS 미러(utils/payerSplit.js) — 창이 쓰는 규칙이 서버와 같은가 ─────────────────
+# node 로 JS 함수를 직접 부른다. 사례는 파일로 넘기고 결과는 JSON 으로 받는다.
 _NODE = r'''
 import { pathToFileURL } from 'node:url';
+import fs from 'node:fs';
 const m = await import(pathToFileURL(process.argv[2]).href);
-const cases = JSON.parse(process.argv[3]);
-const out = { check: [], parts: [], trips: [] };
+const cases = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const out = { check: [], parts: [], trips: [], fills: [], tax: [], flows: [] };
 for (const c of cases.check) {
   const r = m.shareCheck(c.payers.map((p) => ({ amount: p.amount, vatFree: p.vat_free })),
     { total1: c.t1, total2: c.t2, vatSep: c.vat, basis: c.basis });
   out.check.push({ ok: r.ok, kind: r.kind, want: r.want, supply: r.supply, gross: r.gross });
 }
 for (const g of cases.parts) { const p = m.payerVatParts(g, true, false); out.parts.push([p.supply, p.vat]); }
-// 전환 왕복: (가) 포함으로 넣음 → 별도 → 포함, (나) 별도로 넣음 → 포함 → 별도, (다) 저장된 줄(짝 있음) 왕복
+// 방식 바꾸기 왕복: 처음 방식 → 다른 두 방식 → 처음 방식. 받을 돈·몫이 어떻게 남는지
 for (const t of cases.trips) {
-  let st = { basis: t.basis, value: t.value, pairGross: t.pairGross || 0,
-    pairSupply: t.pairSupply == null ? '' : t.pairSupply, vatFree: !!t.vatFree };
-  const g0 = m.payerRowGross(st, true);
-  const seen = [st.value];
-  let cur = t.basis;
-  for (let i = 0; i < 4; i += 1) {
-    const to = cur === 'gross' ? 'supply' : 'gross';
-    const nx = m.payerRowSwitch(st, to, true);
-    st = { ...st, basis: to, value: nx.value, pairGross: nx.pairGross, pairSupply: nx.pairSupply == null ? '' : nx.pairSupply };
-    cur = to;
-    seen.push(st.value);
+  let st = { kind: t.kind, value: t.value, pairGross: t.pairGross || 0, pairShare: t.pairShare == null ? '' : t.pairShare };
+  const g0 = m.rowGross(st, true); const s0 = m.rowShare(st, true);
+  const seen = [{ kind: st.kind, value: st.value, gross: g0, share: s0 }];
+  for (const to of t.path) {
+    st = m.rowSwitchKind(st, to, true);
+    seen.push({ kind: st.kind, value: st.value, gross: m.rowGross(st, true), share: m.rowShare(st, true) });
   }
-  out.trips.push({ g0, gEnd: m.payerRowGross(st, true), seen });
+  out.trips.push(seen);
 }
+// 자동 채움: 줄들을 차례로 넣고(손댄 줄) 남은 줄을 채운 뒤 받을 돈 목록
+for (const f of cases.fills) {
+  const rows = f.rows.map((r) => ({ kind: r.kind, value: r.value || 0, pairGross: 0, pairShare: '', touched: !!r.touched }));
+  const res = m.fillRemaining(rows, f.edited, f.t);
+  if (res) rows[res.idx] = { ...rows[res.idx], value: res.value, pairGross: res.pairGross, pairShare: res.pairShare };
+  out.fills.push({ res, gross: rows.map((r) => m.rowGross(r, f.t.vatSep)), share: rows.map((r) => m.rowShare(r, f.t.vatSep)),
+    vf: rows.map((r) => r.kind === 'none') });
+}
+for (const t of cases.tax) { const r = m.invoiceTaxParts(t[0], t[1], t[2]); out.tax.push([r.supply, r.tax, r.total]); }
 console.log(JSON.stringify(out));
 '''
+
+
+def _rand_shares(rnd, total, n):
+    cuts = sorted(rnd.randint(1, total - 1) for _ in range(n - 1)) if n > 1 else []
+    return [b - a for a, b in zip([0] + cuts, cuts + [total])]
 
 
 @pytest.fixture(scope='module')
@@ -251,40 +262,63 @@ def js(tmp_path_factory):
         rest = [p for p in payers if not p['vat_free']]
         t2 = int(_calculate_total2(float(t1), vat, vf_amt if vat else 0))
         if rest:
-            if mode == 'supply_exact' and vat:
-                pool = t1 - vf_amt
-                cuts = sorted(rnd.randint(1, pool) for _ in range(len(rest) - 1))
-                for p, (a, b) in zip(rest, zip([0] + cuts, cuts + [pool])):
-                    p['amount'] = int(round((b - a) * 1.1))
-            else:
-                pool = t2 - vf_amt
-                cuts = sorted(rnd.randint(1, pool) for _ in range(len(rest) - 1))
-                for p, (a, b) in zip(rest, zip([0] + cuts, cuts + [pool])):
-                    p['amount'] = b - a
-                if mode == 'off_small':
-                    rest[0]['amount'] += rnd.choice([-4, -3, -2, -1, 1, 2, 3, 4])
-                elif mode == 'off_big':
-                    rest[0]['amount'] += rnd.choice([-1, 1]) * rnd.randint(5, 900_000)
+            pool = (t1 - vf_amt) if (mode == 'supply_exact' and vat) else (t2 - vf_amt)
+            for p, a in zip(rest, _rand_shares(rnd, pool, len(rest))):
+                p['amount'] = int(round(a * 1.1)) if (mode == 'supply_exact' and vat) else a
+            if mode == 'off_small':
+                rest[0]['amount'] += rnd.choice([-4, -3, -2, -1, 1, 2, 3, 4])
+            elif mode == 'off_big':
+                rest[0]['amount'] += rnd.choice([-1, 1]) * rnd.randint(5, 900_000)
         sheet_t2 = t2 if rnd.random() < 0.9 else t2 + rnd.choice([-50_000, 7, 300_000])
         check.append({'t1': t1, 't2': sheet_t2, 'vat': vat, 'payers': payers,
                       'basis': rnd.choice(['supply', 'gross'])})
     parts = [10_000_000, 1_000_005, 11, 5, 999_999] + [rnd.randint(1_000, 99_999_999) for _ in range(300)]
-    trips = [{'basis': 'gross', 'value': 10_000_000}, {'basis': 'gross', 'value': 1_000_005},
-             {'basis': 'gross', 'value': 6_000_000, 'vatFree': True},
-             {'basis': 'supply', 'value': 9_090_909},
-             # 저장된 줄: 받을 돈 10,000,000(별도 9,090,909 로 보임) — 손 안 대고 왕복
-             {'basis': 'supply', 'value': 9_090_909, 'pairGross': 10_000_000, 'pairSupply': 9_090_909},
-             {'basis': 'supply', 'value': 0}]
-    trips += [{'basis': rnd.choice(['gross', 'supply']), 'value': rnd.randint(1_000, 99_999_999)} for _ in range(300)]
-    cases = {'check': check, 'parts': parts, 'trips': trips}
-    script = tmp_path_factory.mktemp('payerjs') / 'run.mjs'
+    K = ['supply', 'gross', 'none']
+    trips = [
+        {'kind': 'gross', 'value': 10_000_000, 'path': ['supply', 'gross']},
+        {'kind': 'supply', 'value': 6_042_000, 'pairGross': 6_646_200, 'pairShare': 6_042_000,
+         'path': ['none', 'supply']},                                 # G4151 저장된 줄 → VAT 없음 → 되돌림
+        {'kind': 'supply', 'value': 9_090_909, 'pairGross': 10_000_000, 'pairShare': 9_090_909,
+         'path': ['gross', 'none', 'gross', 'supply']},
+        {'kind': 'none', 'value': 6_000_000, 'path': ['gross', 'supply', 'none']},
+        {'kind': 'supply', 'value': 0, 'path': ['gross', 'none']},
+    ]
+    for _ in range(400):
+        k0 = rnd.choice(K)
+        trips.append({'kind': k0, 'value': rnd.randint(1_000, 99_999_999),
+                      'path': [rnd.choice(K) for _ in range(rnd.randint(1, 5))]})
+    fills = []
+    for _ in range(800):
+        vat = rnd.random() < 0.85
+        t1 = rnd.randint(1_000_000, 80_000_000)
+        n = rnd.randint(2, 3)
+        rows = [{'kind': rnd.choice(K) if vat else 'supply'} for _ in range(n)]
+        # 마지막 줄 말고 아무 줄이나 손대서 넣음(남은 금액보다 작게)
+        edited = rnd.randrange(n - 1)
+        for i, r in enumerate(rows):
+            if i == n - 1:
+                r['touched'] = False
+                continue
+            r['touched'] = True
+            share = rnd.randint(1_000, max(1_001, t1 // n))
+            r['value'] = share if (r['kind'] != 'gross' or not vat) else int(round(share * 1.1))
+        vf = sum(r['value'] for r in rows[:-1] if vat and r['kind'] == 'none')
+        t2 = int(_calculate_total2(float(t1), vat, 0))
+        fills.append({'rows': rows, 'edited': edited, 't': {'total1': t1, 'total2': t2, 'vatSep': vat}, 'vfo': vf})
+    tax = [[9_090_909, 'sep', 10_000_000], [9_090_909, 'sep', 0], [10_000_000, 'incl', 0], [15, 'sep', 0],
+           [9_090_909, 'sep', 9_999_999]]
+    for _ in range(500):
+        g = rnd.randint(10_000, 90_000_000)
+        s = int(round(g / 1.1))
+        tax.append([s, 'sep', g])
+        tax.append([rnd.randint(10_000, 90_000_000), 'sep', rnd.choice([0, g])])
+        tax.append([g, 'incl', 0])
+    cases = {'check': check, 'parts': parts, 'trips': trips, 'fills': fills, 'tax': tax}
+    d = tmp_path_factory.mktemp('payerjs')
+    script = d / 'run.mjs'
     script.write_text(_NODE, encoding='utf-8')
-    arg = tmp_path_factory.mktemp('payerjs_in') / 'cases.json'
+    arg = d / 'cases.json'
     arg.write_text(json.dumps(cases), encoding='utf-8')
-    # 명령줄 길이 제한을 피하려고 파일로 넘긴다
-    runner = _NODE.replace('JSON.parse(process.argv[3])',
-                           "JSON.parse((await import('node:fs')).readFileSync(process.argv[3], 'utf8'))")
-    script.write_text(runner, encoding='utf-8')
     res = subprocess.run([node, str(script), JS, str(arg)], capture_output=True, text=True, encoding='utf-8')
     assert res.returncode == 0, res.stderr
     return cases, json.loads(res.stdout)
@@ -318,14 +352,63 @@ def test_js_vat_parts_match_python(js):
     assert out['parts'][0] == [9_090_909, 909_091]
 
 
-def test_js_basis_switch_round_trip_keeps_money(js):
-    """입력 기준을 몇 번을 바꿔도 받을 돈은 1원도 안 바뀌고, 같은 기준으로 돌아오면 금액 칸 숫자도 처음 그대로."""
+def test_js_kind_switch_keeps_share_and_round_trips(js):
+    """방식을 바꿔도 공급가 몫은 그대로(합이 총액 1과 계속 맞음), 같은 방식으로 돌아오면 받을 돈도 처음 그대로
+    (VAT 없음을 거치지 않은 왕복). VAT 없음으로 바꾸면 받을 돈 = 몫(부가세 없이) — 11-03 G4151 가짜 과입금 방지."""
     cases, out = js
-    for t, r in zip(cases['trips'], out['trips']):
-        assert r['gEnd'] == r['g0'], (t, r)
-        assert r['seen'][0] == r['seen'][2] == r['seen'][4], (t, r)
-        assert r['seen'][1] == r['seen'][3], (t, r)
-    assert out['trips'][0]['seen'][:2] == [10_000_000, 9_090_909]     # 포함 → 별도
-    assert out['trips'][2]['seen'][:2] == [6_000_000, 6_000_000]      # 현금 · 부가세 없음 = 환산 없음
-    assert out['trips'][4]['seen'][:2] == [9_090_909, 10_000_000] and out['trips'][4]['g0'] == 10_000_000
-    assert out['trips'][5]['seen'] == [0, 0, 0, 0, 0]                 # 빈 줄은 빈 줄
+    for t, seen in zip(cases['trips'], out['trips']):
+        base = seen[0]
+        for s in seen[1:]:
+            assert s['share'] == base['share'], (t, seen)       # 몫 보존
+            if s['kind'] == 'none':
+                assert s['gross'] == s['value'] == base['share'], (t, seen)
+            if s['kind'] == base['kind'] and base['kind'] != 'none':
+                assert s['gross'] == base['gross'] and s['value'] == base['value'], (t, seen)
+    g10, g4151, saved, cash, empty = out['trips'][:5]
+    assert [(s['kind'], s['value']) for s in g10] == [('gross', 10_000_000), ('supply', 9_090_909), ('gross', 10_000_000)]
+    # G4151: 별도 6,042,000(받을 돈 6,646,200) → VAT 없음 6,042,000(받을 돈 6,042,000) → 별도로 되돌리면 6,646,200
+    assert [(s['kind'], s['value'], s['gross']) for s in g4151] == [
+        ('supply', 6_042_000, 6_646_200), ('none', 6_042_000, 6_042_000), ('supply', 6_042_000, 6_646_200)]
+    assert [s['gross'] for s in saved] == [10_000_000, 10_000_000, 9_090_909, 10_000_000, 10_000_000]
+    # 처음부터 VAT 없음 600만 → 포함 6,600,000 → 별도 6,000,000 → 없음 6,000,000 (몫 600만 유지)
+    assert [s['value'] for s in cash] == [6_000_000, 6_600_000, 6_000_000, 6_000_000]
+    assert [s['value'] for s in empty] == [0, 0, 0]
+
+
+def test_js_fill_remaining_closes_totals(js):
+    """한 줄을 넣으면 손대지 않은 마지막 줄에 남은 금액 — 그 결과는 서버 share_check(기본·포함 기준 모두)를 통과하고,
+    VAT 포함 줄이 하나라도 있으면(엄격 판정) 받을 돈 합이 저장 뒤 총액2와 1원도 안 어긋난다."""
+    cases, out = js
+    filled = 0
+    for f, r in zip(cases['fills'], out['fills']):
+        res = r['res']
+        assert res and res['idx'] == len(f['rows']) - 1
+        if res['value'] <= 0:          # 이미 넣은 금액이 총액을 넘음 → 빈 칸(합계 줄이 경고)
+            continue
+        filled += 1
+        vat = f['t']['vatSep']
+        rec = {'총액 1': f['t']['total1'], '총액 2': f['t']['total2'], '부가세': vat}
+        payers = [{'amount': g, 'vat_free': vf and vat, 'method': '현금' if vf and vat else '계산서'}
+                  for g, vf in zip(r['gross'], r['vf'])]
+        kinds = [row['kind'] for row in f['rows']]
+        if not vat:
+            assert sum(r['gross']) == f['t']['total2'], (f, r)
+            continue
+        assert sum(r['share']) in range(f['t']['total1'] - 3, f['t']['total1'] + 4), (f, r)
+        assert ps.share_check(payers, rec) == '', (f, r)
+        last = kinds[-1]
+        if last != 'none':
+            assert sum(r['gross']) == ps.expected_total2(rec, payers), (f, r)
+            if 'gross' in kinds:
+                assert ps.share_check(payers, rec, 'gross') == '', (f, r)
+    assert filled > 500
+
+
+def test_js_invoice_tax_parts_match_python(js):
+    cases, out = js
+    for (a, vat, left), got in zip(cases['tax'], out['tax']):
+        assert tuple(got) == ps.invoice_tax_parts(a, vat, left), (a, vat, left)
+        assert got[0] + got[1] == got[2]
+    assert out['tax'][0] == [9_090_909, 909_091, 10_000_000]
+    assert out['tax'][1] == [9_090_909, 909_091, 10_000_000]     # 받을 돈 몰라도 총액2 규칙(끝자리 9 → +1)
+    assert out['tax'][2] == [9_090_909, 909_091, 10_000_000]
