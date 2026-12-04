@@ -34,6 +34,28 @@ def test_cell_note_mismatch():
     assert cell_note_mismatch(0, '입금일: ') is None
 
 
+@pytest.mark.parametrize('value, expect', [
+    (4730000.0, 4730000), ('4730000.0', 4730000), (4730000, 4730000),     # 캐시의 소수 꼴(12-04 G4123-MJ)
+    ('4,730,000', 4730000), ('4,730,000원', 4730000), ('₩3,000,000', 3000000), (' 1 000 ', 1000),
+    ('', 0), (None, 0), ('-', 0), ('-150,000', -150000), (-150000.0, -150000),
+    (float('nan'), 0), ('3,000,000원(카드)', None), ('발행', None), (True, None),
+])
+def test_cell_amount(value, expect):
+    from dashboard.services.payment_note_sum import cell_amount
+    assert cell_amount(value) == expect
+
+
+@pytest.mark.parametrize('value', [4730000.0, '4730000.0', '4,730,000', '4,730,000원', 4730000])
+def test_same_amount_in_any_shape_is_not_a_mismatch(value):
+    assert cell_note_mismatch(value, '2026/09/21 22:47\n입금 4,730,000원\n장명') is None
+
+
+def test_real_difference_still_reported_and_unreadable_cell_is_skipped():
+    assert cell_note_mismatch(4730000.0, '입금 4,000,000원') == 4000000
+    assert cell_note_mismatch('', '입금 100,000원') == 100000                # 빈칸인데 메모에 입금 — 진짜 어긋남
+    assert cell_note_mismatch('3,000,000원(카드)', '입금 100,000원') is None    # 금액으로 못 읽으면 비교하지 않음
+
+
 def _rows(v, note, code='G4300-JW'):
     return [(4301, code, {'계약금': (v, note), '중도금': ('', ''), '잔금': ('', '')})]
 
@@ -101,3 +123,13 @@ def test_new_mismatch_rechecked(monkeypatch):
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-v']))
+
+
+def test_unreadable_cell_is_logged_and_skipped(caplog):
+    import logging
+    from dashboard.services.payment_note_sum import cell_unreadable
+    assert cell_unreadable('미정', '입금 100,000원') and not cell_unreadable('', '입금 100,000원')
+    assert not cell_unreadable('미정', '입금일: ')                     # 메모에 금액이 없으면 비교 대상 아님
+    with caplog.at_level(logging.WARNING):
+        assert ic.note_sum_mismatches(_rows('미정', '입금 100,000원'), f2l=F2L) == []
+    assert any('읽지 못해' in r.getMessage() and 'G4300-JW' in r.getMessage() for r in caplog.records)

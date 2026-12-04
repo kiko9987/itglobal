@@ -365,7 +365,7 @@ _NOTE_RECHECK_SEC = 45
 
 def note_sum_mismatches(rows, f2l=None):
     """rows: [(행, 코드, {단계: (값, 메모)})] → [(key, 코드, 문구)]."""
-    from dashboard.services.payment_note_sum import cell_note_mismatch
+    from dashboard.services.payment_note_sum import cell_note_mismatch, cell_unreadable
     if f2l is None:
         from dashboard.utils.google_sheets import main_field_to_letter
         f2l = main_field_to_letter()
@@ -373,6 +373,9 @@ def note_sum_mismatches(rows, f2l=None):
     for row, code, cells in rows:
         for stage in _NOTE_STAGES:
             v, note = cells.get(stage, ('', ''))
+            if cell_unreadable(v, note):      # 칸이 금액 꼴이 아님 — 비교 못 한 것을 '같음'처럼 넘기지 않게 남김(12-04)
+                logger.warning(f'[INVARIANT] 수금 칸 금액을 읽지 못해 메모 합과 비교하지 못함: {code} {stage} {v!r}')
+                continue
             m = cell_note_mismatch(v, note)
             if m is None:
                 continue
