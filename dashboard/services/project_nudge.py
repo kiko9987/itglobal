@@ -555,6 +555,23 @@ def _client():
     return WebClient(token=tok, timeout=10)
 
 
+def _no_retry_poster(client):
+    """메시지 발송(chat_postMessage)만 쓸, 연결 오류 때 저절로 다시 보내지 않는 클라이언트 (12-05 부장님).
+
+    slack_sdk 기본 WebClient 에는 ConnectionErrorRetryHandler(URLError·ConnectionResetError·RemoteDisconnected,
+    1회)가 붙어 있다. 요청이 슬랙에 닿은 뒤 답을 받기 전에 끊겨도 같은 요청을 한 번 더 보내므로 DM 이 두 번 갈 수 있다.
+    발송만 재시도를 끄고, 끊기면 '갔는지 확인 안 됨'으로 사람이 기록을 보고 정하게 한다.
+    DM 방 열기(conversations_open)는 되풀이해도 같은 방이 나오므로 원래 클라이언트의 재시도를 그대로 쓴다.
+    넘겨받은 클라이언트는 고치지 않고 같은 설정의 새 클라이언트를 만든다(다른 기능의 재시도 설정은 그대로).
+    WebClient 가 아니면(시험용 가짜) 그대로 돌려준다."""
+    from slack_sdk import WebClient
+    if not isinstance(client, WebClient):
+        return client
+    return WebClient(token=client.token, base_url=client.base_url, timeout=client.timeout, ssl=client.ssl,
+                     proxy=client.proxy, headers=dict(client.headers or {}), team_id=getattr(client, 'team_id', None),
+                     logger=client._logger, retry_handlers=[])
+
+
 def _lookup_slack_id(email: str) -> Optional[str]:
     from dashboard.services.gw_approval import _lookup_slack_id as _lk
     return _lk(email)
@@ -706,7 +723,8 @@ def send(code: str, reasons, memo: str, by_name: str, by_email: str,
     unsure_msg = ('슬랙의 답을 받지 못해 갔는지 알 수 없습니다. '
                   f"{mgr['name']} 님께 받았는지 물어보거나 다시 보내 주세요.")
     try:
-        client.chat_postMessage(channel=ch, text=dm['text'], blocks=dm['blocks'], unfurl_links=False)
+        # 연결 오류 때 저절로 다시 보내지 않는 클라이언트로 — 두 번 가지 않게(끊기면 아래 '모름' 길)
+        _no_retry_poster(client).chat_postMessage(channel=ch, text=dm['text'], blocks=dm['blocks'], unfurl_links=False)
     except SlackApiError as exc:
         err, kind = _slack_error(exc)
         if kind == 'unsure':       # 슬랙 서버 쪽 오류·5xx — 갔을 수도 있다

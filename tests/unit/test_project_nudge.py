@@ -794,3 +794,120 @@ def test_slow_request_does_not_touch_rows_taken_over_by_another(env):
     rows = {r['reason']: r for r in _rows()}
     assert rows['invoice']['state'] == 'sent' and rows['collect']['state'] == 'sending'
     assert pn._finish(b, 'sent', datetime.now()) is True            # B 는 자기 줄을 정상으로 마무리
+
+
+# ── 연결 끊김 자동 재시도로 DM 이 두 번 가지 않게 (12-05) ─────────────────
+#   진짜 slack_sdk WebClient 를 쓰되 전송 계층(urlopen)만 가짜로 — 밖으로는 아무것도 나가지 않는다.
+class _FakeWire:
+    """slack_sdk.web.base_client.urlopen 대신. 메서드별로 몇 번 불렸는지 세고, 정해 둔 오류를 낸다."""
+
+    def __init__(self, fail=None):
+        self.calls = []
+        self.fail = fail or {}          # {'chat.postMessage': [오류, 오류, ...]} — 차례로 내고, 다 쓰면 성공
+
+    def __call__(self, req, context=None, timeout=None):
+        import io
+        import json
+        from email.message import Message
+        method = req.full_url.rsplit('/', 1)[-1]
+        self.calls.append(method)
+        errs = self.fail.get(method) or []
+        if errs:
+            raise errs.pop(0)
+        body = {'conversations.open': {'ok': True, 'channel': {'id': 'D123'}},
+                'chat.postMessage': {'ok': True, 'ts': '1.1'}}.get(method, {'ok': True})
+        h = Message()
+        h['Content-Type'] = 'application/json; charset=utf-8'
+        r = io.BytesIO(json.dumps(body).encode())
+        r.headers, r.code, r.status = h, 200, 200
+        return r
+
+
+def _wire(monkeypatch, fail=None):
+    """전송 계층을 가짜로 바꾼 뒤에만 api_call 원본을 되살린다(conftest 의 실제 슬랙 호출 차단은 이 시험 안에서만 비켜 둠).
+    원본은 slack_sdk 소스를 따로 읽어 얻는다 — 그 api_call 이 부르는 전송(_perform_urllib_http_request_internal)은
+    원래 모듈의 urlopen(가짜)을 쓴다."""
+    import importlib.util
+    import slack_sdk.web.base_client as bc
+    import time as _time
+    w = _FakeWire(fail)
+    monkeypatch.setattr(bc, 'urlopen', w)
+    monkeypatch.setattr(_time, 'sleep', lambda s: None)     # 재시도 사이 대기 없이
+    spec = importlib.util.spec_from_file_location('slack_sdk.web._base_client_fresh_for_test', bc.__file__)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    monkeypatch.setattr(bc.BaseClient, 'api_call', fresh.BaseClient.api_call)
+    return w
+
+
+def _gone():
+    from http.client import RemoteDisconnected
+    return RemoteDisconnected('Remote end closed connection without response')   # 요청은 갔는데 답 전에 끊김
+
+
+def test_default_slack_client_resends_post_after_disconnect(monkeypatch):
+    """실증: 설치된 slack_sdk 의 기본 WebClient 는 끊기면 chat.postMessage 를 한 번 더 보낸다 — 두 번 갈 수 있는 원인."""
+    from slack_sdk import WebClient
+    w = _wire(monkeypatch, {'chat.postMessage': [_gone()]})
+    c = WebClient(token='xoxb-test', timeout=10)
+    assert [type(h).__name__ for h in c.retry_handlers] == ['ConnectionErrorRetryHandler']
+    c.chat_postMessage(channel='D123', text='x')
+    assert w.calls == ['chat.postMessage', 'chat.postMessage']
+
+
+def test_nudge_post_is_not_resent_after_disconnect_and_is_marked_unknown(env, monkeypatch):
+    from slack_sdk import WebClient
+    w = _wire(monkeypatch, {'chat.postMessage': [_gone(), _gone()]})
+    shared = WebClient(token='xoxb-test', timeout=10)
+    monkeypatch.setattr(pn, '_client', lambda: shared)
+    with pytest.raises(pn.NudgeError) as ei:
+        pn.send('G9001-TT', ['invoice', 'collect'], '', by_name='김관리', by_email='admin@example.com', today=TODAY)
+    assert w.calls == ['conversations.open', 'chat.postMessage']               # 발송은 딱 한 번
+    assert ei.value.code == 'SLACK_UNKNOWN' and '갔는지 알 수 없습니다' in ei.value.message
+    assert [r['state'] for r in _rows()] == ['unknown', 'unknown']             # 한 통의 모든 사유가 같은 '모름'
+    h = pn.history('G9001-TT')
+    assert len(h) == 1 and h[0]['state'] == 'unknown' and h[0]['label'] == '계산서 발행 · 수금'
+    assert pn.sent_today('G9001-TT', TODAY) == {}                              # 다시 보낼지 사람이 정할 수 있다
+    assert [type(x).__name__ for x in shared.retry_handlers] == ['ConnectionErrorRetryHandler']   # 공용 설정은 그대로
+
+
+def test_nudge_room_open_keeps_its_retry(env, monkeypatch):
+    """DM 방 열기는 되풀이해도 같은 방 — 끊김 한 번은 저절로 다시 시도해 그대로 보낸다."""
+    from slack_sdk import WebClient
+    w = _wire(monkeypatch, {'conversations.open': [_gone()]})
+    monkeypatch.setattr(pn, '_client', lambda: WebClient(token='xoxb-test', timeout=10))
+    res = pn.send('G9001-TT', 'collect', '', by_name='김관리', by_email='admin@example.com', today=TODAY)
+    assert w.calls == ['conversations.open', 'conversations.open', 'chat.postMessage']
+    assert res['recorded'] is True and [r['state'] for r in _rows()] == ['sent']
+
+
+def test_nudge_rate_limited_post_is_a_clear_failure(env, monkeypatch):
+    """429 는 슬랙이 받지 않은 것 — 기본 재시도에도 들어 있지 않고, 자리를 지워 바로 다시 보낼 수 있다."""
+    import io
+    from email.message import Message
+    from urllib.error import HTTPError
+    from slack_sdk import WebClient
+    h = Message()
+    h['Content-Type'] = 'application/json'
+    h['Retry-After'] = '1'
+    err = HTTPError('https://slack.com/api/chat.postMessage', 429, 'Too Many Requests', h,
+                    io.BytesIO(b'{"ok": false, "error": "ratelimited"}'))
+    w = _wire(monkeypatch, {'chat.postMessage': [err]})
+    monkeypatch.setattr(pn, '_client', lambda: WebClient(token='xoxb-test', timeout=10))
+    with pytest.raises(pn.NudgeError) as ei:
+        pn.send('G9001-TT', 'collect', '', by_name='김관리', by_email='admin@example.com', today=TODAY)
+    assert w.calls == ['conversations.open', 'chat.postMessage'] and ei.value.code == 'SLACK_FAILED'
+    assert _rows() == []
+
+
+def test_api_shows_unsure_text_after_disconnect(client, env, monkeypatch):
+    from slack_sdk import WebClient
+    _wire(monkeypatch, {'chat.postMessage': [_gone()]})
+    monkeypatch.setattr(pn, '_client', lambda: WebClient(token='xoxb-test', timeout=10))
+    _login(client, ADMIN)
+    r = client.post('/api/project-nudge/G9001-TT', json={'reasons': ['collect', 'amount'], 'memo': '확인 부탁'})
+    j = r.get_json()
+    assert r.status_code == 502 and j['error']['code'] == 'SLACK_UNKNOWN'
+    assert '갔는지 알 수 없습니다' in j['error']['message']
+    last = client.get('/api/project-nudge/G9001-TT/last').get_json()['data']['last']
+    assert last['state'] == 'unknown' and last['label'] == '수금 · 금액 확인'
