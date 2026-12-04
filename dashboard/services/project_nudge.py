@@ -1,0 +1,581 @@
+"""공사 담당자에게 알리기 (2026-12-04) — /projects 아코디언 [담당자에게 알리기] 버튼.
+
+경영지원(SB) 제안, 부장님 결정(12-04): 총액이 안 맞거나 계산서를 안 끊었거나 수금이 늦은 공사를 관리자가
+버튼으로 담당자 개인 DM 에 알린다. 자동 발송이 아니다(사람이 누를 때만). 공사 카드 스레드·채널에는 올리지 않는다.
+
+  · 사유 세 가지: 계산서 발행(invoice) · 수금(collect) · 금액 확인(amount).
+  · 창을 열 때 그 공사의 지금 상태를 보여 주고 해당하는 사유를 미리 골라 둔다(status).
+    '총액 ↔ 계약금·중도금·잔금 예정 금액'은 예정 금액 칸이 없어 판정하지 못한다. 금액 확인의 근거는
+    지금 판정할 수 있는 것(받은 돈이 총액보다 많음·계산서 합이 총액2 초과·부담액 합 불일치·수금 칸 값≠메모 합)뿐이고,
+    근거가 없어도 사람이 골라 보낼 수 있다.
+  · 같은 공사·같은 사유는 하루 한 번 — DB 고유 색인(code, reason, day)으로 먼저 자리를 잡고(선점) 보낸다.
+    슬랙이 '실패'라고 답하면 자리를 지운다(다시 보낼 수 있음). 답을 못 받으면(시간 초과 등) '보냈는지 모름'으로
+    남기고 다시 보내기를 허용한다 — 보낸 것처럼 보이지 않게.
+  · 담당자 → 슬랙: as_service.resolve_project_manager(담당자 칸 → 코드 접미어) + gw_approval._lookup_slack_id(메일).
+    새 매핑을 만들지 않는다.
+  · 기록: users.db project_nudge 표.
+"""
+
+import os
+import re
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from typing import Dict, List, Optional
+
+from dashboard.utils.logging_config import get_logger
+
+logger = get_logger(__name__)
+
+REASONS = {'invoice': '계산서 발행', 'collect': '수금', 'amount': '금액 확인'}
+REASON_ORDER = ('invoice', 'collect', 'amount')
+_HEAD = {'invoice': '세금계산서 발행을 확인해 주세요',
+         'collect': '수금을 확인해 주세요',
+         'amount': '금액을 확인해 주세요'}
+MEMO_MAX = 200
+_STAGES = ('계약금', '중도금', '잔금')
+_SENDING_STALE_SEC = 120      # 보내는 중 표시가 이보다 오래되면 서버가 도중에 멈춘 것으로 보고 다시 받는다
+_HISTORY_N = 5
+
+_DDL = [
+    '''CREATE TABLE IF NOT EXISTS project_nudge (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        day TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'sending',
+        memo TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT '',
+        to_name TEXT NOT NULL DEFAULT '',
+        to_email TEXT NOT NULL DEFAULT '',
+        to_slack_id TEXT NOT NULL DEFAULT '',
+        by_name TEXT NOT NULL DEFAULT '',
+        by_email TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        sent_at TEXT NOT NULL DEFAULT ''
+    )''',
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_project_nudge_day ON project_nudge(code, reason, day)',
+]
+_table_ready = False
+
+
+class NudgeError(Exception):
+    """보내지 못한 이유 — message 는 창에 그대로 보여 주는 글, code 는 화면 분기용."""
+
+    def __init__(self, code: str, message: str, status: int = 400, data: Optional[dict] = None):
+        super().__init__(message)
+        self.code, self.message, self.status, self.data = code, message, status, data or {}
+
+
+def _db():
+    from dashboard.utils.user_database import get_user_database
+    return get_user_database()
+
+
+@contextmanager
+def _conn():
+    """users.db 연결 — 끝에 커밋(UserDatabase._get_connection 은 닫기만 한다)."""
+    global _table_ready
+    with _db()._get_connection() as conn:
+        if not _table_ready:
+            for ddl in _DDL:
+                conn.execute(ddl)
+            _table_ready = True
+        yield conn
+        conn.commit()
+
+
+def _now() -> datetime:
+    return datetime.now()
+
+
+def _ts(dt: datetime) -> str:
+    return dt.strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _num(v) -> float:
+    try:
+        return float(re.sub(r'[^\d.\-]', '', str(v if v is not None else '')) or 0)
+    except ValueError:
+        return 0.0
+
+
+def _won(n) -> str:
+    return f'{int(round(n)):,}원'
+
+
+# ── 공사 정보 ────────────────────────────────────────────────────────
+def find_record(code: str) -> Optional[dict]:
+    from dashboard.services.project_service import get_project_records
+    code = (code or '').strip()
+    return next((r for r in (get_project_records() or [])
+                 if str(r.get('프로젝트 코드') or '').strip() == code), None)
+
+
+def is_cancelled(rec: dict) -> bool:
+    return bool(re.search(r'공사\s*취소', str((rec or {}).get('수금 관련 특이사항') or '')))
+
+
+_DATE = re.compile(r'\d{2,4}[.\-/]\d{1,2}[.\-/]\d{1,2}')
+
+
+def site_name(rec: dict) -> str:
+    """현장 이름 — 사업자명, 없으면 현장 주소(끝에 붙은 날짜·'최종수정' 꼬리 뺌)."""
+    biz = str((rec or {}).get('사업자명') or '').strip()
+    addr = str((rec or {}).get('현장 주소') or '').split('최종수정')[0]
+    addr = _DATE.sub('', addr).strip(' \n·-')
+    if biz and addr:
+        return f'{biz} · {addr}'
+    return biz or addr or '-'
+
+
+def _end_date(rec: dict) -> Optional[date]:
+    m = re.search(r'(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})', str((rec or {}).get('공사 종료') or ''))
+    if not m:
+        return None
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
+# ── 지금 상태 → 사유별 근거 ──────────────────────────────────────────
+#   근거 문장은 창에 보이고 그대로 DM 에 실린다. 그래서 '확인하지 못한 것'을 '문제 없음'으로 보이지 않게
+#   unchecked(확인하지 못한 항목 이름)로 따로 돌려준다 — 창에만 보이고 DM 에는 넣지 않는다.
+def _invoice_lines(rec: dict, unchecked: List[str]) -> Dict[str, List[str]]:
+    """{'strong': [...], 'weak': [...]} — strong = 수금이 끝났는데 미발행, weak = 받은 돈이 있는데 미발행."""
+    out = {'strong': [], 'weak': []}
+    try:
+        from dashboard.services.invoice_collection_remind import _bill_stages, _split_states
+        from dashboard.services.payer_split import stage_payers
+        if stage_payers(rec) and not _split_states(rec):
+            # 나눠 내는 공사인데 사람별 계산서 상태를 못 읽음 — 일반 공사 규칙으로 계산하면 틀린 문장이 나간다
+            logger.warning(f"[알리기] 나눠 내는 공사의 계산서 상태를 읽지 못함 ({rec.get('프로젝트 코드')})")
+            unchecked.append('계산서 발행 상태')
+            return out
+        bs = _bill_stages(rec)
+    except Exception as exc:
+        logger.warning(f"[알리기] 계산서 상태 판정 실패 ({rec.get('프로젝트 코드')}): {exc}", exc_info=True)
+        unchecked.append('계산서 발행 상태')
+        return out
+    done = [s for s in _STAGES if bs.get(s) == '미발행']
+    part = [s for s in _STAGES if bs.get(s) == '발행예정']
+    if done:
+        out['strong'].append(f"수금은 끝났는데 {'·'.join(done)} 계산서가 아직 없습니다.")
+    if part:
+        out['weak'].append(f"받은 돈이 있는데 {'·'.join(part)} 계산서가 아직 없습니다.")
+    return out
+
+
+def _collect_lines(rec: dict, today: date) -> Dict[str, List[str]]:
+    unpaid = _num(rec.get('미수금'))
+    out = {'strong': [], 'weak': []}
+    if unpaid < 2:
+        return out
+    end = _end_date(rec)
+    if end and end < today:
+        out['strong'].append(f'공사는 {end.month}월 {end.day}일에 끝났는데 미수금이 {_won(unpaid)} 남아 있습니다.')
+    else:
+        out['weak'].append(f'미수금이 {_won(unpaid)} 남아 있습니다.')
+    return out
+
+
+ISSUED_FAILED = False    # _issued_summary 가 조회 자체를 못 했을 때(None = 발행 이력 없음과 구분)
+
+
+def _amount_lines(rec: dict, issued, unchecked: List[str]) -> List[str]:
+    """금액 확인 근거 — 판정할 수 있는 네 가지만. issued = _issued_summary 결과(dict·None·ISSUED_FAILED)."""
+    lines = []
+    total2 = _num(rec.get('총액 2'))
+    paid = sum(_num(rec.get(s)) for s in _STAGES)
+    if total2 > 0 and paid - total2 >= 2:
+        lines.append(f'받은 돈({_won(paid)})이 총액({_won(total2)})보다 {_won(paid - total2)} 많습니다.')
+    memo_loaded = '계산서_메모' in rec     # 칸 메모를 못 읽은 날은 이 열 자체가 없다(project_service 메모 로드 실패)
+    if issued is ISSUED_FAILED or not memo_loaded:
+        unchecked.append('발행한 계산서 합계')
+    else:
+        over = int((issued or {}).get('over_issued') or 0)
+        if over > 0:
+            lines.append(f'발행한 계산서 합계({_won(over)})가 총액({_won(total2)})보다 많습니다.')
+    try:
+        from dashboard.services.payer_split import split_share_notice
+        notice = split_share_notice(rec)
+        if notice:
+            lines.append(notice)
+    except Exception as exc:
+        logger.warning(f"[알리기] 부담액 합계 점검 실패 ({rec.get('프로젝트 코드')}): {exc}", exc_info=True)
+        unchecked.append('부담액 합계')
+    if not memo_loaded:
+        unchecked.append('수금 칸과 입금 메모 합계')
+    else:
+        try:
+            from dashboard.services.payment_note_sum import cell_note_mismatch
+            for s in _STAGES:
+                m = cell_note_mismatch(rec.get(s), rec.get(f'{s}_메모'))
+                if m is not None:
+                    lines.append(f'{s} 칸 금액({_won(_num(rec.get(s)))})과 입금 메모 합계({_won(m)})가 다릅니다.')
+        except Exception as exc:
+            logger.warning(f"[알리기] 입금 메모 합계 점검 실패 ({rec.get('프로젝트 코드')}): {exc}", exc_info=True)
+            unchecked.append('수금 칸과 입금 메모 합계')
+    return lines
+
+
+def _issued_summary(code: str):
+    """발행 계산서 요약 dict, 발행 이력이 없으면 None, 조회를 못 했으면 ISSUED_FAILED."""
+    try:
+        from dashboard.blueprints.slack_bot import _project_issued_invoice
+        return _project_issued_invoice(code)
+    except Exception as exc:
+        logger.warning(f'[알리기] 발행 계산서 합계 조회 실패 ({code}): {exc}', exc_info=True)
+        return ISSUED_FAILED
+
+
+def evaluate(rec: dict, issued=None, today: Optional[date] = None) -> dict:
+    """공사 한 건 → {'reasons': {key: {'lines', 'level', 'unchecked'}}, 'order': [미리 고를 순서]}.
+
+    미리 고르는 순서: ① 수금이 끝났는데 계산서 미발행 ② 금액이 안 맞는 근거 ③ 공사가 끝났는데 미수금
+    ④ 받은 돈이 있는데 계산서 미발행 ⑤ 미수금(공사 중). 취소된 공사는 금액 근거가 있을 때만 '금액 확인'.
+    근거 계산이 실패해도 예외를 내지 않는다 — 사람이 사유를 골라 보내는 길은 막지 않고 unchecked 로만 알린다.
+    """
+    today = today or date.today()
+    un_inv: List[str] = []
+    un_amt: List[str] = []
+    inv = _invoice_lines(rec, un_inv)
+    col = _collect_lines(rec, today)
+    amt = _amount_lines(rec, issued, un_amt)
+    reasons = {
+        'invoice': {'lines': inv['strong'] + inv['weak'], 'unchecked': un_inv,
+                    'level': 'strong' if inv['strong'] else ('weak' if inv['weak'] else '')},
+        'collect': {'lines': col['strong'] + col['weak'], 'unchecked': [],
+                    'level': 'strong' if col['strong'] else ('weak' if col['weak'] else '')},
+        'amount': {'lines': amt, 'unchecked': un_amt, 'level': 'strong' if amt else ''},
+    }
+    if is_cancelled(rec):
+        order = ['amount'] if amt else []
+    else:
+        order = []
+        if inv['strong']:
+            order.append('invoice')
+        if amt:
+            order.append('amount')
+        if col['strong']:
+            order.append('collect')
+        if inv['weak'] and 'invoice' not in order:
+            order.append('invoice')
+        if col['weak'] and 'collect' not in order:
+            order.append('collect')
+    return {'reasons': reasons, 'order': order}
+
+
+# ── 담당자 ───────────────────────────────────────────────────────────
+def resolve_manager(code: str, rec: dict) -> dict:
+    """{'name', 'email', 'ok', 'why'} — why 는 창에 보여 주는 글(보낼 수 없는 이유). 슬랙 조회는 보낼 때 한다."""
+    from dashboard.services.as_service import resolve_project_manager
+    raw = str((rec or {}).get('담당자') or '').strip()
+    name, email = resolve_project_manager(code, {'manager': raw})
+    if not email:
+        if name:
+            why = f"담당자 '{name}'의 그룹웨어 계정을 찾지 못해 보낼 수 없습니다. 담당자 칸의 이름을 확인해 주세요."
+        else:
+            why = '이 공사에는 담당자가 없어 보낼 수 없습니다. 담당자 칸을 먼저 채워 주세요.'
+        return {'name': name, 'email': '', 'ok': False, 'why': why}
+    user = next((u for u in (_db().get_all_users() or [])
+                 if (u.get('email') or '').strip().lower() == email.lower()), None)
+    if user and (user.get('is_resigned') or not user.get('is_active', True)):
+        return {'name': name, 'email': email, 'ok': False,
+                'why': f'담당자 {name} 님은 퇴사했거나 계정을 쓰지 않아 보낼 수 없습니다.'}
+    note = ''
+    if raw and raw != '-' and raw != name:
+        # 담당자 칸 이름으로는 계정을 못 찾아 코드 끝 이니셜의 사람이 잡힌 경우 — 받는 사람이 칸과 다르다고 알린다
+        note = f"담당자 칸은 '{raw}'인데 그 이름의 계정이 없어, 공사 코드 끝 이니셜의 {name} 님에게 보냅니다."
+    return {'name': name, 'email': email, 'ok': True, 'why': '', 'note': note}
+
+
+# ── 기록 ─────────────────────────────────────────────────────────────
+def _stale_cut(now: Optional[datetime] = None) -> str:
+    return _ts((now or _now()) - timedelta(seconds=_SENDING_STALE_SEC))
+
+
+def _hist_row(r) -> dict:
+    # 오래된 '보내는 중' = 서버가 도중에 멈춤 — 갔는지 알 수 없으니 '모름'으로 보여 준다(숨기지 않는다)
+    state = 'unknown' if r['state'] == 'sending' else r['state']
+    return {'reason': r['reason'], 'label': REASONS.get(r['reason'], r['reason']), 'day': r['day'],
+            'state': state, 'at': r['sent_at'] or r['created_at'], 'memo': r['memo'],
+            'to_name': r['to_name'], 'by_name': r['by_name']}
+
+
+def history(code: str, limit: int = _HISTORY_N) -> List[dict]:
+    """보낸 기록(최근 것부터) — 보낸 것('sent'), 보냈는지 모르는 것('unknown'·도중에 멈춘 '보내는 중')."""
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM project_nudge WHERE code = ? AND (state IN ('sent', 'unknown') "
+            "OR (state = 'sending' AND created_at <= ?)) "
+            'ORDER BY COALESCE(NULLIF(sent_at, \'\'), created_at) DESC, id DESC LIMIT ?',
+            (code, _stale_cut(), limit)).fetchall()
+    return [_hist_row(r) for r in rows]
+
+
+def sent_today(code: str, today: Optional[date] = None) -> Dict[str, dict]:
+    """오늘 이미 보낸 사유 {reason: 기록}."""
+    day = (today or date.today()).isoformat()
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM project_nudge WHERE code = ? AND day = ? AND state = 'sent'", (code, day)).fetchall()
+    return {r['reason']: _hist_row(r) for r in rows}
+
+
+_PREV_COLS = ('memo', 'detail', 'to_name', 'to_email', 'to_slack_id', 'by_name', 'by_email', 'created_at')
+
+
+def _claim(conn, code, reason, day, now, fields):
+    """오늘 이 공사·사유 자리를 잡는다 → (줄 id, 이어받기 전 줄 또는 None).
+
+    이미 보냈으면 NudgeError(ALREADY_SENT), 지금 보내는 중이면 BUSY. '보냈는지 모름'·도중에 멈춘 줄은 이어받되
+    그 전 내용을 돌려준다 — 이번에도 못 보내면 지우지 않고 '모름'으로 되돌려 흔적을 남기려고."""
+    cols = ('code', 'reason', 'day', 'state', 'memo', 'detail', 'to_name', 'to_email', 'to_slack_id',
+            'by_name', 'by_email', 'created_at', 'sent_at')
+    vals = (code, reason, day, 'sending', fields['memo'], fields['detail'], fields['to_name'], fields['to_email'],
+            fields['to_slack_id'], fields['by_name'], fields['by_email'], _ts(now), '')
+    try:
+        cur = conn.execute(f"INSERT INTO project_nudge ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+        conn.commit()
+        return cur.lastrowid, None
+    except sqlite3.IntegrityError:
+        conn.rollback()
+    row = conn.execute('SELECT * FROM project_nudge WHERE code = ? AND reason = ? AND day = ?',
+                       (code, reason, day)).fetchone()
+    if row is None:      # 그 사이 지워짐(다른 요청이 실패로 끝남) — 다시 눌러 달라고 한다
+        raise NudgeError('BUSY', '방금 다른 요청과 겹쳐 보내지 않았습니다. 다시 눌러 주세요.', 409)
+    if row['state'] == 'sent':
+        raise NudgeError('ALREADY_SENT',
+                         f"오늘 {row['by_name'] or '다른 관리자'} 님이 {(row['sent_at'] or '')[11:16]}에 이미 보냈습니다. "
+                         '같은 사유는 하루에 한 번만 보냅니다.', 409, {'sent': _hist_row(row)})
+    if row['state'] == 'sending' and row['created_at'] > _stale_cut(now):
+        raise NudgeError('BUSY', '방금 누른 요청을 아직 보내는 중입니다. 잠시 뒤 창을 다시 열어 확인해 주세요.', 409)
+    cur = conn.execute(
+        "UPDATE project_nudge SET state = 'sending', memo = ?, detail = ?, to_name = ?, to_email = ?, to_slack_id = ?, "
+        "by_name = ?, by_email = ?, created_at = ?, sent_at = '' WHERE id = ? AND state = ? AND created_at = ?",
+        (fields['memo'], fields['detail'], fields['to_name'], fields['to_email'], fields['to_slack_id'],
+         fields['by_name'], fields['by_email'], _ts(now), row['id'], row['state'], row['created_at']))
+    conn.commit()
+    if cur.rowcount != 1:
+        raise NudgeError('BUSY', '방금 다른 요청과 겹쳐 보내지 않았습니다. 창을 다시 열어 확인해 주세요.', 409)
+    return row['id'], {k: row[k] for k in _PREV_COLS}
+
+
+# ── 창에 보여 줄 것 ──────────────────────────────────────────────────
+def last_summary(code: str) -> Optional[dict]:
+    h = history(code, 1)
+    return h[0] if h else None
+
+
+def status(code: str, today: Optional[date] = None) -> dict:
+    """창을 열 때 — 공사 상태·사유별 근거·미리 고를 사유·담당자·보낸 기록. 공사가 없으면 NudgeError(404)."""
+    code = (code or '').strip()
+    rec = find_record(code)
+    if rec is None:
+        raise NudgeError('PROJECT_NOT_FOUND', '공사를 찾지 못했습니다. 화면을 새로 고친 뒤 다시 열어 주세요.', 404)
+    today = today or date.today()
+    ev = evaluate(rec, _issued_summary(code), today)
+    done = sent_today(code, today)
+    suggested = next((k for k in ev['order'] if k not in done), '')
+    return {
+        'code': code,
+        'site': site_name(rec),
+        'cancelled': is_cancelled(rec),
+        'manager': resolve_manager(code, rec),
+        'reasons': [{'key': k, 'label': REASONS[k], 'lines': ev['reasons'][k]['lines'],
+                     'unchecked': ev['reasons'][k]['unchecked'],
+                     'level': ev['reasons'][k]['level'], 'sent_today': done.get(k)} for k in REASON_ORDER],
+        'suggested': suggested,
+        'history': history(code),
+        'memo_max': MEMO_MAX,
+    }
+
+
+# ── 보내기 ───────────────────────────────────────────────────────────
+def _base_url() -> str:
+    return (os.getenv('GW_PUBLIC_URL') or 'https://gw.itg-aircon.com').rstrip('/')
+
+
+def project_url(code: str) -> str:
+    from urllib.parse import quote
+    return f'{_base_url()}/projects?search={quote(code)}&fresh=1'
+
+
+def _esc(s) -> str:
+    from dashboard.services.lead_helpers import slack_esc
+    return slack_esc(s)
+
+
+def build_dm(code: str, site: str, reason: str, lines: List[str], memo: str, by_name: str,
+             cancelled: bool = False) -> dict:
+    """DM 글·블록. 금액은 근거 줄에만 들어간다(담당자 본인만 보는 DM)."""
+    head = f'{code} 공사, {_HEAD[reason]}.'
+    body = [f'*{_esc(head)}*', f'현장: {_esc(site)}' + (' (취소된 공사)' if cancelled else '')]
+    if lines:
+        body.append('지금 상태: ' + ' '.join(_esc(x) for x in lines))
+    if memo:
+        body.append(f'메모: {_esc(memo)}')
+    body.append(f'보낸 사람: {_esc(by_name)}')
+    # 링크는 글 안에 — 버튼(url)으로 넣으면 누를 때 슬랙이 봇에 신호를 보내고, 받는 처리기가 없으면 경고 표시가 뜬다
+    body.append(f'<{project_url(code)}|공사 화면 열기>')
+    text = '\n'.join(body)
+    return {'text': head, 'blocks': [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}}]}
+
+
+def _client():
+    from slack_sdk import WebClient
+    tok = os.getenv('SLACK_BOT_TOKEN', '').strip()
+    if not tok:
+        return None
+    return WebClient(token=tok, timeout=10)
+
+
+def _lookup_slack_id(email: str) -> Optional[str]:
+    from dashboard.services.gw_approval import _lookup_slack_id as _lk
+    return _lk(email)
+
+
+def _finish(row_id: int, state: Optional[str], now: datetime, prev: Optional[dict] = None) -> bool:
+    """자리 정리 → 줄이 실제로 바뀌었는지.
+
+    state 'sent'·'unknown' = 그 상태로. None = 확실한 실패: 새로 잡은 자리면 지우고, '모름' 줄을 이어받은 것이면
+    (prev) 지우지 않고 그 전 내용의 '모름'으로 되돌린다 — 갔을 수도 있는 앞 시도의 흔적을 없애지 않는다."""
+    with _conn() as conn:
+        if state is None and prev is None:
+            cur = conn.execute("DELETE FROM project_nudge WHERE id = ? AND state = 'sending'", (row_id,))
+        elif state is None:
+            cur = conn.execute(
+                "UPDATE project_nudge SET state = 'unknown', sent_at = '', memo = ?, detail = ?, to_name = ?, to_email = ?, "
+                "to_slack_id = ?, by_name = ?, by_email = ?, created_at = ? WHERE id = ? AND state = 'sending'",
+                (*[prev[k] for k in _PREV_COLS], row_id))
+        else:
+            cur = conn.execute("UPDATE project_nudge SET state = ?, sent_at = ? WHERE id = ? AND state = 'sending'",
+                               (state, _ts(now) if state == 'sent' else '', row_id))
+        return cur.rowcount == 1
+
+
+def _finish_failed(row_id: int, state: Optional[str], now: datetime, prev: Optional[dict], what: str) -> None:
+    """실패 경로의 자리 정리 — 정리 자체가 실패해도 원래 실패 이유(NudgeError)를 가리지 않게 여기서 삼키고 크게 남긴다."""
+    try:
+        if not _finish(row_id, state, now, prev):
+            logger.error(f'[알리기] {what} 뒤 자리 정리가 반영되지 않음 (줄 {row_id})', extra={'force_alert': True})
+    except Exception as exc:
+        logger.error(f'[알리기] {what} 뒤 자리 정리 실패 (줄 {row_id}) — 2분 뒤 기록에 "갔는지 확인 안 됨"으로 보임: {exc}',
+                     extra={'force_alert': True})
+
+
+# 슬랙이 '실패'라고 답했어도 갔는지 알 수 없는 경우(서버 쪽 오류·중간 장비의 5xx)
+_SLACK_UNSURE = {'fatal_error', 'internal_error', 'service_unavailable', 'request_timeout'}
+# 다시 눌러도 풀리지 않는 설정·계정 문제 — 사람이 고쳐야 한다
+_SLACK_PERMANENT = {'invalid_auth', 'not_authed', 'token_revoked', 'token_expired', 'account_inactive', 'missing_scope',
+                    'no_permission', 'invalid_blocks', 'invalid_arguments', 'user_disabled', 'user_not_found',
+                    'users_not_found', 'channel_not_found', 'cannot_dm_bot', 'not_allowed_token_type'}
+
+
+def _slack_error(exc) -> tuple:
+    """SlackApiError → (오류 코드, 'failed'|'unsure'|'permanent')."""
+    resp = getattr(exc, 'response', None)
+    data = resp if isinstance(resp, dict) else (getattr(resp, 'data', None) or {})
+    code = str((data.get('error') if isinstance(data, dict) else '') or '')
+    status = getattr(resp, 'status_code', 200) or 200
+    if status >= 500 or code in _SLACK_UNSURE or 'non-JSON' in code or not code:
+        return code or f'http_{status}', 'unsure'
+    return code, ('permanent' if code in _SLACK_PERMANENT else 'failed')
+
+
+_MSG_PERMANENT = '슬랙 설정이나 담당자 슬랙 계정에 문제가 있어 보내지 못했습니다. 다시 눌러도 같으니 전산 담당자에게 알려 주세요.'
+
+
+def send(code: str, reason: str, memo: str, by_name: str, by_email: str,
+         client=None, today: Optional[date] = None) -> dict:
+    """담당자 DM 보내기 → {'sent': 기록, 'to_name', 'recorded'}. 못 보내면 NudgeError(창에 이유 표시)."""
+    from slack_sdk.errors import SlackApiError
+    code = (code or '').strip()
+    if reason not in REASONS:
+        raise NudgeError('VALIDATION_ERROR', '알릴 사유를 골라 주세요.')
+    memo = re.sub(r'\s+', ' ', str(memo or '')).strip()
+    if len(memo) > MEMO_MAX:
+        raise NudgeError('VALIDATION_ERROR', f'메모는 {MEMO_MAX}자까지 쓸 수 있습니다. 지금 {len(memo)}자입니다.')
+
+    # ── 여기부터 자리를 잡기 전까지는 아무것도 가지 않는다 — 어떤 오류든 '보내지 않았습니다'로 답한다 ──
+    try:
+        rec = find_record(code)
+        if rec is None:
+            raise NudgeError('PROJECT_NOT_FOUND', '공사를 찾지 못했습니다. 화면을 새로 고친 뒤 다시 열어 주세요.', 404)
+        mgr = resolve_manager(code, rec)
+        if not mgr['ok']:
+            raise NudgeError('NO_MANAGER', mgr['why'], 409)
+        sid = _lookup_slack_id(mgr['email'])
+        if sid is None:
+            raise NudgeError('SLACK_UNAVAILABLE', '지금 슬랙에 연결되지 않아 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 503)
+        if not sid:
+            raise NudgeError('NO_SLACK', f"담당자 {mgr['name']} 님의 슬랙 계정을 찾지 못해 보내지 못했습니다. "
+                                         '슬랙에 등록된 메일이 그룹웨어 로그인 메일과 같은지 확인해 주세요.', 409)
+        client = client or _client()
+        if client is None:
+            logger.error('[알리기] SLACK_BOT_TOKEN 이 없어 담당자 알림을 보낼 수 없음', extra={'force_alert': True})
+            raise NudgeError('SLACK_UNAVAILABLE', _MSG_PERMANENT, 503)
+        today = today or date.today()
+        ev = evaluate(rec, _issued_summary(code), today)
+        lines = ev['reasons'][reason]['lines']
+        dm = build_dm(code, site_name(rec), reason, lines, memo, by_name, cancelled=is_cancelled(rec))
+        now = _now()
+        with _conn() as conn:
+            row_id, prev = _claim(conn, code, reason, today.isoformat(), now, {
+                'memo': memo, 'detail': ' '.join(lines), 'to_name': mgr['name'], 'to_email': mgr['email'],
+                'to_slack_id': sid, 'by_name': by_name, 'by_email': by_email})
+    except NudgeError:
+        raise
+    except Exception as exc:
+        logger.error(f'[알리기] 보내기 전 단계 오류 ({code} {reason}): {exc}', exc_info=True)
+        raise NudgeError('NOT_SENT', '보내기 전에 오류가 나서 보내지 않았습니다. 잠시 뒤 다시 보내 주세요.', 500)
+
+    who = f'{code} → {mgr["email"]}'
+    try:
+        ch = ((client.conversations_open(users=sid).get('channel') or {}) or {}).get('id', '')
+        if not ch:
+            raise RuntimeError('DM 방 id 가 비어 있음')
+    except Exception as exc:       # 방을 여는 단계 — 아직 아무것도 안 갔다
+        _finish_failed(row_id, None, now, prev, 'DM 방 열기 실패')
+        err, kind = _slack_error(exc) if isinstance(exc, SlackApiError) else (type(exc).__name__, 'failed')
+        if kind == 'permanent':
+            logger.error(f'[알리기] DM 방 열기 실패 — 설정·계정 문제 {err} ({who})', extra={'force_alert': True})
+            raise NudgeError('SLACK_FAILED', _MSG_PERMANENT, 502)
+        logger.warning(f'[알리기] DM 방 열기 실패 {err} ({who}): {exc}')
+        raise NudgeError('SLACK_FAILED', '슬랙에서 담당자와의 대화방을 열지 못해 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 502)
+    unsure_msg = ('슬랙의 답을 받지 못해 갔는지 알 수 없습니다. '
+                  f"{mgr['name']} 님께 받았는지 물어보거나 다시 보내 주세요.")
+    try:
+        client.chat_postMessage(channel=ch, text=dm['text'], blocks=dm['blocks'], unfurl_links=False)
+    except SlackApiError as exc:
+        err, kind = _slack_error(exc)
+        if kind == 'unsure':       # 슬랙 서버 쪽 오류·5xx — 갔을 수도 있다
+            _finish_failed(row_id, 'unknown', now, None, 'DM 결과 모름')
+            logger.warning(f'[알리기] DM 발송 결과 모름 {err} ({who}): {exc}')
+            raise NudgeError('SLACK_UNKNOWN', unsure_msg, 502)
+        _finish_failed(row_id, None, now, prev, 'DM 발송 실패')     # 슬랙이 분명히 거절 — 가지 않았다
+        if kind == 'permanent':
+            logger.error(f'[알리기] DM 발송 실패 — 설정·계정 문제 {err} ({who})', extra={'force_alert': True})
+            raise NudgeError('SLACK_FAILED', _MSG_PERMANENT, 502)
+        logger.warning(f'[알리기] DM 발송 실패 {err} ({who}): {exc}')
+        raise NudgeError('SLACK_FAILED', '슬랙이 메시지를 받지 않아 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 502)
+    except Exception as exc:       # 답을 못 받음 — 갔는지 알 수 없다
+        _finish_failed(row_id, 'unknown', now, None, 'DM 결과 모름')
+        logger.warning(f'[알리기] DM 발송 결과 모름 ({who}): {exc}')
+        raise NudgeError('SLACK_UNKNOWN', unsure_msg, 502)
+    sent_at = _now()
+    logger.info(f'[알리기] {code} {REASONS[reason]} → {mgr["email"]} (보낸 사람 {by_email})')
+    try:
+        recorded = _finish(row_id, 'sent', sent_at)
+        if not recorded:
+            logger.error(f'[알리기] DM 은 갔는데 보낸 기록이 반영되지 않음 ({code} {reason}, 줄 {row_id})',
+                         extra={'force_alert': True})
+    except Exception as exc:       # DM 은 갔다 — 기록만 못 남김. 보낸 것으로 답하되 기록이 빠졌다고 알린다
+        recorded = False
+        logger.error(f'[알리기] DM 은 갔는데 보낸 기록을 남기지 못함 ({code} {reason}): {exc}',
+                     extra={'force_alert': True})
+    return {'sent': {'reason': reason, 'label': REASONS[reason], 'day': today.isoformat(), 'state': 'sent',
+                     'at': _ts(sent_at), 'memo': memo, 'to_name': mgr['name'], 'by_name': by_name},
+            'to_name': mgr['name'], 'recorded': recorded}

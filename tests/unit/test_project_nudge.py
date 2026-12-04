@@ -1,0 +1,495 @@
+# -*- coding: utf-8 -*-
+"""공사 담당자에게 알리기(12-04) — 권한, 사유 미리 고르기, 하루 한 번, 실패 경로. 임시 DB·가짜 슬랙만 쓴다."""
+from datetime import date, datetime, timedelta
+
+import pytest
+from flask import Blueprint, Flask
+from slack_sdk.errors import SlackApiError
+
+from dashboard.services import project_nudge as pn
+
+TODAY = date(2026, 12, 4)
+ADMIN = {'email': 'admin@example.com', 'name': '김관리', 'permission_level': 'admin'}
+SUPER = {'email': 'super@example.com', 'name': '이총괄', 'permission_level': 'super_admin'}
+EDITOR = {'email': 'editor@example.com', 'name': '박매니저', 'permission_level': 'editor'}
+VIEWER = {'email': 'viewer@example.com', 'name': '최조회', 'permission_level': 'viewer'}
+
+
+def _rec(**kw):
+    base = {'프로젝트 코드': 'G9001-TT', '담당자': '홍담당', '사업자명': '(주)시험상사', '현장 주소': '서울 시험구 시험로 1 24.03.15',
+            '총액 1': 1_000_000, '총액 2': 1_100_000, '부가세': 'TRUE',
+            '계약금': 0, '중도금': 0, '잔금': 0, '미수금': 1_100_000,
+            '계약금 계산서': '', '중도금 계산서': '', '잔금 계산서': '',
+            '공사 종료': '2027-01-31', '수금 확인': 'FALSE', '수금 관련 특이사항': '',
+            '계약금_메모': None, '중도금_메모': None, '잔금_메모': None, '계산서_메모': ''}   # 칸 메모까지 읽힌 공사
+    base.update(kw)
+    return base
+
+
+class FakeSlack:
+    """보낸 것만 적어 두는 가짜 슬랙 — 실제 슬랙에는 아무것도 가지 않는다."""
+
+    def __init__(self, open_error=None, post_error=None):
+        self.opened, self.posted = [], []
+        self.open_error, self.post_error = open_error, post_error
+
+    def conversations_open(self, users):
+        if self.open_error:
+            raise self.open_error
+        self.opened.append(users)
+        return {'channel': {'id': f'D-{users}'}}
+
+    def chat_postMessage(self, **kw):
+        if self.post_error:
+            raise self.post_error
+        self.posted.append(kw)
+        return {'ok': True}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    from dashboard.utils.user_database import UserDatabase
+    d = UserDatabase(db_path=str(tmp_path / 'users.db'))
+    monkeypatch.setattr(pn, '_db', lambda: d)
+    monkeypatch.setattr(pn, '_table_ready', False)
+    monkeypatch.setenv('GW_PUBLIC_URL', 'https://gw.example.test')
+    state = {'rec': _rec(), 'issued': None, 'manager': ('홍담당', 'hong@example.com'), 'sid': 'U123', 'users': []}
+    monkeypatch.setattr(pn, 'find_record', lambda code: state['rec'] if state['rec'] and code == state['rec']['프로젝트 코드'] else None)
+    monkeypatch.setattr(pn, '_issued_summary', lambda code: state['issued'])
+    monkeypatch.setattr(pn, '_lookup_slack_id', lambda email: state['sid'])
+    monkeypatch.setattr(d, 'get_all_users', lambda: state['users'])
+    import dashboard.services.as_service as as_service
+    monkeypatch.setattr(as_service, 'resolve_project_manager', lambda code, proj=None: state['manager'])
+    return state
+
+
+def _send(reason='invoice', memo='', client=None, today=TODAY, by=ADMIN):
+    client = client or FakeSlack()
+    res = pn.send('G9001-TT', reason, memo, by_name=by['name'], by_email=by['email'], client=client, today=today)
+    return res, client
+
+
+# ── 사유 미리 고르기 ─────────────────────────────────────────────────
+def test_collected_but_no_invoice_suggests_invoice():
+    rec = _rec(잔금=1_100_000, 미수금=0, **{'공사 종료': '2026-11-20'})
+    ev = pn.evaluate(rec, today=TODAY)
+    assert ev['order'][0] == 'invoice'
+    assert ev['reasons']['invoice']['level'] == 'strong'
+    assert '잔금' in ev['reasons']['invoice']['lines'][0] and '수금은 끝났는데' in ev['reasons']['invoice']['lines'][0]
+    assert ev['reasons']['collect']['lines'] == []
+
+
+def test_finished_with_unpaid_suggests_collect():
+    rec = _rec(계약금=500_000, 미수금=600_000, **{'계약금 계산서': '발행', '공사 종료': '2026-11-20'})
+    ev = pn.evaluate(rec, today=TODAY)
+    assert ev['order'] == ['collect']
+    assert '600,000원' in ev['reasons']['collect']['lines'][0] and '11월 20일' in ev['reasons']['collect']['lines'][0]
+
+
+def test_in_progress_partial_is_weak_invoice_then_collect():
+    rec = _rec(계약금=500_000, 미수금=600_000)        # 공사 종료 2027-01-31 = 아직 공사 중
+    ev = pn.evaluate(rec, today=TODAY)
+    assert ev['order'] == ['invoice', 'collect']
+    assert ev['reasons']['invoice']['level'] == 'weak' and ev['reasons']['collect']['level'] == 'weak'
+
+
+def test_amount_evidence_only_from_what_can_be_judged():
+    # 받은 돈이 총액보다 많음 + 계산서 합 초과 + 칸 값≠메모 합
+    rec = _rec(계약금=600_000, 잔금=600_000, 미수금=-100_000,
+               **{'계약금 계산서': '발행', '잔금 계산서': '발행', '잔금_메모': '12/01 입금 500,000원 시험상사'})
+    ev = pn.evaluate(rec, issued={'over_issued': 1_300_000}, today=TODAY)
+    lines = ' '.join(ev['reasons']['amount']['lines'])
+    assert '100,000원 많습니다' in lines
+    assert '1,300,000원' in lines and '계산서 합계' in lines
+    assert '잔금 칸 금액' in lines and '500,000원' in lines
+    assert ev['order'][0] == 'amount'
+
+
+def test_nothing_to_flag_selects_nothing_but_amount_can_still_be_sent(env):
+    env['rec'] = _rec(계약금=1_100_000, 미수금=0, **{'계약금 계산서': '발행', '공사 종료': '2026-11-20'})
+    st = pn.status('G9001-TT', today=TODAY)
+    assert st['suggested'] == ''
+    assert all(not r['lines'] for r in st['reasons'])
+    res, client = _send('amount', memo='견적서 금액과 다릅니다')
+    assert res['sent']['label'] == '금액 확인' and len(client.posted) == 1
+    assert '지금 상태' not in client.posted[0]['blocks'][0]['text']['text']     # 근거가 없으면 상태 줄을 지어내지 않는다
+
+
+def test_cancelled_project_suggests_only_amount_with_evidence():
+    note = '2026-11-01 공사 취소'
+    plain = _rec(잔금=1_100_000, 미수금=0, **{'수금 관련 특이사항': note})
+    assert pn.evaluate(plain, today=TODAY)['order'] == []          # 취소된 공사는 계산서·수금을 저절로 고르지 않는다
+    over = _rec(계약금=1_400_000, 미수금=-300_000, **{'계약금 계산서': '발행', '수금 관련 특이사항': note})
+    assert pn.evaluate(over, today=TODAY)['order'] == ['amount']   # 돌려줄 돈처럼 금액 근거가 있을 때만
+
+
+# ── 보내기 ───────────────────────────────────────────────────────────
+def test_send_goes_to_manager_dm_only_with_required_fields(env):
+    env['rec'] = _rec(잔금=1_100_000, 미수금=0, **{'공사 종료': '2026-11-20'})
+    res, client = _send('invoice', memo='이번 주 안에 부탁드립니다')
+    assert client.opened == ['U123']
+    assert len(client.posted) == 1 and client.posted[0]['channel'] == 'D-U123'      # 개인 DM 방 하나뿐, 스레드·채널 없음
+    assert 'thread_ts' not in client.posted[0]
+    text = client.posted[0]['blocks'][0]['text']['text']
+    for must in ('G9001-TT', '(주)시험상사', '세금계산서 발행을 확인해 주세요', '잔금 계산서', '이번 주 안에 부탁드립니다', '보낸 사람: 김관리'):
+        assert must in text
+    assert '24.03.15' not in text                                                    # 주소 끝 날짜 꼬리는 뺀다
+    assert '<https://gw.example.test/projects?search=G9001-TT&fresh=1|공사 화면 열기>' in text
+    assert len(client.posted[0]['blocks']) == 1                                       # 누르면 봇에 신호가 가는 버튼은 넣지 않는다
+    assert res['to_name'] == '홍담당' and res['recorded'] is True
+    st = pn.status('G9001-TT', today=TODAY)
+    inv = next(r for r in st['reasons'] if r['key'] == 'invoice')
+    assert inv['sent_today']['by_name'] == '김관리' and st['suggested'] != 'invoice'
+    assert st['history'][0]['label'] == '계산서 발행' and st['history'][0]['state'] == 'sent'
+    assert pn.last_summary('G9001-TT')['memo'] == '이번 주 안에 부탁드립니다'
+
+
+def test_dm_escapes_slack_markup(env):
+    env['rec'] = _rec(사업자명='<!channel> 상사')
+    _, client = _send('collect', memo='<https://evil.example|눌러 보세요>')
+    text = client.posted[0]['blocks'][0]['text']['text']
+    assert '<!channel>' not in text and '&lt;!channel&gt;' in text
+    assert '<https://evil.example' not in text
+
+
+def test_same_reason_once_a_day(env):
+    _, c1 = _send('collect')
+    c2 = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=c2, by=SUPER)
+    assert ei.value.code == 'ALREADY_SENT' and ei.value.status == 409
+    assert '김관리' in ei.value.message and ei.value.data['sent']['by_name'] == '김관리'
+    assert c2.opened == [] and c2.posted == []                    # 두 번째는 슬랙에 닿지도 않는다
+    _, c3 = _send('amount')                                       # 다른 사유는 같은 날에도 됨
+    assert len(c3.posted) == 1
+    _, c4 = _send('collect', today=TODAY + timedelta(days=1))     # 다음 날은 다시 됨
+    assert len(c4.posted) == 1
+    assert len(pn.history('G9001-TT', 10)) == 3
+
+
+def test_fresh_sending_claim_blocks_and_stale_one_is_taken_over(env, monkeypatch):
+    with pn._conn() as conn:
+        conn.execute("INSERT INTO project_nudge (code, reason, day, state, created_at) VALUES (?, ?, ?, 'sending', ?)",
+                     ('G9001-TT', 'collect', TODAY.isoformat(), pn._ts(datetime.now())))
+    c = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=c)
+    assert ei.value.code == 'BUSY' and c.posted == []
+    with pn._conn() as conn:                                      # 서버가 도중에 멈춘 옛 자리
+        conn.execute('UPDATE project_nudge SET created_at = ?', (pn._ts(datetime.now() - timedelta(minutes=10)),))
+    _, c2 = _send('collect')
+    assert len(c2.posted) == 1 and pn.sent_today('G9001-TT', TODAY)['collect']['by_name'] == '김관리'
+
+
+# ── 실패 경로: 보낸 것처럼 보이지 않는다 ────────────────────────────────
+def _assert_nothing_recorded():
+    assert pn.history('G9001-TT') == [] and pn.sent_today('G9001-TT', TODAY) == {}
+
+
+@pytest.mark.parametrize('manager, code, word', [
+    (('', ''), 'NO_MANAGER', '담당자가 없어'),
+    (('퇴사자', ''), 'NO_MANAGER', '계정을 찾지 못해'),
+])
+def test_no_manager(env, manager, code, word):
+    env['manager'] = manager
+    st = pn.status('G9001-TT', today=TODAY)
+    assert st['manager']['ok'] is False and word in st['manager']['why']
+    c = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=c)
+    assert ei.value.code == code and word in ei.value.message and c.posted == []
+    _assert_nothing_recorded()
+
+
+def test_resigned_manager(env):
+    env['users'] = [{'email': 'hong@example.com', 'name': '홍담당', 'is_resigned': 1, 'is_active': 1}]
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect')
+    assert ei.value.code == 'NO_MANAGER' and '퇴사' in ei.value.message
+    _assert_nothing_recorded()
+
+
+@pytest.mark.parametrize('sid, code', [('', 'NO_SLACK'), (None, 'SLACK_UNAVAILABLE')])
+def test_slack_id_missing_or_lookup_down(env, sid, code):
+    env['sid'] = sid
+    c = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=c)
+    assert ei.value.code == code and c.opened == []
+    _assert_nothing_recorded()
+
+
+def test_no_bot_token(env, monkeypatch):
+    monkeypatch.setattr(pn, '_client', lambda: None)
+    with pytest.raises(pn.NudgeError) as ei:
+        pn.send('G9001-TT', 'collect', '', by_name='김관리', by_email='admin@example.com', today=TODAY)
+    assert ei.value.code == 'SLACK_UNAVAILABLE'
+    _assert_nothing_recorded()
+
+
+@pytest.mark.parametrize('client', [
+    FakeSlack(open_error=RuntimeError('timeout')),
+    FakeSlack(post_error=SlackApiError('x', {'error': 'channel_not_found'})),
+])
+def test_definite_slack_failure_leaves_no_record_and_allows_retry(env, client):
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=client)
+    assert ei.value.code == 'SLACK_FAILED' and '보내지 못했습니다' in ei.value.message
+    _assert_nothing_recorded()
+    _, c2 = _send('collect')
+    assert len(c2.posted) == 1
+
+
+def test_unknown_result_is_marked_unknown_not_sent(env):
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=FakeSlack(post_error=TimeoutError('read timed out')))
+    assert ei.value.code == 'SLACK_UNKNOWN' and '갔는지 알 수 없습니다' in ei.value.message
+    assert pn.sent_today('G9001-TT', TODAY) == {}                 # '오늘 보냄'으로 잠기지 않는다
+    assert pn.history('G9001-TT')[0]['state'] == 'unknown'        # 기록에는 '갔는지 모름'으로 남는다
+    _, c2 = _send('collect')                                      # 다시 보낼 수 있고, 보내면 그 줄이 '보냄'이 된다
+    assert len(c2.posted) == 1
+    h = pn.history('G9001-TT', 10)
+    assert len(h) == 1 and h[0]['state'] == 'sent'
+
+
+def test_validation_and_missing_project(env):
+    for reason, memo, code in (('', '', 'VALIDATION_ERROR'), ('etc', '', 'VALIDATION_ERROR'),
+                               ('collect', '가' * (pn.MEMO_MAX + 1), 'VALIDATION_ERROR')):
+        c = FakeSlack()
+        with pytest.raises(pn.NudgeError) as ei:
+            _send(reason, memo=memo, client=c)
+        assert ei.value.code == code and c.posted == []
+    env['rec'] = None
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect')
+    assert ei.value.code == 'PROJECT_NOT_FOUND' and ei.value.status == 404
+    with pytest.raises(pn.NudgeError):
+        pn.status('G9001-TT', today=TODAY)
+
+
+def test_record_failure_after_send_is_reported_not_hidden(env, monkeypatch):
+    real = pn._finish
+
+    def boom(row_id, state, now, prev=None):
+        if state == 'sent':
+            raise RuntimeError('database is locked')
+        return real(row_id, state, now, prev)
+    monkeypatch.setattr(pn, '_finish', boom)
+    res, client = _send('collect')
+    assert len(client.posted) == 1 and res['recorded'] is False   # DM 은 갔고, 기록이 빠졌다고 알린다
+
+
+def test_record_not_applied_after_send_is_reported(env, monkeypatch):
+    real = pn._finish
+    monkeypatch.setattr(pn, '_finish', lambda row_id, state, now, prev=None:
+                        False if state == 'sent' else real(row_id, state, now, prev))
+    res, client = _send('collect')
+    assert len(client.posted) == 1 and res['recorded'] is False
+
+
+# ── 확인하지 못한 것은 '문제 없음'으로 보이지 않는다 ─────────────────────
+def test_unread_memo_columns_are_reported_as_unchecked():
+    rec = _rec()
+    for k in ('계약금_메모', '중도금_메모', '잔금_메모', '계산서_메모'):
+        rec.pop(k)                                                # 칸 메모를 못 읽은 날 — 열 자체가 없다
+    ev = pn.evaluate(rec, issued={'over_issued': 1_300_000}, today=TODAY)
+    amt = ev['reasons']['amount']
+    assert amt['lines'] == [] and 'amount' not in ev['order']     # 못 읽은 값으로 근거를 지어내지 않는다
+    assert '발행한 계산서 합계' in amt['unchecked'] and '수금 칸과 입금 메모 합계' in amt['unchecked']
+
+
+def test_failed_lookups_are_reported_as_unchecked(env, monkeypatch):
+    import dashboard.services.payer_split as payer_split
+    import dashboard.services.invoice_collection_remind as icr
+
+    def boom(*a, **k):
+        raise RuntimeError('boom')
+    monkeypatch.setattr(payer_split, 'split_share_notice', boom)
+    monkeypatch.setattr(icr, '_bill_stages', boom)
+    env['issued'] = pn.ISSUED_FAILED
+    st = pn.status('G9001-TT', today=TODAY)
+    by = {r['key']: r for r in st['reasons']}
+    assert by['invoice']['unchecked'] == ['계산서 발행 상태'] and by['invoice']['lines'] == []
+    assert '발행한 계산서 합계' in by['amount']['unchecked'] and '부담액 합계' in by['amount']['unchecked']
+    res, client = _send('amount', memo='금액 확인 부탁드립니다')     # 근거를 못 읽어도 사람이 골라 보내는 길은 열려 있다
+    assert len(client.posted) == 1
+    assert '확인하지 못' not in client.posted[0]['blocks'][0]['text']['text']     # DM 에는 넣지 않는다
+
+
+def test_manager_differs_from_cell_is_noted(env):
+    env['manager'] = ('김다른', 'kim@example.com')                 # 담당자 칸(홍담당) 이름의 계정이 없어 코드 이니셜로 잡힌 경우
+    mgr = pn.status('G9001-TT', today=TODAY)['manager']
+    assert mgr['ok'] is True and '홍담당' in mgr['note'] and '김다른' in mgr['note']
+    env['manager'] = ('홍담당', 'hong@example.com')
+    assert pn.status('G9001-TT', today=TODAY)['manager']['note'] == ''
+
+
+# ── 슬랙 오류 가르기 ─────────────────────────────────────────────────
+class _Resp:
+    def __init__(self, data, status_code=200):
+        self.data, self.status_code = data, status_code
+
+
+@pytest.mark.parametrize('error', [
+    SlackApiError('x', _Resp({'ok': False, 'error': 'fatal_error'})),
+    SlackApiError('x', _Resp({}, 503)),
+    SlackApiError('x', _Resp({'ok': False, 'error': 'Received a response in a non-JSON format: <html>'}, 502)),
+])
+def test_server_side_slack_error_is_unknown_not_failed(env, error):
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=FakeSlack(post_error=error))
+    assert ei.value.code == 'SLACK_UNKNOWN'
+    assert pn.history('G9001-TT')[0]['state'] == 'unknown' and pn.sent_today('G9001-TT', TODAY) == {}
+
+
+@pytest.mark.parametrize('client', [
+    FakeSlack(post_error=SlackApiError('x', {'error': 'invalid_auth'})),
+    FakeSlack(open_error=SlackApiError('x', {'error': 'missing_scope'})),
+])
+def test_permanent_slack_error_says_retry_will_not_help(env, client):
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=client)
+    assert ei.value.code == 'SLACK_FAILED' and '다시 눌러도 같으니' in ei.value.message
+    _assert_nothing_recorded()
+
+
+def test_unknown_trace_survives_a_later_definite_failure(env):
+    with pytest.raises(pn.NudgeError):
+        _send('collect', memo='첫 시도', client=FakeSlack(post_error=TimeoutError('read timed out')))
+    with pytest.raises(pn.NudgeError) as ei:                       # 두 번째는 슬랙이 분명히 거절
+        _send('collect', memo='두 번째', client=FakeSlack(post_error=SlackApiError('x', {'error': 'ratelimited'})), by=SUPER)
+    assert ei.value.code == 'SLACK_FAILED'
+    h = pn.history('G9001-TT', 10)                                 # 갔을 수도 있는 첫 시도의 흔적이 그대로 남는다
+    assert len(h) == 1 and h[0]['state'] == 'unknown' and h[0]['memo'] == '첫 시도' and h[0]['by_name'] == '김관리'
+
+
+def test_stale_sending_row_shows_as_unknown_in_history(env):
+    with pn._conn() as conn:
+        conn.execute("INSERT INTO project_nudge (code, reason, day, state, by_name, created_at) VALUES (?, ?, ?, 'sending', ?, ?)",
+                     ('G9001-TT', 'collect', TODAY.isoformat(), '김관리', pn._ts(datetime.now() - timedelta(minutes=10))))
+        conn.execute("INSERT INTO project_nudge (code, reason, day, state, by_name, created_at) VALUES (?, ?, ?, 'sending', ?, ?)",
+                     ('G9001-TT', 'amount', TODAY.isoformat(), '김관리', pn._ts(datetime.now())))
+    h = pn.history('G9001-TT', 10)
+    assert [(x['reason'], x['state']) for x in h] == [('collect', 'unknown')]     # 방금 잡은 자리는 아직 보이지 않는다
+    assert pn.last_summary('G9001-TT')['state'] == 'unknown'
+
+
+def test_error_before_claim_is_answered_as_not_sent(env, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError('sheet read failed')
+    monkeypatch.setattr(pn, 'evaluate', boom)
+    c = FakeSlack()
+    with pytest.raises(pn.NudgeError) as ei:
+        _send('collect', client=c)
+    assert ei.value.code == 'NOT_SENT' and '보내지 않았습니다' in ei.value.message
+    assert c.opened == [] and c.posted == []
+    _assert_nothing_recorded()
+
+
+# ── 권한: 서버도 관리자만 ────────────────────────────────────────────
+@pytest.fixture
+def client(env, monkeypatch):
+    import dashboard.auth as auth
+    monkeypatch.setattr(auth, '_validate_session', lambda require_admin=False: None)
+    from dashboard.blueprints.project_nudge import project_nudge_bp
+    app = Flask('t')
+    app.secret_key = 't'
+    app.register_blueprint(project_nudge_bp)
+    a = Blueprint('auth', __name__)
+    a.add_url_rule('/login', 'login_page', lambda: 'login')
+    app.register_blueprint(a)
+    fake = FakeSlack()
+    monkeypatch.setattr(pn, '_client', lambda: fake)
+    c = app.test_client()
+    c.fake = fake
+    return c
+
+
+def _login(client, user):
+    with client.session_transaction() as s:
+        s.clear()
+        s['user'] = dict(user)
+
+
+@pytest.mark.parametrize('user', [EDITOR, VIEWER])
+def test_non_admin_is_refused_everywhere(client, user):
+    _login(client, user)
+    assert client.get('/api/project-nudge/G9001-TT').status_code == 403
+    assert client.get('/api/project-nudge/G9001-TT/last').status_code == 403
+    r = client.post('/api/project-nudge/G9001-TT', json={'reason': 'collect'})
+    assert r.status_code == 403 and r.get_json()['success'] is False
+    assert client.fake.posted == [] and pn.history('G9001-TT') == []
+
+
+@pytest.mark.parametrize('user', [ADMIN, SUPER])
+def test_admin_can_open_and_send(client, user):
+    _login(client, user)
+    r = client.get('/api/project-nudge/G9001-TT')
+    assert r.status_code == 200 and r.get_json()['data']['manager']['name'] == '홍담당'
+    assert client.get('/api/project-nudge/G9001-TT/last').get_json()['data']['last'] is None
+    r = client.post('/api/project-nudge/G9001-TT', json={'reason': 'collect', 'memo': '확인 부탁드립니다'})
+    assert r.status_code == 200 and r.get_json()['data']['sent']['by_name'] == user['name']
+    assert len(client.fake.posted) == 1
+    assert client.get('/api/project-nudge/G9001-TT/last').get_json()['data']['last']['label'] == '수금'
+    again = client.post('/api/project-nudge/G9001-TT', json={'reason': 'collect'})
+    assert again.status_code == 409 and again.get_json()['error']['code'] == 'ALREADY_SENT'
+    assert len(client.fake.posted) == 1
+
+
+def test_api_errors_carry_reason_text(client, env):
+    _login(client, ADMIN)
+    env['sid'] = ''
+    r = client.post('/api/project-nudge/G9001-TT', json={'reason': 'collect'})
+    assert r.status_code == 409 and '슬랙 계정을 찾지 못해' in r.get_json()['error']['message']
+    assert client.get('/api/project-nudge/X0000-ZZ').status_code == 404
+
+
+def test_not_logged_in_is_refused(env):
+    from dashboard.blueprints.project_nudge import project_nudge_bp
+    app = Flask('t2')
+    app.secret_key = 't'
+    app.register_blueprint(project_nudge_bp)
+    r = app.test_client().post('/api/project-nudge/G9001-TT', json={'reason': 'collect'})
+    assert r.status_code == 401 and pn.history('G9001-TT') == []
+
+
+# ── 감사 로그 ────────────────────────────────────────────────────────
+class _FakeAudit:
+    def __init__(self, ok=True):
+        self.rows, self.ok = [], ok
+
+    def log_action(self, email, action, details='', project_code=''):
+        self.rows.append((email, action, details, project_code))
+        return self.ok
+
+
+def test_send_and_unknown_attempt_leave_audit_rows(client, env, monkeypatch):
+    import dashboard.utils.user_database as udb
+    audit = _FakeAudit()
+    monkeypatch.setattr(udb, 'get_audit_repository', lambda: audit)
+    _login(client, ADMIN)
+    assert client.post('/api/project-nudge/G9001-TT', json={'reason': 'collect'}).status_code == 200
+    client.fake.post_error = TimeoutError('read timed out')
+    r = client.post('/api/project-nudge/G9001-TT', json={'reason': 'amount'})
+    assert r.status_code == 502 and r.get_json()['error']['code'] == 'SLACK_UNKNOWN'
+    assert [(a[0], a[1], a[3]) for a in audit.rows] == [('admin@example.com', 'project_nudge_send', 'G9001-TT')] * 2
+    assert '수금 → 홍담당' in audit.rows[0][2] and '갔는지 확인 안 됨' in audit.rows[1][2]
+    client.fake.post_error = SlackApiError('x', {'error': 'channel_not_found'})      # 가지 않은 것은 적지 않는다
+    assert client.post('/api/project-nudge/G9001-TT', json={'reason': 'invoice'}).status_code == 502
+    assert len(audit.rows) == 2
+
+
+def test_audit_failure_does_not_turn_a_sent_dm_into_an_error(client, env, monkeypatch, caplog):
+    import dashboard.utils.user_database as udb
+    monkeypatch.setattr(udb, 'get_audit_repository', lambda: _FakeAudit(ok=False))
+    _login(client, ADMIN)
+    with caplog.at_level('ERROR'):
+        r = client.post('/api/project-nudge/G9001-TT', json={'reason': 'collect'})
+    assert r.status_code == 200 and len(client.fake.posted) == 1
+    assert any('감사 로그를 남기지 못함' in m for m in caplog.messages)
+
+
+def test_non_object_body_is_a_validation_error_not_a_crash(client):
+    _login(client, ADMIN)
+    r = client.post('/api/project-nudge/G9001-TT', json=['collect'])
+    assert r.status_code == 400 and client.fake.posted == []

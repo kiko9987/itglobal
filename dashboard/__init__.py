@@ -472,6 +472,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         from dashboard.blueprints.leads import leads_bp, leads_api_bp
         from dashboard.blueprints.as_mgmt import as_bp
         from dashboard.blueprints.invoice_mgmt import invoice_bp
+        from dashboard.blueprints.project_nudge import project_nudge_bp
         from dashboard.blueprints.case_posts import case_posts_bp
         from dashboard.blueprints.collected_report import collected_report_bp
         from dashboard.blueprints.groupware import groupware_bp
@@ -507,6 +508,7 @@ def create_app(config_name=None, config_overrides=None, enable_socketio=True):
         app.register_blueprint(leads_api_bp)  # 리드 상태 변경 API /api/leads/... (CSRF 경로 규칙)
         app.register_blueprint(as_bp)  # A/S 관리 (PM 대시보드 A/S 모드)
         app.register_blueprint(invoice_bp)  # 세금계산서·사업자등록증 (PM 대시보드)
+        app.register_blueprint(project_nudge_bp)  # 공사 담당자에게 알리기 — 관리자 버튼 → 담당자 DM (12-04)
         app.register_blueprint(case_posts_bp)  # 시공사례 사진·작업지시서 접수 → 아침 자동 초안
         app.register_blueprint(collected_report_bp)  # 월별 수금 완료 정산 화면·엑셀 (에어테이블 대체)
         app.register_blueprint(groupware_bp)  # 그룹웨어 새 틀(시범 명단만) — 틀 고르기·시범 명단 API

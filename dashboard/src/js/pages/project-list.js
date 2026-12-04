@@ -28,6 +28,7 @@ const AsView = () => import('../components/AsView.js');
 const InvoiceLicense = () => import('../components/InvoiceLicense.js');
 const CasePhotos = () => import('../components/CasePhotos.js');
 const ProjectSchedule = () => import('../components/ProjectSchedule.js');
+const ProjectNudge = () => import('../components/ProjectNudge.js');
 
 // 그룹웨어 빠른 찾기에서 '?search=코드&fresh=1' 로 오면 그 공사가 바로 보이게 —
 //   이전에 걸어 둔 필터·수금 관리 모드·A/S 모드(세션에 남은 것)를 비우고 fresh 는 주소에서 지운다.
@@ -192,6 +193,11 @@ class ProjectListApp {
         this.components.projectSchedule = new module.default();  // window.projectSchedule (아코디언 공사 일정 칸, 11-30)
       }).catch(err => {
         logger.error('[ERROR] ProjectSchedule 로드 실패:', err);
+      }),
+      ProjectNudge().then(module => {
+        this.components.projectNudge = new module.default();  // window.projectNudge (아코디언 [담당자에게 알리기], 12-04)
+      }).catch(err => {
+        logger.error('[ERROR] ProjectNudge 로드 실패:', err);
       })
     ];
 

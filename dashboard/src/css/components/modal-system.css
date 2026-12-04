@@ -766,3 +766,230 @@
 [data-debug="modal"] .user-management-table td {
   outline: 1px dotted var(--info-color);
 }
+/* ===== 담당자에게 알리기 창 (ProjectNudge.js, 2026-12-04) — #ilActionModal 틀을 같이 쓴다 ===== */
+.pn-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overscroll-behavior: contain;
+}
+.pn-modal [hidden] {
+  display: none !important;
+}
+.pn-modal .form-label {
+  margin-bottom: 6px;
+}
+.pn-project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.pn-code {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #1a1c20;
+}
+.pn-site {
+  min-width: 0;
+  color: #3f4654;
+  overflow-wrap: anywhere;
+}
+.pn-cancelled {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #eef0f2;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pn-to {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -8px;
+  color: #3f4654;
+  font-size: 13px;
+}
+.pn-to i {
+  color: #555d6d;
+  font-size: 12px;
+}
+.pn-notice,
+.pn-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #f0d58a;
+  border-radius: 8px;
+  background: #fff8e1;
+  color: #1a1c20; /* 사람 이름이 들어가는 글 — 붉은 글씨로 쓰지 않는다 */
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pn-notice i {
+  margin-top: 3px;
+  color: #a16207;
+}
+.pn-result {
+  border-color: #b7e0c2;
+  background: #eefaf1;
+}
+.pn-result i {
+  margin-top: 3px;
+  color: #1e7a3c;
+}
+.pn-reasons {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pn-reasons legend {
+  float: none;
+  width: auto;
+  font-size: inherit;
+}
+.pn-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid #dcdee3;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+}
+.pn-reason:last-child {
+  margin-bottom: 0;
+}
+.pn-reason:hover {
+  border-color: #b9bdc6;
+}
+.pn-reason:has(input:checked:not(:disabled)) {
+  border-color: #2a3038;
+  box-shadow: inset 0 0 0 1px #2a3038;
+}
+.pn-reason:has(input:focus-visible) {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.pn-reason.is-sent,
+.pn-reasons:disabled .pn-reason {
+  background: #f7f8f9;
+  cursor: default;
+}
+.pn-reason.is-sent:hover,
+.pn-reasons:disabled .pn-reason:hover {
+  border-color: #dcdee3;
+}
+.pn-reason input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  accent-color: #2a3038;
+}
+.pn-reason-body {
+  flex: 1;
+  min-width: 0;
+}
+.pn-reason-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #1a1c20;
+  font-weight: 600;
+}
+.pn-flag {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #fff1d6;
+  color: #8a4b00;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pn-lines {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #3f4654;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pn-lines .pn-none {
+  color: #5b6472;
+}
+.pn-sent {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  color: #1e6b3a;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pn-optional {
+  margin-left: 4px;
+  color: #5b6472;
+  font-size: 12px;
+  font-weight: 400;
+}
+.pn-empty {
+  margin: 0;
+  color: #5b6472;
+  font-size: 13px;
+}
+.pn-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.pn-history li {
+  display: grid;
+  grid-template-columns: 84px 1fr auto;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-top: 1px solid #eef0f2;
+  color: #3f4654;
+}
+.pn-history li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.pn-h-at {
+  font-variant-numeric: tabular-nums;
+  color: #5b6472;
+}
+.pn-h-what {
+  color: #1a1c20;
+  font-weight: 600;
+}
+.pn-h-unknown {
+  margin-left: 6px;
+  color: #8a4b00;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pn-h-memo {
+  grid-column: 2 / -1;
+  color: #5b6472;
+  overflow-wrap: anywhere;
+}
+
+/* 확인하지 못한 항목 — '문제 없음'과 구분해 보여 준다 (창에만, DM 에는 넣지 않음) */
+.pn-unchecked {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #854d0e;
+}
+.pn-unchecked i {
+  font-size: 11px;
+}
