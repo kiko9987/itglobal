@@ -627,33 +627,6 @@
   .gw-page.gw-sc.side-open .gw-sc-group { margin-top: 0; }
   #scOwners { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 8px; }
 }
-/* [필터] 위쪽 판(768~1399px, 12-04 부장님 세로 모니터) — 왼쪽 칸용 세로 묶음을 넓은 판에 맞게: 위아래 두 줄 묶음,
-   숫자는 이름 바로 뒤, 탭은 글자 크기만큼, '이 기간 일정'은 탭 옆, 사람은 여러 칸, 0건은 흐리게. 휴대폰·왼쪽 칸은 그대로 */
-@media (min-width: 768px) and (max-width: 1399.98px) {
-  .gw-page.gw-sc.side-open .gw-sc-side { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px 16px 10px; }
-  /* 달력에 표시 — 항목 한 줄, 색 설명은 그 아래 한 줄(::before 가 줄을 나눔) */
-  .gw-sc-side > .gw-sc-group:not(#scOwnerBox):not(#scCrewBox) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
-  .gw-sc-side > .gw-sc-group:not(#scOwnerBox):not(#scCrewBox)::before { content: ''; order: 1; flex-basis: 100%; height: 0; }
-  .gw-sc-side > .gw-sc-group > .gw-sc-legend { order: 2; margin: 2px 0 0; }
-  .gw-sc-side > .gw-sc-group > .gw-sc-check { flex: none; }
-  .gw-sc-side > .gw-sc-group:not(#scOwnerBox):not(#scCrewBox) > legend { float: left; margin: 0 4px 0 0; }   /* 떠 있는 legend 는 줄 맨 앞 항목이 됨 — 제목 한 줄을 아낌 */
-  .gw-page.gw-sc.side-open .gw-sc-n { margin-left: 0; }
-  .gw-page.gw-sc.side-open .gw-sc-idle-n { margin-left: 2px; }
-  .gw-page.gw-sc.side-open .gw-sc-idle-n + .gw-sc-n { margin-left: 0; }
-  /* 담당자 | 시공팀 — 탭은 글자 크기, 칸 머리('이 기간 일정'·모두 선택)는 탭 오른쪽 같은 줄로 올림 */
-  .gw-sc-who.tabs-on { position: relative; }
-  .gw-sc-who.tabs-on .gw-sc-who-tabs { width: 180px; height: 40px; margin: 0; position: relative; z-index: 1; }
-  .gw-sc-who.tabs-on .gw-sc-who-tabs .gw-seg-btn { flex: 1; }
-  .gw-sc-who.tabs-on .gw-sc-group { margin-top: 0; }
-  .gw-sc-who.tabs-on .gw-sc-group-head { position: absolute; top: 0; left: 0; height: 40px; display: flex; align-items: center; margin: 0; padding: 0 0 0 192px; }
-  .gw-sc-who.tabs-on #scOwnerBox, .gw-sc-who.tabs-on #scCrewBox { position: static; margin-top: 6px; }
-  .gw-sc-who.tabs-on .gw-sc-owner-acts { top: 0; height: 40px; align-items: center; }
-  #scOwners, #scCrews { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
-  .gw-page.gw-sc.side-open .gw-sc-owner.zero .gw-sc-oname { color: var(--sc-ink-3); }
-  .gw-page.gw-sc.side-open .gw-sc-owner.zero .gw-sc-n { color: var(--sc-ink-3); }
-  .gw-page.gw-sc.side-open .gw-sc-owner.zero .gw-sc-n:empty::after { content: '0'; }
-  .gw-page.gw-sc.side-open .gw-sc-owner .gw-sc-oname { flex: 0 1 auto; }
-}
 
 @media (max-width: 767.98px) {
   .gw-page.gw-sc { --sc-lh: 19px; --sc-head: 26px; }
