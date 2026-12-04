@@ -12,6 +12,7 @@ import { activeInvoiceLines, overIssuedAmount, sameBizName } from '../utils/bill
 import {
   stagePayers, payerTitle, PAYER_ORDER, vatFlag,
   payerSupplyOf, payerVatParts, rowShare, rowGross, rowSwitchKind, fillRemaining, shareCheck, invoiceTaxParts,
+  payerStatusPieces, grossChangeNote,
 } from '../utils/payerSplit.js';
 
 function esc(v) {
@@ -385,7 +386,8 @@ export default class InvoiceLicense {
         <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
         <div id="ilStageHint" class="small mt-1" style="display:none; color:#0a7ea4;"></div></div>`;
     // 나눠 내는 공사: 부담자를 고르기 전엔 사업자명·금액·이메일이 비어 있음 — 왜 비었는지 안내 (2026-10-28)
-    const SPLIT_PH = '부담자 선택 시 자동으로 기입됩니다';
+    //   발행 금액 칸(약 210px)에도 다 보이게 짧게 (12-05)
+    const SPLIT_PH = '부담자를 고르면 채워져요';
     const body = `
       ${split ? stageBlock : ''}
       <div class="mb-2"><label class="form-label" for="ilBiz">사업자명</label>
@@ -607,7 +609,8 @@ export default class InvoiceLicense {
       return `
       <div class="pl-row mb-2" style="position:relative; border:1px solid var(--gray-200); border-radius:8px; padding:.6rem .7rem;"
            data-kind="${kind}" data-pair-gross="${vf ? 0 : gross}" data-pair-share="${vf || !gross ? '' : share}" data-touched=""
-           data-received="${Number(p.received) || 0}" data-issued="${issuedOfStage(p.stage)}" data-saved-stage="${esc(p.stage || '')}">
+           data-received="${Number(p.received) || 0}" data-issued="${issuedOfStage(p.stage)}" data-saved-stage="${esc(p.stage || '')}"
+           data-gross-orig="${gross}">
         <div class="d-flex gap-2 mb-2" style="padding-right:2.4rem;">
           <input class="form-control form-control-sm" data-f="role" list="plRoleList" value="${esc(p.role || '')}"
                  placeholder="구분 (예: 임대인)" aria-label="구분" style="max-width:128px;">
@@ -665,16 +668,11 @@ export default class InvoiceLicense {
       } else if (vatSep && gross) {
         parts.push(`받을 돈 ${fmt(gross)}원 (${st.kind === 'none' ? '부가세 없음' : 'VAT 포함'})`);
       }
-      const stage = r.dataset.savedStage;
-      if (stage && gross) {
-        const got = Number(r.dataset.received) || 0;
-        const left = gross - got;
-        // 받은 돈이 받을 돈보다 많으면 '완납'이 아니라 더 받은 만큼을 보여 줌(표시만 — 계산 규칙은 그대로)
-        const tail = left > 0 ? `남음 ${fmt(left)}원` : (left < 0 ? `더 받음 ${fmt(-left)}원` : '완납');
-        parts.push(`${stage} 칸 · 받은 돈 ${fmt(got)}원 · ${tail}`);
-        if ((Number(r.dataset.issued) || 0) > 0) parts.push('계산서 끊음');
-      }
-      box.textContent = parts.join(' · ');
+      // 칸·받은 돈·남음(더 받음·완납)·계산서 끊음 — 받은 돈이 더 많으면 '더 받음'(표시만, payerStatusPieces)
+      parts.push(...payerStatusPieces({ stage: r.dataset.savedStage, gross,
+        received: r.dataset.received, issued: r.dataset.issued }));
+      // 조각마다 줄바꿈 없이 묶음 — 좁은 창에서 '계산서 / 끊음'처럼 꼬리만 떨어지지 않고 ' · ' 자리에서만 끊김
+      box.innerHTML = parts.map((p, i) => `<span style="white-space:nowrap;">${esc(p)}${i < parts.length - 1 ? ' ·' : ''}</span>`).join(' ');
       box.style.display = parts.length ? '' : 'none';
       // 바뀜 안내 — 상태 줄 끝에 묻히지 않게 따로 한 줄(강조 바탕 하나)
       if (!note) return;
@@ -785,8 +783,15 @@ export default class InvoiceLicense {
           // 직접 넣은 줄 — 자동 채움이 덮어쓰지 않는다. 비우면 다시 채울 수 있는 줄로
           r.dataset.touched = num(amt.value) ? '1' : '';
           r.dataset.autoFilled = '';
-          r.dataset.grossNote = '';
-          r.dataset.grossBase = '';
+          if ((Number(r.dataset.issued) || 0) > 0) {
+            // 계산서를 끊은 줄은 금액을 직접 고쳐도 처음 받을 돈과 비교해 바뀜 안내(처음 값으로 돌아오면 지움 — 표시만)
+            const base = Number(r.dataset.grossOrig) || 0;
+            r.dataset.grossBase = base ? String(base) : '';
+            r.dataset.grossNote = grossChangeNote(base, rowGrossOf(r));
+          } else {
+            r.dataset.grossNote = '';
+            r.dataset.grossBase = '';
+          }
           afterChange(el, r);
         });
         amt.addEventListener('blur', () => {
@@ -812,9 +817,7 @@ export default class InvoiceLicense {
           const grossAfter = rowGrossOf(r);
           //   비교 기준은 처음 방식을 바꾸기 전 받을 돈 — 원래대로 돌리면 안내도 사라짐
           if (!r.dataset.grossBase) r.dataset.grossBase = String(grossBefore || 0);
-          const base = Number(r.dataset.grossBase) || 0;
-          r.dataset.grossNote = base && grossAfter && base !== grossAfter
-            ? `받을 돈 ${fmt(base)}원 → ${fmt(grossAfter)}원으로 바뀌었어요` : '';
+          r.dataset.grossNote = grossChangeNote(r.dataset.grossBase, grossAfter);
           // VAT 없음 = 현금 · 부가세 없음 — 결제 방식은 현금으로 고정
           if (meth) {
             const none = kindSel.value === 'none';
