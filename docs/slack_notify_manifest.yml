@@ -6,7 +6,7 @@
 #   SLACK_NOTIFY_BOT_TOKEN=xoxb-...       (OAuth & Permissions 의 Bot User OAuth Token)
 # → 서버 재시작. 버튼·이벤트를 받지 않으므로 Signing Secret·요청 주소는 필요 없다.
 display_information:
-  name: 아이티글로벌 알림
+  name: 공용 알림 봇
   description: 공사·계산서·수금 관련 알림을 담당자에게 개인 메시지로 보냅니다.
   background_color: "#1e3a5f"
 features:
