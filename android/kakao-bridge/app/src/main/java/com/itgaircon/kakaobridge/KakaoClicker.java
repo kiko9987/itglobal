@@ -522,17 +522,13 @@ public class KakaoClicker extends AccessibilityService {
             }
             res.screens.append("고른 공감: ").append(used).append('\n');
             AccessibilityNodeInfo b = hit.isClickable() ? hit : clickable(hit);
-            boolean inMenu = menuOpen(s) && findInWindows(s, "리액션 메뉴", true) == null;   // 큰 판(리액션 메뉴) 칸인지
-            boolean pressed = b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-            if (!pressed) pressed = tap(s, rect(hit));
-            if (pressed && inMenu) {
-                sleep(1000);
-                if (menuOpen(s)) {   // 판이 그대로면 버튼 누르기가 안 먹은 것 — 손가락처럼 한 번 더
-                    res.screens.append("(메뉴 칸 누르기가 안 먹어 손가락으로 다시 누름)").append(NL);
-                    String nm = desc(hit).isEmpty() ? txt(hit) : desc(hit);
-                    AccessibilityNodeInfo again = findAny(s, new String[]{nm}, false);
-                    pressed = again != null && tap(s, rect(again));
-                }
+            boolean pressed;
+            if (picker(s) != null) {
+                // 큰 판은 '여러 리액션 선택하기' — 칸을 누르면 골라지기만 하고 위의 [확인]을 눌러야 들어간다(12-04 2.11 실측)
+                pressed = pickAndConfirm(s, hit, res.screens);
+            } else {
+                pressed = b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                if (!pressed) pressed = tap(s, rect(hit));
             }
             res.screens.append("공감 칸: ").append(txt(hit)).append('|').append(desc(hit)).append(pressed ? " 누름" : " 못 누름").append('\n');
             if (!pressed) {
@@ -582,11 +578,85 @@ public class KakaoClicker extends AccessibilityService {
             for (AccessibilityNodeInfo n : all(root)) {
                 if (bubbleBadge(n) || idIs(n, "message")) continue;
                 String d = desc(n);
-                if (d.startsWith("리액션 추천")) return true;
+                if (d.startsWith("리액션 추천") || txt(n).startsWith("여러 리액션 선택")) return true;
                 if (n.getClassName() == null || !n.getClassName().toString().contains("Button")) continue;
                 for (String q : QUICK) if (q.equals(d)) return true;
             }
         return false;
+    }
+
+    /** 리액션 메뉴 판('여러 리액션 선택하기' 글이 있는 창). 없으면 null. */
+    private static AccessibilityNodeInfo picker(KakaoClicker s) {
+        for (AccessibilityNodeInfo root : kakaoRoots(s))
+            for (AccessibilityNodeInfo n : all(root))
+                if (txt(n).startsWith("여러 리액션 선택") && !idIs(n, "message")) return root;
+        return null;
+    }
+
+    /** 판 위쪽의 [확인](글자 '확인', 설명 없음 — 빠른 줄 '확인' 공감 칸은 설명이 '확인'이라 다르다). */
+    private static AccessibilityNodeInfo pickerConfirm(AccessibilityNodeInfo root) {
+        if (root == null) return null;
+        for (AccessibilityNodeInfo n : all(root)) {
+            if (idIs(n, "container_reaction") || idIs(n, "chip_search_tag") || idIs(n, "message")) continue;
+            if ("확인".equals(txt(n)) && desc(n).isEmpty()) return n.isClickable() ? n : clickable(n);
+        }
+        return null;
+    }
+
+    /** 판 위쪽에 골라 둔 공감 수(골라 둔 것마다 '삭제' 칸이 붙는다). */
+    private static int picked(AccessibilityNodeInfo root) {
+        int c = 0;
+        if (root != null) for (AccessibilityNodeInfo n : all(root)) if ("삭제".equals(desc(n))) c++;
+        return c;
+    }
+
+    /** 판 위쪽 모습(공감 칸·추천 칸은 빼고) — 판이 생각과 다를 때 원인 보기용. 채팅 글은 이 창에 없다. */
+    private static void pickerTop(AccessibilityNodeInfo root, String why, StringBuilder out) {
+        out.append("== 판 위쪽(").append(why).append(")").append(NL);
+        if (root == null) return;
+        int lines = 0;
+        for (AccessibilityNodeInfo n : all(root)) {
+            if (idIs(n, "container_reaction") || idIs(n, "emoticon_view") || idIs(n, "chip_search_tag") || idIs(n, "message")) continue;
+            String t = txt(n), d = desc(n);
+            if (t.isEmpty() && d.isEmpty()) continue;
+            String cls = n.getClassName() == null ? "" : n.getClassName().toString();
+            out.append(cls.substring(cls.lastIndexOf('.') + 1)).append('|').append(t.length() > 20 ? "" : t).append('|')
+                    .append(d.length() > 20 ? "" : d).append(n.isEnabled() ? "" : "|꺼짐").append(n.isChecked() ? "|켜짐" : "")
+                    .append(NL);
+            if (++lines >= 25) return;
+        }
+    }
+
+    /** 판에서 칸을 골라(골라졌는지 '삭제' 칸 수로 확인) [확인]을 누른다. 한 번 골라졌으면 다시 누르지 않는다 — 다시 누르면 빠진다. */
+    private static boolean pickAndConfirm(KakaoClicker s, AccessibilityNodeInfo hit, StringBuilder out) {
+        String nm = desc(hit).isEmpty() ? txt(hit) : desc(hit);
+        int before = picked(picker(s));
+        AccessibilityNodeInfo b = hit.isClickable() ? hit : clickable(hit);
+        boolean clicked = b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        sleep(900);
+        if (picked(picker(s)) <= before) {
+            out.append("(판 칸이 ").append(clicked ? "버튼 누르기로 골라지지 않아" : "버튼으로 안 눌려").append(" 손가락으로 누름)").append(NL);
+            AccessibilityNodeInfo again = findAny(s, new String[]{nm}, false);
+            if (again != null) tap(s, rect(again));
+            sleep(900);
+        }
+        AccessibilityNodeInfo root = picker(s);
+        if (root == null) {   // 판이 이미 닫혔으면 바로 들어간 것(판이 한 개 고르기로 바뀐 경우)
+            out.append("(판이 바로 닫힘)").append(NL);
+            return true;
+        }
+        if (picked(root) <= before) {
+            pickerTop(root, nm + " 골라지지 않음", out);
+            return false;
+        }
+        AccessibilityNodeInfo ok = pickerConfirm(root);
+        if (ok == null || !ok.isEnabled()) {
+            pickerTop(root, "확인 버튼 못 찾음", out);
+            return false;
+        }
+        boolean done = ok.performAction(AccessibilityNodeInfo.ACTION_CLICK) || tap(s, rect(ok));
+        out.append("(판에서 ").append(nm).append(" 고르고 [확인] ").append(done ? "누름" : "못 누름").append(")").append(NL);
+        return done;
     }
 
     /** 떠 있는 공감 메뉴를 뒤로로 닫는다(최대 3번). 닫은 횟수. */
