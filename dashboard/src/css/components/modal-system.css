@@ -1014,6 +1014,43 @@
   color: #6b7280;
 }
 
+/* 여러 사유를 한 통으로·계약서 메모 필수 (12-05) — 못 보내는 이유는 보내기 버튼 옆에 적는다 */
+.pn-reasons-help {
+  margin: -2px 0 8px;
+  color: #5b6472;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pn-optional.is-required {
+  color: #8a4b00;
+  font-weight: 600;
+}
+.pn-send-hint {
+  margin-right: auto;
+  color: #5b6472;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.pn-send-hint:empty {
+  display: none;
+}
+#ilActionModal.pn-modal .as-btn-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+@media (max-width: 767.98px) {
+  /* 휴대폰은 버튼 두 개가 한 줄을 반씩 쓴다 — 안내 글은 그 위 한 줄로 */
+  html body #ilActionModal.pn-modal .modal-footer {
+    flex-wrap: wrap;
+  }
+  html body #ilActionModal.pn-modal .pn-send-hint {
+    flex: 1 1 100%;
+    margin: 0 0 4px;
+  }
+}
+
 /* 확인하지 못한 항목 — '문제 없음'과 구분해 보여 준다 (창에만, DM 에는 넣지 않음) */
 .pn-unchecked {
   display: flex;

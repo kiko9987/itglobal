@@ -3,12 +3,18 @@
 경영지원(SB) 제안, 부장님 결정(12-04): 총액이 안 맞거나 계산서를 안 끊었거나 수금이 늦은 공사를 관리자가
 버튼으로 담당자 개인 DM 에 알린다. 자동 발송이 아니다(사람이 누를 때만). 공사 카드 스레드·채널에는 올리지 않는다.
 
-  · 사유 세 가지: 계산서 발행(invoice) · 수금(collect) · 금액 확인(amount).
-  · 창을 열 때 그 공사의 지금 상태를 보여 주고 해당하는 사유를 미리 골라 둔다(status).
+  · 사유 네 가지: 계산서 발행(invoice) · 수금(collect) · 금액 확인(amount) · 계약서(contract, 12-05 SB 제안).
+    계약서는 자동 근거가 없다 — 계약서에 쓸 정보가 모자라거나 틀린 것을 메모로 알린다(메모 필수).
+  · 여러 사유를 골라 한 통으로 보낼 수 있다(12-05 부장님). 사유마다 소제목·근거 줄, 메모는 한 번.
+    사유 하나면 예전 형식 그대로.
+  · 창을 열 때 그 공사의 지금 상태를 보여 주고 가장 급한 사유 하나를 미리 골라 둔다(status).
     '총액 ↔ 계약금·중도금·잔금 예정 금액'은 예정 금액 칸이 없어 판정하지 못한다. 금액 확인의 근거는
     지금 판정할 수 있는 것(받은 돈이 총액보다 많음·계산서 합이 총액2 초과·부담액 합 불일치·수금 칸 값≠메모 합)뿐이고,
     근거가 없어도 사람이 골라 보낼 수 있다.
   · 같은 공사·같은 사유는 하루 한 번 — DB 고유 색인(code, reason, day)으로 먼저 자리를 잡고(선점) 보낸다.
+    여러 사유는 한 트랜잭션에서 전부 잡는다. 하나라도 오늘 이미 보냈거나 보내는 중이면 하나도 잡지 않고
+    통째로 막는다(보는 화면과 다른 내용이 나가지 않게 — 그 사유를 빼고 다시 누르면 된다).
+    한 통에 묶인 줄은 batch 값이 같고, 끝날 때도 한 트랜잭션에서 같은 상태로 바꾼다.
     슬랙이 '실패'라고 답하면 자리를 지운다(다시 보낼 수 있음). 답을 못 받으면(시간 초과 등) '보냈는지 모름'으로
     남기고 다시 보내기를 허용한다 — 보낸 것처럼 보이지 않게.
   · 담당자 → 슬랙: as_service.resolve_project_manager(담당자 칸 → 코드 접미어) + gw_approval._lookup_slack_id(메일).
@@ -27,11 +33,16 @@ from dashboard.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-REASONS = {'invoice': '계산서 발행', 'collect': '수금', 'amount': '금액 확인'}
-REASON_ORDER = ('invoice', 'collect', 'amount')
+REASONS = {'invoice': '계산서 발행', 'collect': '수금', 'amount': '금액 확인', 'contract': '계약서'}
+REASON_ORDER = ('invoice', 'collect', 'amount', 'contract')
+MEMO_REQUIRED = ('contract',)   # 자동 근거가 없어 메모가 곧 알릴 내용인 사유
 _HEAD = {'invoice': '세금계산서 발행을 확인해 주세요',
          'collect': '수금을 확인해 주세요',
-         'amount': '금액을 확인해 주세요'}
+         'amount': '금액을 확인해 주세요',
+         'contract': '계약서에 쓸 정보를 확인해 주세요'}
+# 여러 사유를 한 통으로 보낼 때의 소제목
+_TITLE = {'invoice': '세금계산서 발행', 'collect': '수금', 'amount': '금액 확인', 'contract': '계약서 정보'}
+_COUNT = {2: '두', 3: '세', 4: '네'}
 MEMO_MAX = 200
 _STAGES = ('계약금', '중도금', '잔금')
 _SENDING_STALE_SEC = 120      # 보내는 중 표시가 이보다 오래되면 서버가 도중에 멈춘 것으로 보고 다시 받는다
@@ -52,10 +63,12 @@ _DDL = [
         by_name TEXT NOT NULL DEFAULT '',
         by_email TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
-        sent_at TEXT NOT NULL DEFAULT ''
+        sent_at TEXT NOT NULL DEFAULT '',
+        batch TEXT NOT NULL DEFAULT ''
     )''',
     'CREATE UNIQUE INDEX IF NOT EXISTS ux_project_nudge_day ON project_nudge(code, reason, day)',
 ]
+# 12-05 batch 칸 추가(여러 사유를 한 통으로) — 예전 표에는 칸만 덧붙인다. 예전 줄은 batch '' = 한 줄이 한 통.
 _table_ready = False
 
 
@@ -80,6 +93,14 @@ def _conn():
         if not _table_ready:
             for ddl in _DDL:
                 conn.execute(ddl)
+            cols = {r[1] for r in conn.execute('PRAGMA table_info(project_nudge)').fetchall()}
+            if 'batch' not in cols:
+                try:
+                    conn.execute("ALTER TABLE project_nudge ADD COLUMN batch TEXT NOT NULL DEFAULT ''")
+                except sqlite3.OperationalError as exc:     # 다른 프로세스가 같은 순간 먼저 붙임
+                    if 'duplicate column' not in str(exc).lower():
+                        raise
+            conn.commit()
             _table_ready = True
         yield conn
         conn.commit()
@@ -274,6 +295,8 @@ def evaluate(rec: dict, issued=None, today: Optional[date] = None) -> dict:
         'collect': {'lines': col['strong'] + col['weak'], 'unchecked': [],
                     'level': 'strong' if col['strong'] else ('weak' if col['weak'] else '')},
         'amount': {'lines': amt, 'unchecked': un_amt, 'level': 'strong' if amt else ''},
+        # 계약서 — 자동으로 짚는 근거가 없다(무엇이 자주 빠지는지 SB 확인 뒤). 미리 고르는 순서에도 넣지 않는다.
+        'contract': {'lines': [], 'unchecked': [], 'level': ''},
     }
     if is_cancelled(rec):
         order = ['amount'] if amt else []
@@ -324,24 +347,48 @@ def _stale_cut(now: Optional[datetime] = None) -> str:
 def _hist_row(r) -> dict:
     # 오래된 '보내는 중' = 서버가 도중에 멈춤 — 갔는지 알 수 없으니 '모름'으로 보여 준다(숨기지 않는다)
     state = 'unknown' if r['state'] == 'sending' else r['state']
-    return {'reason': r['reason'], 'label': REASONS.get(r['reason'], r['reason']), 'day': r['day'],
-            'state': state, 'at': r['sent_at'] or r['created_at'], 'memo': r['memo'],
+    return {'reason': r['reason'], 'reasons': [r['reason']], 'label': REASONS.get(r['reason'], r['reason']),
+            'day': r['day'], 'state': state, 'at': r['sent_at'] or r['created_at'], 'memo': r['memo'],
             'to_name': r['to_name'], 'by_name': r['by_name']}
 
 
+def _reason_rank(reason: str) -> int:
+    return REASON_ORDER.index(reason) if reason in REASON_ORDER else len(REASON_ORDER)
+
+
+def _group_rows(rows) -> List[dict]:
+    """한 통(batch 가 같은 줄)을 기록 하나로 — 라벨은 '계산서 발행 · 수금'. 예전 줄(batch '')은 한 줄이 한 통.
+    한 통인데 상태가 서로 다르면(정리 도중 멈춤 등) 'unknown' — 보낸 것처럼 보이지 않게."""
+    groups: Dict[str, list] = {}
+    for r in rows:
+        groups.setdefault(r['batch'] or f"id:{r['id']}", []).append(r)
+    out = []
+    for rs in groups.values():
+        rs = sorted(rs, key=lambda r: _reason_rank(r['reason']))
+        h = _hist_row(rs[0])
+        if len(rs) > 1:
+            h['reasons'] = [r['reason'] for r in rs]
+            h['label'] = ' · '.join(REASONS.get(r['reason'], r['reason']) for r in rs)
+            if len({_hist_row(r)['state'] for r in rs}) > 1:
+                h['state'] = 'unknown'
+        out.append(h)
+    return out
+
+
 def history(code: str, limit: int = _HISTORY_N) -> List[dict]:
-    """보낸 기록(최근 것부터) — 보낸 것('sent'), 보냈는지 모르는 것('unknown'·도중에 멈춘 '보내는 중')."""
+    """보낸 기록(최근 것부터, 한 통이 하나) — 보낸 것('sent'), 보냈는지 모르는 것('unknown'·도중에 멈춘 '보내는 중')."""
     with _conn() as conn:
+        # 한 통은 사유 수만큼 줄이 있다 — 줄을 넉넉히 읽어 limit 통을 묶는다(한 통의 줄은 시각이 같아 붙어 나온다)
         rows = conn.execute(
             "SELECT * FROM project_nudge WHERE code = ? AND (state IN ('sent', 'unknown') "
             "OR (state = 'sending' AND created_at <= ?)) "
-            'ORDER BY COALESCE(NULLIF(sent_at, \'\'), created_at) DESC, id DESC LIMIT ?',
-            (code, _stale_cut(), limit)).fetchall()
-    return [_hist_row(r) for r in rows]
+            "ORDER BY COALESCE(NULLIF(sent_at, ''), created_at) DESC, id DESC LIMIT ?",
+            (code, _stale_cut(), limit * len(REASONS))).fetchall()
+    return _group_rows(rows)[:limit]
 
 
 def sent_today(code: str, today: Optional[date] = None) -> Dict[str, dict]:
-    """오늘 이미 보낸 사유 {reason: 기록}."""
+    """오늘 이미 보낸 사유 {reason: 기록} — 사유별(한 통에 묶여 갔어도 사유마다 하루 한 번)."""
     day = (today or date.today()).isoformat()
     with _conn() as conn:
         rows = conn.execute(
@@ -349,43 +396,68 @@ def sent_today(code: str, today: Optional[date] = None) -> Dict[str, dict]:
     return {r['reason']: _hist_row(r) for r in rows}
 
 
-_PREV_COLS = ('memo', 'detail', 'to_name', 'to_email', 'to_slack_id', 'by_name', 'by_email', 'created_at')
+_PREV_COLS = ('memo', 'detail', 'to_name', 'to_email', 'to_slack_id', 'by_name', 'by_email', 'created_at', 'batch')
 
 
-def _claim(conn, code, reason, day, now, fields):
-    """오늘 이 공사·사유 자리를 잡는다 → (줄 id, 이어받기 전 줄 또는 None).
+def _already_msg(rows) -> str:
+    parts = [f"{REASONS.get(r['reason'], r['reason'])}({r['by_name'] or '다른 관리자'} 님, {(r['sent_at'] or '')[11:16]})"
+             for r in sorted(rows, key=lambda r: _reason_rank(r['reason']))]
+    return ', '.join(parts)
 
-    이미 보냈으면 NudgeError(ALREADY_SENT), 지금 보내는 중이면 BUSY. '보냈는지 모름'·도중에 멈춘 줄은 이어받되
-    그 전 내용을 돌려준다 — 이번에도 못 보내면 지우지 않고 '모름'으로 되돌려 흔적을 남기려고."""
+
+def _claim_all(conn, code: str, reasons: List[str], day: str, now: datetime, fields: dict,
+               details: Dict[str, str], batch: str) -> List[tuple]:
+    """오늘 이 공사의 고른 사유 자리를 한꺼번에 잡는다 → [(사유, 줄 id, 이어받기 전 줄 또는 None, batch)].
+
+    한 트랜잭션(BEGIN IMMEDIATE — 다른 쓰기는 끝날 때까지 기다림)에서 전부 잡거나 하나도 안 잡는다.
+    하나라도 오늘 이미 보냈으면 ALREADY_SENT, 지금 보내는 중이면 BUSY — 일부만 빼고 보내지 않는다(통째로 막음).
+    '보냈는지 모름'·도중에 멈춘 줄은 이어받되 그 전 내용을 돌려준다 — 이번에도 못 보내면 '모름'으로 되돌려 흔적을 남기려고."""
     cols = ('code', 'reason', 'day', 'state', 'memo', 'detail', 'to_name', 'to_email', 'to_slack_id',
-            'by_name', 'by_email', 'created_at', 'sent_at')
-    vals = (code, reason, day, 'sending', fields['memo'], fields['detail'], fields['to_name'], fields['to_email'],
-            fields['to_slack_id'], fields['by_name'], fields['by_email'], _ts(now), '')
-    try:
-        cur = conn.execute(f"INSERT INTO project_nudge ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+            'by_name', 'by_email', 'created_at', 'sent_at', 'batch')
+    if conn.in_transaction:
         conn.commit()
-        return cur.lastrowid, None
+    conn.execute('BEGIN IMMEDIATE')
+    try:
+        claimed, already, busy = [], [], False
+        for reason in reasons:
+            row = conn.execute('SELECT * FROM project_nudge WHERE code = ? AND reason = ? AND day = ?',
+                               (code, reason, day)).fetchone()
+            if row is None:
+                vals = (code, reason, day, 'sending', fields['memo'], details[reason], fields['to_name'],
+                        fields['to_email'], fields['to_slack_id'], fields['by_name'], fields['by_email'], _ts(now), '', batch)
+                cur = conn.execute(f"INSERT INTO project_nudge ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+                claimed.append((reason, cur.lastrowid, None, batch))
+            elif row['state'] == 'sent':
+                already.append(row)
+            elif row['state'] == 'sending' and row['created_at'] > _stale_cut(now):
+                busy = True
+            else:
+                conn.execute(
+                    "UPDATE project_nudge SET state = 'sending', memo = ?, detail = ?, to_name = ?, to_email = ?, "
+                    "to_slack_id = ?, by_name = ?, by_email = ?, created_at = ?, sent_at = '', batch = ? WHERE id = ?",
+                    (fields['memo'], details[reason], fields['to_name'], fields['to_email'], fields['to_slack_id'],
+                     fields['by_name'], fields['by_email'], _ts(now), batch, row['id']))
+                claimed.append((reason, row['id'], {k: row[k] for k in _PREV_COLS}, batch))
+        if already:
+            if len(reasons) == 1:
+                r = already[0]
+                msg = (f"오늘 {r['by_name'] or '다른 관리자'} 님이 {(r['sent_at'] or '')[11:16]}에 이미 보냈습니다. "
+                       '같은 사유는 하루에 한 번만 보냅니다.')
+            else:
+                msg = (f'오늘 이미 보낸 사유가 섞여 있어 하나도 보내지 않았습니다: {_already_msg(already)}. '
+                       '그 사유를 빼고 다시 보내 주세요.')
+            raise NudgeError('ALREADY_SENT', msg, 409,
+                             {'sent': _hist_row(already[0]), 'already': [r['reason'] for r in already]})
+        if busy:
+            raise NudgeError('BUSY', '방금 누른 요청을 아직 보내는 중입니다. 잠시 뒤 창을 다시 열어 확인해 주세요.', 409)
+        conn.commit()
+        return claimed
     except sqlite3.IntegrityError:
-        conn.rollback()
-    row = conn.execute('SELECT * FROM project_nudge WHERE code = ? AND reason = ? AND day = ?',
-                       (code, reason, day)).fetchone()
-    if row is None:      # 그 사이 지워짐(다른 요청이 실패로 끝남) — 다시 눌러 달라고 한다
+        conn.rollback()       # BEGIN IMMEDIATE 안이라 생기지 않아야 하지만, 생기면 아무것도 잡지 않은 것으로
         raise NudgeError('BUSY', '방금 다른 요청과 겹쳐 보내지 않았습니다. 다시 눌러 주세요.', 409)
-    if row['state'] == 'sent':
-        raise NudgeError('ALREADY_SENT',
-                         f"오늘 {row['by_name'] or '다른 관리자'} 님이 {(row['sent_at'] or '')[11:16]}에 이미 보냈습니다. "
-                         '같은 사유는 하루에 한 번만 보냅니다.', 409, {'sent': _hist_row(row)})
-    if row['state'] == 'sending' and row['created_at'] > _stale_cut(now):
-        raise NudgeError('BUSY', '방금 누른 요청을 아직 보내는 중입니다. 잠시 뒤 창을 다시 열어 확인해 주세요.', 409)
-    cur = conn.execute(
-        "UPDATE project_nudge SET state = 'sending', memo = ?, detail = ?, to_name = ?, to_email = ?, to_slack_id = ?, "
-        "by_name = ?, by_email = ?, created_at = ?, sent_at = '' WHERE id = ? AND state = ? AND created_at = ?",
-        (fields['memo'], fields['detail'], fields['to_name'], fields['to_email'], fields['to_slack_id'],
-         fields['by_name'], fields['by_email'], _ts(now), row['id'], row['state'], row['created_at']))
-    conn.commit()
-    if cur.rowcount != 1:
-        raise NudgeError('BUSY', '방금 다른 요청과 겹쳐 보내지 않았습니다. 창을 다시 열어 확인해 주세요.', 409)
-    return row['id'], {k: row[k] for k in _PREV_COLS}
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 # ── 창에 보여 줄 것 ──────────────────────────────────────────────────
@@ -416,6 +488,7 @@ def status(code: str, today: Optional[date] = None) -> dict:
         'suggested': suggested,
         'history': history(code),
         'memo_max': MEMO_MAX,
+        'memo_required': list(MEMO_REQUIRED),
     }
 
 
@@ -434,13 +507,34 @@ def _esc(s) -> str:
     return slack_esc(s)
 
 
-def build_dm(code: str, site: str, reason: str, lines: List[str], memo: str, by_name: str,
+def build_dm(code: str, site: str, reasons, lines, memo: str, by_name: str,
              cancelled: bool = False, note: str = '') -> dict:
-    """DM 글·블록. 금액은 근거 줄에만 들어간다(담당자 본인만 보는 DM)."""
-    head = f'{code} 공사, {_HEAD[reason]}.'
-    body = [f'*{_esc(head)}*', f'현장: {_esc(site)}' + (' (취소된 공사)' if cancelled else '')]
-    if lines:
-        body.append('지금 상태: ' + ' '.join(_esc(x) for x in lines))
+    """DM 글·블록. 금액은 근거 줄에만 들어간다(담당자 본인만 보는 DM).
+
+    reasons 가 사유 하나(str)면 lines 는 그 근거 줄 목록 — 12-04 형식 그대로.
+    여러 사유(list)면 lines 는 {사유: 근거 줄 목록} — 머리말 '아래 n가지를 확인해 주세요' 아래에 사유마다 소제목과 근거 줄.
+    공사 메모·메모·보낸 사람·링크는 한 번만."""
+    if isinstance(reasons, str):
+        reasons, lines = [reasons], {reasons: lines}
+    reasons = list(reasons)
+    site_line = f'현장: {_esc(site)}' + (' (취소된 공사)' if cancelled else '')
+    if len(reasons) == 1:
+        r = reasons[0]
+        head = f'{code} 공사, {_HEAD[r]}.'
+        body = [f'*{_esc(head)}*', site_line]
+        if lines.get(r):
+            body.append('지금 상태: ' + ' '.join(_esc(x) for x in lines[r]))
+    else:
+        head = f'{code} 공사, 아래 {_COUNT.get(len(reasons), len(reasons))} 가지를 확인해 주세요.'
+        body = [f'*{_esc(head)}*', site_line]
+        for n, r in enumerate(reasons, 1):
+            body.append('')
+            body.append(f'*{n}. {_esc(_TITLE[r])}*')
+            if lines.get(r):
+                body.append('지금 상태: ' + ' '.join(_esc(x) for x in lines[r]))
+            elif memo:
+                body.append('아래 메모를 봐 주세요.')     # 근거 줄이 없는 사유(계약서 등) — 소제목만 남지 않게
+        body.append('')
     if note:
         body.append(f'공사 메모: {_esc(note)}')
     if memo:
@@ -466,32 +560,44 @@ def _lookup_slack_id(email: str) -> Optional[str]:
     return _lk(email)
 
 
-def _finish(row_id: int, state: Optional[str], now: datetime, prev: Optional[dict] = None) -> bool:
-    """자리 정리 → 줄이 실제로 바뀌었는지.
+def _finish(claimed: List[tuple], state: Optional[str], now: datetime) -> bool:
+    """한 통의 자리 정리(한 트랜잭션) → 모든 줄이 실제로 바뀌었는지. claimed = _claim_all 결과.
 
-    state 'sent'·'unknown' = 그 상태로. None = 확실한 실패: 새로 잡은 자리면 지우고, '모름' 줄을 이어받은 것이면
-    (prev) 지우지 않고 그 전 내용의 '모름'으로 되돌린다 — 갔을 수도 있는 앞 시도의 흔적을 없애지 않는다."""
+    state 'sent'·'unknown' = 모든 줄을 그 상태로. None = 확실한 실패: 새로 잡은 줄은 지우고, '모름' 줄을 이어받은 것은
+    (prev) 지우지 않고 그 전 내용의 '모름'으로 되돌린다 — 갔을 수도 있는 앞 시도의 흔적을 없애지 않는다.
+    줄마다 batch 까지 맞아야 바꾼다 — 이 요청이 2분 넘게 걸려 다른 요청이 같은 줄을 이어받았으면 그 줄은 건드리지 않는다.
+    중간에 오류가 나면 커밋하지 않는다. 바뀐 줄 수가 모자라면(이어받김): 'sent' 는 DM 이 실제로 갔으니 바꿀 수 있는 줄은
+    바꿔 두고 False, 실패·모름은 하나도 바꾸지 않고 False(되돌림) — 어느 쪽이든 부른 쪽이 크게 남긴다."""
+    changed = 0
     with _conn() as conn:
-        if state is None and prev is None:
-            cur = conn.execute("DELETE FROM project_nudge WHERE id = ? AND state = 'sending'", (row_id,))
-        elif state is None:
-            cur = conn.execute(
-                "UPDATE project_nudge SET state = 'unknown', sent_at = '', memo = ?, detail = ?, to_name = ?, to_email = ?, "
-                "to_slack_id = ?, by_name = ?, by_email = ?, created_at = ? WHERE id = ? AND state = 'sending'",
-                (*[prev[k] for k in _PREV_COLS], row_id))
-        else:
-            cur = conn.execute("UPDATE project_nudge SET state = ?, sent_at = ? WHERE id = ? AND state = 'sending'",
-                               (state, _ts(now) if state == 'sent' else '', row_id))
-        return cur.rowcount == 1
+        for _reason, row_id, prev, batch in claimed:
+            if state is None and prev is None:
+                cur = conn.execute("DELETE FROM project_nudge WHERE id = ? AND state = 'sending' AND batch = ?",
+                                   (row_id, batch))
+            elif state is None:
+                cur = conn.execute(
+                    "UPDATE project_nudge SET state = 'unknown', sent_at = '', memo = ?, detail = ?, to_name = ?, "
+                    "to_email = ?, to_slack_id = ?, by_name = ?, by_email = ?, created_at = ?, batch = ? "
+                    "WHERE id = ? AND state = 'sending' AND batch = ?",
+                    (*[prev[k] for k in _PREV_COLS], row_id, batch))
+            else:
+                cur = conn.execute("UPDATE project_nudge SET state = ?, sent_at = ? "
+                                   "WHERE id = ? AND state = 'sending' AND batch = ?",
+                                   (state, _ts(now) if state == 'sent' else '', row_id, batch))
+            changed += cur.rowcount
+        if changed != len(claimed) and state != 'sent':
+            conn.rollback()
+    return changed == len(claimed)
 
 
-def _finish_failed(row_id: int, state: Optional[str], now: datetime, prev: Optional[dict], what: str) -> None:
+def _finish_failed(claimed: List[tuple], state: Optional[str], now: datetime, what: str) -> None:
     """실패 경로의 자리 정리 — 정리 자체가 실패해도 원래 실패 이유(NudgeError)를 가리지 않게 여기서 삼키고 크게 남긴다."""
+    ids = ', '.join(str(c[1]) for c in claimed)
     try:
-        if not _finish(row_id, state, now, prev):
-            logger.error(f'[알리기] {what} 뒤 자리 정리가 반영되지 않음 (줄 {row_id})', extra={'force_alert': True})
+        if not _finish(claimed, state, now):
+            logger.error(f'[알리기] {what} 뒤 자리 정리가 반영되지 않음 (줄 {ids})', extra={'force_alert': True})
     except Exception as exc:
-        logger.error(f'[알리기] {what} 뒤 자리 정리 실패 (줄 {row_id}) — 2분 뒤 기록에 "갔는지 확인 안 됨"으로 보임: {exc}',
+        logger.error(f'[알리기] {what} 뒤 자리 정리 실패 (줄 {ids}) — 2분 뒤 기록에 "갔는지 확인 안 됨"으로 보임: {exc}',
                      extra={'force_alert': True})
 
 
@@ -517,16 +623,37 @@ def _slack_error(exc) -> tuple:
 _MSG_PERMANENT = '슬랙 설정이나 담당자 슬랙 계정에 문제가 있어 보내지 못했습니다. 다시 눌러도 같으니 전산 담당자에게 알려 주세요.'
 
 
-def send(code: str, reason: str, memo: str, by_name: str, by_email: str,
-         client=None, today: Optional[date] = None) -> dict:
-    """담당자 DM 보내기 → {'sent': 기록, 'to_name', 'recorded'}. 못 보내면 NudgeError(창에 이유 표시)."""
-    from slack_sdk.errors import SlackApiError
-    code = (code or '').strip()
-    if reason not in REASONS:
+def normalize_reasons(reasons) -> List[str]:
+    """요청의 사유 → 정해진 순서의 목록. 옛 화면은 reason 하나(str)를 보낸다(재시작 전후 화면·서버가 엇갈리는 동안)."""
+    if isinstance(reasons, str):
+        reasons = [reasons]
+    if not isinstance(reasons, (list, tuple)):
         raise NudgeError('VALIDATION_ERROR', '알릴 사유를 골라 주세요.')
+    picked = {str(r or '').strip() for r in reasons} - {''}
+    if not picked:
+        raise NudgeError('VALIDATION_ERROR', '알릴 사유를 하나 이상 골라 주세요.')
+    unknown = picked - set(REASONS)
+    if unknown:
+        raise NudgeError('VALIDATION_ERROR', '알 수 없는 사유가 있습니다. 화면을 새로 고친 뒤 다시 골라 주세요.')
+    return sorted(picked, key=_reason_rank)
+
+
+def send(code: str, reasons, memo: str, by_name: str, by_email: str,
+         client=None, today: Optional[date] = None) -> dict:
+    """담당자 DM 한 통 보내기(고른 사유 전부) → {'sent': 기록, 'to_name', 'recorded'}. 못 보내면 NudgeError(창에 이유 표시).
+
+    reasons = 사유 하나(str, 옛 화면) 또는 목록. 고른 사유는 전부 같은 상태로 기록된다(보냄·모름·지움)."""
+    from slack_sdk.errors import SlackApiError
+    import uuid
+    code = (code or '').strip()
+    reasons = normalize_reasons(reasons)
     memo = re.sub(r'\s+', ' ', str(memo or '')).strip()
     if len(memo) > MEMO_MAX:
         raise NudgeError('VALIDATION_ERROR', f'메모는 {MEMO_MAX}자까지 쓸 수 있습니다. 지금 {len(memo)}자입니다.')
+    if not memo and any(r in MEMO_REQUIRED for r in reasons):
+        raise NudgeError('VALIDATION_ERROR', '계약서를 고르면 무엇이 모자라거나 틀렸는지 메모에 적어 주세요.')
+    label = ' · '.join(REASONS[r] for r in reasons)
+    what = f'{code} {label}'
 
     # ── 여기부터 자리를 잡기 전까지는 아무것도 가지 않는다 — 어떤 오류든 '보내지 않았습니다'로 답한다 ──
     try:
@@ -548,27 +675,28 @@ def send(code: str, reason: str, memo: str, by_name: str, by_email: str,
             raise NudgeError('SLACK_UNAVAILABLE', _MSG_PERMANENT, 503)
         today = today or date.today()
         ev = evaluate(rec, _issued_summary(code), today)
-        lines = ev['reasons'][reason]['lines']
-        dm = build_dm(code, site_name(rec), reason, lines, memo, by_name, cancelled=is_cancelled(rec),
+        lines = {r: ev['reasons'][r]['lines'] for r in reasons}
+        dm = build_dm(code, site_name(rec), reasons, lines, memo, by_name, cancelled=is_cancelled(rec),
                       note=project_note(rec))
         now = _now()
         with _conn() as conn:
-            row_id, prev = _claim(conn, code, reason, today.isoformat(), now, {
-                'memo': memo, 'detail': ' '.join(lines), 'to_name': mgr['name'], 'to_email': mgr['email'],
-                'to_slack_id': sid, 'by_name': by_name, 'by_email': by_email})
+            claimed = _claim_all(conn, code, reasons, today.isoformat(), now, {
+                'memo': memo, 'to_name': mgr['name'], 'to_email': mgr['email'],
+                'to_slack_id': sid, 'by_name': by_name, 'by_email': by_email},
+                {r: ' '.join(lines[r]) for r in reasons}, uuid.uuid4().hex)
     except NudgeError:
         raise
     except Exception as exc:
-        logger.error(f'[알리기] 보내기 전 단계 오류 ({code} {reason}): {exc}', exc_info=True)
+        logger.error(f'[알리기] 보내기 전 단계 오류 ({what}): {exc}', exc_info=True)
         raise NudgeError('NOT_SENT', '보내기 전에 오류가 나서 보내지 않았습니다. 잠시 뒤 다시 보내 주세요.', 500)
 
-    who = f'{code} → {mgr["email"]}'
+    who = f'{what} → {mgr["email"]}'
     try:
         ch = ((client.conversations_open(users=sid).get('channel') or {}) or {}).get('id', '')
         if not ch:
             raise RuntimeError('DM 방 id 가 비어 있음')
     except Exception as exc:       # 방을 여는 단계 — 아직 아무것도 안 갔다
-        _finish_failed(row_id, None, now, prev, 'DM 방 열기 실패')
+        _finish_failed(claimed, None, now, 'DM 방 열기 실패')
         err, kind = _slack_error(exc) if isinstance(exc, SlackApiError) else (type(exc).__name__, 'failed')
         if kind == 'permanent':
             logger.error(f'[알리기] DM 방 열기 실패 — 설정·계정 문제 {err} ({who})', extra={'force_alert': True})
@@ -582,30 +710,30 @@ def send(code: str, reason: str, memo: str, by_name: str, by_email: str,
     except SlackApiError as exc:
         err, kind = _slack_error(exc)
         if kind == 'unsure':       # 슬랙 서버 쪽 오류·5xx — 갔을 수도 있다
-            _finish_failed(row_id, 'unknown', now, None, 'DM 결과 모름')
+            _finish_failed(claimed, 'unknown', now, 'DM 결과 모름')
             logger.warning(f'[알리기] DM 발송 결과 모름 {err} ({who}): {exc}')
             raise NudgeError('SLACK_UNKNOWN', unsure_msg, 502)
-        _finish_failed(row_id, None, now, prev, 'DM 발송 실패')     # 슬랙이 분명히 거절 — 가지 않았다
+        _finish_failed(claimed, None, now, 'DM 발송 실패')     # 슬랙이 분명히 거절 — 가지 않았다
         if kind == 'permanent':
             logger.error(f'[알리기] DM 발송 실패 — 설정·계정 문제 {err} ({who})', extra={'force_alert': True})
             raise NudgeError('SLACK_FAILED', _MSG_PERMANENT, 502)
         logger.warning(f'[알리기] DM 발송 실패 {err} ({who}): {exc}')
         raise NudgeError('SLACK_FAILED', '슬랙이 메시지를 받지 않아 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 502)
     except Exception as exc:       # 답을 못 받음 — 갔는지 알 수 없다
-        _finish_failed(row_id, 'unknown', now, None, 'DM 결과 모름')
+        _finish_failed(claimed, 'unknown', now, 'DM 결과 모름')
         logger.warning(f'[알리기] DM 발송 결과 모름 ({who}): {exc}')
         raise NudgeError('SLACK_UNKNOWN', unsure_msg, 502)
     sent_at = _now()
-    logger.info(f'[알리기] {code} {REASONS[reason]} → {mgr["email"]} (보낸 사람 {by_email})')
+    logger.info(f'[알리기] {what} → {mgr["email"]} (보낸 사람 {by_email})')
     try:
-        recorded = _finish(row_id, 'sent', sent_at)
+        recorded = _finish(claimed, 'sent', sent_at)
         if not recorded:
-            logger.error(f'[알리기] DM 은 갔는데 보낸 기록이 반영되지 않음 ({code} {reason}, 줄 {row_id})',
+            logger.error(f'[알리기] DM 은 갔는데 보낸 기록이 반영되지 않음 ({what}, 줄 {[c[1] for c in claimed]})',
                          extra={'force_alert': True})
     except Exception as exc:       # DM 은 갔다 — 기록만 못 남김. 보낸 것으로 답하되 기록이 빠졌다고 알린다
         recorded = False
-        logger.error(f'[알리기] DM 은 갔는데 보낸 기록을 남기지 못함 ({code} {reason}): {exc}',
+        logger.error(f'[알리기] DM 은 갔는데 보낸 기록을 남기지 못함 ({what}): {exc}',
                      extra={'force_alert': True})
-    return {'sent': {'reason': reason, 'label': REASONS[reason], 'day': today.isoformat(), 'state': 'sent',
-                     'at': _ts(sent_at), 'memo': memo, 'to_name': mgr['name'], 'by_name': by_name},
+    return {'sent': {'reason': reasons[0], 'reasons': reasons, 'label': label, 'day': today.isoformat(),
+                     'state': 'sent', 'at': _ts(sent_at), 'memo': memo, 'to_name': mgr['name'], 'by_name': by_name},
             'to_name': mgr['name'], 'recorded': recorded}
