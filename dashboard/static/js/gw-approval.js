@@ -52,6 +52,13 @@
     if (isNaN(d)) return s;
     return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ') ' + s.slice(11, 16);
   }
+  // 목록 '현장' 칸 — 코드가 여러 개면 쉼표 자리에서만 줄바꿈('G4145-' / 'JW'처럼 코드 가운데 '-'에서 끊기지 않게, 12-05)
+  function pcHtml(s) {
+    // 코드 꼴(G4145-JW)만 한 덩어리로 묶고, 주소·메모 같은 글은 그대로 줄바꿈되게
+    return String(s || '').split(/\s*[,\n]\s*/).filter(Boolean).map(function (c) {
+      return /^[A-Z]{1,2}\d{3,5}-[A-Z0-9]+$/i.test(c) ? '<span class="text-nowrap">' + esc(c) + '</span>' : esc(c);
+    }).join(', ');
+  }
   // 목록 '올린 때' — 올해 것은 '11/17(화) 10:12', 지난해 것은 해를 앞에 '2025. 11/17(월) 10:12'
   // (플렉스 옛 문서가 섞여 여러 해가 한 목록에 나온다, 12-04)
   function listWhen(s) {
@@ -403,7 +410,7 @@
             '<td class="muted">' + esc(it.doc_no) + '</td>' +
             '<td>' + FLEX_BADGE + ' ' + esc(it.form_label) + '</td>' +
             '<td class="main">' + esc(it.what) + (it.attachments ? ' <i class="fas fa-paperclip muted" role="img" aria-label="플렉스 첨부 ' + it.attachments + '개" title="플렉스 첨부 ' + it.attachments + '개(파일은 옮기지 않았어요)"></i>' : '') + '</td>' +
-            '<td>' + esc(it.project_code) + '</td>' +
+            '<td>' + pcHtml(it.project_code) + '</td>' +
             '<td class="num">' + (it.amount ? won(it.amount) : '') + '</td>' +
             '<td>' + esc(it.requester) + '</td>' +
             '<td><span class="gw-ap-st st-' + esc(it.status) + '">' + esc(it.status_label) + '</span></td>' +
@@ -416,7 +423,7 @@
           '<td class="muted">#' + it.id + '</td>' +
           '<td>' + esc(it.form_label) + '</td>' +
           '<td class="main">' + (it.urgent ? '<span class="gw-badge gw-badge-urgent">긴급</span> ' : '') + esc(it.what) + '</td>' +
-          '<td>' + esc(it.project_code) + '</td>' +
+          '<td>' + pcHtml(it.project_code) + '</td>' +
           '<td class="num">' + (it.amount ? won(it.amount) : '') + '</td>' +
           '<td>' + esc(it.requester) + '</td>' +
           '<td><span class="gw-ap-st st-' + esc(it.status) + '">' + esc(it.status_label) + '</span>' + (it.my_turn ? ' <span class="gw-ap-turn">내 차례</span>' : '') + '</td>' +
