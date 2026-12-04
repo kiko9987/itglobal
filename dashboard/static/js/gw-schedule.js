@@ -31,6 +31,15 @@
     return hit ? me : '';
   }
   function isMine(e) { return !!(e && data && data.me && (e.owner === data.me || projOwnerOf(e))); }
+  // 내가 대신 올린 다른 담당 공사 일정 — 올린 사람은 나인데 이어진 공사가 모두 다른 담당(12-04 부장님 '대신 등록해 준 사람도
+  //   신경 써야 하니 다른 색으로'). 반환 = 그 공사 담당 이니셜, 아니면 ''
+  function proxyFor(e) {
+    if (!e || !data || !data.me || e.owner !== data.me || projOwnerOf(e)) return '';
+    var other = (e.projects || []).map(function (c) { return String(c).split('-')[1] || ''; }).filter(function (x) { return x && x !== data.me; });
+    return other[0] || '';
+  }
+  // 막대·카드 색 — mine(주황: 내 담당·내 공사) · proxy(보라: 내가 대신 올린 남의 공사) · field(기본)
+  function evKind(e) { return proxyFor(e) ? 'proxy' : isMine(e) ? 'mine' : 'field'; }
   function weekStart(d) { return addDays(d, -d.getDay()); }
   // 주말 칸 — 일요일 빨강·토요일 파랑(12-02 박정우 대표님), 배경은 둘 다 옅게(we)
   function weCls(dow) { return dow === 0 ? ' we sun' : dow === 6 ? ' we sat' : ''; }
@@ -483,6 +492,17 @@
     }
     return m;
   }
+  // 보라색 뜻 — 템플릿은 재시작 뒤에 바뀌어서 화면이 바로 넣음(12-04)
+  (function () {
+    var sw = document.querySelector('.gw-sc-legend .gw-sc-sw.mine');
+    var p = sw && sw.parentNode;
+    if (!p || document.querySelector('.gw-sc-legend .gw-sc-sw.proxy')) return;
+    var q = document.createElement('p');
+    q.className = 'gw-sc-legend';
+    q.innerHTML = '<span class="gw-sc-sw proxy" aria-hidden="true"></span>보라는 내가 대신 올린 다른 담당 공사 일정이에요.';
+    p.parentNode.insertBefore(q, p.nextSibling);
+  })();
+
   // 찾기 칸 안내 — 템플릿은 재시작 뒤에 바뀌어서 화면이 바로 맞춤(11-30 부장님 '현장 이름으로만 찾는 거 맞아?')
   (function () {
     var s = $('scSearch');
@@ -501,10 +521,10 @@
   function items() {
     var out = [];
     // 팀장님 휴무·개인일정은 올린 사람의 '내 일정'(주황)이 아님 — 늘 휴무 모양(11-30 부장님 'SJ 가 올린 정건우 개인일정이 주황')
-    visibleEvents().forEach(function (e) { var off = offKind(e.title); out.push({ kind: isMine(e) && !off ? 'mine' : 'field', start: e.start, end: e.end, ev: e, off: off }); });
+    visibleEvents().forEach(function (e) { var off = offKind(e.title); out.push({ kind: off ? 'field' : evKind(e), start: e.start, end: e.end, ev: e, off: off }); });
     visibleLeave().forEach(function (l) { out.push({ kind: 'leave', start: l.start, end: l.end, lv: l }); });
     visibleSat().forEach(function (s) { out.push({ kind: 'sat', start: s.day, end: s.day, sat: s }); });
-    var order = { mine: 0, field: 0, leave: 1, sat: 2 };
+    var order = { mine: 0, proxy: 0, field: 0, leave: 1, sat: 2 };
     // 토요일 스케줄 휴무는 그날 맨 위 줄, 그다음 휴가(연차 등), 그 아래 현장 일정(11-29 부장님) — 휴가가 등록 순서대로
     //   일정 사이에 끼어 있던 것. 줄은 먼저 놓인 막대부터 차지하므로 이 순서로 놓는다
     //   외주 팀장님·일용직의 '개인일정·휴무'도 사람이 못 나오는 날이라 휴가와 같은 줄 묶음으로(11-29 부장님) — 공사 일정은 그 아래
@@ -568,7 +588,7 @@
   function itemAria(it) {
     if (it.ev) {
       var span = it.ev.start === it.ev.end ? md(it.ev.start) : md(it.ev.start) + '부터 ' + md(it.ev.end) + '까지';
-      return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : '');
+      return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : it.kind === 'proxy' ? ', 내가 대신 올린 일정' : '');
     }
     if (it.lv) return '휴가 ' + it.lv.name + ' ' + it.lv.what + ', ' + (it.lv.start === it.lv.end ? md(it.lv.start) : md(it.lv.start) + '부터 ' + md(it.lv.end) + '까지');
     return (it.sat.full ? '전체 ' + SAT_WORD + ', ' : SAT_WORD + ' ' + it.sat.names.join(', ') + ', ') + md(it.sat.day);
@@ -1277,7 +1297,7 @@
   var curEv = null, curFrom = null;     // 창에 열린 일정(고치기·지우기 대상)과 돌아갈 날
   function openEvent(e, fromDay, hiddenByFilter) {
     var offK = offKind(e.title);
-    var kind = isMine(e) && !offK ? 'mine' : 'field';
+    var kind = offK ? 'field' : evKind(e);
     drawer.removeAttribute('data-day');
     openedKey = 'e:' + e.id;
     curEv = e;
@@ -1297,18 +1317,18 @@
     }
     var h = backBtn(fromDay) +
       (hiddenByFilter ? '<p class="gw-sc-d-filter">필터 때문에 달력에는 안 보이는 일정이에요. <button type="button" class="btn btn-link btn-sm p-0" data-reset>필터 풀기</button></p>' : '') +
-      '<div class="gw-sc-d-kind ' + kind + '">' + (offK ? (offK === 'full' ? '휴무' : '개인일정') : kind === 'mine' ? '내 현장 일정' : '현장 일정') + '</div>' +
+      '<div class="gw-sc-d-kind ' + kind + '">' + (offK ? (offK === 'full' ? '휴무' : '개인일정') : kind === 'mine' ? '내 현장 일정' : kind === 'proxy' ? '내가 대신 올린 현장 일정' : '현장 일정') + '</div>' +
         '<p class="gw-sc-d-title">' + esc(e.title) + '</p>' +
         '<dl class="gw-dl gw-sc-dl">' +
         '<div><dt>날짜</dt><dd>' + esc(spanText(e.start, e.end)) + '</dd></div>' +
         (e.all_day ? '' : '<div><dt>시간</dt><dd>' + esc(hm(e.time) + (e.time_end ? ' ~ ' + hm(e.time_end) : '')) + '</dd></div>') +
         (function () {
-          // 내 공사인데 다른 사람이 올린 일정 — 공사 담당(나)과 올린 사람을 함께(12-04 부장님 A안)
-          var po = projOwnerOf(e);
+          // 공사 담당과 올린 사람이 다르면 둘 다 — 내 공사를 남이 올렸거나(A안) 내가 남의 공사를 대신 올린 경우(12-04 부장님)
+          var po = projOwnerOf(e) || proxyFor(e);
           if (po && e.owner !== po) {
             var nm = ((data.owners || []).filter(function (o) { return o.code === po; })[0] || {}).name || '';
-            return '<div><dt>담당</dt><dd><span class="gw-sc-code mine">' + esc(po) + '</span> ' + esc(nm) + ' <span class="gw-sc-opt">공사 담당</span></dd></div>' +
-              '<div><dt>올린 사람</dt><dd>' + (e.owner ? '<span class="gw-sc-code">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
+            return '<div><dt>담당</dt><dd><span class="gw-sc-code' + (po === data.me ? ' mine' : '') + '">' + esc(po) + '</span> ' + esc(nm) + ' <span class="gw-sc-opt">공사 담당</span></dd></div>' +
+              '<div><dt>올린 사람</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'proxy' ? ' proxy' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
           }
           return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
         })() +

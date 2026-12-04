@@ -213,6 +213,7 @@
 .gw-sc-sw.leave { background: #e6f4ea; border-color: #4f9d69; }
 .gw-sc-sw.sat { background: #e0f2fe; border-color: #3b9bd1; }
 .gw-sc-sw.mine { background: var(--sc-accent-soft); border-color: #ea8a4f; }
+.gw-sc-sw.proxy { background: #ede9fe; border-color: #8b5cf6; }   /* 내가 대신 올린 남의 공사 일정(12-04) */
 .gw-sc-sw.off-full { background: #e5e7eb; border-color: #6b7280; }
 .gw-sc-sw.off-part { background: #f8fafc; border: 2px dashed #6b7280; }
 .gw-sc-legend { display: flex; align-items: center; gap: 8px; margin: 4px 4px 0; font-size: 0.8125rem; color: var(--sc-ink-2); }   /* 12→13px(11-30 부장님) */
@@ -236,6 +237,7 @@
   flex: none;
 }
 .gw-sc-code.mine { background: var(--sc-accent-soft); color: #9a3412; }
+.gw-sc-code.proxy { background: #ede9fe; color: #5b21b6; }
 .gw-sc-me {
   display: inline-block;
   margin-left: 2px;
@@ -413,6 +415,9 @@
 .gw-sc-ev.field:hover { background: #dbe4f0; }
 .gw-sc-ev.mine { background: var(--sc-accent-soft); color: #7c2d12; }
 .gw-sc-ev.mine:hover { background: #ffe4d1; }
+.gw-sc-ev.proxy { background: #ede9fe; color: #4c1d95; }
+.gw-sc-ev.proxy:hover { background: #ddd6fe; }
+.gw-sc-ev.timed.proxy { color: #4c1d95; }
 .gw-sc-ev.leave { background: #e6f4ea; color: #14532d; }
 .gw-sc-ev.leave:hover { background: #d4ecdc; }
 .gw-sc-ev.sat { background: #e0f2fe; color: #075985; }
@@ -515,6 +520,9 @@
 .gw-sc-card:hover { background: #dbe4f0; }
 .gw-sc-card.mine { background: var(--sc-accent-soft); color: #7c2d12; }
 .gw-sc-card.mine:hover { background: #ffe4d1; }
+.gw-sc-card.proxy { background: #ede9fe; color: #4c1d95; }
+.gw-sc-card.proxy:hover { background: #ddd6fe; }
+.gw-sc-card.proxy .gw-sc-card-s { color: #5b21b6; }
 .gw-sc-card.leave { background: #e6f4ea; color: #14532d; }
 .gw-sc-card.leave:hover { background: #d4ecdc; }
 .gw-sc-card b { font-weight: 700; }
@@ -542,6 +550,7 @@
   color: #1e2a3b;
 }
 .gw-sc-d-kind.mine { background: var(--sc-accent-soft); color: #7c2d12; }
+.gw-sc-d-kind.proxy { background: #ede9fe; color: #4c1d95; }
 .gw-sc-d-kind.leave { background: #e6f4ea; color: #14532d; }
 .gw-sc-d-kind.sat { background: #e0f2fe; color: #075985; }
 .gw-sc-d-title { margin: 10px 0 14px; font-size: 1.125rem; font-weight: 700; line-height: 1.45; color: var(--sc-ink); word-break: keep-all; overflow-wrap: anywhere; }
