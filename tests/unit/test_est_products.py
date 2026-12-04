@@ -50,7 +50,8 @@ def raw(tmp_path, monkeypatch):
         monkeypatch.setattr(mod, '_db', lambda: d)
         if hasattr(mod, '_table_ready'):
             monkeypatch.setattr(mod, '_table_ready', False)
-    monkeypatch.setenv('EST_USERS', 'pilot@itg-aircon.com')
+    from test_est_quotes import seed_sales
+    seed_sales(('김담당', '기술영업', 'pilot@itg-aircon.com'))
     import dashboard.services.gw_schedule as gs
     monkeypatch.setattr(gs, 'owner_names', lambda: dict(NAMES))
     with est._conn() as conn:

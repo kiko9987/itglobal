@@ -30,6 +30,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
@@ -65,13 +66,17 @@ MULTI_SALE_DRAFT = True
 _PIPE_REMARK_RE = re.compile(r'^\s*\d+(?:\.\d+)?\s*m 기준\s*$')
 # 고객용 견적서(갑지·내역)에 늘 같은 값 — 부장님 양식 머리·꼬리(2단계 내보내기가 쓴다). 입금 계좌는 bank_info()(법인별 자동).
 FORM = {
-    'supplier': {'name': '㈜ 아이티글로벌', 'ceo': '박정우', 'address': '경기 김포시 걸포로 134-84 4층',
-                 'tel': '031) 904-1374', 'fax': '031) 904-1384'},
+    # 상호·대표만(G). 주소는 법인별 회사 정보(certificates.company) 한 곳에서만 읽는다 — 양식의 옛 주소 글자는 12-04 걷어 냄
+    #   (부장님 "사업자가 다르면 주소지도 다르게"). 전화·팩스는 SUPPLIER_LINE(두 법인 같음).
+    'supplier': {'name': '㈜ 아이티글로벌', 'ceo': '박정우'},
     'attn_suffix': '님', 'delivery_place': '귀사 지정장소', 'due': '협의', 'valid_days': 15,
     'main_phone': '1899-1377',
     # 둘째 줄(전기 공사 포함/미포함)은 form_notes 가 전기공사 줄이 있는지 보고 넣는다 — 인테리어에서 전기를 하면 줄을 지움(12-03 부장님)
     'notes': ['VAT 별도', '견적 유효기간 - 견적일로부터 15일', '견적 외 작업 시 추가 비용이 발생할 수 있습니다.'],
 }
+# 견적서 머리 유선 연락처 — 두 법인 같은 번호(12-04 부장님 "R법인도 유선 연락처는 G 글로벌과 동일해").
+# 팩스까지 같다고 본 것은 총괄 해석(부장님 확인 대기) — 두 법인 양식 파일(2025.01)에도 같은 번호가 적혀 있다.
+SUPPLIER_LINE = {'tel': '031) 904-1374', 'fax': '031) 904-1384'}
 MAX_OPTIONS = 10
 MAX_LINES = 120
 MAX_QTY = 100000
@@ -240,18 +245,51 @@ class StaleQuote(est.StaleVersion):
 
 
 # ── 권한(한 곳) ──────────────────────────────────────────────────────
-# 시범 운영(설계 8장 1단계 '시범 2명'): 메뉴·화면은 관리자 + .env EST_USERS(쉼표로 이메일)만.
+# 메뉴·화면은 관리자 + 기술영업 인원(12-04 부장님 "견적서는 어드민을 포함한 기술영업인원이야" — 옛 .env EST_USERS 명단 대신).
+# 기술영업 판정은 인사카드 부서(재직)로 — 담당자 연락처·일정 담당자와 같은 기준(gw_schedule.TEAM_DEPARTMENTS × hr.dept_roles,
+# 'CEO · 기술영업' 겸직 JW·YG 포함). 부서를 못 읽으면 닫고(숨김) 경고 로그.
 # 견적 한 건은 담당 본인(이니셜 = gw_schedule.my_initial)·만든 사람·관리자만 보고 고친다.
 # 원가·마진은 담당 본인도 본다(12-03 부장님 "담당자도 보기", 설계 10장 Q5 가안).
 def _admin(user: Optional[dict]) -> bool:
     return (user or {}).get('permission_level') in ('admin', 'super_admin')
 
 
+_ALERT_EVERY = 600.0
+_alert_at: Dict[str, float] = {}
+
+
+def _log_config_fault(key: str, msg: str, exc_info: bool = False) -> None:
+    """설정·DB 결함 로그 — 처음과 10분마다 한 번은 ERROR(슬랙 에러 알림이 받음), 그 사이는 WARNING(화면을 열 때마다 불려 알림이 쏟아지지 않게)."""
+    now = time.monotonic()
+    if now - _alert_at.get(key, -_ALERT_EVERY) >= _ALERT_EVERY:
+        _alert_at[key] = now
+        logger.error(msg, exc_info=exc_info)
+    else:
+        logger.warning(msg, exc_info=exc_info)
+
+
+def is_sales_member(email: str) -> bool:
+    """재직 중인 기술영업 부서 사람인가(겸직 포함). 인사카드를 못 읽으면 False + 경고 로그."""
+    e = (email or '').strip().lower()
+    if not e:
+        return False
+    try:
+        from dashboard.services import hr
+        from dashboard.services.gw_schedule import TEAM_DEPARTMENTS
+        p = hr.find_by_email(e)
+        if not p or p.get('status') != hr.STATUS_ACTIVE:
+            return False
+        return bool(set(hr.dept_roles(p.get('department') or '')) & set(TEAM_DEPARTMENTS))
+    except Exception as ex:
+        _log_config_fault('hr', f'[견적서] 부서를 읽지 못해 견적서를 닫음({e}): {type(ex).__name__}: {ex}', exc_info=True)
+        return False
+
+
 def can_use(user: Optional[dict]) -> bool:
     u = user or {}
     if u.get('gw_field'):
         return False
-    return _admin(u) or (u.get('email') or '').lower() in est._env_emails('EST_USERS')
+    return _admin(u) or is_sales_member(u.get('email') or '')
 
 
 def can_open(user: Optional[dict], row: dict, me_initial: str) -> bool:
@@ -1880,24 +1918,49 @@ _CERT_KEY = {'G': 'itg', 'R': 'group'}
 ENTITY_LABELS = {'G': '(주)아이티글로벌', 'R': '(주)아이티글로벌그룹'}
 
 
+_PNG_SIG = b'\x89PNG\r\n\x1a\n'
+
+
+def seal_file(ent: str) -> Tuple[str, str]:
+    """공급 법인 도장 그림(11-20 증명서 직인과 같은 파일, certificates.seal_path — instance/cert, 깃 밖).
+    돌려줌 (경로, 문제) — 읽을 수 있는 PNG 면 문제 ''. 못 읽으면 경로 ''·문제에 까닭(조용히 빼지 않게 missing 으로 남긴다).
+    그림은 static 으로 복사하지 않는다 — 권한을 확인하는 /api/estimates/seal/<법인> 으로만 내보낸다."""
+    if ent not in _CERT_KEY:
+        return '', '공급 법인이 정해지지 않았어요'
+    from dashboard.services import certificates as cert
+    p = cert.seal_path(_CERT_KEY[ent])
+    try:
+        with open(p, 'rb') as f:
+            head = f.read(8)
+    except OSError as ex:
+        _log_config_fault(f'seal-{ent}', f'[견적서] {ent} 도장 그림을 읽지 못함({p}): {type(ex).__name__}: {ex}')
+        return '', '도장 그림 파일을 읽지 못했어요'
+    if head != _PNG_SIG:
+        _log_config_fault(f'seal-{ent}', f'[견적서] {ent} 도장 그림이 PNG 가 아님({p})')
+        return '', '도장 그림 파일이 PNG 가 아니에요'
+    return p, ''
+
+
 def supplier_info(e: dict) -> dict:
-    """견적서 머리 공급자(12-03 총괄). G 는 부장님 B 양식 값(FORM['supplier'] — 전화·팩스 포함),
-    R 은 회사 정보(certificates.company('group'): 상호·대표·주소·전화)만. 사업자번호는 양식에 없어 넣지 않음(12-03 부장님).
-    거기 없는 값(R 팩스 등)은 지어내지 않고 빈 칸 + missing 에 이름을 남긴다. 업태·종목·도장 그림은 두 법인 모두 아직 출처가 없다."""
+    """견적서 머리 공급자(발신). 12-04 부장님 결정으로 다시 잡음:
+    - 상호·대표: G 는 부장님 B 양식 표기(FORM['supplier']), R 은 회사 정보(certificates.company('group')).
+    - 주소: 두 법인 모두 그 법인 회사 정보(certificates.company)에서만 — 다른 법인 주소가 섞일 길을 없앰.
+    - 전화·팩스: SUPPLIER_LINE(두 법인 같음).
+    - 도장: seal_url(권한 확인 경로). 그림을 못 읽으면 seal_url '' + missing '도장'.
+    사업자번호는 양식에 없어 넣지 않음(12-03 부장님). 비는 값은 지어내지 않고 빈 칸 + missing 에 이름을 남긴다."""
     from dashboard.services import certificates as cert        # 무거운 모듈 아님 — 견적서 모듈이 늦게 읽게만
     ent = (e.get('supplier_entity') or '').strip() or FORM_ENTITY
     if ent not in _CERT_KEY:
-        return {'entity': ent, 'name': '', 'ceo': '', 'address': '', 'tel': '', 'fax': '',
-                'missing': ['공급 법인']}
+        return {'entity': ent, 'name': '', 'ceo': '', 'address': '', 'tel': '', 'fax': '', 'seal_url': '',
+                'seal_problem': '', 'missing': ['공급 법인']}
     c = cert.company(_CERT_KEY[ent])
-    if ent == FORM_ENTITY:
-        out = dict(FORM['supplier'])
-    else:
-        out = {'name': c.get('name') or '', 'ceo': c.get('ceo') or '',
-               'address': c.get('address') or '', 'tel': c.get('tel') or '', 'fax': ''}
-    out['entity'] = ent
+    head = FORM['supplier'] if ent == FORM_ENTITY else c
+    out = {'name': head.get('name') or '', 'ceo': head.get('ceo') or '', 'address': c.get('address') or '',
+           'tel': SUPPLIER_LINE['tel'], 'fax': SUPPLIER_LINE['fax']}
+    _, problem = seal_file(ent)
+    out.update(entity=ent, seal_url='' if problem else f'/api/estimates/seal/{ent}', seal_problem=problem)
     out['missing'] = [lbl for k, lbl in (('name', '상호'), ('ceo', '대표'), ('address', '주소'),
-                                         ('tel', '전화'), ('fax', '팩스')) if not out.get(k)]
+                                         ('tel', '전화'), ('fax', '팩스'), ('seal_url', '도장')) if not out.get(k)]
     return out
 
 
@@ -1941,6 +2004,9 @@ def form_missing(e: dict, bank: Optional[dict] = None) -> List[str]:
         miss.append('수신 업체명(고객)')
     if not (e.get('staff_name') or '').strip() or not (e.get('staff_phone') or '').strip():
         miss.append('담당자 연락처')
+    sp = e.get('supplier')
+    if sp and sp.get('missing'):
+        miss.append(f'발신(우리 회사) {"·".join(sp["missing"])} — 관리자에게 알려 주세요')
     if bank is None or not bank.get('text'):
         # 매니저가 읽는 말로: 까닭은 괄호에 짧게, 할 일은 '계좌를 적어 주세요'(견적 정보 창 입금 계좌 칸)
         why = f'({bank["problem"]})' if bank and bank.get('problem') else ''

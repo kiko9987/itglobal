@@ -7,7 +7,7 @@ import pytest
 
 from dashboard.services import bank_ledger as bl
 from dashboard.services import est_quotes as eq
-from test_est_quotes import ADMIN, _new, db  # noqa: F401 — 픽스처 재사용
+from test_est_quotes import ADMIN, _login, _new, client, db  # noqa: F401 — 픽스처 재사용
 
 
 def _seed(row):
@@ -96,17 +96,60 @@ def test_get_and_save_round_trip(bdb):
     assert g2['estimate']['bank']['text'].startswith('기업은행 452-047865') and g2['estimate']['bank']['manual']
 
 
-# ── 공급 법인 머리(12-03 총괄) — R 견적은 머리도 R. 값은 회사 정보 상수(certificates.COMPANIES) 하나만 쓴다 ──
+# ── 공급 법인 머리 — R 견적은 머리도 R. 주소는 법인별 회사 정보(certificates.company) 한 곳(12-04 부장님) ──
 def test_supplier_header_by_entity(bdb):
     from dashboard.services import certificates as cert
     g = eq.supplier_info({'supplier_entity': ''})
     r = eq.supplier_info({'supplier_entity': 'R'})
-    grp = cert.COMPANIES['group']
+    itg, grp = cert.company('itg'), cert.company('group')
     assert g['entity'] == 'G' and g['name'] == eq.FORM['supplier']['name'] and 'biz_no' not in g   # 사업자번호는 견적서에 넣지 않음(12-03 부장님)
     assert (r['name'], r['ceo'], r['address']) == (grp['name'], grp['ceo'], grp['address']) and 'biz_no' not in r
-    assert r['fax'] == '' and '팩스' in r['missing']                 # 없는 값은 지어내지 않음(G 값으로 채우지 않음)
-    assert r['fax'] != eq.FORM['supplier']['fax']
+    # 주소는 그 법인 사업자 주소만 — 다른 법인 주소가 섞이지 않는다
+    assert g['address'] == itg['address'] and r['address'] == grp['address'] and g['address'] != r['address']
+    assert 'address' not in eq.FORM['supplier']                      # 양식에 박힌 옛 주소 글자는 없앰
+    # 유선 연락처는 두 법인 같음(12-04 부장님 "R법인도 유선 연락처는 G 글로벌과 동일해") — 팩스까지 같다고 본 것은 총괄 해석
+    assert (g['tel'], g['fax']) == (r['tel'], r['fax']) == ('031) 904-1374', '031) 904-1384')
+    assert g['missing'] == [] and r['missing'] == []
+    assert (g['seal_url'], r['seal_url']) == ('/api/estimates/seal/G', '/api/estimates/seal/R')
     assert eq.supplier_info({'supplier_entity': 'P'})['missing'] == ['공급 법인']
+
+
+def test_supplier_address_env_override_stays_per_entity(bdb, monkeypatch):
+    """회사 정보 주소를 .env 로 바꾸면 그 법인 견적만 바뀐다(G 를 바꿔도 R 은 그대로)."""
+    from dashboard.services import certificates as cert
+    monkeypatch.setenv('CERT_ITG_ADDRESS', '경기도 김포시 시험로 1')
+    assert eq.supplier_info({'supplier_entity': 'G'})['address'] == '경기도 김포시 시험로 1'
+    assert eq.supplier_info({'supplier_entity': 'R'})['address'] == cert.COMPANIES['group']['address']
+
+
+def test_seal_missing_is_reported_not_dropped(bdb, tmp_path, monkeypatch, caplog):
+    """도장 그림을 못 읽으면 조용히 빼지 않고 missing '도장' + '확인할 것'(form_missing) + 경고 로그."""
+    monkeypatch.setattr(eq, '_alert_at', {})
+    d = tmp_path / 'cert'
+    (d / 'seal_group.png').unlink()
+    (d / 'seal_itg.png').write_bytes(b'not a png')
+    with caplog.at_level('WARNING'):
+        g = eq.supplier_info({'supplier_entity': 'G'})
+        r = eq.supplier_info({'supplier_entity': 'R'})
+    assert g['seal_url'] == '' and g['missing'] == ['도장'] and 'PNG' in g['seal_problem']
+    assert r['seal_url'] == '' and r['missing'] == ['도장']
+    assert {x.levelname for x in caplog.records if '도장 그림' in x.getMessage()} == {'ERROR'}   # 법인마다 처음은 ERROR(에러 알림)
+    miss = eq.form_missing({'supplier': r, 'customer': 'x', 'staff_name': 'a', 'staff_phone': '1'}, {'text': 'acc'})
+    assert miss == ['발신(우리 회사) 도장 — 관리자에게 알려 주세요']
+    no = _new(customer='고객')
+    assert any('도장' in x for x in eq.get(no)['form_missing'])
+
+
+def test_seal_route_needs_permission(bdb, client):
+    """도장 그림은 권한 확인 경로로만(누구나 받는 static 주소 아님)."""
+    assert client.get('/api/estimates/seal/G').status_code in (302, 401, 403)     # 로그인 전
+    _login(client, {'email': 'x@itg-aircon.com', 'name': '김밖', 'permission_level': 'user'})
+    assert client.get('/api/estimates/seal/G').status_code == 403
+    _login(client, ADMIN)
+    r = client.get('/api/estimates/seal/R')
+    assert r.status_code == 200 and r.mimetype == 'image/png' and r.data.startswith(b'\x89PNG')
+    assert 'no-store' in r.headers['Cache-Control']
+    assert client.get('/api/estimates/seal/X').status_code == 404
 
 
 def test_save_supplier_entity_switches_header_and_bank(bdb):

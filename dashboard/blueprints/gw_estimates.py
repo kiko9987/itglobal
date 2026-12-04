@@ -5,7 +5,7 @@
 can_activate_books 한 곳에서 정한다. 상태 바꾸는 API 는 /api/ 로 시작해야 보안 미들웨어를 통과한다.
 현장 세션은 groupware 문지기가 이 경로를 막는다(_FIELD_PAGES·_FIELD_API 에 없음).
 """
-from flask import Blueprint, jsonify, redirect, render_template, request, session
+from flask import Blueprint, jsonify, redirect, render_template, request, send_file, session
 
 from dashboard.blueprints.hr import BUG_ERRORS, gw_page
 from dashboard.services import estimates as est
@@ -268,10 +268,10 @@ def api_log():
 
 
 # ══ 견적서(1단계, 12-03) — 목록 /estimates · 편집 /estimates/<번호>. 규칙은 services/est_quotes.py ══
-# 시범 운영: 관리자 + .env EST_USERS(est_quotes.can_use 한 곳). 견적 한 건은 담당 본인·만든 사람·관리자만(can_open).
+# 관리자 + 기술영업 인원(12-04, est_quotes.can_use 한 곳 — 인사카드 부서). 견적 한 건은 담당 본인·만든 사람·관리자만(can_open).
 from dashboard.services import est_quotes as eq  # noqa: E402
 
-_NO_EST = '견적서는 아직 시범 운영 중이라 정해진 사람만 쓸 수 있어요.'
+_NO_EST = '견적서는 관리자와 기술영업 담당자만 쓸 수 있어요.'
 _NOT_MINE = '담당자와 관리자만 볼 수 있는 견적이에요.'
 
 
@@ -402,6 +402,24 @@ def api_est_multi_catalog():
     except Exception as e:
         return _est_err(e, '멀티 모델 목록')
     return jsonify({'success': True, **c})
+
+
+@gw_estimates_bp.route('/api/estimates/seal/<ent>', methods=['GET'])
+@gw_page
+def api_est_seal(ent: str):
+    """공급 법인 도장 그림(미리 보기·그림 복사용). 견적서를 쓸 수 있는 사람만 — static 주소로 내보내지 않는다."""
+    if not eq.can_use(_user()):
+        return jsonify({'success': False, 'message': _NO_EST}), 403
+    path, problem = eq.seal_file(ent)
+    if problem:
+        return jsonify({'success': False, 'message': problem}), 404
+    try:
+        resp = send_file(path, mimetype='image/png', max_age=0)
+    except OSError as e:
+        logger.error(f'[견적서] {ent} 도장 그림 보내기 실패: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '도장 그림 파일을 읽지 못했어요'}), 500
+    resp.headers['Cache-Control'] = 'private, no-store'
+    return resp
 
 
 @gw_estimates_bp.route('/api/estimates/<est_no>', methods=['GET'])

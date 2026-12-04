@@ -1248,7 +1248,7 @@
       var l = lineForText(o, x);
       var btn = l ? ' <button type="button" class="gw-ex-link" data-line="' + esc(l.key) + '">고치기</button>'
         : (/^도급 /.test(x) ? ' <button type="button" class="gw-ex-link" data-open-cost="1">원가에서 보기</button>'
-          : (/^견적서 칸/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="' + (/입금 계좌/.test(x) ? 'bank' : '1') + '">넣기</button>' : ''));
+          : (/^견적서 칸/.test(x) && !/관리자에게/.test(x) ? ' <button type="button" class="gw-ex-link" data-info="' + (/입금 계좌/.test(x) ? 'bank' : '1') + '">넣기</button>' : ''));
       return '<li>' + esc(x) + btn + '</li>';
     }
     function ck(l) {
@@ -1500,8 +1500,10 @@
     renderCheck();
   }
   function bankCheck() {
-    var b = bankState();
-    S.formMissing = (S.formMissing || []).filter(function (x) { return !/^입금 계좌/.test(x); });
+    var b = bankState(), sp = supplierOf();
+    S.formMissing = (S.formMissing || []).filter(function (x) { return !/^입금 계좌/.test(x) && !/^발신\(우리 회사\)/.test(x); });
+    // 공급 법인을 바꾸면 발신(도장·주소 등) 빈 값도 그 법인 것으로 다시(서버 form_missing 과 같은 문구)
+    if (sp && (sp.missing || []).length) S.formMissing.push('발신(우리 회사) ' + sp.missing.join('·') + ' — 관리자에게 알려 주세요');
     if (!b.text) S.formMissing.push('입금 계좌를 자동으로 넣지 못했어요' + (b.problem ? '(' + b.problem + ')' : '') + ' — 계좌를 적어 주세요');
     renderCheck();
   }
@@ -1608,8 +1610,9 @@
     if (!(o.title || '').trim()) out.push({ k: 'title', t: '견적명' });
     if (!(e.staff_name || '').trim() || !(e.staff_phone || '').trim()) out.push({ k: 'staff', t: '담당자 연락처' });
     if (!bankState().text) out.push({ k: 'bank', t: '입금 계좌' });
-    // 팩스는 R 법인 값이 아직 없어(부장님께 여쭘) 빈 칸으로 막지 않는다 — 종이에서는 'FAX' 없이 전화만
-    var spMiss = sp ? (sp.missing || []).filter(function (x) { return x !== '팩스'; }) : ['공급 법인'];
+    var spMiss = sp ? (sp.missing || []).slice() : ['공급 법인'];
+    // 서버는 도장 파일을 읽었는데 화면에서 그림을 못 받은 경우(권한·연결) — 조용히 빈 자리로 두지 않는다
+    if (sp && sp.seal_url && S.sealBad[sp.seal_url]) spMiss.push('도장 그림을 불러오지 못했어요(새로 고친 뒤에도 그러면)');
     if (spMiss.length) out.push({ k: 'supplier', t: '발신(우리 회사) ' + spMiss.join('·') + ' — 관리자에게 알려 주세요' });
     var noPrice = o.lines.filter(function (l) { return l.unit_price == null; }).length;
     if ((t.incomplete || []).length || noPrice) out.push({ k: 'lines', t: '덜 된 줄(모델·단가)' });
@@ -1618,6 +1621,21 @@
   }
   var PV_SHARED = { electric: 1, air_guide: 1, equip: 1 };   // est_quotes._SHARED_ORDER
   function pvMiss(t) { return '<span class="pp-miss">' + esc(t) + '</span>'; }
+  // 공급 법인 도장(12-04 부장님) — 증명서 직인처럼 대표자 이름 뒤 '(인)' 위에 찍는다. 그림은 권한 확인 경로(/api/estimates/seal/법인)로만
+  function pvSeal(sp) {
+    if (!sp.seal_url || S.sealBad[sp.seal_url]) return ' ' + pvMiss('도장');
+    return '<span class="pp-seal-at">(인)<img class="pp-seal" src="' + esc(sp.seal_url) + '" alt="' + esc((sp.name || '공급 법인') + ' 도장') + '"></span>';
+  }
+  S.sealBad = {};
+  document.addEventListener('error', function (ev) {      // img 오류는 거품이 안 올라와 잡기 단계에서 받는다
+    var t = ev.target;
+    if (!t || !t.classList || !t.classList.contains('pp-seal')) return;
+    var u = t.getAttribute('src');
+    if (!u || S.sealBad[u]) return;
+    console.warn('[견적서] 도장 그림을 받지 못함', u);
+    S.sealBad[u] = true;
+    refreshPreview();
+  }, true);
   function pvRow(label, val) {   // 두 글자 이름은 견본처럼 가운데를 띄워(납 기·주 소) 세 글자 이름과 콜론 위치를 맞춤 — 한글은 띄어쓰기가 있어야 양쪽 맞춤이 됨
     if (label.length === 2) label = label.charAt(0) + ' ' + label.charAt(1);
     return '<div class="pp-kv"><span class="pp-k">' + esc(label) + '</span><span class="pp-c">:</span><span class="pp-v">' + val + '</span></div>'; }
@@ -1673,7 +1691,7 @@
           pvRow('수신자', esc(((e.attn || '').trim() || '담당자') + (form.attn_suffix || '님'))) +
           pvRow('납품처', esc(form.delivery_place || '귀사 지정장소')) + pvRow('납기', esc(form.due || '협의')) + '</div></section>' +
         '<section class="pp-party"><h4 class="pp-plabel">발신</h4><div class="pp-prows">' +
-          pvRow('업체명', sp.name ? esc(sp.name) : pvMiss('상호')) + pvRow('대표자', sp.ceo ? esc(sp.ceo) : pvMiss('대표')) +
+          pvRow('업체명', sp.name ? esc(sp.name) : pvMiss('상호')) + pvRow('대표자', sp.ceo ? esc(sp.ceo) + pvSeal(sp) : pvMiss('대표')) +
           pvRow('주소', sp.address ? esc(sp.address) : pvMiss('주소')) + pvRow('연락처', tel) + '</div></section></div>' +
       '<h3 class="pp-title">견 적 서</h3>' +
       '<div class="pp-sum">' + pvRow('견적명', (o.title || '').trim() ? esc(o.title) : pvMiss('견적명')) +
@@ -1719,15 +1737,15 @@
     if (!out.length) throw new Error('견적서 모양을 읽지 못했어요');
     return out.join('\n');
   }
-  function pvDataUrl(src) {
+  function pvDataUrl(src, what) {
     return fetch(src, { credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok) throw new Error('로고 그림을 읽지 못했어요(' + r.status + ')');
+      if (!r.ok) throw new Error(what + ' 그림을 읽지 못했어요(' + r.status + ')');
       return r.blob();
     }).then(function (blob) {
       return new Promise(function (ok, no) {
         var fr = new FileReader();
         fr.onload = function () { ok(fr.result); };
-        fr.onerror = function () { no(new Error('로고 그림을 읽지 못했어요')); };
+        fr.onerror = function () { no(new Error(what + ' 그림을 읽지 못했어요')); };
         fr.readAsDataURL(blob);
       });
     });
@@ -1741,7 +1759,7 @@
     clone.style.width = w + 'px';
     clone.style.margin = '0';
     return Promise.all(Array.prototype.map.call(clone.querySelectorAll('img'), function (img) {
-      return pvDataUrl(img.getAttribute('src')).then(function (d) { img.setAttribute('src', d); });
+      return pvDataUrl(img.getAttribute('src'), img.classList.contains('pp-seal') ? '도장' : '로고').then(function (d) { img.setAttribute('src', d); });
     })).then(function () {
       var html = new XMLSerializer().serializeToString(clone);
       var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w * PV_SCALE + '" height="' + h * PV_SCALE + '" viewBox="0 0 ' + w + ' ' + h + '">' +
