@@ -58,7 +58,16 @@
 
 
   var state = { tab: 'eligible', q: '', closed: false, seq: 0, items: {}, open: '', anim: false,
-    rows: [], area: '', src: '', showSkip: false, folded: {}, enabled: true };
+    rows: [], area: '', src: '', showSkip: false, folded: {}, enabled: true, off: [] };
+  // 제외 규칙(12-05) — 끈 규칙만 기억한다(새로 생긴 규칙은 기본으로 켜짐). 그룹웨어 다른 화면처럼 이 브라우저에
+  var PREF_KEY = 'gw.bids';
+  try {
+    var savedPref = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+    if (Array.isArray(savedPref.off)) state.off = savedPref.off.filter(function (c) { return typeof c === 'string'; });
+  } catch (e) { /* 저장값이 깨졌으면 기본값(모두 켬) */ }
+  function savePref() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ off: state.off })); } catch (e) { /* 저장 못 해도 이번엔 동작 */ } }
+  function offQs() { return 'off=' + encodeURIComponent(state.off.join(',')); }
+  function ruleOf(it, code) { return (it.rules || []).filter(function (x) { return x.code === code; })[0]; }
 
   // ── 마감일 묶음(11-20 부장님: 쭉 나열되면 보기 힘듦) ──
   function dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
@@ -140,9 +149,13 @@
       (apt ? '자격: K-apt 공고 참조' : nuri ? '누리장터 민간 공고' : esc((it.licenses || []).join(' 또는 ') || '면허 제한 없음')) + '</div>' +
       (it.category !== 'eligible' && it.reason ? '<div class="gw-bd-miss">' + esc(it.reason) + '</div>' : '') +
       // 공고문을 못 읽은 공고는 신용등급 같은 공고문 조건을 아직 안 따진 것 — 통과한 것처럼 보이지 않게(12-04)
+      (it.category === 'eligible' && (it.rules || []).length   // 끈 제외 규칙에 걸린 공고 — 이유를 한 줄로
+        ? '<div class="gw-bd-sub">' + it.rules.map(function (x) {
+            return '<span class="gw-badge gw-badge-wait" title="' + esc(x.why) + '">' + esc(x.label) + '</span>';
+          }).join(' ') + '</div>' : '') +
       (it.category === 'eligible' && UNREAD[it.notice_state]
         ? '<div class="gw-bd-sub"><span class="gw-badge gw-badge-wait">' +
-          (it.notice_state === 'check' ? '신용등급 확인 필요' : '공고문 확인 전') + '</span></div>' : '');
+          (it.notice_state === 'check' ? checkWhat(it).join('·') + ' 확인 필요' : '공고문 확인 전') + '</span></div>' : '');
     var open = state.open === it.bid_no;
     return '<tr class="gw-bd-row' + (it.mark === 'skip' ? ' gw-bd-skip' : '') + (open ? ' gw-bd-open' : '') +
       '" data-no="' + esc(it.bid_no) + '" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') +
@@ -156,9 +169,19 @@
   }
 
   // 공고문 조건을 아직 못 본 까닭(서버 notice_state) — 줄 배지 설명·펼친 '확인할 것'에 같이 쓴다
-  //   check = 공고문은 읽었지만 신용평가등급 기준을 자동으로 판정하지 못함(읽음 ≠ 판정함)
+  //   check = 공고문은 읽었지만 사람이 봐야 할 조건이 있음(읽음 ≠ 판정함) — 신용등급 기준을 판정 못 했거나(12-04)
+  //           시공·설치 실적이 참가 조건(12-05, 민간 실적으로 될 수도 있어 자동으로 막지 않음)
   var UNREAD = { pending: '공고문을 아직 읽지 않았어요.', fail: '공고문을 읽지 못했어요.', none: '첨부에서 공고문을 찾지 못했어요.',
     check: '공고문의 등급 기준을 자동으로 판정하지 못했어요.' };
+  function checkWhat(it) {
+    var n = it.notice || {}, out = [];
+    if (n.credit === 'check') out.push('신용등급');
+    if (n.perf === 'check') out.push('실적 조건');
+    return out.length ? out : ['신용등급'];
+  }
+  function perfFlag(it) {
+    return ((it.notice || {}).flags || []).filter(function (f) { return f.key === 'perf_req'; })[0];
+  }
   function unreadWhy(it) { return (it.files || []).length ? UNREAD[it.notice_state] : '첨부파일이 없어요.'; }
 
   // ── 펼친 상세 — 나라장터 공고 상세처럼 표로, 맨 위엔 우리가 판단할 것만 먼저 ──
@@ -213,6 +236,7 @@
       var extra = '';
       if (f.key === 'credit' && f.ok === false) { ok = false; extra = ' — 우리 등급(' + esc((it.ours || {}).grade) + ')으로는 안 돼요'; }
       if (f.key === 'credit' && f.ok === true) { ok = true; extra = ' — 우리 등급(' + esc((it.ours || {}).grade) + ')으로 돼요'; }
+      if (f.key === 'perf_req' && f.ok === false) { ok = false; extra = ' — 납품 실적이 없어 참가할 수 없어요'; }
       return chk(ok, f.label, '<b>' + esc(f.line) + '</b>' + extra);
     }).join('');
     var raw = (n.sections || []).map(function (s) {
@@ -240,19 +264,25 @@
       : chk(false, '면허', '<b>' + esc(it.missing || '우리 면허로 안 됨') + (it.missing ? ' 없음' : '') + '</b> — ' + esc(lic) +
           (lic.indexOf('+') > -1 ? ' 모두 있어야 해요' : ''));
     if (it.source === '누리장터' || it.source === '공동주택') checks = '';   // 지역·면허는 아래 '참가 자격' 한 줄로
+    var pf = perfFlag(it), dr = ruleOf(it, 'delivery_record');
     checks += it.hard_reason ? chk(false, '참가 조건', esc(it.hard_reason))
+      // 누리장터는 아래 「공고문에서 찾은 조건」 단락이 없어 '아래 원문'을 가리키지 않는다
+      : dr ? chk(false, '참가 조건', '<b>' + esc(dr.why) + '</b> <span class="gw-bd-sub">우리는 실적 신고 전이라 참가할 수 없어요</span>')
+      : pf && pf.ok !== false ? chk(null, '참가 조건', '<b>실적 조건 확인 필요</b> <span class="gw-bd-sub">공고문 참가 자격에 시공·설치 실적이 있어요. ' +
+          '세금계산서 같은 민간 실적으로 되는지 공고문에서 확인하세요</span>')
       : it.source === '공동주택'   // K-apt 는 실적·PQ 항목이 없어 '없음'이라 하면 틀림 — 입찰·낙찰 방식만
         ? chk(true, '입찰 방식', esc([it.contract_method, it.award_method].filter(Boolean).join(' · ') || '-'))
-        : chk(true, '참가 조건', '실적제한·사전심사(PQ) 없음 · ' + esc(it.award_method || it.contract_method));
+        : chk(true, '참가 조건', '실적제한·사전심사(PQ) 없음 · ' + esc(it.award_method || it.contract_method) +
+            (it.notice_state === 'ok' ? '' : ' <span class="gw-bd-sub">나라장터 공고 정보 기준이에요</span>'));
     var cf = ((it.notice || {}).flags || []).filter(function (f) { return f.key === 'credit' && f.ok === false; })[0];
     if (cf) {
       // 원문 줄은 아래 「공고문에서 찾은 조건」에 — 여기는 기준만 짧게(서버 사유에 'BB0 이상'이 있으면 그것)
       var need = (String(it.reason || '').match(/신용평가등급 (\S+ 이상)/) || [])[1];
       checks += chk(false, '신용평가등급', '<b>' + esc(need || cf.line) + '</b> — 우리 등급(' + esc((it.ours || {}).grade) + ')으로는 안 돼요');
-    } else if (it.category === 'eligible' && it.notice_state === 'check') {
+    } else if (it.category === 'eligible' && it.notice_state === 'check' && (it.notice || {}).credit === 'check') {
       checks += chk(null, '신용평가등급', '<b>직접 확인 필요</b> <span class="gw-bd-sub">' + esc(UNREAD.check) +
         ' 아래 「공고문에서 찾은 조건」의 원문을 확인하세요</span>');
-    } else if (it.category === 'eligible' && UNREAD[it.notice_state]) {
+    } else if (it.category === 'eligible' && it.notice_state !== 'check' && UNREAD[it.notice_state]) {
       checks += chk(null, '공고문 조건', '<b>아직 확인 전</b> <span class="gw-bd-sub">' + esc(unreadWhy(it)) +
         ' 신용평가등급·실적 조건은 공고문에서 확인하세요</span>');
     }
@@ -417,14 +447,53 @@
     el.hidden = !t;
   }
 
+  // ── 제외 규칙 체크박스(12-05) — 켜면 그 규칙에 걸린 공고를 「입찰 불가능」에 사유와 함께. 판정·공고는 그대로 ──
+  var rulesBox = (function () {
+    var box = document.createElement('fieldset');
+    box.className = 'gw-bd-rules';
+    box.id = 'bdRules';
+    box.hidden = true;   // 옛 서버(규칙 목록 없음)에서는 숨김
+    box.innerHTML = '<legend>제외 규칙</legend><div class="gw-bd-rules-list" id="bdRuleList"></div>' +
+      '<span class="gw-bd-sub gw-bd-rules-help">켜 둔 규칙에 걸린 공고는 「입찰 불가능한 공고」에 사유와 함께 보여요</span>' +
+      '<span class="visually-hidden" id="bdRuleLive" aria-live="polite"></span>';
+    $('bdTabs').insertAdjacentElement('afterend', box);
+    box.addEventListener('change', function (ev) {
+      var cb = ev.target.closest('input[data-rule]');
+      if (!cb) return;
+      var code = cb.getAttribute('data-rule');
+      state.off = state.off.filter(function (c) { return c !== code; });
+      if (!cb.checked) state.off.push(code);
+      savePref();
+      var name = cb.getAttribute('data-label');
+      $('bdRuleLive').textContent = name + ' 규칙을 ' + (cb.checked ? '켰어요. 걸린 공고는 「입찰 불가능한 공고」에 보여요.'
+        : '껐어요. 걸린 공고도 「입찰 가능한 공고」에 보여요.');
+      load();
+    });
+    return box;
+  })();
+  function drawRules(rules) {
+    if (!rules || !rules.length) { rulesBox.hidden = true; return; }
+    rulesBox.hidden = false;
+    var list = $('bdRuleList');
+    var focused = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-rule');
+    list.innerHTML = rules.map(function (r) {
+      var id = 'bdRule_' + r.code;
+      return '<label class="gw-bd-xrule" for="' + esc(id) + '"><input type="checkbox" id="' + esc(id) + '" data-rule="' + esc(r.code) +
+        '" data-label="' + esc(r.label) + '"' + (r.on ? ' checked' : '') + '> ' + esc(r.label) +
+        ' <span class="gw-bd-rule-n" aria-label="걸린 공고 ' + esc(r.count) + '건">' + esc(r.count) + '</span></label>';
+    }).join('');
+    if (focused) { var again = $('bdRule_' + focused); if (again) again.focus(); }   // 다시 그려도 키보드 위치 유지
+  }
+
   function load() {
     var my = ++state.seq;
     var qs = '?tab=' + encodeURIComponent(state.tab) + (state.closed ? '&closed=1' : '') +
-      (state.q ? '&q=' + encodeURIComponent(state.q) : '');
+      (state.q ? '&q=' + encodeURIComponent(state.q) : '') + '&' + offQs();
     api('/api/bids' + qs).then(function (j) {
       if (my !== state.seq) return;
       $('bdCntEligible').textContent = j.counts.eligible;
       $('bdCntBlocked').textContent = j.counts.blocked;
+      drawRules(j.rules);
       // 맨 위 설명 석 줄 → 한 줄 + 접힌 [입찰 가능 기준](11-28 부장님 점검 C5). 문구는 그대로, 열어 둔 상태는 다시 그려도 유지
       $('bdRule').innerHTML = '나라장터·누리장터·공동주택(K-apt)의 냉난방 관련 공사 공고와 물품(구매·설치) 공고를 모았어요.' +
         '<details class="gw-help sm gw-bd-help"' + (state.ruleOpen ? ' open' : '') + '><summary><i class="fas fa-circle-question" aria-hidden="true"></i> 입찰 가능 기준' +
@@ -432,8 +501,10 @@
         '<li>참가가능지역 제한 없음(전국) 또는 경기도·김포시 포함</li>' +
         '<li>지금 면허(' + esc((j.held || []).join(', ')) + ')로 참가 가능</li>' +
         '<li>실적제한·사전심사(PQ)·지명경쟁·4억 이상 적격심사 없음</li>' +
-        (j.notice_rule   // 서버가 새 분류를 쓸 때만(재시작 전 옛 서버에서는 배지가 없어 틀린 안내가 됨)
-          ? '<li>공고문의 신용평가등급 기준이 우리 등급 이하. 못 읽었거나 판정 못 한 공고는 줄에 표시</li>' : '') +
+        (j.rules   // 12-05 제외 규칙 — 서버가 새 규칙을 쓸 때만(재시작 전 옛 서버에서는 틀린 안내가 됨)
+          ? '<li>켜 둔 제외 규칙(신용등급 미달·납품 실적 조건 등)에 걸리지 않음</li>' +
+            '<li>공고문을 아직 못 읽었거나 조건을 판정하지 못한 공고는 줄에 표시</li>'
+          : j.notice_rule ? '<li>공고문의 신용평가등급 기준이 우리 등급 이하. 못 읽었거나 판정 못 한 공고는 줄에 표시</li>' : '') +
         (j.planned && j.planned.length ? '<li>준비 중인 면허: ' + esc(j.planned.join(', ')) + '</li>' : '') +
         '</ul></div></details>';
       var bh = $('bdRule').querySelector('.gw-bd-help');
@@ -504,7 +575,7 @@
       var no = nb.getAttribute('data-no');
       nb.disabled = true;
       nb.innerHTML = '<i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>읽는 중…';
-      api('/api/bids/' + encodeURIComponent(no) + '/notice', { method: 'POST', body: {} }).then(function (j) {
+      api('/api/bids/' + encodeURIComponent(no) + '/notice?' + offQs(), { method: 'POST', body: {} }).then(function (j) {
         var was = state.items[no];
         if (was && j.item && j.item.category !== was.category) {   // 공고문 기준 때문에 탭이 바뀜 — 말없이 사라지지 않게
           alert(j.item.category === 'eligible' ? '공고문을 다시 확인해 「입찰 가능한 공고」로 옮겼어요.'
@@ -519,6 +590,7 @@
           if (j.item) {   // 사유·상태도 새 값으로(불가능 탭에서 읽어 사유만 늘어난 경우 포함)
             was.notice_state = j.item.notice_state;
             was.reason = j.item.reason;
+            was.rules = j.item.rules;
             was.notice = j.item.notice || j.notice;
           }
         }

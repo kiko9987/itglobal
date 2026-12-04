@@ -193,3 +193,20 @@ def test_cut_long_line_and_tricky_wording():
         assert n.perf_verdict(n.flags_of(t)) == '', t
     for t in ('시공실적이 있는 자로서 계약이행 능력', '공사 시공실적이 있는 자 (공급가액 기준)', '실적을 보유하고 있는 업체'):
         assert n.perf_verdict(n.flags_of(t)) == 'check', t
+
+
+def test_list_api_takes_rules_turned_off(db, monkeypatch):
+    """화면은 끈 규칙(off=)을 보낸다 — 새로 생긴 규칙은 기본으로 켜지게. 값이 없으면 모두 켬."""
+    _seed(monkeypatch, 'N1')
+    n._save('N1', 'ok', '', 'f', {'flags': _perf(GOODS_REQ)})
+    from flask import Flask
+    from dashboard.blueprints import gw_bids as bp
+    view = bp.api_list
+    while hasattr(view, '__wrapped__'):
+        view = view.__wrapped__
+    app = Flask(__name__)
+    for qs, eligible, blocked in (('', 0, 1), ('off=', 0, 1), ('off=delivery_record', 1, 0),
+                                  ('off=delivery_record,credit_rating', 1, 0), ('hide=', 1, 0), ('hide=delivery_record', 0, 1)):
+        with app.test_request_context('/api/bids?' + qs):
+            j = view().get_json()
+        assert (j['counts']['eligible'], j['counts']['blocked']) == (eligible, blocked), qs

@@ -385,7 +385,8 @@ def read_notice(bid_no: str) -> dict:
     return _save(bid_no, 'ok', '', f['name'], res)
 
 
-def run_pending(limit: int = 40) -> int:   # 한 건 1~2초(11-20 실측 31건 37초)
+def run_pending(limit: int = 150) -> int:   # 한 건 1~2초(11-20 실측 31건 37초, 12-05 실측 216건 약 6분)
+    # 150 = 읽는 규칙 판(PARSER_VER)이 바뀐 뒤 마감 전 공고(12-05 약 100건)를 재시작 직후 한 번에 다시 읽도록(백그라운드)
     """입찰 가능한 공고(마감 전) 중 아직 안 읽은 것·실패 뒤 하루 지난 것·옛 규칙으로 읽은 것을 몇 건씩."""
     from dashboard.services.g2b_bids import ELIGIBLE, _conn, _safe_err
     if not _run_lock.acquire(blocking=False):

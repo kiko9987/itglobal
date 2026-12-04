@@ -5624,3 +5624,48 @@ body.modal-open #hrDrawer { z-index: 1039; }                   /* 수정 창(105
   .gw-hp-filters .gw-chip-search { flex: 1 1 100%; }
   .gw-ap-filters.gw-hp-filters:not(.open) .gw-chip-select { display: block; flex: 1 1 100%; }   /* 거르기가 부서 하나라 [필터]로 접지 않음 */
 }
+
+/* ── 입찰 제외 규칙(12-05 부장님: 규칙 목록 + 체크박스) — 탭 아래 한 줄. 켠 규칙에 걸린 공고는 「입찰 불가능」으로 ── */
+.gw-bd-rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+.gw-bd-rules legend {
+  float: left;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #2a3038;
+}
+.gw-bd-rules-list { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.gw-bd-xrule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #2a3038;
+  cursor: pointer;
+}
+.gw-bd-rule-n {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: #f2f3f6;
+  color: #555d6d;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.gw-bd-rules-help { font-size: 12px; }
+@media (max-width: 767px) {
+  .gw-bd-xrule { min-height: 44px; }   /* 누를 자리 44px */
+  .gw-bd-rules-help { flex-basis: 100%; }
+}
