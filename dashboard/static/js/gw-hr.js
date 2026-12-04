@@ -143,8 +143,14 @@
     return '<span class="gw-badge ' + cls + '">' + esc(s) + '</span>';
   }
 
+  // 직급·직책 — 두 값이 같은 글자면 한 번만(플렉스에서 '매니저'·'매니저'로 들어온 사람, 12-05 부장님). 데이터는 그대로
+  function rankTitle(p) {
+    var r = String(p.job_rank || '').trim(), t = String(p.job_title || '').trim();
+    return t && t !== r ? [r, t].filter(Boolean) : (r ? [r] : []);
+  }
+
   function org(p) {
-    return [p.department, p.job_rank, p.job_title].filter(Boolean).map(esc).join(' · ');
+    return [p.department].concat(rankTitle(p)).filter(Boolean).map(esc).join(' · ');
   }
 
   function dd(label, value, opts) {
@@ -940,7 +946,7 @@
     var focusId = ae && rowsEl.contains(ae) && ae.getAttribute('data-id');
     rowsEl.innerHTML = rows.map(function (p) {
       var resigned = p.status === '퇴사';
-      var rank = [p.job_rank, p.job_title].filter(Boolean).map(esc).join(' · ');
+      var rank = rankTitle(p).map(esc).join(' · ');
       var hireSub = resigned ? (p.resign_date ? '퇴사 ' + p.resign_date : '') : tenure(p.hire_date, null);
       var tel = phone(p.phone);
       var contact = [tel ? '<span class="gw-hp-tel">' + esc(tel) + '</span>' : '',
