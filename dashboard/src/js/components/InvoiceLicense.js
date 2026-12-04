@@ -365,8 +365,8 @@ export default class InvoiceLicense {
             <input class="form-check-input" type="checkbox" id="ilRep${i}" data-rep="${i}">
             <label class="form-check-label small" for="ilRep${i}">${esc(`${it.date ? it.date.slice(5) : '날짜없음'} ${it.stage} ${it.amt.toLocaleString()}원${it.biz ? ` · ${it.biz}` : ''}`)}</label>
           </div>`).join('')}
-        <div class="small text-muted mt-1">🔁 기존 계산서 수정발행이 필요한 경우에만 체크</div>
-        ${over ? `<div class="small mt-1" style="color:#d9480f;">⚠️ 발행 계산서 합계 ${over.toLocaleString()}원이 총액을 넘습니다 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.</div>` : ''}
+        <div class="small text-muted mt-1"><i class="fas fa-rotate me-1" aria-hidden="true"></i>기존 계산서 수정발행이 필요한 경우에만 체크</div>
+        ${over ? `<div class="small mt-1" style="color:#d9480f;"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>발행 계산서 합계 ${over.toLocaleString()}원이 총액을 넘습니다 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.</div>` : ''}
       </div>` : '';
 
     // 부담자 설정이 안 된 나눠 내는 공사 의심 — 이미 다른 사업자로 발행된 계산서가 있으면 안내 (2026-10-19).
@@ -374,17 +374,17 @@ export default class InvoiceLicense {
     const otherBiz = !Object.keys(payers).length && biz
       && active.some((it) => it.biz && !sameBizName(it.biz, biz));
     const payerHint = otherBiz ? `
-      <div class="small mb-2" style="color:#0a7ea4;">👥 이 공사에 다른 사업자로 발행된 계산서가 있습니다.
-        여러 사람이 나눠 내는 공사라면 <a href="#" data-pl-open>부담자 설정</a>을 먼저 해 주세요.</div>` : '';
+      <div class="small mb-2" style="padding:.45rem .6rem; border-radius:6px; background:#fff7ed; color:#9a3412;"><i class="fas fa-users me-1" aria-hidden="true"></i>이 공사에 다른 사업자로 발행된 계산서가 있습니다.
+        여러 사람이 나눠 내는 공사라면 <a href="#" data-pl-open style="color:inherit; font-weight:600; text-decoration:underline;">부담자 설정</a>을 먼저 해 주세요.</div>` : '';
 
     const stageBlock = split ? `
       <div class="mb-2"><label class="form-label" for="ilStage">누구 계산서인가요</label>
         <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
         <div class="small text-muted mt-1">나눠 내는 공사입니다. 고른 사람 기준으로 아래 칸이 채워집니다.</div>
-        <div id="ilStageHint" class="small mt-1" style="display:none; color:#0a7ea4;"></div></div>` : `
+        <div id="ilStageHint" class="small mt-1" style="display:none; color:#4e5968;"></div></div>` : `
       <div class="mb-2"><label class="form-label" for="ilStage">발행 단계 <span class="text-muted small">(금액=총액이면 나머지 자동 '-')</span></label>
         <select id="ilStage" class="form-select" style="width:100%;">${stageOptions}</select>
-        <div id="ilStageHint" class="small mt-1" style="display:none; color:#0a7ea4;"></div></div>`;
+        <div id="ilStageHint" class="small mt-1" style="display:none; color:#4e5968;"></div></div>`;
     // 나눠 내는 공사: 부담자를 고르기 전엔 사업자명·금액·이메일이 비어 있음 — 왜 비었는지 안내 (2026-10-28)
     //   발행 금액 칸(약 210px)에도 다 보이게 짧게 (12-05)
     const SPLIT_PH = '부담자를 고르면 채워져요';
@@ -513,7 +513,7 @@ export default class InvoiceLicense {
             const box = el.querySelector('#ilIssuedBox');
             if (box) {
               const txt = per.warn || (got > 0
-                ? `📋 ${payerTitle(py)} 발행됨 ${got.toLocaleString()}원 / 부담액 ${py.amount.toLocaleString()}원`
+                ? `${payerTitle(py)} 발행됨 ${got.toLocaleString()}원 / 부담액 ${py.amount.toLocaleString()}원`
                 : '');
               box.textContent = txt;
               box.style.display = txt ? '' : 'none';
@@ -531,16 +531,22 @@ export default class InvoiceLicense {
               repBox.style.display = shown ? '' : 'none';
             }
             if (got >= py.amount - 1) {
-              notes.push(`🧾 ${payerTitle(py)} 계산서는 부담액만큼 이미 발행됐습니다. 수정발행이면 기존 계산서를 체크하세요.`);
+              notes.push(['fa-file-invoice', `${payerTitle(py)} 계산서는 부담액만큼 이미 발행됐습니다. 수정발행이면 기존 계산서를 체크하세요.`]);
             }
-            if (py.method === '현금') notes.push('💵 이 사람은 계산서 없이 현금으로 내기로 돼 있습니다. 맞는지 확인하세요.');
-            if (py.method === '카드') notes.push('💳 이 사람은 카드로 내기로 돼 있습니다. 맞는지 확인하세요.');
-            if ((Number(py.received) || 0) <= 0) notes.push('🕒 선발행 — 이 사람은 아직 입금이 없습니다. 발행 금액을 확인하세요.');
+            if (py.method === '현금') notes.push(['fa-money-bill', '이 사람은 계산서 없이 현금으로 내기로 돼 있습니다. 맞는지 확인하세요.']);
+            if (py.method === '카드') notes.push(['fa-credit-card', '이 사람은 카드로 내기로 돼 있습니다. 맞는지 확인하세요.']);
+            if ((Number(py.received) || 0) <= 0) notes.push(['fa-clock', '선발행 — 이 사람은 아직 입금이 없습니다. 발행 금액을 확인하세요.']);
           } else if (sel.value && paid <= 0) {
-            notes.push('🕒 선발행 — 이 단계는 아직 입금 내역이 없습니다. 발행 금액을 확인하세요.');
+            notes.push(['fa-clock', '선발행 — 이 단계는 아직 입금 내역이 없습니다. 발행 금액을 확인하세요.']);
           }
-          hint.textContent = notes.join('\n');
-          hint.style.whiteSpace = 'pre-line';
+          // 안내 줄 = [아이콘, 글] — 글은 textContent 로만 넣는다
+          hint.replaceChildren(...notes.map(([ic, txt]) => {
+            const row = document.createElement('div');
+            const i = document.createElement('i');
+            i.className = `fas ${ic} me-1`; i.setAttribute('aria-hidden', 'true');
+            row.append(i, document.createTextNode(txt));
+            return row;
+          }));
           hint.style.display = notes.length ? '' : 'none';
         });
         sel.addEventListener('change', refreshTax);   // 위 처리(발행 금액 채움) 뒤에 다시 계산
@@ -749,7 +755,7 @@ export default class InvoiceLicense {
       if (vf > 0) txt += `\nVAT 없음 ${fmt(vf)}원엔 부가세를 붙이지 않아요.`;
       if (t2Changes) txt += `\n저장하면 총액2가 ${fmt(total2)}원 → ${fmt(chk.want)}원으로 바뀌고 경영지원에 알림이 가요.`;
       box.textContent = txt;
-      box.style.color = !chk.ok ? '#d9480f' : (t2Changes ? '#0a7ea4' : '#1c7c3d');
+      box.style.color = !chk.ok ? '#d9480f' : (t2Changes ? '#191f28' : '#1c7c3d');
     };
 
     // 나머지 자동 채움 — 손대지 않은 마지막 줄(지금 고친 줄 빼고)에 남은 금액(utils/payerSplit.fillRemaining)
@@ -936,7 +942,7 @@ export default class InvoiceLicense {
         <div class="modal-dialog modal-dialog-centered" style="max-width: ${Number(opts.maxWidth) || 520}px;"><div class="modal-content">
           <div class="modal-header" style="background-color:#fafbfc; border-bottom:1px solid var(--gray-200); padding:1.1rem 1.25rem;">
             <h5 class="modal-title" style="font-weight:600; color:var(--gray-900); display:flex; align-items:center; gap:0.5rem;">
-              <i class="fas ${icon}" style="color:#17a2b8;"></i>${esc(title)}</h5>
+              <i class="fas ${icon}" style="color:#6b7684;" aria-hidden="true"></i>${esc(title)}</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
           <div class="modal-body">${bodyHtml}<div id="ilModalAlert" class="text-danger small mt-2" role="alert" style="white-space:pre-line;"></div></div>
           <div class="modal-footer" style="background-color:var(--gray-50); border-top:1px solid var(--gray-200); padding:1rem 1.25rem;">

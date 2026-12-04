@@ -242,7 +242,7 @@ export default class ProjectNudge {
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 560px;"><div class="modal-content">
           <div class="modal-header" style="background-color:#fafbfc; border-bottom:1px solid var(--gray-200); padding:1.1rem 1.25rem;">
             <h5 class="modal-title" id="pnTitle" style="font-weight:600; color:var(--gray-900); display:flex; align-items:center; gap:0.5rem;">
-              <i class="fas fa-bell" style="color:#17a2b8;" aria-hidden="true"></i>담당자에게 알리기</h5>
+              <i class="fas fa-bell" style="color:#6b7684;" aria-hidden="true"></i>담당자에게 알리기</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
           <div class="modal-body">${body}
             <div class="pn-notice" data-pn-alert role="alert" hidden><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span></span></div>
