@@ -31,8 +31,8 @@ def test_two_entities_from_ledger_table(bdb):
     g, r = _seed('1011'), _seed('9012')
     bg = _bank(supplier_entity='G')
     br = _bank(supplier_entity='R')
-    assert bg['text'] == f'{g[2]} {g[3]} (주)아이티글로벌' and not bg['problem']
-    assert br['text'] == f'{r[2]} {r[3]} (주)아이티글로벌그룹' and not br['problem']
+    assert bg['text'] == f'{g[2]} {g[3]} (주) 아이티글로벌' and not bg['problem']
+    assert br['text'] == f'{r[2]} {r[3]} (주) 아이티글로벌그룹' and not br['problem']
     assert '하도급' not in br['text']                # 하도급지킴이(문자 없음)는 자동으로 안 고름
 
 
@@ -103,7 +103,8 @@ def test_supplier_header_by_entity(bdb):
     r = eq.supplier_info({'supplier_entity': 'R'})
     itg, grp = cert.company('itg'), cert.company('group')
     assert g['entity'] == 'G' and g['name'] == eq.FORM['supplier']['name'] and 'biz_no' not in g   # 사업자번호는 견적서에 넣지 않음(12-03 부장님)
-    assert (r['name'], r['ceo'], r['address']) == (grp['name'], grp['ceo'], grp['address']) and 'biz_no' not in r
+    assert (r['name'], r['ceo'], r['address']) == ('(주) 아이티글로벌그룹', grp['ceo'], grp['address']) and 'biz_no' not in r
+    assert g['name'] == '(주) 아이티글로벌'                          # 견적서 표기는 '(주) 법인명'(12-04 부장님)
     # 주소는 그 법인 사업자 주소만 — 다른 법인 주소가 섞이지 않는다
     assert g['address'] == itg['address'] and r['address'] == grp['address'] and g['address'] != r['address']
     assert 'address' not in eq.FORM['supplier']                      # 양식에 박힌 옛 주소 글자는 없앰
@@ -159,8 +160,8 @@ def test_save_supplier_entity_switches_header_and_bank(bdb):
     assert e['supplier']['entity'] == 'G' and set(e['bank_all']) == {'G', 'R'} and set(e['supplier_all']) == {'G', 'R'}
     eq.save(no, {'version': e['_version'], 'estimate': {'supplier_entity': 'R'}, 'options': g['options']}, ADMIN, 'KK')
     g2 = eq.get(no)
-    assert g2['estimate']['supplier']['name'] == '(주)아이티글로벌그룹'
-    assert g2['estimate']['bank']['text'].startswith(_seed('9012')[2]) and g2['estimate']['bank']['text'].endswith('(주)아이티글로벌그룹')
+    assert g2['estimate']['supplier']['name'] == '(주) 아이티글로벌그룹'
+    assert g2['estimate']['bank']['text'].startswith(_seed('9012')[2]) and g2['estimate']['bank']['text'].endswith('(주) 아이티글로벌그룹')
     with pytest.raises(eq.QuoteError):
         eq.save(no, {'version': g2['estimate']['_version'], 'estimate': {'supplier_entity': 'X'}, 'options': g2['options']}, ADMIN, 'KK')
 
@@ -170,5 +171,27 @@ def test_parts_for_preview_two_lines(bdb):
     못 정하면 None(빈 은행명 줄을 그리지 않게)."""
     g = _seed('1011')
     p = _bank(supplier_entity='G')['parts']
-    assert p == {'bank': g[2], 'number': g[3], 'holder': '(주)아이티글로벌'}
+    assert p == {'bank': g[2], 'number': g[3], 'holder': '(주) 아이티글로벌'}
     assert _bank(supplier_entity='X')['parts'] is None
+
+
+# ── 견적서 법인 표기 '(주) 법인명'(괄호 주 + 한 칸, 12-04 부장님) — 견적서 쪽 한 곳(corp_name)에서만 ──
+@pytest.mark.parametrize('raw,want', [
+    ('㈜ 아이티글로벌', '(주) 아이티글로벌'), ('(주)아이티글로벌그룹', '(주) 아이티글로벌그룹'),
+    ('( 주 )  아이티글로벌', '(주) 아이티글로벌'), ('주식회사 아이티글로벌', '(주) 아이티글로벌'),
+    ('(주) 아이티글로벌', '(주) 아이티글로벌'), ('홍길동상회', '홍길동상회'), ('', ''), ('(주)', '(주)'),
+])
+def test_corp_name(raw, want):
+    assert eq.corp_name(raw) == want
+
+
+def test_corp_name_only_on_quote_side(bdb):
+    """증명서·전자결재가 읽는 원본 상수는 그대로 — 견적서만 표기를 맞춘다."""
+    from dashboard.services import certificates as cert
+    from dashboard.services.e_approval import ENTITY_PAYEE
+    assert cert.company('group')['name'] == '(주)아이티글로벌그룹' and ENTITY_PAYEE['R']['payee_name'] == '(주)아이티글로벌그룹'
+    assert eq.ENTITY_LABELS == {'G': '(주) 아이티글로벌', 'R': '(주) 아이티글로벌그룹'}
+    b = _bank(supplier_entity='R')
+    assert b['parts']['holder'] == '(주) 아이티글로벌그룹' and b['auto'].endswith(' (주) 아이티글로벌그룹')
+    manual = '기업은행 452-047865-04-039 (주)아이티글로벌그룹'
+    assert _bank(supplier_entity='R', bank_override=manual)['text'] == manual      # 손으로 적은 계좌는 손대지 않음

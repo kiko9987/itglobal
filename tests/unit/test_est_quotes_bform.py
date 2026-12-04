@@ -257,7 +257,7 @@ def test_form_head_values_and_missing(db, monkeypatch):
     s = eq.save(no, {'version': 1, 'estimate': {'customer': '시험상회', 'staff_name': '고광일', 'staff_phone': '010-0000-0000'},
                      'options': g['options']}, USER, 'KK')
     assert s['estimate']['staff_name'] == '고광일' and '수신 업체명(고객)' not in s['form_missing']
-    assert eq.FORM['supplier']['name'] == '㈜ 아이티글로벌' and eq.FORM['valid_days'] == 15
+    assert eq.FORM['supplier']['name'] == '(주) 아이티글로벌' and eq.FORM['valid_days'] == 15
 
 
 def test_one_unit_uses_current_base_prices_and_electric(db):

@@ -68,7 +68,7 @@ _PIPE_REMARK_RE = re.compile(r'^\s*\d+(?:\.\d+)?\s*m 기준\s*$')
 FORM = {
     # 상호·대표만(G). 주소는 법인별 회사 정보(certificates.company) 한 곳에서만 읽는다 — 양식의 옛 주소 글자는 12-04 걷어 냄
     #   (부장님 "사업자가 다르면 주소지도 다르게"). 전화·팩스는 SUPPLIER_LINE(두 법인 같음).
-    'supplier': {'name': '㈜ 아이티글로벌', 'ceo': '박정우'},
+    'supplier': {'name': '(주) 아이티글로벌', 'ceo': '박정우'},
     'attn_suffix': '님', 'delivery_place': '귀사 지정장소', 'due': '협의', 'valid_days': 15,
     'main_phone': '1899-1377',
     # 둘째 줄(전기 공사 포함/미포함)은 form_notes 가 전기공사 줄이 있는지 보고 넣는다 — 인테리어에서 전기를 하면 줄을 지움(12-03 부장님)
@@ -1902,7 +1902,7 @@ def get(est_no: str) -> dict:
 # 견적의 공급자 법인 → 입출금 장부 계좌 표(bank_accounts, 자금일보 계좌 — 운영에서 쓰는 것은 DB 표이고 SEED_ACCOUNTS 는
 # 처음 한 번 넣는 값)에서 그 법인의 '고객 입금 문자가 자동으로 잡히는 계좌'(sms=1) 하나. 계좌번호를 여기 다시 적지 않는다.
 # 예금주 = 전자결재 법인 간 이체의 받는 통장 이름(e_approval.ENTITY_PAYEE payee_name) — 법인 정식 이름이 코드에 있는 유일한 곳.
-# supplier_entity 가 비면 FORM['supplier'](견적서 머리 공급자 = ㈜ 아이티글로벌)의 법인 G 로 본다(머리와 계좌가 어긋나지 않게).
+# supplier_entity 가 비면 FORM['supplier'](견적서 머리 공급자 = (주) 아이티글로벌)의 법인 G 로 본다(머리와 계좌가 어긋나지 않게).
 # .env EST_BANK_ACCOUNT 는 더 읽지 않는다(무시) — 운영 .env 에 그 줄이 없고, 계좌를 두 곳에 두면 한쪽만 고쳐 틀리기 쉽다.
 FORM_ENTITY = 'G'
 BANK_ENTITIES = ('G', 'R')
@@ -1915,7 +1915,19 @@ def _entity_names() -> Dict[str, str]:
 
 # 공급 법인 → 회사 정보 키(증명서 발급과 같은 상수 certificates.COMPANIES 를 같이 쓴다 — 견적 코드에 다시 적지 않음)
 _CERT_KEY = {'G': 'itg', 'R': 'group'}
-ENTITY_LABELS = {'G': '(주)아이티글로벌', 'R': '(주)아이티글로벌그룹'}
+_CORP_PREFIX_RE = re.compile(r'^\s*(?:㈜|\(\s*주\s*\)|주식회사)\s*')
+
+
+def corp_name(name: str) -> str:
+    """견적서에 찍히는 법인 표기 — '(주) 법인명'(괄호 주 + 한 칸, 12-04 부장님 기준).
+    '㈜ 아이티글로벌'·'(주)아이티글로벌그룹'·'주식회사 …' 모두 같은 꼴로. 견적서 쪽에서만 쓴다 — 회사 정보(certificates)·
+    전자결재 받는 통장 이름 상수는 다른 화면(증명서·이체)이 그대로 쓰므로 바꾸지 않는다."""
+    t = (name or '').strip()
+    m = _CORP_PREFIX_RE.match(t)
+    return f'(주) {t[m.end():].strip()}' if m and t[m.end():].strip() else t
+
+
+ENTITY_LABELS = {'G': corp_name('(주)아이티글로벌'), 'R': corp_name('(주)아이티글로벌그룹')}   # 공급 법인 고르기 라벨도 같은 표기
 
 
 _PNG_SIG = b'\x89PNG\r\n\x1a\n'
@@ -1955,7 +1967,7 @@ def supplier_info(e: dict) -> dict:
                 'seal_problem': '', 'missing': ['공급 법인']}
     c = cert.company(_CERT_KEY[ent])
     head = FORM['supplier'] if ent == FORM_ENTITY else c
-    out = {'name': head.get('name') or '', 'ceo': head.get('ceo') or '', 'address': c.get('address') or '',
+    out = {'name': corp_name(head.get('name') or ''), 'ceo': head.get('ceo') or '', 'address': c.get('address') or '',
            'tel': SUPPLIER_LINE['tel'], 'fax': SUPPLIER_LINE['fax']}
     _, problem = seal_file(ent)
     out.update(entity=ent, seal_url='' if problem else f'/api/estimates/seal/{ent}', seal_problem=problem)
@@ -1980,7 +1992,7 @@ def bank_info(conn, e: dict) -> dict:
             rows = None
         holder = ''
         try:
-            holder = _entity_names().get(ent, '')
+            holder = corp_name(_entity_names().get(ent, ''))      # 예금주 줄도 견적서 표기('(주) 법인명')로
         except ImportError:
             logger.error('[견적서] 예금주 이름을 읽지 못했어요(e_approval)', exc_info=True)
         if rows is None:
