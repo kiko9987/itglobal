@@ -363,7 +363,7 @@
     var q = norm(state.q);
     return data.events.filter(function (e) {
       if (!state.layers[offKind(e.title) ? 'off' : 'field']) return false;   // 외주 휴무·개인일정은 따로 켜고 끔
-      if (state.orderOnly && data.orders && (offKind(e.title) || orderOf(e) === 'done')) return false;   // 휴무·개인일정은 발주와 무관
+      if (state.orderOnly && data.orders && (!workEv(e) || orderOf(e) === 'done')) return false;   // 공사 일정만(휴무·개인일정·미팅은 발주와 무관)
       if (state.onlyMe && data.me) { if (!isMine(e)) return false; }
       else if (state.hidden.indexOf(e.owner || '-') >= 0) return false;
       if (state.hiddenCrew.length) {      // 시공팀 — 두 팀이 함께 간 일정은 한 팀이라도 켜져 있으면 보임
@@ -566,9 +566,11 @@
   var ORDER_WORD = { done: '발주 완료', todo: '발주 전' };
   var ORDER_ICON = { done: 'fa-box', todo: 'fa-box-open' };
   function orderOf(e) { var o = e && e.order; return o && ORDER_WORD[o.state] ? o.state : ''; }
+  // 발주는 공사 일정에만(12-04 부장님 — 거래처 미팅 같은 일정은 필터·개수·창에 안 보임). 공사가 이어졌거나 제목에 시공팀이 있는 일정 — 작업량 줄과 같은 기준
+  function workEv(e) { return !!e && !offKind(e.title) && !!((e.projects && e.projects.length) || (e.crew && e.crew.length)); }
   function orderIcon(e) {
     var st = orderOf(e);
-    return st ? '<i class="fas ' + ORDER_ICON[st] + ' gw-sc-order-i ' + st + '" aria-hidden="true" title="' + ORDER_WORD[st] + '"></i> ' : '';
+    return st && workEv(e) ? '<i class="fas ' + ORDER_ICON[st] + ' gw-sc-order-i ' + st + '" aria-hidden="true" title="' + ORDER_WORD[st] + '"></i> ' : '';
   }
   function evLead(it) { return it.off ? OFF_ICON[it.off] + ' ' : orderIcon(it.ev); }
   function label(it) {
@@ -609,7 +611,7 @@
     if (it.ev) {
       var span = it.ev.start === it.ev.end ? md(it.ev.start) : md(it.ev.start) + '부터 ' + md(it.ev.end) + '까지';
       return it.ev.title + ', ' + span + (it.ev.all_day ? '' : ' ' + hm(it.ev.time)) + (it.kind === 'mine' ? ', 내 일정' : it.kind === 'proxy' ? ', 내가 대신 올린 일정' : '') +
-        (!it.off && orderOf(it.ev) ? ', ' + ORDER_WORD[orderOf(it.ev)] : '');
+        (!it.off && orderOf(it.ev) && workEv(it.ev) ? ', ' + ORDER_WORD[orderOf(it.ev)] : '');
     }
     if (it.lv) return '휴가 ' + it.lv.name + ' ' + it.lv.what + ', ' + (it.lv.start === it.lv.end ? md(it.lv.start) : md(it.lv.start) + '부터 ' + md(it.lv.end) + '까지');
     return (it.sat.full ? '전체 ' + SAT_WORD + ', ' : SAT_WORD + ' ' + it.sat.names.join(', ') + ', ') + md(it.sat.day);
@@ -823,7 +825,7 @@
     row.hidden = !on;
     if ($('scOrderLegend')) $('scOrderLegend').hidden = !on;
     $('scOrderOnly').checked = !!state.orderOnly;
-    var n = on ? (data.events || []).filter(function (e) { return !offKind(e.title) && orderOf(e) !== 'done'; }).length : 0;
+    var n = on ? (data.events || []).filter(function (e) { return workEv(e) && orderOf(e) !== 'done'; }).length : 0;
     $('scOrderN').textContent = n ? n : '';
   }
 
@@ -1471,7 +1473,7 @@
           return '<div><dt>담당</dt><dd>' + (e.owner ? '<span class="gw-sc-code' + (kind === 'mine' ? ' mine' : '') + '">' + esc(e.owner) + '</span> ' + esc(e.owner_name || '') : '알 수 없음') + '</dd></div>';
         })() +
         (e.place ? '<div id="scPlaceRow"><dt>장소</dt><dd>' + esc(e.place) + cpBtn(e.place, '장소') + '</dd></div>' : '') +
-        '</dl>' + (!offK && data && data.orders ? orderBox(e, canWrite) : '') + '<div id="scLinkBox"></div>' +
+        '</dl>' + '<div id="scLinkBox"></div>' + (workEv(e) && data && data.orders ? orderBox(e, canWrite) : '') +   // 발주는 작업량 다음 — 조작은 한곳에(12-04 부장님)
         // 메모는 공사 정보 아래(11-30 부장님 — 먼저 볼 것은 어느 공사·고객인지, 메모는 덧붙임)
         (stripMemo(e.desc) ? '<dl class="gw-dl gw-sc-dl gw-sc-dl-memo"><div><dt>메모</dt><dd class="gw-sc-desc">' + esc(stripMemo(e.desc)) + '</dd></div></dl>' : '') +
         acts + '<div id="scHistBox"></div>';
@@ -1479,20 +1481,22 @@
     loadLink(e, canWrite && e.can_edit);
   }
 
-  // 발주 표시(12-04 부장님) — 사무실 직원 누구나. 누른 버튼을 다시 누르면 표시 없음. 누가 언제 바꿨는지 아래 한 줄
+  // 발주 표시(12-04 부장님) — 사무실 직원 누구나, 권한 제한 없음. 세 상태(표시 없음·발주 전·발주 완료)를 작업량처럼 글자 버튼으로,
+  //   지금 상태는 눌린 버튼 하나로 보임. 아래 줄엔 누가 언제 바꿨는지만(버튼 이름을 되풀이하던 안내는 뺌, 12-04 운영 확인)
+  var ORDER_BTN = [['', '표시 없음'], ['todo', '발주 전'], ['done', '발주 완료']];
   function orderNote(e) {
     var o = e.order, st = orderOf(e);
-    if (!st) return '발주를 마쳤으면 [발주 완료], 아직이면 [발주 전]을 눌러 주세요.';
+    if (!st) return '';
     var at = String(o.at || '');
     var when = at.length >= 16 ? (+at.slice(5, 7)) + '/' + (+at.slice(8, 10)) + ' ' + at.slice(11, 16) : '';
-    return [o.by || '', when].filter(Boolean).join(' · ') + (o.by || when ? ' — ' : '') + ORDER_WORD[st] + (o.source === 'order' ? '(발주서)' : '');
+    if (o.source === 'order') return '발주서로 표시했어요' + (when ? ' · ' + when : '') + '.';
+    return o.by || when ? (o.by ? o.by + ' 님이 ' : '') + (when ? when + '에 ' : '') + '표시했어요.' : '';
   }
   function orderBox(e, canWrite) {
     var st = orderOf(e);
     var btns = canWrite
-      ? '<div class="gw-seg gw-sc-order-seg" role="group" aria-labelledby="scOrderLabel">' + ['done', 'todo'].map(function (k) {
-          return '<button type="button" class="gw-seg-btn ' + k + '" data-order="' + k + '" aria-pressed="' + (st === k) + '">' +
-            '<i class="fas ' + ORDER_ICON[k] + ' gw-sc-order-i ' + k + '" aria-hidden="true"></i>' + ORDER_WORD[k] + '</button>';
+      ? '<div class="gw-seg gw-sc-order-seg" role="group" aria-labelledby="scOrderLabel">' + ORDER_BTN.map(function (b) {
+          return '<button type="button" class="gw-seg-btn" data-order="' + b[0] + '" aria-pressed="' + (st === b[0]) + '">' + b[1] + '</button>';
         }).join('') + '</div>'
       : '<span class="gw-sc-link-v">' + (st ? orderIcon(e) + ORDER_WORD[st] : '표시 없음') + '</span>';
     return '<div class="gw-sc-order" id="scOrderBox"><div class="gw-sc-link-row"><span class="gw-sc-link-k" id="scOrderLabel">발주</span>' + btns + '</div>' +
@@ -1502,7 +1506,8 @@
   function setOrder(e, k) {
     if (!e || orderBusy[e.id]) return;
     var cur = orderOf(e);
-    var next = cur === k ? '' : k;
+    var next = k || '';
+    if (next === cur) return;                   // 이미 골라진 상태 — 작업량 버튼과 같이 아무 일 없음
     var box = $('scOrderBox');
     var btns = box ? box.querySelectorAll('[data-order]') : [];
     var paint = function () {
@@ -1520,13 +1525,13 @@
     post('/api/schedule/events/' + encodeURIComponent(e.id) + '/order', { state: next, expect: cur, title: e.title })
       .then(function (j) {
         e.order = j.order && j.order.state ? j.order : null;
-        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = orderNote(e);
+        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = orderNote(e) || (orderOf(e) ? '' : '표시를 지웠어요.');
         settle();
       })
       .catch(function (er) {
         // 그사이 다른 사람이 바꿈(409) — 서버가 준 지금 표시로 맞추고 알림. 그 밖의 실패는 그대로 두고 알림
         if (er.order) { e.order = er.order.state ? er.order : null; settle(); }
-        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = er.message + (er.order ? ' (' + orderNote(e) + ')' : '');
+        if (here() && $('scOrderMsg')) $('scOrderMsg').textContent = er.message + (er.order && orderNote(e) ? ' (' + orderNote(e) + ')' : '');
         else if (!here() && !er.order) flash('발주 표시를 저장하지 못했어요: ' + er.message, true);   // 창을 닫은 뒤 실패해도 알림
       })
       .then(function () {
