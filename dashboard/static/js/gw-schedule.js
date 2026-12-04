@@ -499,7 +499,7 @@
     if (!p || document.querySelector('.gw-sc-legend .gw-sc-sw.proxy')) return;
     var q = document.createElement('p');
     q.className = 'gw-sc-legend';
-    q.innerHTML = '<span class="gw-sc-sw proxy" aria-hidden="true"></span>보라는 내가 대신 올린 다른 담당 공사 일정이에요.';
+    q.innerHTML = '<span class="gw-sc-sw proxy" aria-hidden="true"></span>보라는 대신 올린 일정이에요.';
     p.parentNode.insertBefore(q, p.nextSibling);
   })();
 
