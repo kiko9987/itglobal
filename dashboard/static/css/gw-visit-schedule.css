@@ -84,6 +84,11 @@
 .gw-vs-badge.must { background: #e0e7ff; color: #312e81; }
 .gw-vs-plan-link { display: inline-block; margin-top: 4px; }
 
+/* 차량 기록 도착 시각(12-05) — 시각은 숫자 폭 고정, 안내는 한 줄 회색 */
+.gw-vs-arrive { margin: -6px 0 12px; font-size: 0.8125rem; color: var(--sc-ink-2); }
+.gw-vs-arrive[hidden] { display: none; }
+.gw-vs-at { display: inline-block; margin-right: 6px; font-weight: 600; color: var(--sc-ink-2); font-variant-numeric: tabular-nums; }
+
 @media (max-width: 767.98px) {
   .gw-vs-daysum, .gw-vs-fail { display: none; }        /* 휴대폰 달 보기는 칸이 좁아 날짜를 눌러 그날 목록에서 */
   .gw-vs-check-btn { min-height: 44px; }

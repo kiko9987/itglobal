@@ -77,6 +77,37 @@ def api_visit_schedule():
     return jsonify({'success': True, **data})
 
 
+@gw_schedule_more_bp.route('/api/schedule/visits/arrivals', methods=['GET'])
+@gw_page
+def api_visit_arrivals():
+    """코스 창을 열 때 그 코스만 — 차량 운행 기록으로 맞춘 방문지별 도착 'HH:MM'(좌표·경로는 보내지 않음, 12-05 부장님)."""
+    ok = _can_view_visits()
+    if ok is None:
+        return jsonify({'success': False, 'message': _RETRY}), 503
+    if not ok:
+        return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
+    from dashboard.blueprints.gw_vehicles import _lead_rows
+    from dashboard.services import gw_visit_schedule as vs
+    lead = (request.args.get('lead') or '').strip()
+    try:
+        day = date.fromisoformat((request.args.get('day') or '')[:10])
+    except ValueError:
+        day = None
+    if not day or not lead:
+        return jsonify({'success': False, 'message': '날짜와 방문지를 읽지 못했어요.'}), 400
+    try:
+        data = vs.arrivals(day, lead, _lead_rows())
+    except vs.LeadsUnavailable:
+        logger.error('[방문 일정] 도착 시각 — 리드 시트를 읽지 못함')
+        return jsonify({'success': False, 'message': '리드 시트를 읽지 못해 도착 시각을 맞추지 못했어요.'}), 503
+    except vs.CourseNotFound:
+        return jsonify({'success': False, 'message': '이 코스를 찾지 못했어요. 달력을 새로 고친 뒤 다시 열어 주세요.'}), 404
+    except Exception as e:
+        logger.error(f'[방문 일정] 도착 시각 실패 {day} {lead}: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '도착 시각을 불러오지 못했어요.'}), 500
+    return jsonify({'success': True, **data})
+
+
 @gw_schedule_more_bp.route('/schedule/<kind>')
 @gw_page
 def schedule_dev(kind):

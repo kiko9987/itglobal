@@ -631,6 +631,12 @@ _SCHED_CATS = ('기타', '거래처', '온라인 방문')
 _SCHED_TITLES = {'기타': '기타 (AS·계약서 작성 등)', '거래처': '거래처', '온라인 방문': '온라인 방문'}
 
 
+def sheet_who(lead: dict) -> List[str]:
+    """시트 '영업 담당자' 칸 → 이름 목록(/일정확정이 넣은 값). day_schedule 과 방문 일정(gw_visit_schedule)이 같은 기준으로."""
+    from dashboard.services import vehicle_log as vl
+    return [w.strip() for w in re.split(r'[,/·\s]+', str(lead.get('영업 담당자') or '')) if vl._HAS_NAME.search(w)]
+
+
 def day_schedule(day: str, leads: Iterable[dict]) -> List[Dict]:
     """그날 방문 일정 — 캔버스1(봇 자동, visit_canvas_sync)과 같은 묶음·표시, 시트에서 바로 그린다(11-21 부장님).
     캔버스1은 오늘 이후·방문 완료 전만 싣지만, 여기는 고른 날짜에 걸친 방문을 다 보여 준다(지난 날 포함).
@@ -652,7 +658,7 @@ def day_schedule(day: str, leads: Iterable[dict]) -> List[Dict]:
         cat = vcs._categorize(lead) or '온라인 방문'
         raw_phone = str(lead.get('고객 연락처') or '').strip()
         text = re.sub(r'\s*\n\s*', ' ', _latest_note(str(lead.get('상담 내용') or lead.get('문의 내용') or '')))
-        who = [w.strip() for w in re.split(r'[,/·\s]+', str(lead.get('영업 담당자') or '')) if vl._HAS_NAME.search(w)]
+        who = sheet_who(lead)
         marks = []      # '공사확정' 꼬리표는 뺌(11-24 부장님: 차량 배정·방문 일정 모두 필요 없음)
         if '본인 방문 필수' in str(lead.get('본인 방문 여부') or ''):
             marks.append('본인 방문 필수')
