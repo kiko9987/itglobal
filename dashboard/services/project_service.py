@@ -994,7 +994,7 @@ def _auto_project_code(df: pd.DataFrame, company: str, owner: str) -> str:
             message = (
                 f'Failed to generate project code: Owner suffix not found for "{owner_name}".\n'
                 f'Available owners: {available_owners}\n'
-                f'⚠️ 관리자는 사용자 관리 화면에서 프로젝트 코드 접미사를 설정해야 합니다.'
+                f'⚠️ 관리자는 사용자 관리 화면에서 프로젝트 코드 접미사를 설정해야 해요.'
             )
             raise ValueError(message)
 

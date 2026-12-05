@@ -282,8 +282,8 @@ def _build_blocks(
                         'title': {'type': 'plain_text', 'text': '공사 취소 확인'},
                         'text': {
                             'type': 'plain_text',
-                            'text': f'{code} 공사를 취소하시겠습니까?\n'
-                                    f'관리 사이트의 [공사 취소] 버튼과 동일하게 처리됩니다.',
+                            'text': f'{code} 공사를 취소할까요?\n'
+                                    f'관리 사이트의 [공사 취소] 버튼과 동일하게 처리돼요.',
                         },
                         'confirm': {'type': 'plain_text', 'text': '공사 취소'},
                         'deny': {'type': 'plain_text', 'text': '아니오'},
@@ -523,7 +523,7 @@ def notify_invoice_card_amount_change(code: str, field_changes: list) -> bool:
     if len(lines) == 1:
         return False  # 실제 변경 없음
     lines.append('')
-    lines.append('_시트 최신 값 기준. 계산서 발행 전 확인 부탁드립니다._')
+    lines.append('_시트 최신 값 기준. 계산서 발행 전 확인 부탁드려요._')
     text = '\n'.join(lines)
 
     posted = 0
@@ -632,7 +632,7 @@ def notify_info_edit_to_settlement(code: str, field_changes: list,
         f = c['field_name']
         lines.append(f'- {f}: {slack_esc(_info_val(c.get("old_value")))} → {slack_esc(_info_val(c.get("new_value")))}')
     lines.append('')
-    lines.append('_이미 반영된 변경입니다(승인 필요 없음). 이카운트에도 반영해주세요._')
+    lines.append('_이미 반영된 변경이에요(승인 필요 없음). 이카운트에도 반영해주세요._')
     permalink = _project_card_permalink(code)
     if permalink:
         lines.append('')  # 카드 링크는 한 줄 띄움 (2026-11-09 사용자 요청)
@@ -716,7 +716,7 @@ def notify_amount_edit_to_settlement(code: str, field_changes: list,
             f'→ {slack_esc(_fmt_field(f, c.get("new_value")))}'
         )
     lines.append('')
-    lines.append('_경영지원을 거치지 않은 공사 금액 변경입니다. 회계·수금 반영을 확인해 주세요._')
+    lines.append('_경영지원을 거치지 않은 공사 금액 변경이에요. 회계·수금 반영을 확인해 주세요._')
     # 이카운트 차액 전표 — 이 DM 은 알림만이라 주말에 오면 묻혔다(11-15 일 G4281 7,777,777→840,000 누락, 11-26).
     #   이카운트 업로드 화면은 넣기 전까지 목록에 남으니 거기로 안내
     _gw = ((os.getenv('GW_PUBLIC_URL') or '').strip() or 'https://pm.itg-aircon.com').rstrip('/')
@@ -783,7 +783,7 @@ def notify_total2_payer_change(code: str, old_total2: int, new_total2: int, plan
         lines.append("- 사유: '현금 · 부가세 없음' 부담자를 빼서 총액2를 원래 계산으로 되돌림")
     lines.append('')
     # 10-21 G4148: '반영을 확인해 주세요'만 있으니 경영지원이 총액 1 을 직접 줄여 부가세가 두 번 빠짐 → 손댈 것 없음을 분명히
-    lines.append('_총액2·미수금은 시스템이 이미 바꿨습니다. 총액1은 그대로 두세요(부가세 없는 몫도 총액1에 그대로 포함). '
+    lines.append('_총액2·미수금은 시스템이 이미 바꿨어요. 총액1은 그대로 두세요(부가세 없는 몫도 총액1에 그대로 포함). '
                  '회계 쪽 반영만 확인해 주세요._')
     text = '\n'.join(lines)
     try:

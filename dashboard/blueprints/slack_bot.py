@@ -4219,7 +4219,7 @@ def _register_project_handlers(app):
         end_date = _v(state, "end_date") or ''
         if start_date and end_date and end_date < start_date:
             ack(response_action="errors", errors={
-                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 합니다.",
+                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 해요.",
             })
             return
         _amt_err = _project_amount_input_error(_v(state, "amount"))
@@ -4229,7 +4229,7 @@ def _register_project_handlers(app):
         # 거래처 유입은 일을 맡긴 업체(거래처명)가 있어야 함 — 고객이 돈을 내도 거래처는 인테리어 (2026-10-22)
         if (_v(state, "source") or '') == '거래처' and not (_v(state, "partner_name") or '').strip():
             ack(response_action="errors", errors={
-                "partner_name": "거래처 유입은 거래처명이 필요합니다. 일을 맡긴 업체를 고르세요.",
+                "partner_name": "거래처 유입은 거래처명이 필요해요. 일을 맡긴 업체를 고르세요.",
             })
             return
         ack()
@@ -4554,14 +4554,14 @@ def _register_project_handlers(app):
         except Exception:
             reason = ''
         if not reason.strip():
-            ack(response_action="errors", errors={"reason": "수정 사유를 반드시 입력해야 합니다."})
+            ack(response_action="errors", errors={"reason": "수정 사유를 반드시 입력해야 해요."})
             return
         # 날짜 순서 검증 (2026-07-10)
         start_date = _v(values, "start_date") or ''
         end_date = _v(values, "end_date") or ''
         if start_date and end_date and end_date < start_date:
             ack(response_action="errors", errors={
-                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 합니다.",
+                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 해요.",
             })
             return
         _amt_err = _project_amount_input_error(_v(values, "amount"))
@@ -4594,7 +4594,7 @@ def _register_project_handlers(app):
         except Exception:
             reason = ''
         if not reason.strip():
-            ack(response_action="errors", errors={"reason": "취소 사유를 반드시 입력해야 합니다."})
+            ack(response_action="errors", errors={"reason": "취소 사유를 반드시 입력해야 해요."})
             return
         ack()
         def _bg():
@@ -6229,7 +6229,7 @@ def _register_as_handlers(app):
                 _process_as_request_submission(client, body, view)
             except Exception as exc:
                 logger.error(f"[SLACK/AS] submit_as_request 실패: {exc}", exc_info=True)
-                _as_tell_requester(client, body, ':x: A/S 요청 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
+                _as_tell_requester(client, body, ':x: A/S 요청 접수 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.')
         threading.Thread(target=_bg, daemon=True).start()
 
     @app.action("as_accept_open")
@@ -6276,7 +6276,7 @@ def _register_as_handlers(app):
             pass
         if visitor_type in ('내부', '외주') and not visitor_name.strip():
             ack(response_action="errors", errors={
-                "visitor_name": "내부/외주 방문 시 방문 예정자 이름을 입력해야 합니다.",
+                "visitor_name": "내부/외주 방문 시 방문 예정자 이름을 입력해야 해요.",
             })
             return
         ack()
@@ -6985,7 +6985,7 @@ def _send_as_manager_dm(client, as_no: str, project_code: str, card_data: dict,
 
     lines = [
         '⠀',
-        f'🔔 *담당하신 현장에 A/S 요청이 접수되었습니다*  `{as_no}`',
+        f'🔔 *담당하신 현장에 A/S 요청이 접수됐어요*  `{as_no}`',
         '--------------------------------------------',
     ]
     if project_code:
@@ -7007,7 +7007,7 @@ def _send_as_manager_dm(client, as_no: str, project_code: str, card_data: dict,
     lines.append('--------------------------------------------')
     if permalink:
         lines.append(f'🔗 <{permalink}|사후 관리 채널에서 상세 보기>')
-    lines.append('_접수는 사후 관리 채널에서 진행됩니다._')
+    lines.append('_접수는 사후 관리 채널에서 진행돼요._')
     lines.append('⠀')
     dm_text = '\n'.join(lines)
 
@@ -7093,7 +7093,7 @@ def _process_as_request_submission(client, body, view) -> None:
         work_content = _pt("as_manual_work")
         if not address:
             logger.warning('[SLACK/AS] 수동 등록 현장 주소 누락')
-            _as_tell_requester(client, body, ':x: 현장 주소가 비어 있어 A/S 요청을 접수하지 않았습니다. 다시 /as 로 요청해 주세요.')
+            _as_tell_requester(client, body, ':x: 현장 주소가 비어 있어 A/S 요청을 접수하지 않았어요. 다시 /as 로 요청해 주세요.')
             return
         # 담당자: static_select(value=email) 또는 fallback plain_text(이름)
         mgr_name, mgr_email = '', ''
@@ -7137,11 +7137,11 @@ def _process_as_request_submission(client, body, view) -> None:
             if _open:
                 _as_tell_requester(client, body, (
                     f":information_source: `{project_code}` 에 이미 진행 중인 A/S *{_open.get('No')}* "
-                    f"({_open.get('진행 상태')})가 있어 새로 만들지 않았습니다. 그 카드에서 이어서 처리해 주세요."))
+                    f"({_open.get('진행 상태')})가 있어 새로 만들지 않았어요. 그 카드에서 이어서 처리해 주세요."))
                 return
         if not project_code:
             logger.warning('[SLACK/AS] 프로젝트 코드 누락')
-            _as_tell_requester(client, body, ':x: 공사를 고르지 않아 A/S 요청을 접수하지 않았습니다. 다시 /as 로 요청해 주세요.')
+            _as_tell_requester(client, body, ':x: 공사를 고르지 않아 A/S 요청을 접수하지 않았어요. 다시 /as 로 요청해 주세요.')
             return
         details = get_project_details(project_code) or {}
         address = details.get('address', '')
@@ -7158,13 +7158,13 @@ def _process_as_request_submission(client, body, view) -> None:
 
     if not row_num:
         # 시트에 못 씀(또는 번호를 못 정함) — 카드·DM 없이 중단 (2026-10-28 5차: 예전엔 슬랙에만 있는 A/S 가 생겼음)
-        _as_tell_requester(client, body, ':x: A/S 요청을 시트에 저장하지 못했습니다. 잠시 후 다시 /as 로 요청해 주세요.')
+        _as_tell_requester(client, body, ':x: A/S 요청을 시트에 저장하지 못했어요. 잠시 후 다시 /as 로 요청해 주세요.')
         return
 
     channel = os.getenv('SLACK_AS_CHANNEL', '').strip()
     if not channel:
         logger.warning('[SLACK/AS] SLACK_AS_CHANNEL 미설정 — 카드 발송 skip')
-        _as_tell_requester(client, body, f':warning: A/S 요청 {as_no} 은 등록했지만 A/S 채널 설정이 없어 카드를 올리지 못했습니다. 관리자에게 알려 주세요.')
+        _as_tell_requester(client, body, f':warning: A/S 요청 {as_no} 은 등록했지만 A/S 채널 설정이 없어 카드를 올리지 못했어요. 관리자에게 알려 주세요.')
         return
 
     card_data = {
@@ -7199,7 +7199,7 @@ def _process_as_request_submission(client, body, view) -> None:
         except Exception:
             pass
         _as_tell_requester(client, body, (
-            f':white_check_mark: A/S 요청 *{as_no}* 접수됐습니다 ({project_code or "코드 없는 공사"}).'
+            f':white_check_mark: A/S 요청 *{as_no}* 접수됐어요 ({project_code or "코드 없는 공사"}).'
             + (f' <{_link}|카드 보기>' if _link else '')))
         # 담당자(영업)에게 알림 DM — "담당 현장에 A/S 접수" (버튼 없는 안내)
         try:
@@ -7294,7 +7294,7 @@ def _as_accept_view(as_no, channel, message_ts, contractor='', contract_type='',
     blocks.append({
         "type": "input", "block_id": "memo", "optional": True,
         "label": {"type": "plain_text", "text": "접수 메모 (선택)"},
-        "hint": {"type": "plain_text", "text": "접수번호·특이사항 등. 메모/이력에 시간·이니셜과 함께 기록됩니다."},
+        "hint": {"type": "plain_text", "text": "접수번호·특이사항 등. 메모/이력에 시간·이니셜과 함께 기록돼요."},
         "element": me,
     })
 
@@ -7405,7 +7405,7 @@ def _process_as_accept_submission(client, body, view) -> None:
     # 상태 가드 — 요청됨 에서만 접수 (동시편집/중복 방지). 이미 처리됐으면 카드 정정 + 안내.
     _cur = get_as_data(as_no)
     if _cur is None:   # 못 읽으면 통과시키지 않음 (2026-10-28 5차)
-        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 접수하지 않았습니다. 잠시 후 다시 눌러 주세요.')
+        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 접수하지 않았어요. 잠시 후 다시 눌러 주세요.')
         return
     cur_status = str(_cur.get('진행 상태', '')).strip() or STATUS_REQUESTED   # 빈 칸 = 요청됨(11-16)
     if cur_status != STATUS_REQUESTED:
@@ -7415,7 +7415,7 @@ def _process_as_accept_submission(client, body, view) -> None:
             if channel and uid:
                 client.chat_postEphemeral(
                     channel=channel, user=uid,
-                    text=f'이미 처리된 A/S 입니다 (현재: {cur_status}). 카드를 새로고침했습니다.')
+                    text=f'이미 처리된 A/S예요 (현재: {cur_status}). 카드를 새로고침했어요.')
         except Exception as exc:
             logger.warning(f'[SLACK/AS] 접수 상태 가드 알림 실패 ({as_no}): {exc}')
         return
@@ -7466,9 +7466,9 @@ def _process_as_accept_submission(client, body, view) -> None:
                 as_refresh_card(as_no)
             except Exception:
                 pass
-            _as_tell_actor(client, body, channel, f'이미 처리된 A/S 입니다 (현재: {why}). 카드를 새로고침했습니다.')
+            _as_tell_actor(client, body, channel, f'이미 처리된 A/S예요 (현재: {why}). 카드를 새로고침했어요.')
         else:
-            _as_tell_actor(client, body, channel, f':x: `{as_no}` 접수하지 않았습니다 — {why} 카드는 그대로 두었습니다.')
+            _as_tell_actor(client, body, channel, f':x: `{as_no}` 접수하지 않았어요 — {why} 카드는 그대로 두었어요.')
         return
 
     # 카드 chat.update — 시트 재조회로 완전한 데이터 사용
@@ -7538,7 +7538,7 @@ def _open_as_cancel_modal(client, body) -> None:
         "close": {"type": "plain_text", "text": "닫기"},
         "blocks": [
             {"type": "section", "text": {"type": "mrkdwn",
-                                         "text": f"`{as_no}` 요청을 취소합니다. 같은 공사에 새 A/S 를 올릴 수 있게 됩니다."}},
+                                         "text": f"`{as_no}` 요청을 취소해요. 같은 공사에 새 A/S 를 올릴 수 있게 돼요."}},
             {"type": "input", "block_id": "reason", "label": {"type": "plain_text", "text": "취소 사유"},
              "element": {"type": "plain_text_input", "action_id": "value",
                          "placeholder": {"type": "plain_text", "text": "예: 잘못 등록함 · 고객이 자체 해결"}}},
@@ -7568,9 +7568,9 @@ def _process_as_cancel_submission(client, body, view) -> None:
                 as_refresh_card(as_no)
             except Exception:
                 pass
-            _as_tell_actor(client, body, channel, f'취소할 수 없는 상태입니다 (현재: {why}). 카드를 새로고침했습니다.')
+            _as_tell_actor(client, body, channel, f'취소할 수 없는 상태예요 (현재: {why}). 카드를 새로고침했어요.')
         else:
-            _as_tell_actor(client, body, channel, f':x: `{as_no}` 요청 취소하지 않았습니다 — {why}')
+            _as_tell_actor(client, body, channel, f':x: `{as_no}` 요청 취소하지 않았어요 — {why}')
         return
     new_log = append_as_log(as_no, f'요청 취소 — {reason}', who)
     override = {'진행 상태': STATUS_CANCELLED}
@@ -7607,7 +7607,7 @@ def _process_as_complete_submission(client, body, view) -> None:
     # 상태 가드 — 접수 완료 에서만 조치완료 (동시편집/중복 방지). 이미 처리됐으면 카드 정정 + 안내.
     _cur = get_as_data(as_no)
     if _cur is None:
-        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 조치완료하지 않았습니다. 잠시 후 다시 눌러 주세요.')
+        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 조치완료하지 않았어요. 잠시 후 다시 눌러 주세요.')
         return
     cur_status = str(_cur.get('진행 상태', '')).strip() or STATUS_REQUESTED   # 빈 칸 = 요청됨 → 접수부터(11-16)
     if cur_status != STATUS_ACCEPTED:
@@ -7617,7 +7617,7 @@ def _process_as_complete_submission(client, body, view) -> None:
             if channel and uid:
                 client.chat_postEphemeral(
                     channel=channel, user=uid,
-                    text=f'조치완료할 수 없는 상태입니다 (현재: {cur_status}). 카드를 새로고침했습니다.')
+                    text=f'조치완료할 수 없는 상태예요 (현재: {cur_status}). 카드를 새로고침했어요.')
         except Exception as exc:
             logger.warning(f'[SLACK/AS] 완료 상태 가드 알림 실패 ({as_no}): {exc}')
         return
@@ -7632,9 +7632,9 @@ def _process_as_complete_submission(client, body, view) -> None:
                 as_refresh_card(as_no)
             except Exception:
                 pass
-            _as_tell_actor(client, body, channel, f'조치완료할 수 없는 상태입니다 (현재: {why}). 카드를 새로고침했습니다.')
+            _as_tell_actor(client, body, channel, f'조치완료할 수 없는 상태예요 (현재: {why}). 카드를 새로고침했어요.')
         else:
-            _as_tell_actor(client, body, channel, f':x: `{as_no}` 조치완료하지 않았습니다 — {why} 카드는 그대로 두었습니다.')
+            _as_tell_actor(client, body, channel, f':x: `{as_no}` 조치완료하지 않았어요 — {why} 카드는 그대로 두었어요.')
         return
     # 조치 내용도 M열(메모/이력)에 누적 (덮어쓰지 않음). 카드엔 방금 값 직접 반영(지연 우회).
     new_log = append_as_log(as_no, resolution, completer)
@@ -7757,7 +7757,7 @@ def _open_project_modal(client, trigger_id: str, channel: str, user_id: str):
                 "label": {"type": "plain_text", "text": "거래처명 (일을 맡긴 업체)"},
                 "hint": {
                     "type": "plain_text",
-                    "text": "유입 구분이 거래처면 꼭 고르세요. 그 밖은 비워 두면 자동으로 채웁니다.",
+                    "text": "유입 구분이 거래처면 꼭 고르세요. 그 밖은 비워 두면 자동으로 채워요.",
                 },
                 "element": {
                     "type": "external_select",
@@ -7860,9 +7860,9 @@ def _project_amount_input_error(raw) -> str:
     if not s:
         return ''
     if not (s.isdigit() or _AMOUNT_COMMA_RE.match(s)):
-        return '금액 형식이 맞지 않습니다. 기존 금액을 지우고 새 금액만 숫자로 입력해 주세요. (예: 3,700,000)'
+        return '금액 형식이 맞지 않아요. 기존 금액을 지우고 새 금액만 숫자로 입력해 주세요. (예: 3,700,000)'
     if int(s.replace(',', '')) > _PROJECT_AMOUNT_MAX:
-        return '10억 원이 넘는 금액입니다. 기존 금액 뒤에 이어 쓰지 않았는지 확인해 주세요.'
+        return '10억 원이 넘는 금액이에요. 기존 금액 뒤에 이어 쓰지 않았는지 확인해 주세요.'
     return ''
 
 
@@ -7935,7 +7935,7 @@ def _process_project_submission(client, body, view):
         logger.error(f"[SLACK/공사확정] 등록 실패: {exc}", exc_info=True)
         client.chat_postEphemeral(
             channel=channel or user_id, user=user_id,
-            text=(":x: 공사 등록에 실패했습니다. 잠시 후 다시 시도하거나 관리자에게 알려 주세요." f" (사유: {_reason_ko(str(exc))})"),
+            text=(":x: 공사 등록에 실패했어요. 잠시 후 다시 시도하거나 관리자에게 알려 주세요." f" (사유: {_reason_ko(str(exc))})"),
         )
 
 
@@ -8013,11 +8013,11 @@ _MODAL_FAIL_NOTIFIED: dict = {}   # trigger_id → 시각 (같은 클릭에 안�
 
 
 _REASON_KO = {
-    'row_not_found': '시트에서 이 공사를 찾지 못했습니다',
-    'already_active': '취소된 공사가 아닙니다(이미 진행 중)',
-    'already_cancelled': '이미 취소된 공사입니다',
-    'no_changes': '바뀐 내용이 없습니다',
-    'not_found': '공사를 찾지 못했습니다',
+    'row_not_found': '시트에서 이 공사를 찾지 못했어요',
+    'already_active': '취소된 공사가 아니에요(이미 진행 중)',
+    'already_cancelled': '이미 취소된 공사예요',
+    'no_changes': '바뀐 내용이 없어요',
+    'not_found': '공사를 찾지 못했어요',
 }
 
 
@@ -8029,7 +8029,7 @@ def _reason_ko(reason) -> str:
         return _REASON_KO[s]
     if re.search(r'[가-힣]', s):
         return s[:120]
-    return '처리 중 오류가 발생했습니다'
+    return '처리 중 오류가 발생했어요'
 
 
 def _modal_closed_by_user(exc) -> bool:
@@ -8064,7 +8064,7 @@ def _notify_modal_open_failed(client, body) -> None:
             _MODAL_FAIL_NOTIFIED[tid] = now
             for k in [k for k, t in _MODAL_FAIL_NOTIFIED.items() if now - t > 600]:
                 _MODAL_FAIL_NOTIFIED.pop(k, None)
-        text = ':warning: 창을 여는 데 실패했습니다. 잠시 후 버튼(또는 명령)을 한 번 더 눌러 주세요.'
+        text = ':warning: 창을 여는 데 실패했어요. 잠시 후 버튼(또는 명령)을 한 번 더 눌러 주세요.'
         if channel:
             try:
                 client.chat_postEphemeral(channel=channel, user=user, text=text)
@@ -8112,7 +8112,7 @@ def _run_bg_with_notify(client, body, action_label: str, work_fn) -> None:
                     except Exception:
                         channel = ''
                 text = (
-                    f':x: *{action_label}* 처리 중 오류가 발생했습니다.\n'
+                    f':x: *{action_label}* 처리 중 오류가 발생했어요.\n'
                     f'잠시 후 다시 시도해 주세요.\n'
                     f'오류 ID: `{error_id}` (관리자 문의 시 전달)'
                 )
@@ -14811,7 +14811,7 @@ def _open_project_edit_modal(client, body) -> None:
                 "title": {"type": "plain_text", "text": "공사 내용 수정"},
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                    "text": f":warning: `{code}` 프로젝트를 찾을 수 없습니다. (시트에서 삭제/이동됐을 수 있음)"}}],
+                    "text": f":warning: `{code}` 프로젝트를 찾을 수 없어요. (시트에서 삭제/이동됐을 수 있음)"}}],
             })
         except Exception:
             pass
@@ -14826,7 +14826,7 @@ def _open_project_edit_modal(client, body) -> None:
                 "title": {"type": "plain_text", "text": "공사 내용 수정"},
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                    "text": (f":no_entry: `{code}`는 취소된 공사라 여기서 고칠 수 없습니다.\n"
+                    "text": (f":no_entry: `{code}`는 취소된 공사라 여기서 고칠 수 없어요.\n"
                              "다시 진행하는 공사라면 카드의 [↩️ 취소 되돌리기]를 먼저 눌러 주세요.")}}],
             })
         except Exception:
@@ -14945,7 +14945,7 @@ def _open_project_edit_modal(client, body) -> None:
             "elements": [{
                 "type": "mrkdwn",
                 "text": ("ℹ️ 금액 · VAT는 *이 칸에 입력*하면 경영지원 확인 후 반영(요청) — "
-                         "사유란에만 적으면 반영 안 됩니다. 그 외 항목은 즉시 반영"),
+                         "사유란에만 적으면 반영 안 돼요. 그 외 항목은 즉시 반영"),
             }],
         },
         {
@@ -15076,7 +15076,7 @@ def _process_project_edit_submission(client, body, view) -> None:
     # 창을 연 사이 취소됐으면 저장 안 함 (2026-11-16 A7)
     from dashboard.services.project_state import spec_cancelled
     if spec_cancelled(project.get('수금 관련 특이사항')):
-        _tell(f':no_entry: `{code}`는 그 사이 취소된 공사라 저장하지 않았습니다.')
+        _tell(f':no_entry: `{code}`는 그 사이 취소된 공사라 저장하지 않았어요.')
         return
 
     # 창을 연 때 값과 비교 — 직원이 바꾼 칸만 쓰고, 그 칸을 남도 바꿨으면 멈춤.
@@ -15098,7 +15098,7 @@ def _process_project_edit_submission(client, body, view) -> None:
         if conflicts:
             logger.info(f'[SLACK/공사수정] 창 연 뒤 다른 수정과 부딪혀 저장 안 함 ({code}): {conflicts}')
             _tell(f":warning: `{code}` 창을 연 뒤 다른 사람이 *{'·'.join(conflicts)}*을(를) 바꿔서 "
-                  "아무것도 저장하지 않았습니다.\n카드의 [✏️ 내용 수정]을 다시 눌러 지금 내용을 보고 고쳐 주세요.")
+                  "아무것도 저장하지 않았어요.\n카드의 [✏️ 내용 수정]을 다시 눌러 지금 내용을 보고 고쳐 주세요.")
             return
         _kept = {k: v for k, v in updates.items() if k in changed}
         if len(_kept) != len(updates):
@@ -15110,7 +15110,7 @@ def _process_project_edit_submission(client, body, view) -> None:
         try:
             client.chat_postEphemeral(
                 channel=channel, user=user_id,
-                text=':information_source: 바뀐 내용이 없어 저장하지 않았습니다.',
+                text=':information_source: 바뀐 내용이 없어 저장하지 않았어요.',
             )
         except Exception:
             pass
@@ -15288,20 +15288,20 @@ def _notify_project_edit_result(
             _when = dup_pending.get('requested_at', '')
             _who = dup_pending.get('requester_initial', '')
             parts.append(
-                f':information_source: *{amt_names}* 은(는) 이미 동일한 *미반영 요청*이 대기 중입니다 '
+                f':information_source: *{amt_names}* 은(는) 이미 동일한 *미반영 요청*이 대기 중이에요 '
                 f'(요청 {_who} {_when}). 중복 요청은 보내지 않았으니 경영지원 반영을 기다려 주세요.'
             )
         elif request_sent:
             parts.append(
-                f':hourglass_flowing_sand: *{amt_names}* 은(는) 경영지원에 *수정 요청*으로 전달됐습니다. '
-                f'경영지원이 직접 반영 후 DM 으로 알려드립니다.'
+                f':hourglass_flowing_sand: *{amt_names}* 은(는) 경영지원에 *수정 요청*으로 전달됐어요. '
+                f'경영지원이 직접 반영 후 DM 으로 알려드려요.'
             )
         else:
             parts.append(
-                f':warning: *{amt_names}* 수정 요청 전달에 실패했습니다. 경영지원에 직접 문의해주세요.'
+                f':warning: *{amt_names}* 수정 요청 전달에 실패했어요. 경영지원에 직접 문의해주세요.'
             )
     if not parts:
-        parts.append(':information_source: 바뀐 내용이 없어 저장하지 않았습니다.')
+        parts.append(':information_source: 바뀐 내용이 없어 저장하지 않았어요.')
     try:
         client.chat_postEphemeral(channel=channel, user=user_id, text='\n'.join(parts))
     except Exception:
@@ -15402,7 +15402,7 @@ def _post_amount_edit_request_card(
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
         {'type': 'context', 'elements': [{'type': 'mrkdwn',
-            'text': '경영지원이 *직접 반영*한 뒤 ✅ 하면 요청자에게 완료 DM 이 전송됩니다.'}]},
+            'text': '경영지원이 *직접 반영*한 뒤 ✅ 하면 요청자에게 완료 DM 이 전송돼요.'}]},
     ]
     try:
         proj.conversations_join(channel=channel_id)
@@ -15538,7 +15538,7 @@ def _notify_payer_share_after_amount_edit(channel: str, ts: str, code: str, proj
     if not msg:
         return
     body = (f"⚠️ *부담자 금액도 고쳐 주세요*  `{code}`\n"
-            f"나눠 내는 공사인데, 바뀐 공사 금액과 사람별 부담액 합계가 맞지 않습니다.\n"
+            f"나눠 내는 공사인데, 바뀐 공사 금액과 사람별 부담액 합계가 맞지 않아요.\n"
             f"• {msg}\n{SHARE_NOTICE_ACTION}")
     mentions = ' '.join(f'<@{u}>' for u in dict.fromkeys([requester_id, checker_user_id]) if u)
     proj_cli = _project_client()
@@ -15577,7 +15577,7 @@ def _warn_amount_not_applied(
     cur_amt = _amt_int(proj.get('총액 1')) if proj else None
     cur_line = f'\n• 현재 시트 금액 : {cur_amt:,}원' if cur_amt is not None else ''
     warn = (
-        f'⚠️ *`{code}` 변경 요청한 금액이 아직 시트에 반영되지 않았습니다.*\n'
+        f'⚠️ *`{code}` 변경 요청한 금액이 아직 시트에 반영되지 않았어요.*\n'
         f'PM 사이트나 구글 시트에 요청 금액을 반영한 뒤 ✅ 를 눌러주세요.\n'
         + ('\n'.join(req_lines) + '\n' if req_lines else '')
         + cur_line.lstrip('\n')
@@ -15633,7 +15633,7 @@ def _dm_amount_request_done(requester_id: str, code: str, data: dict, checker_in
     for f in _AMOUNT_EDIT_FIELDS:
         if f in updates:
             lines.append(_fmt_edit_field_change(f, before.get(f, ''), updates[f], vat_after))
-    lines.append(f'\n경영지원({checker_ini})이 직접 반영 처리했습니다.')
+    lines.append(f'\n경영지원({checker_ini})이 직접 반영 처리했어요.')
     text = '\n'.join(lines)
     # DM 은 im:write 있는 메인봇으로 (계산서봇은 DM 개설 불가)
     dm = _dm_client()
@@ -15819,8 +15819,8 @@ def _open_project_cancel_reason_modal(client, body) -> None:
         "blocks": [
             # 2026-10-28: 예전 문구('취소 요청 · 경영지원 확인 후 반영')와 달리 제출 즉시 취소된다 — 기다리는 건 매출 0원뿐
             {"type": "section", "text": {"type": "mrkdwn", "text": (
-                f":warning: 제출하면 *{code}* 공사가 바로 취소됩니다.\n"
-                "_매출 0원 처리만 경영지원 확인(:white_check_mark:) 뒤에 반영됩니다._")}},
+                f":warning: 제출하면 *{code}* 공사가 바로 취소돼요.\n"
+                "_매출 0원 처리만 경영지원 확인(:white_check_mark:) 뒤에 반영돼요._")}},
             {"type": "input", "block_id": "reason",
              "label": {"type": "plain_text", "text": "취소 사유 (필수)"},
              "hint": {"type": "plain_text", "text": "예: 고객 변심 / 타업체 진행 / 계약 해지"},
@@ -15893,7 +15893,7 @@ def _send_cancel_money_request_card(project: dict, reason: str,
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
         {'type': 'context', 'elements': [{'type': 'mrkdwn',
-            'text': '취소는 이미 반영됨. 경영지원이 :white_check_mark: 하면 매출(총액)이 0원으로 처리됩니다.'}]},
+            'text': '취소는 이미 반영됨. 경영지원이 :white_check_mark: 하면 매출(총액)이 0원으로 처리돼요.'}]},
     ]
     try:
         proj_client.conversations_join(channel=channel_id)
@@ -15942,7 +15942,7 @@ def _process_project_cancel_request(client, body, view) -> None:
     result = perform_cancel(code, requester_ini, reason)
     if not result.get('ok'):
         rsn = result.get('reason', 'unknown')
-        msg = (f':information_source: `{code}` 는 이미 취소된 건입니다.'
+        msg = (f':information_source: `{code}` 는 이미 취소된 건이에요.'
                if rsn == 'already_cancelled' else f':x: `{code}` 취소 실패: {_reason_ko(rsn)}')
         try:
             client.chat_postEphemeral(channel=orig_channel, user=user_id, text=msg)
@@ -15962,7 +15962,7 @@ def _process_project_cancel_request(client, body, view) -> None:
     _send_cancel_money_request_card(before_project, reason, requester_ini, user_id)
     try:
         client.chat_postEphemeral(channel=orig_channel, user=user_id,
-            text=f':white_check_mark: `{code}` 취소 반영됨. 매출 0원 처리는 경영지원 확인 후 완료됩니다.')
+            text=f':white_check_mark: `{code}` 취소 반영됨. 매출 0원 처리는 경영지원 확인 후 완료돼요.')
     except Exception:
         pass
     logger.info(f'[SLACK/공사취소] 취소 즉시 반영 + 매출0 요청: {code} by {requester_ini}')
@@ -16003,7 +16003,7 @@ def _maybe_apply_cancel_money_request(client, channel: str, ts: str, checker_use
             _dkv.delete(key)
             try:
                 client.chat_postMessage(channel=channel, thread_ts=ts,
-                    text=f':information_source: `{code}` 는 취소가 해제(재개)되어 매출 0원 처리를 건너뜁니다.')
+                    text=f':information_source: `{code}` 는 취소가 해제(재개)되어 매출 0원 처리를 건너뛰어요.')
             except Exception:
                 pass
             return True
@@ -16051,7 +16051,7 @@ def _dm_project_cancel_done(requester_id: str, code: str, data: dict, checker_in
     lines = [
         f':white_check_mark: *공사 취소 — 매출 0원 반영 완료*  `{code}`',
         f'취소 사유 : {data.get("reason", "-")}',
-        f'\n경영지원({checker_ini})이 확인했습니다. 매출(총액)이 0원으로 처리되었습니다.',
+        f'\n경영지원({checker_ini})이 확인했어요. 매출(총액)이 0원으로 처리됐어요.',
     ]
     _recv_total, recv_disp = _project_cancel_received(project or {})
     if recv_disp:
@@ -16259,7 +16259,7 @@ def _send_project_resume_card(code: str, project: dict, initial: str, reason: st
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
         {'type': 'context', 'elements': [{'type': 'mrkdwn',
-            'text': '공사 취소가 풀렸습니다. 금액은 PM·시트에 이미 반영돼 있어 확인만 해 주세요.'}]},
+            'text': '공사 취소가 풀렸어요. 금액은 PM·시트에 이미 반영돼 있어 확인만 해 주세요.'}]},
     ]
     try:
         proj_client.conversations_join(channel=channel_id)
@@ -16321,8 +16321,8 @@ def _open_project_uncancel_reason_modal(client, body) -> None:
         "close": {"type": "plain_text", "text": "닫기"},
         "blocks": [
             {"type": "section", "text": {"type": "mrkdwn", "text": (
-                f"제출하면 *{code}* 공사 취소가 풀리고 금액이 취소 전으로 돌아갑니다.\n"
-                "경영지원에는 #영업_관리 카드로 알립니다.")}},
+                f"제출하면 *{code}* 공사 취소가 풀리고 금액이 취소 전으로 돌아가요.\n"
+                "경영지원에는 #영업_관리 카드로 알려요.")}},
             {"type": "input", "block_id": "reason",
              "label": {"type": "plain_text", "text": "재개 사유 (필수)"},
              "hint": {"type": "plain_text", "text": "예: 고객이 다시 진행 요청 / 잘못 취소함"},
@@ -16512,7 +16512,7 @@ def _build_invoice_stage_block(code, doc='tax'):
         "type": "input", "block_id": "stages",
         "label": {"type": "plain_text", "text": f"{name} 발행 단계"},
         "hint": {"type": "plain_text",
-                 "text": f"이 {name}이 귀속될 단계. 요청 금액이 총액과 같으면 나머지 단계는 자동 '-' 처리됩니다."},
+                 "text": f"이 {name}이 귀속될 단계. 요청 금액이 총액과 같으면 나머지 단계는 자동 '-' 처리돼요."},
         "element": {
             "type": "static_select", "action_id": "value",
             "placeholder": {"type": "plain_text", "text": "단계 선택"},
