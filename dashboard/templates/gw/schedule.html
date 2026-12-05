@@ -58,9 +58,12 @@
         <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="sat" checked><span class="gw-sc-sw sat" aria-hidden="true"></span>스케줄 휴무<span class="gw-sc-n" data-n="sat"></span></label>
         <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="off" checked><span class="gw-sc-sw off-full" aria-hidden="true"></span>외주 휴무·개인일정<span class="gw-sc-n" data-n="off"></span></label>
         <label class="gw-sc-check" id="scBdayRow" hidden><input type="checkbox" class="form-check-input" data-layer="bday" checked><span class="gw-sc-sw bday" aria-hidden="true"></span>생일<span class="gw-sc-n" data-n="bday"></span></label>
+      </fieldset>
+      {# 색 설명 — 체크 묶음 밖 한 묶음(12-05 부장님 3안): 넓은 화면은 지금처럼 체크 바로 아래, [필터] 위쪽 판(768~1399px)은 오른쪽 아래 빈 곳으로 #}
+      <div class="gw-sc-legends">
         <p class="gw-sc-legend"><span class="gw-sc-sw mine" aria-hidden="true"></span>주황은 내가 맡은 일정이에요.</p>
         <p class="gw-sc-legend"><span class="gw-sc-sw off-part" aria-hidden="true"></span>점선은 외주 개인 일정이에요.</p>
-      </fieldset>
+      </div>
       <div class="gw-sc-who" id="scWho">
       <!-- 담당자·시공팀 탭(11-30 부장님) — 1920×1080에서 왼쪽 칸이 이미 꽉 차서 같은 자리에서 바꿔 봄 -->
       <div class="gw-seg gw-sc-who-tabs" role="tablist" aria-label="담당자·시공팀으로 거르기" id="scWhoTabs" hidden>
