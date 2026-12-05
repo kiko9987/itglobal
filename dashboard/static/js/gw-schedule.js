@@ -1406,10 +1406,12 @@
         if (!ok && $('scAlert')) showAlert(what + '를 복사하지 못했어요. 다시 눌러 주세요.');
         return;
       }
+      if (b._cpLine) { b._cpLine.remove(); b._cpLine = null; }
       b.innerHTML = (ok ? CP_OK_SVG : CP_FAIL_SVG) + '<span class="gw-sc-cp-tip" aria-hidden="true">' + (ok ? '복사했어요' : '복사하지 못했어요') + '</span>';
       b.classList.toggle('done', ok);
       b.classList.toggle('fail', !ok);
-      // 글자가 창 오른쪽을 넘거나(휴대폰·긴 주소) 같은 줄 뒤 글자(취소된 공사 꼬리표 등)를 덮으면 아이콘 아래로 접음
+      // 글자가 창 오른쪽을 넘거나(휴대폰·긴 주소) 같은 줄 뒤 글자(취소된 공사 꼬리표 등)를 덮으면 값 아래 한 줄로.
+      //   예전엔 아이콘 아래 말풍선이 다음 줄을 2초 덮었음(12-05 부장님) — 이제 자리를 차지해 아무것도 안 덮음
       var tip = b.querySelector('.gw-sc-cp-tip'), pn = drawer.querySelector('.gw-drawer-body');
       if (tip && pn) {
         var tr = tip.getBoundingClientRect(), hit = tr.right > pn.getBoundingClientRect().right - 8;
@@ -1417,14 +1419,26 @@
           var sr = sib.getBoundingClientRect();
           hit = sr.width > 0 && sr.left < tr.right && sr.right > tr.left && sr.top < tr.bottom && sr.bottom > tr.top;
         }
-        if (hit) tip.classList.add('under');
+        var host = hit && (b.closest('.gw-sc-link-v') || b.closest('dd') || b.closest('.gw-sc-link-row'));
+        if (host) {
+          var line = document.createElement('span');
+          line.className = 'gw-sc-cp-line' + (ok ? '' : ' fail');
+          line.setAttribute('aria-hidden', 'true');        // 화면 낭독기는 cpSay 로 따로
+          line.textContent = tip.textContent;
+          tip.remove();
+          host.appendChild(line);
+          b._cpLine = line;
+        }
       }
       cpSay(what + (ok ? '를 복사했어요.' : '를 복사하지 못했어요. 글자를 직접 골라 복사해 주세요.'));
       // 예전 방식의 입력 칸이 지워져 포커스가 빠졌을 때만 되돌림(그사이 다른 버튼으로 옮겼으면 그대로)
       var act = document.activeElement;
       try { if (!act || act === document.body || !drawer.contains(act)) b.focus({ preventScroll: true }); } catch (er) { /* 무시 */ }
       clearTimeout(b._cpTimer);
-      b._cpTimer = setTimeout(function () { b.innerHTML = CP_SVG; b.classList.remove('done', 'fail'); }, ok ? 2000 : 3000);
+      b._cpTimer = setTimeout(function () {
+        b.innerHTML = CP_SVG; b.classList.remove('done', 'fail');
+        if (b._cpLine) { b._cpLine.remove(); b._cpLine = null; }
+      }, ok ? 2000 : 3000);
     };
     cpWrite(text).then(function () { show(true); }, function () { show(false); });
   });
@@ -1670,7 +1684,14 @@
           if (hr) hr.hidden = !halfOk || w === 'day';
           bx.querySelectorAll('[data-wl], [data-wl-other], [data-half]').forEach(function (x) { x.disabled = !!lock; });
         };
-        var say = function (msg) { var m = liveBox() && $('scWlMsg'); if (m) m.textContent = msg; return !!m; };
+        // 안내 — 실패(err)일 때만 빨간 글씨·느낌표(12-05 부장님 '회색 작은 글씨라 눈에 덜 띔'). 성공·저장 중은 회색 그대로
+        var say = function (msg, err) {
+          var m = liveBox() && $('scWlMsg');
+          if (!m) return false;
+          m.classList.toggle('is-err', !!err);
+          m.innerHTML = (err ? '<i class="fas fa-circle-exclamation me-1" aria-hidden="true"></i>' : '') + esc(msg);
+          return true;
+        };
         // 제목을 창·달력에 — 받은 자료가 따라올 때까지 이 모습으로(keepSaved), 이 창에서 [고치기]도 이 제목 기준
         var showTitle = function (t) {
           e.title = t;
@@ -1741,7 +1762,7 @@
             done();
             var why = er.unsure ? '시간대는 저장하지 못했어요. ' + er.message     // 옛 서버 — 작업량만 저장됐을 수 있어 '되돌렸어요'라고 하지 않음
               : what + (what === '시간대' ? '를' : '을') + ' 바꾸지 못해 원래대로 돌려 놓았어요. ' + er.message;
-            if (!say(why)) flash(why, true);
+            if (!say(why, true)) flash(why, true);
             try {
               if (e.title === pre) e.title = was.title;
               var sv = saved[e.id];
