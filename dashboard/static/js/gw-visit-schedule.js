@@ -69,7 +69,8 @@
   var FAIL_MSG = '방문 일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.';
   var LISTS = ['courses', 'leave', 'holidays', 'sat_off', 'people', 'checks', 'failed_days', 'notes'];
   function oops(msg) { var e = new Error(msg); e.own = true; return e; }   // 우리 문구 — 나머지(그리기 중 오류)는 일반 문구로
-  function api(u) {
+  function api(u, lists) {
+    lists = lists || LISTS;
     return fetch(u, { credentials: 'same-origin' }).catch(function () {
       throw oops('연결이 끊겼어요. 잠시 뒤 다시 열어 주세요.');
     }).then(function (r) {
@@ -80,7 +81,7 @@
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok || j.success === false) throw oops(j.message || FAIL_MSG);
         // 모양이 틀린 응답을 빈 달력('방문 0')으로 그리지 않게 — 목록 칸은 모두 있어야 함
-        if (LISTS.some(function (k) { return !Array.isArray(j[k]); })) throw oops(FAIL_MSG);
+        if (lists.some(function (k) { return !Array.isArray(j[k]); })) throw oops(FAIL_MSG);
         return j;
       });
     });
@@ -566,23 +567,76 @@
       (c.members.length ? '<div><dt>차</dt><dd>' + esc(carText(c)) + '</dd></div>' : '') +
       (c.memo ? '<div><dt>메모</dt><dd>' + esc(c.memo) + '</dd></div>' : '') + '</dl>' +
       '<p class="gw-sc-d-note gw-vs-state">' + esc(stateNote(c)) + '</p>' +
-      '<ol class="gw-vs-dsites">' + c.sites.map(function (s, i) {
-        var tags = [];
-        if (s.cat) tags.push(esc(s.cat));
-        if (s.platform && s.platform !== s.cat) tags.push(esc(s.platform));
-        return '<li class="' + (s.done ? 'done' : '') + '"><span class="gw-vs-num" aria-hidden="true">' + (i + 1) + '</span><div class="gw-vs-dsite">' +
-          '<p class="gw-vs-dsite-h"><b>' + esc(s.place || '지역 모름') + '</b>' + (tags.length ? ' <span class="gw-vs-tags">' + tags.join(' · ') + '</span>' : '') +
-          (s.done ? ' <span class="gw-vs-badge done"><i class="fas fa-circle-check" aria-hidden="true"></i>다녀옴</span>' : '') + '</p>' +
-          (s.addr ? '<p class="gw-vs-dsite-a">' + esc(s.addr) + '</p>' : '') +
-          (s.text ? '<p class="gw-vs-dsite-t">' + esc(s.text) + '</p>' : '') +
-          '<p class="gw-vs-dsite-f"><a href="/leads?search=' + encodeURIComponent(s.lead_no) + '">' + esc(s.lead_no) + '</a>' +
-          (s.span ? '<span class="gw-vs-badge">' + esc(s.span) + ' 중 하루</span>' : '') +
-          (s.must ? '<span class="gw-vs-badge must">본인 방문 필수' + (s.contact ? ' · ' + esc(s.contact) : '') + '</span>' : s.contact ? '<span class="gw-vs-badge">' + esc(s.contact) + '</span>' : '') +
-          '</p></div></li>';
-      }).join('') + '</ol>' +
+      (arriveAsk(c) ? '<p class="gw-vs-arrive" id="vsArrive" role="status">차량 기록과 맞추는 중이에요…</p>' : '') +
+      '<ol class="gw-vs-dsites" id="vsSites">' + sitesHtml(c.sites, null) + '</ol>' +
       '<a class="gw-home-more gw-vs-plan-link" href="/visits/plan?day=' + esc(c.day) + '">방문 배정에서 이날 보기</a>' +
       '<p class="gw-sc-d-note">방문 날짜·담당은 리드 화면이나 영업 &gt; 방문 배정에서 고쳐요.</p>';
     openDrawer('방문', h);
+    if (arriveAsk(c)) loadArrivals(c);
+  }
+
+  // ── 차량 기록으로 순서·도착 시각(12-05 부장님) — 지난 날 코스 창을 열 때 그 코스만 서버에 묻는다 ──
+  // 맞춘 곳은 도착 순서로 앞에, 못 맞춘 곳은 배정 순서대로 뒤에. 시각을 지어내지 않는다(못 맞추면 비움).
+  var arrCache = {};
+  function arriveAsk(c) { return c.members.length > 0 && c.day < todayIso && c.sites.length > 0; }
+  function sitesHtml(sites, times) {
+    return sites.map(function (s, i) {
+      var tags = [], at = times && times[s.lead_no];
+      if (s.cat) tags.push(esc(s.cat));
+      if (s.platform && s.platform !== s.cat) tags.push(esc(s.platform));
+      return '<li class="' + (s.done ? 'done' : '') + '"><span class="gw-vs-num" aria-hidden="true">' + (i + 1) + '</span><div class="gw-vs-dsite">' +
+        '<p class="gw-vs-dsite-h">' + (at ? '<span class="gw-vs-at">' + esc(at) + ' 도착</span> ' : '') +
+        '<b>' + esc(s.place || '지역 모름') + '</b>' + (tags.length ? ' <span class="gw-vs-tags">' + tags.join(' · ') + '</span>' : '') +
+        (s.done ? ' <span class="gw-vs-badge done"><i class="fas fa-circle-check" aria-hidden="true"></i>다녀옴</span>' : '') + '</p>' +
+        (s.addr ? '<p class="gw-vs-dsite-a">' + esc(s.addr) + '</p>' : '') +
+        (s.text ? '<p class="gw-vs-dsite-t">' + esc(s.text) + '</p>' : '') +
+        '<p class="gw-vs-dsite-f"><a href="/leads?search=' + encodeURIComponent(s.lead_no) + '">' + esc(s.lead_no) + '</a>' +
+        (s.span ? '<span class="gw-vs-badge">' + esc(s.span) + ' 중 하루</span>' : '') +
+        (s.must ? '<span class="gw-vs-badge must">본인 방문 필수' + (s.contact ? ' · ' + esc(s.contact) : '') + '</span>' : s.contact ? '<span class="gw-vs-badge">' + esc(s.contact) + '</span>' : '') +
+        '</p></div></li>';
+    }).join('');
+  }
+  function arriveOrder(sites, times) {
+    var hit = sites.filter(function (s) { return times[s.lead_no]; }), miss = sites.filter(function (s) { return !times[s.lead_no]; });
+    hit.sort(function (a, b) { return times[a.lead_no] < times[b.lead_no] ? -1 : times[a.lead_no] > times[b.lead_no] ? 1 : 0; });
+    return hit.concat(miss);
+  }
+  function showArrivals(c, j) {
+    var box = $('vsArrive'), list = $('vsSites');
+    if (!box || !list || box.getAttribute('data-for') !== arrKey(c)) return;     // 그새 다른 창을 열었으면 그리지 않음
+    var times = (j && j.times) || {}, n = Object.keys(times).length, msg;
+    if (!j || j.failMsg) msg = ((j && j.failMsg) || '도착 시각을 불러오지 못했어요.') + ' 배정 순서로 보여 드려요.';
+    else if (j.state === 'future') { box.hidden = true; return; }
+    else if (j.state !== 'ok') msg = j.text + ' 배정 순서로 보여 드려요.';
+    else if (!n && j.geo_fail >= c.sites.length) msg = '방문지 주소로 위치를 찾지 못해 차량 기록과 맞추지 못했어요. 배정 순서로 보여 드려요.';
+    else if (!n) msg = '차량 기록에서 이 방문지들과 맞는 정차를 찾지 못했어요. 배정 순서로 보여 드려요.';
+    else {
+      msg = '차량 기록 기준 순서예요(차가 방문지 근처에 선 시각). ' + c.sites.length + '곳 중 ' + n + '곳의 도착 시각을 맞췄어요.' +
+        (n < c.sites.length ? ' 맞추지 못한 곳은 배정 순서대로 뒤에 있어요.' : '');
+      list.innerHTML = sitesHtml(arriveOrder(c.sites, times), times);
+    }
+    if (j && j.state === 'ok') {        // 주소로 위치를 못 찾은 곳은 따로 알림(맞출 수 없었던 까닭)
+      if (j.geo_error) msg += ' 주소 검색 오류로 ' + j.geo_error + '곳은 맞춰 보지 못했어요. 잠시 뒤 다시 열면 다시 찾아요.';
+      else if (j.geo_fail && j.geo_fail < c.sites.length) msg += ' 주소로 위치를 찾지 못한 곳이 ' + j.geo_fail + '곳 있어요.';
+    }
+    if (j && Array.isArray(j.warn) && j.warn.length) msg += ' ' + j.warn.join(' ');
+    box.textContent = msg;
+  }
+  function arrKey(c) { return c.day + '|' + c.sites[0].lead_no; }
+  function loadArrivals(c) {
+    var k = arrKey(c), box = $('vsArrive');
+    if (box) box.setAttribute('data-for', k);
+    if (arrCache[k]) { showArrivals(c, arrCache[k]); return; }
+    api('/api/schedule/visits/arrivals?day=' + encodeURIComponent(c.day) + '&lead=' + encodeURIComponent(c.sites[0].lead_no), [])
+      .then(function (j) {
+        if (!j || typeof j.times !== 'object' || typeof j.state !== 'string') throw oops(FAIL_MSG);
+        // 다시 열면 달라질 수 있는 것(오류·받기 전·경고)은 기억하지 않음
+        if (['geo_error', 'pending', 'car_error', 'sync_error'].indexOf(j.state) < 0 && !j.geo_error && !(j.warn && j.warn.length)) arrCache[k] = j;
+        showArrivals(c, j);
+      }).catch(function (e) {
+        if (window.console) console.error('[방문 일정] 도착 시각', e);
+        showArrivals(c, e && e.own ? { failMsg: e.message } : null);     // 서버가 준 까닭(리드 시트 못 읽음 등)은 그대로
+      });
   }
   function openItem(key, fromDay) {
     var it = findItem(key);

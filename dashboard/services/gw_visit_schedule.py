@@ -34,6 +34,10 @@ _SITE_KEYS = ('lead_no', 'date', 'platform', 'addr', 'text', 'cat', 'place', 'co
 _NEED_COLS = ('리드 No', '상태', '방문 예정일')   # 이 열이 없으면 '방문 0'이 아니라 못 읽음(헤더가 바뀐 경우)
 
 
+class CourseNotFound(LookupError):
+    """도착 시각 — 그날 그 방문지가 든 코스가 없음(달력을 연 뒤 배정이 바뀜). 코드 오류(KeyError 등)와 가르려고 따로."""
+
+
 class LeadsUnavailable(Exception):
     """리드 시트를 못 읽음 — 방문이 없는 것처럼 보이면 안 되므로 화면 전체를 실패로."""
 
@@ -184,7 +188,10 @@ def day_courses(day: date, leads: List[dict], today: date, by_name: Dict[str, st
     from dashboard.services import vehicle_assign as va
     from dashboard.services import visit_plan as vp
     di = day.isoformat()
-    vs = vp.visits(di, leads, done=day <= today)
+    # 앞날은 가지 않은 방문만 — 완료 여부는 range_view 가 한 번 본 open_nos 로(날마다 Redis 를 다시 묻지 않게, 12-05)
+    if day > today:
+        leads = [l for l in leads if str(l.get('리드 No') or '').strip() in open_nos]
+    vs = vp.visits(di, leads, done=True, by_name=by_name)
     if not vs:
         return []
     by_no = {str(l.get('리드 No') or '').strip(): l for l in leads}
@@ -226,15 +233,14 @@ def day_courses(day: date, leads: List[dict], today: date, by_name: Dict[str, st
             add(c['members'], c.get('leads') or [], 'confirmed', label, c.get('memo') or '')
     else:
         groups: Dict[tuple, List[str]] = {}
-        for g in va.day_schedule(di, [by_no[n] for n in vmap if n in by_no]):
-            for it in g['items']:
-                n = it.get('lead_no')
-                who = [w for w in it.get('who') or [] if w]
-                if unmapped is not None:
-                    unmapped.update(w for w in who if w not in by_name)
-                codes = course_key(by_name[w] for w in who if w in by_name)
-                if n in vmap and codes:
-                    groups.setdefault(codes, []).append(n)
+        for v, _ in keep:           # visits() 순서 그대로(= day_schedule 순서) — day_schedule 을 다시 부르지 않음(12-05)
+            n = v['lead_no']
+            who = va.sheet_who(by_no.get(n) or {})
+            if unmapped is not None:
+                unmapped.update(w for w in who if w not in by_name)
+            codes = course_key(by_name[w] for w in who if w in by_name)
+            if codes:
+                groups.setdefault(codes, []).append(n)
         for codes, nos in groups.items():
             add(codes, nos, 'sheet')
     add((), [v['lead_no'] for v, _ in keep], 'none')
@@ -256,11 +262,8 @@ def _people(courses: List[Dict], names: Dict[str, str], staff: List[dict]) -> Li
     return out
 
 
-def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str = '',
-               today: Optional[date] = None) -> dict:
-    """화면 한 번에 — 방문 코스 + 휴가·쉬는 날·토요 휴무 + 담당자 목록 + 날짜 확인 필요.
-    leads=None(리드 시트를 못 읽음)이면 LeadsUnavailable — '방문 0'처럼 보이지 않게 화면이 실패로 알린다."""
-    from dashboard.services import gw_schedule as sc
+def _courses_in(start: date, end: date, leads: Optional[List[dict]], today: date) -> dict:
+    """기간의 코스(+차)와 알림 — 달력(range_view)과 도착 시각(arrivals)이 같은 코스를 보도록 한 곳에서."""
     from dashboard.services import visit_plan as vp
     from dashboard.services.visit_assignment_sync import _load_initial_maps
     if end < start:
@@ -271,7 +274,6 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
         if leads:
             logger.error(f'[방문 일정] 리드 시트에 필요한 열이 없음: {[k for k in _NEED_COLS if k not in leads[0]]}')
         raise LeadsUnavailable()
-    today = today or date.today()
     notes: List[str] = []
     rc = _redis()
     if rc is not None:
@@ -303,6 +305,7 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
         open_nos = {str(l.get('리드 No') or '').strip() for l in sub}
         notes.append('방문 완료 여부를 확인하지 못했어요. 다녀온 방문도 다녀오기 전처럼 보일 수 있어요.')
     bad: List[str] = []
+    plan_failed = car_failed = False
     try:
         confirmed = _confirmed_rows(start, end, bad)
         if bad:
@@ -310,6 +313,7 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
     except Exception as e:
         logger.error(f'[방문 일정] 확정한 배정 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
         confirmed = {}
+        plan_failed = True
         notes.append('그룹웨어에서 확정한 배정을 읽지 못해 시트 담당자 기준으로 보여 드려요.')
     # 여러 날 방문이 다른 날 확정 코스에 들어 있으면 그날에만
     used_elsewhere = {n for p in confirmed.values() for c in vp._courses_of(p) for n in (c.get('leads') or [])}
@@ -341,6 +345,25 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
     except Exception as e:
         logger.error(f'[방문 일정] 차량 배정 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
         notes.append('차량 배정을 읽지 못해 코스의 차를 보여 드리지 못했어요.')
+        car_failed = True
+    return {'courses': courses, 'failed': failed, 'notes': notes, 'by_name': by_name, 'names': names,
+            'plan_failed': plan_failed or bool(bad), 'car_failed': car_failed,
+            'staff': staff, 'rc': rc}
+
+
+def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str = '',
+               today: Optional[date] = None) -> dict:
+    """화면 한 번에 — 방문 코스 + 휴가·쉬는 날·토요 휴무 + 담당자 목록 + 날짜 확인 필요.
+    leads=None(리드 시트를 못 읽음)이면 LeadsUnavailable — '방문 0'처럼 보이지 않게 화면이 실패로 알린다."""
+    from dashboard.services import gw_schedule as sc
+    if end < start:
+        start, end = end, start
+    if (end - start).days > MAX_DAYS:
+        raise ValueError(f'한 번에 {MAX_DAYS}일까지만 볼 수 있어요.')
+    today = today or date.today()
+    b = _courses_in(start, end, leads, today)
+    courses, failed, notes, by_name, rc = b['courses'], b['failed'], b['notes'], b['by_name'], b['rc']
+    names, staff = b['names'], b['staff']
 
     try:
         checks, checks_ok = date_checks(leads, today, rc), True
@@ -361,3 +384,152 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
         'leave': leave, 'holidays': hol, 'sat_off': sat,
         'notes': notes + [x for x in (e1, e2, e3) if x],
     }
+
+
+# ── 차량 기록으로 실제 순서·도착 시각(12-05 부장님 '차량 기록으로 코스 순서', '도착 시간도 보여줘도 돼') ──────────────
+# 코스의 회사 차가 그날 선 자리(운행 끝점, vehicle_trip_metrics) ↔ 방문지 주소 좌표(카카오, vehicle_geo_cache 에 저장).
+# 화면에는 방문지별 'HH:MM'만 — 좌표·경로·번호판은 내려보내지 않는다(운행일지 권한 그대로).
+# 짝이 없으면 시각을 지어내지 않고 비운다. 창을 열 때 그 코스만 계산(한 달을 한꺼번에 주소 검색하지 않게).
+ARRIVE_M = 300          # 방문지와 정차 지점이 이 안이면 같은 곳
+ARRIVE_STATES = {
+    'ok': '', 'pending': '아직 차량 운행 기록을 받기 전이에요. 다음 날 새벽에 받아요.',
+    'own': '본인 차로 간 코스라 차량 기록이 없어요.', 'no_car': '이날 차량 배정 기록이 없어요.',
+    'shared': '한 차를 두 코스가 함께 써서 어느 코스의 기록인지 가를 수 없어요.',
+    'no_trips': '이날 이 차의 운행 기록이 없어요.', 'future': '',
+    'geo_error': '방문지 주소의 위치를 지금 찾지 못했어요(주소 검색 오류). 잠시 뒤 창을 다시 열어 주세요.',
+    'car_error': '차량 배정을 지금 읽지 못했어요. 잠시 뒤 창을 다시 열어 주세요.',
+    'sync_error': '이날 이 차의 운행 기록을 받다가 오류가 나 일부가 빠졌을 수 있어요.',
+    'no_record': '이날은 차량 운행 기록을 받지 않았어요.',
+}
+
+
+def _hm(end_at: str) -> str:
+    s = str(end_at or '')
+    return s[11:16] if len(s) >= 16 else ''
+
+
+def match_stops(sites: List[Tuple[str, Optional[Tuple[float, float]]]], stops: List[Dict],
+                radius: float = ARRIVE_M) -> Dict[str, str]:
+    """정차 지점(시각 순)마다 반경 안의 가장 가까운 아직 짝 없는 방문지 → {lead_no: 'HH:MM'}.
+    같은 곳에 여러 번 섰으면 처음 선 시각이 도착. 좌표 없는 방문지·반경 밖은 짝 없음(비움)."""
+    from dashboard.services.vehicle_api_sync import meters
+    out: Dict[str, str] = {}
+    pts = dict(sites)
+    for s in sorted(stops, key=lambda x: x['end_at']):
+        # 이미 맞춘 방문지 근처에 다시 선 것(점심 뒤 복귀 등)은 다른 방문지 도착으로 잡지 않는다
+        if any(pts.get(no) and meters(pts[no][0], pts[no][1], s['lat'], s['lon']) <= radius for no in out):
+            continue
+        best, best_d = None, radius
+        for no, pt in sites:
+            if no in out or not pt:
+                continue
+            d = meters(pt[0], pt[1], s['lat'], s['lon'])
+            if d <= best_d:
+                best, best_d = no, d
+        if best:
+            out[best] = _hm(s['end_at'])
+    return out
+
+
+def _stops(day: str, plates: List[str]) -> Tuple[List[Dict], int, bool]:
+    """그 차들이 그날 선 자리(운행 끝점) — 출퇴근 운행·회사 근처는 뺀다.
+    끝 좌표가 빈 운행은 같은 차 다음 운행의 출발점으로 채우고, 그래도 없으면 센다(화면이 알림).
+    돌려주는 값: (정차들, 좌표 없어 뺀 운행 수, 회사 좌표를 알았는지)."""
+    from dashboard.services import vehicle_api_sync as vas_
+    home = vas_.company()
+    q = ('SELECT plate, start_time, end_at, from_lat, from_lon, to_lat, to_lon, commute FROM vehicle_trip_metrics '
+         'WHERE day = ? AND plate IN (%s) AND end_at IS NOT NULL ORDER BY plate, start_time' % ','.join('?' * len(plates)))
+    with vas_._conn() as conn:
+        rows = [dict(r) for r in conn.execute(q, (day, *plates)).fetchall()]
+    out, no_coord = [], 0
+    for i, r in enumerate(rows):
+        lat, lon = r['to_lat'], r['to_lon']
+        if lat is None:
+            nxt = rows[i + 1] if i + 1 < len(rows) and rows[i + 1]['plate'] == r['plate'] else None
+            if nxt and nxt['from_lat'] is not None:
+                lat, lon = nxt['from_lat'], nxt['from_lon']
+            else:
+                if not r['commute']:
+                    no_coord += 1
+                continue
+        if r['commute']:
+            continue
+        if home and vas_.meters(home[0], home[1], lat, lon) <= vas_.NEAR_M:
+            continue
+        out.append({'end_at': r['end_at'], 'lat': lat, 'lon': lon})
+    return out, no_coord, bool(home)
+
+
+def _sync_state(day: date, plates: List[str], today: date) -> str:
+    """운행 기록을 받았는지 — '' (받음) / pending(아직) / no_record(받는 기간이 지남) / sync_error(이 차 받기 오류)."""
+    from dashboard.services import vehicle_api_sync as vas_
+    with vas_._conn() as conn:
+        r = conn.execute('SELECT synced_at, error FROM vehicle_api_days WHERE day = ?', (day.isoformat(),)).fetchone()
+    if not r or not r['synced_at']:
+        return 'no_record' if (today - day).days > vas_.SYNC_BACK_DAYS + 1 else 'pending'
+    err = str(r['error'] or '')
+    return 'sync_error' if any(p + ':' in err for p in plates) else ''
+
+
+def arrivals(day: date, lead_no: str, leads: Optional[List[dict]], today: Optional[date] = None) -> dict:
+    """lead_no 가 든 그날 코스의 도착 시각 — {'state', 'text', 'times': {lead_no: 'HH:MM'}, 'matched', 'total', 'geo_fail'}.
+    state 가 'ok' 가 아니면 times 는 비어 있고 text 가 까닭(화면 한 줄). 리드 시트를 못 읽으면 LeadsUnavailable."""
+    from dashboard.services import vehicle_api_sync as vas_
+    today = today or date.today()
+    res = {'state': 'ok', 'text': '', 'times': {}, 'matched': 0, 'total': 0, 'geo_fail': 0, 'geo_error': 0, 'warn': []}
+    if day >= today:
+        res.update(state='future')
+        return res
+    b = _courses_in(day, day, leads, today)
+    if b['failed'] or b['plan_failed']:
+        raise RuntimeError('그날 방문·확정 배정을 읽지 못함')      # 달력과 다른 코스로 맞추지 않게
+    course = next((c for c in b['courses'] if any(s['lead_no'] == lead_no for s in c['sites'])), None)
+    if not course or not course['members']:
+        raise CourseNotFound(lead_no)
+    res['total'] = len(course['sites'])
+
+    def stop(state):
+        res.update(state=state, text=ARRIVE_STATES[state])
+        return res
+    if b['car_failed']:
+        return stop('car_error')
+    car = course.get('car')
+    if car is None:
+        return stop('no_car')
+    plates = [x['plate'] for x in car['cars']]
+    if not plates:
+        return stop('own' if car['own'] else 'no_car')
+    others = {x['plate'] for c in b['courses'] if c is not course for x in (c.get('car') or {}).get('cars', [])}
+    if others.intersection(plates):
+        return stop('shared')
+    sync = _sync_state(day, plates, today)
+    if sync in ('pending', 'no_record'):
+        return stop(sync)
+    stops, no_coord, home_ok = _stops(day.isoformat(), plates)
+    if sync == 'sync_error':
+        res['warn'].append(ARRIVE_STATES['sync_error'])
+    if no_coord:
+        res['warn'].append(f'도착 위치가 없는 운행이 {no_coord}건 있어 일부는 맞추지 못했을 수 있어요.')
+    if not home_ok:
+        res['warn'].append('회사 위치를 몰라 회사에 들른 것도 정차로 셌을 수 있어요.')
+    if not stops:
+        return stop('sync_error' if sync else 'no_trips')
+    sites = []
+    for s in course['sites']:
+        if res['geo_error']:                                   # 한 번 오류면 나머지는 묻지 않음(장애 때 요청이 길어지지 않게)
+            res['geo_error'] += 1
+            sites.append((s['lead_no'], None))
+            continue
+        pt, err = vas_._geocode(s.get('addr') or '')          # 주소만 보냄(이름·전화 없음). 찾은 값은 저장돼 다음엔 부르지 않음
+        if err:
+            res['geo_error'] += 1                              # 카카오 오류(저장 안 됨, 다음에 다시) — '못 찾음'과 따로 센다
+        elif not pt:
+            res['geo_fail'] += 1                               # 주소로 위치를 못 찾음
+        sites.append((s['lead_no'], pt))
+    if res['geo_error']:
+        logger.error(f"[방문 일정] {day} 도착 시각 — 주소 검색 오류 {res['geo_error']}곳")
+    res['times'] = match_stops(sites, stops)
+    res['matched'] = len(res['times'])
+    if not res['matched'] and res['geo_error']:
+        return stop('geo_error')
+    return res

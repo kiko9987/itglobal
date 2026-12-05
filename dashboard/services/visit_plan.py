@@ -200,14 +200,14 @@ def _on_day(day: str, leads: Iterable[dict]) -> List[dict]:
     return out
 
 
-def visits(day: str, leads: Iterable[dict], done: bool = False) -> List[Dict]:
+def visits(day: str, leads: Iterable[dict], done: bool = False, by_name: Optional[Dict[str, str]] = None) -> List[Dict]:
     """그날 현장(캔버스1과 같은 리드·묶음) 을 한 줄로 — 카드 하나 = 리드 하나.
     본인 방문 필수면 owner = 상담한 사람 이니셜(온라인 상담자).
     done=True(오늘·지난 날 보기)면 방문 완료한 것까지 — 그날 실제로 간 현장(11-23 부장님)."""
     from dashboard.services import vehicle_log as vl
     leads = _on_day(day, leads)         # 그날 방문만 먼저 — 방문 완료 확인(Redis)을 전체 791건이 아니라 몇 건만(11-23 속도)
     leads = leads if done else _open_leads(leads)
-    by_name = _code_maps()
+    by_name = by_name if by_name is not None else _code_maps()    # 여러 날을 한 번에 볼 땐 부르는 쪽이 한 번만(12-05 — 날마다 users.db 를 읽던 것)
     by_no = {str(l.get('리드 No') or '').strip(): l for l in leads}
     out = []
     for g in va.day_schedule(day, leads):
@@ -885,7 +885,7 @@ def canvas2_markdown(day: str, plan: Dict, leads: Iterable[dict], off_codes: Ite
     imap = vcs._get_initial_map()
     at = at or datetime.now().strftime('%m/%d %H:%M')
     lines = [f'# 방문 일정 스케줄 (그룹웨어 확정 {at} · {by_name})', '',
-             '> 그룹웨어 영업 > 방문 일정에서 확정할 때마다 봇이 다시 써요. 그룹웨어가 안 될 때만 여기를 고쳐 /일정확정 하세요.', '']
+             '> 그룹웨어 영업 > 방문 배정에서 확정할 때마다 봇이 다시 써요. 그룹웨어가 안 될 때만 여기를 고쳐 /일정확정 하세요.', '']
     for c in _staffed(plan):
         if is_work(c):
             continue

@@ -244,3 +244,153 @@ def test_quiet_gaps_are_told(db, monkeypatch):
     assert [(c['state'], [s['lead_no'] for s in c['sites']]) for c in out['courses']] == [('sheet', ['L-2']), ('none', ['L-1'])]
     with pytest.raises(vs.LeadsUnavailable):                      # 헤더가 바뀌어 열이 없으면 '방문 0'이 아니라 못 읽음
         vs.range_view(D1, D1, [{'리드 No': 'L-1', '상태': '방문 예약'}], '', TODAY)
+
+
+# ── 차량 기록으로 순서·도착 시각(12-05) ─────────────────────────────────────────
+from dashboard.services import vehicle_api_sync as vas_  # noqa: E402
+
+PAST = date(2026, 12, 4)
+PT = {'가상시 L-1로 1': (37.50, 127.00), '가상시 L-2로 1': (37.60, 127.10), '가상시 L-3로 1': (37.70, 127.20)}
+
+
+@pytest.fixture
+def car_db(db, monkeypatch):
+    monkeypatch.setattr(vas_, '_db', lambda: db)
+    monkeypatch.setattr(vas_, '_table_ready', False)
+    calls = []
+
+    def geo(addr):
+        calls.append(addr)
+        return PT.get(addr), ''
+    monkeypatch.setattr(vas_, '_geocode', geo)
+    monkeypatch.setattr(vas_, 'COMPANY_PT', (37.0, 126.0))
+    leads = [_lead('L-1', '2026-12-04', '서준'), _lead('L-2', '2026-12-04', '서준'), _lead('L-3', '2026-12-04', '서준')]
+    _confirm(PAST, {'courses': [{'members': ['TH', 'JK'], 'leads': ['L-1', 'L-2', 'L-3'], 'memo': ''}],
+                    'online': [], 'online_shared': False})
+    with va._conn() as conn:
+        conn.execute("INSERT INTO vehicle_assign (day, plate, people) VALUES ('2026-12-04', '12가3456', 'TH')")
+        conn.execute("INSERT INTO vehicle_assign (day, plate, people) VALUES ('2026-12-04', ?, 'JK')", (va.OWN,))
+    with vas_._conn() as conn:
+        conn.execute("INSERT INTO vehicle_api_days (day, synced_at, trips) VALUES ('2026-12-04', '2026-12-05 03:00:00', 4)")
+        for st, end, lat, lon, commute in [('08:00', '08:40', 37.0, 126.0, 0),            # 회사 근처 → 뺌
+                                           ('09:00', '09:50', 37.6001, 127.1001, 0),      # L-2 에 먼저
+                                           ('11:00', '11:30', 37.5001, 127.0001, 0),      # 그다음 L-1
+                                           ('13:00', '13:20', 37.5002, 127.0002, 0),      # L-1 근처 다시 섬 — 처음 시각이 도착
+                                           ('18:00', '18:40', 37.70, 127.20, 1)]:         # 퇴근 운행 → 뺌
+            conn.execute('INSERT INTO vehicle_trip_metrics (plate, day, start_time, end_at, to_lat, to_lon, commute) '
+                         "VALUES ('12가3456', '2026-12-04', ?, ?, ?, ?, ?)", (st, f'2026-12-04 {end}:00', lat, lon, commute))
+    return leads, calls
+
+
+def test_arrivals_order_and_times(car_db):
+    """회사 차가 선 자리와 방문지 주소 좌표를 맞춰 도착 시각 — 맞춘 것만, 시각은 지어내지 않음(L-3 는 비움)."""
+    leads, calls = car_db
+    r = vs.arrivals(PAST, 'L-1', leads, TODAY)
+    assert r['state'] == 'ok' and r['times'] == {'L-2': '09:50', 'L-1': '11:30'}
+    assert (r['matched'], r['total'], r['geo_fail']) == (2, 3, 0)
+    assert sorted(calls) == sorted(PT)                             # 그 코스 방문지 주소만 물음(이름·전화 없음)
+    assert 'lat' not in str(r) and '12가3456' not in str(r)        # 좌표·번호판은 내려보내지 않음
+
+
+def test_arrivals_states(car_db, monkeypatch):
+    """못 맞추는 까닭은 상태로 — 앞날·기록 받기 전·본인 차만·한 차 두 코스·배정 기록 없음."""
+    leads, _ = car_db
+    assert vs.arrivals(TODAY, 'L-1', leads, TODAY)['state'] == 'future'
+    with vas_._conn() as conn:
+        conn.execute("DELETE FROM vehicle_api_days")
+    r = vs.arrivals(PAST, 'L-1', leads, TODAY)
+    assert r['state'] == 'pending' and r['times'] == {} and '받기 전' in r['text']
+    with va._conn() as conn:
+        conn.execute("DELETE FROM vehicle_assign WHERE plate = '12가3456'")
+    assert vs.arrivals(PAST, 'L-1', leads, TODAY)['state'] == 'own'
+    with va._conn() as conn:
+        conn.execute("DELETE FROM vehicle_assign")
+    assert vs.arrivals(PAST, 'L-1', leads, TODAY)['state'] == 'no_car'
+    _confirm(PAST, {'courses': [{'members': ['TH'], 'leads': ['L-1'], 'memo': ''},
+                                {'members': ['JK'], 'leads': ['L-2', 'L-3'], 'memo': ''}], 'online': [], 'online_shared': False})
+    with va._conn() as conn:
+        conn.execute("INSERT INTO vehicle_assign (day, plate, people) VALUES ('2026-12-04', '12가3456', 'TH,JK')")
+    assert vs.arrivals(PAST, 'L-1', leads, TODAY)['state'] == 'shared'
+    with pytest.raises(vs.CourseNotFound):
+        vs.arrivals(PAST, 'L-9', leads, TODAY)
+
+
+def test_match_stops_radius():
+    """반경 밖은 짝 없음, 좌표 없는 방문지는 건너뜀, 한 정차는 한 방문지에만."""
+    stops = [{'end_at': '2026-12-04 10:00:00', 'lat': 37.5, 'lon': 127.0}]
+    assert vs.match_stops([('A', (37.51, 127.0)), ('B', None)], stops) == {}           # 약 1.1km
+    assert vs.match_stops([('A', (37.5005, 127.0)), ('B', (37.5001, 127.0))], stops) == {'B': '10:00'}
+
+
+def test_month_reads_name_maps_once(db, monkeypatch):
+    """한 달 보기에서 직원 이름 표(users.db)는 한 번만 — 날마다 다시 읽던 것(12-05)."""
+    n = {'maps': 0}
+    real = vas._load_initial_maps
+
+    def counted():
+        n['maps'] += 1
+        return real()
+    monkeypatch.setattr(vas, '_load_initial_maps', counted)
+    leads = [_lead(f'L-{i}', (date(2026, 12, 1) + timedelta(days=i % 28)).isoformat(), '서준') for i in range(60)]
+    vs.range_view(date(2026, 11, 30), date(2027, 1, 10), leads, '', TODAY)
+    assert n['maps'] == 1
+
+
+def test_arrivals_api(car_db, monkeypatch):
+    import dashboard.blueprints.gw_schedule_more as bp
+    import dashboard.blueprints.gw_vehicles as gv
+    import dashboard.auth as auth
+    leads, _ = car_db
+    monkeypatch.setattr(auth, '_validate_session', lambda require_admin=False: None)
+    monkeypatch.setattr(gw, 'can_use', lambda e: True)
+    monkeypatch.setattr(gw, 'DEV_PREVIEW_USERS', ())
+    monkeypatch.setattr(bp, '_can_view_visits', lambda: True)
+    monkeypatch.setattr(gv, '_lead_rows', lambda: leads)
+    monkeypatch.setattr(vs, 'date', type('D', (date,), {'today': classmethod(lambda c: TODAY)}))
+    app = Flask(__name__)
+    app.secret_key = 'x'
+    app.register_blueprint(bp.gw_schedule_more_bp)
+    with app.test_client() as cl:
+        with cl.session_transaction() as s:
+            s['user'] = {'email': 'staff@example.com', 'permission_level': 'user'}
+        j = cl.get('/api/schedule/visits/arrivals?day=2026-12-04&lead=L-1').get_json()
+        assert j['success'] and j['times'] == {'L-2': '09:50', 'L-1': '11:30'}
+        assert cl.get('/api/schedule/visits/arrivals?day=x&lead=L-1').status_code == 400
+        assert cl.get('/api/schedule/visits/arrivals?day=2026-12-04&lead=L-9').status_code == 404
+
+
+def test_arrivals_geo_error_is_not_zero(car_db, monkeypatch):
+    """주소 검색 오류로 하나도 못 맞추면 'ok · 0곳'이 아니라 geo_error(다시 열면 다시 찾음)."""
+    leads, _ = car_db
+    monkeypatch.setattr(vas_, '_geocode', lambda addr: (None, '카카오 일시 오류'))
+    r = vs.arrivals(PAST, 'L-1', leads, TODAY)
+    assert r['state'] == 'geo_error' and r['times'] == {} and r['geo_error'] == 3
+
+
+def test_arrivals_quiet_gaps(car_db, monkeypatch):
+    """조용한 실패 점검(12-05 2차) — 받는 기간 지난 날·이 차 받기 오류·도착 좌표 빈 운행·차량 배정 못 읽음."""
+    leads, _ = car_db
+    old = [_lead('L-1', '2026-12-04', '서준'), _lead('L-2', '2026-12-04', '서준'), _lead('L-3', '2026-12-04', '서준')]
+    with vas_._conn() as conn:
+        conn.execute("DELETE FROM vehicle_api_days")
+    assert vs.arrivals(PAST, 'L-1', old, date(2026, 12, 20))['state'] == 'no_record'
+    with vas_._conn() as conn:
+        conn.execute("INSERT INTO vehicle_api_days (day, synced_at, trips, error) VALUES ('2026-12-04', '2026-12-05 03:00:00', 4, '12가3456: 시간 초과')")
+        conn.execute("UPDATE vehicle_trip_metrics SET to_lat = NULL, to_lon = NULL WHERE start_time = '09:00'")
+        conn.execute("UPDATE vehicle_trip_metrics SET from_lat = 37.6001, from_lon = 127.1001 WHERE start_time = '11:00'")
+    r = vs.arrivals(PAST, 'L-1', leads, TODAY)
+    assert r['times'] == {'L-2': '09:50', 'L-1': '11:30'}                  # 빈 끝 좌표는 다음 운행 출발점으로
+    assert any('오류' in w for w in r['warn'])
+    with vas_._conn() as conn:
+        conn.execute("UPDATE vehicle_trip_metrics SET from_lat = NULL WHERE start_time = '11:00'")
+    r = vs.arrivals(PAST, 'L-1', leads, TODAY)
+    assert 'L-2' not in r['times'] and any('도착 위치가 없는 운행이 1건' in w for w in r['warn'])
+    monkeypatch.setattr(vs, '_car_rows', lambda a, b: (_ for _ in ()).throw(RuntimeError('db')))
+    assert vs.arrivals(PAST, 'L-1', leads, TODAY)['state'] == 'car_error'     # '배정 기록 없음'이 아니라 못 읽음
+
+
+def test_match_stops_second_stop_near_matched_site():
+    """이미 맞춘 방문지 근처에 다시 선 것은 가까운 다른 방문지 도착으로 잡지 않음."""
+    stops = [{'end_at': '2026-12-04 10:00:00', 'lat': 37.5, 'lon': 127.0},
+             {'end_at': '2026-12-04 13:00:00', 'lat': 37.5005, 'lon': 127.0}]
+    assert vs.match_stops([('A', (37.5, 127.0)), ('B', (37.5015, 127.0))], stops) == {'A': '10:00'}
