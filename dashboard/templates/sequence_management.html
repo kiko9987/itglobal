@@ -119,11 +119,11 @@
         <div class="info-box">
             <h6 class="mb-2"><i class="fas fa-info-circle me-2"></i> 프로젝트 시퀀스란?</h6>
             <p class="mb-1">
-                프로젝트 코드(예: G2833-SH)의 번호 부분을 자동으로 생성하는 데이터베이스 시퀀스입니다.
+                프로젝트 코드(예: G2833-SH)의 번호 부분을 자동으로 생성하는 데이터베이스 시퀀스예요.
             </p>
             <p class="mb-0">
-                <strong>차이(Gap)가 0보다 크면:</strong> 프로젝트 등록 실패로 번호가 건너뛰어진 상태입니다.
-                이 경우 "시퀀스 리셋" 버튼으로 DB 시퀀스를 Google Sheets 최댓값과 동기화할 수 있습니다.
+                <strong>차이(Gap)가 0보다 크면:</strong> 프로젝트 등록 실패로 번호가 건너뛰어진 상태예요.
+                이 경우 "시퀀스 리셋" 버튼으로 DB 시퀀스를 Google Sheets 최댓값과 동기화할 수 있어요.
             </p>
         </div>
 
@@ -174,8 +174,8 @@
                     <div class="warning-box">
                         <h6 class="mb-2"><i class="fas fa-exclamation-triangle me-2"></i> 주의사항</h6>
                         <p class="mb-0">
-                            시퀀스 리셋은 DB 시퀀스를 Google Sheets 최댓값으로 되돌립니다.
-                            이 작업은 되돌릴 수 없으며, 리셋 후 다음 프로젝트 번호는 <strong id="nextNumber">-</strong>가 됩니다.
+                            시퀀스 리셋은 DB 시퀀스를 Google Sheets 최댓값으로 되돌려요.
+                            이 작업은 되돌릴 수 없으며, 리셋 후 다음 프로젝트 번호는 <strong id="nextNumber">-</strong>가 돼요.
                         </p>
                     </div>
                 </div>
@@ -244,19 +244,19 @@
                     spinner.style.display = 'none';
                     data.style.display = 'block';
                 } else {
-                    showAlert('오류', result.error || '시퀀스 상태를 조회할 수 없습니다.', 'danger');
+                    showAlert('오류', result.error || '시퀀스 상태를 조회할 수 없어요.', 'danger');
                     spinner.style.display = 'none';
                 }
             } catch (error) {
                 console.error('시퀀스 상태 조회 실패:', error);
-                showAlert('오류', '서버와 통신 중 오류가 발생했습니다.', 'danger');
+                showAlert('오류', '서버와 통신 중 오류가 발생했어요.', 'danger');
                 spinner.style.display = 'none';
             }
         }
 
         // 시퀀스 리셋
         async function resetSequence() {
-            if (!confirm('정말로 시퀀스를 리셋하시겠습니까?\n\n이 작업은 되돌릴 수 없습니다.')) {
+            if (!confirm('정말로 시퀀스를 리셋할까요?\n\n이 작업은 되돌릴 수 없어요.')) {
                 return;
             }
 
@@ -282,13 +282,13 @@
                         loadSequenceStatus();
                     }, 1500);
                 } else {
-                    showAlert('실패', result.message || '시퀀스 리셋에 실패했습니다.', 'danger');
+                    showAlert('실패', result.message || '시퀀스 리셋에 실패했어요.', 'danger');
                     resetBtn.disabled = false;
                     resetBtn.innerHTML = '<i class="fas fa-redo me-1"></i> 시퀀스 리셋';
                 }
             } catch (error) {
                 console.error('시퀀스 리셋 실패:', error);
-                showAlert('오류', '서버와 통신 중 오류가 발생했습니다.', 'danger');
+                showAlert('오류', '서버와 통신 중 오류가 발생했어요.', 'danger');
                 resetBtn.disabled = false;
                 resetBtn.innerHTML = '<i class="fas fa-redo me-1"></i> 시퀀스 리셋';
             }

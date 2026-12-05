@@ -74,7 +74,7 @@
 
   <div class="gw-panel cp-card" id="cpUpload">
     <h2 class="gw-panel-title">사례 올리기</h2>
-    <div class="cp-note">사진·작업지시서를 올려 두면 평일 아침 7시 반쯤 홈페이지·블로그 초안이 만들어집니다. 게시는 직접 합니다.</div>
+    <div class="cp-note">사진·작업지시서를 올려 두면 평일 아침 7시 반쯤 홈페이지·블로그 초안이 만들어져요. 게시는 직접 해요.</div>
 
     <label class="cp-step d-block" for="cpSearch">1. 프로젝트</label>
     <div id="cpPicker">
@@ -161,7 +161,7 @@
     try {
       const data = await api('/projects?q=' + encodeURIComponent(q));
       box.textContent = '';
-      if (!data.items.length) { box.append(el('div', { class: 'cp-note p-2', text: '찾는 프로젝트가 없습니다.' })); return; }
+      if (!data.items.length) { box.append(el('div', { class: 'cp-note p-2', text: '찾는 프로젝트가 없어요.' })); return; }
       for (const p of data.items) {
         box.append(el('button', { type: 'button', onclick: () => selectProject(p) },
           el('div', {}, el('b', { text: p.code }), ' ', p.kind ? '· ' + p.kind : '', p.biz && p.biz !== '-' ? ' · ' + p.biz : ''),
@@ -178,7 +178,7 @@
   }
   $('#cpSearch').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 300); });
   $('#cpUnselect').addEventListener('click', () => {
-    if (state.jobId) { alert('업로드를 시작한 뒤에는 프로젝트를 바꿀 수 없습니다. 새로고침 후 다시 해 주세요.'); return; }
+    if (state.jobId) { alert('업로드를 시작한 뒤에는 프로젝트를 바꿀 수 없어요. 새로고침 후 다시 해 주세요.'); return; }
     state.project = null; $('#cpPicker').style.display = ''; $('#cpSelected').style.display = 'none'; $('#cpSearch').focus();
   });
 
@@ -271,14 +271,14 @@
         for (let attempt = 0; attempt < 3 && !ok; attempt++) {
           try {
             const s = await shrink(it.file);
-            if (s.blob.size > 7.5 * 1024 * 1024) throw new Error('파일이 너무 큽니다(7.5MB 초과)');
+            if (s.blob.size > 7.5 * 1024 * 1024) throw new Error('파일이 너무 커요(7.5MB 초과)');
             const fd = new FormData(); fd.append('kind', kind); fd.append('file', s.blob, s.name);
             const r = await api('/jobs/' + state.jobId + '/files', { method: 'POST', body: fd });
             if (r.drive_error) driveErrs.add(r.drive_error);
             it.status = 'done'; it.error = ''; ok = true;
           } catch (e) {
             it.status = 'fail'; it.error = e.message;
-            if (/너무 큽니다|올릴 수 없습니다/.test(e.message)) break;
+            if (/너무 (큽니다|커요)|올릴 수 없(습니다|어요)/.test(e.message)) break;
           }
         }
         renderFiles(kind);
@@ -286,14 +286,14 @@
       const failed = todo.filter(([, it]) => it.status !== 'done');
       if (failed.length) {
         prog.textContent = '';
-        prog.append(el('span', { class: 'cp-warn', text: failed.length + '개를 못 올렸습니다(빨간 표시). 빼거나 [접수하기]를 다시 눌러 주세요.' }));
+        prog.append(el('span', { class: 'cp-warn', text: failed.length + '개를 못 올렸어요(빨간 표시). 빼거나 [접수하기]를 다시 눌러 주세요.' }));
         return;
       }
       await api('/jobs/' + state.jobId + '/submit', { method: 'POST' });
       const doneId = state.jobId;
       resetForm();
       prog.textContent = '';
-      prog.append(el('span', { class: 'text-success', text: '✓ 접수했습니다. 다음 평일 아침에 초안이 만들어집니다.' }));
+      prog.append(el('span', { class: 'text-success', text: '✓ 접수했어요. 다음 평일 아침에 초안이 만들어져요.' }));
       if (driveErrs.size) prog.append(el('div', { class: 'cp-warn', text: '드라이브 백업: ' + [...driveErrs].join(', ') + ' (초안 작성에는 영향 없음)' }));
       await loadJobs();
       openJob(doneId);
@@ -325,7 +325,7 @@
     try {
       const data = await api('/jobs');
       tb.textContent = '';
-      if (!data.items.length) { tb.append(el('tr', {}, el('td', { colspan: 5, class: 'cp-note', text: '아직 접수한 건이 없습니다.' }))); return; }
+      if (!data.items.length) { tb.append(el('tr', {}, el('td', { colspan: 5, class: 'cp-note', text: '아직 접수한 건이 없어요.' }))); return; }
       for (const j of data.items) {
         tb.append(el('tr', { class: 'cp-row', tabindex: '0', onclick: () => openJob(j.id),
                              onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openJob(j.id); } } },
@@ -344,7 +344,7 @@
   // 고치던 초안을 저장하지 않았으면 버릴지 먼저 묻는다(PC 점검 2차 11-16 — [닫기]·다른 줄·상태 단추로 말없이 사라졌음)
   function confirmDiscardDraft(what) {
     if (!state.dirty) return true;
-    if (!confirm(`고친 초안을 저장하지 않았습니다.\n${what} 고친 내용이 사라집니다. 계속할까요?`)) return false;
+    if (!confirm(`고친 초안을 저장하지 않았어요.\n${what} 고친 내용이 사라져요. 계속할까요?`)) return false;
     state.dirty = false;
     return true;
   }
@@ -388,7 +388,7 @@
     box.append(thumbs);
 
     if (!draft) {
-      box.append(el('div', { class: 'cp-note mt-3', text: job.status === 'queued' ? '초안 대기 중입니다. 다음 평일 아침 7시 반쯤 만들어집니다.' : '초안이 없습니다.' }));
+      box.append(el('div', { class: 'cp-note mt-3', text: job.status === 'queued' ? '초안 대기 중이에요. 다음 평일 아침 7시 반쯤 만들어져요.' : '초안이 없어요.' }));
     } else {
       const tabs = el('div', { class: 'cp-tabs mt-3' });
       [['homepage', '홈페이지 시공사례'], ['blog', '네이버 블로그'], ['notes', '확인할 것']].forEach(([k, label]) => {
@@ -423,8 +423,8 @@
     const acts = el('div', { class: 'cp-actions', style: 'border-top:1px solid #f1f3f5;padding-top:12px' });
     if (job.status === 'drafted') acts.append(statusBtn('posted', '게시함으로 표시', 'btn-primary'));
     if (job.status === 'posted') acts.append(statusBtn('unposted', '게시 표시 취소', 'btn-outline-secondary'));
-    if (job.status === 'drafted' || job.status === 'cancelled') acts.append(statusBtn('requeue', '내일 아침 다시 작성', 'btn-outline-secondary', '지금 초안을 버리고 다음 아침에 다시 씁니다. 계속할까요?'));
-    if (['uploading', 'queued', 'drafted'].includes(job.status)) acts.append(statusBtn('cancel', '접수 취소', 'btn-outline-danger', '이 접수를 취소할까요? (파일은 지워지지 않습니다)'));
+    if (job.status === 'drafted' || job.status === 'cancelled') acts.append(statusBtn('requeue', '내일 아침 다시 작성', 'btn-outline-secondary', '지금 초안을 버리고 다음 아침에 다시 써요. 계속할까요?'));
+    if (['uploading', 'queued', 'drafted'].includes(job.status)) acts.append(statusBtn('cancel', '접수 취소', 'btn-outline-danger', '이 접수를 취소할까요? (파일은 지워지지 않아요)'));
     box.append(acts);
   }
   function field(label, key, value, kind) {
@@ -470,7 +470,7 @@
           state.dirty = false;
           const tab = state.tab; await openJob(state.detail.job.id); state.tab = tab; renderDetail();
           const nb = document.getElementById('cpSaveDraft');
-          if (nb) nb.after(el('span', { class: 'text-success align-self-center', role: 'status', text: '✓ 저장했습니다' })); }
+          if (nb) nb.after(el('span', { class: 'text-success align-self-center', role: 'status', text: '✓ 저장했어요' })); }
     catch (e) {
       alert(e.message);
       const nb = document.getElementById('cpSaveDraft');

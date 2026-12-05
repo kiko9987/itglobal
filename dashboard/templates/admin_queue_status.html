@@ -6,7 +6,7 @@
 <div class="container-fluid py-4" style="max-width: 1100px;">
   <h2 class="mb-3">🛠️ 시트 쓰기 큐 상태</h2>
   <p class="text-muted small">
-    write-behind 큐가 Google Sheets 에 실제 반영 중인 op 상태를 실시간으로 보여줍니다.
+    write-behind 큐가 Google Sheets 에 실제 반영 중인 op 상태를 실시간으로 보여줘요.
     <span id="auto-refresh-indicator" class="badge bg-secondary">5초마다 갱신</span>
   </p>
 
@@ -188,11 +188,11 @@
       const data = await r.json();
       if (data.success) {
         document.getElementById('alert-container').innerHTML =
-          '<div class="alert alert-success">재시도 큐에 다시 넣었습니다.</div>';
+          '<div class="alert alert-success">재시도 큐에 다시 넣었어요.</div>';
         await refreshStats();
       } else {
         document.getElementById('alert-container').innerHTML =
-          '<div class="alert alert-warning">재시도 실패: 해당 op 를 찾을 수 없습니다.</div>';
+          '<div class="alert alert-warning">재시도 실패: 해당 op 를 찾을 수 없어요.</div>';
       }
     } catch (e) {
       document.getElementById('alert-container').innerHTML =
