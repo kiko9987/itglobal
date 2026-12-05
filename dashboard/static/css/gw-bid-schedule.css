@@ -1,0 +1,73 @@
+/* 그룹웨어 「입찰 일정」(12-05) — 틀·모양은 gw-schedule.css 그대로, 여기는 입찰만의 것.
+   색: 색을 하나만 더함(갈색 글자 #713f12). 참여 = 옅은 노랑 바탕, 검토 중 = 흰 바탕에 테두리(설계안 '바탕 없는 줄').
+   글자 대비: #713f12/#fdf3d8 약 8:1, #713f12/흰 바탕 약 9:1 */
+
+.gw-sc-sw.bidjoin { background: #f9df9c; border-color: #a16207; }
+.gw-sc-sw.bid { background: #ffffff; border-color: #a16207; }
+
+.gw-sc-ev.bidjoin, .gw-sc-card.bidjoin { background: #fdf3d8; color: #713f12; }
+.gw-sc-ev.bidjoin:hover, .gw-sc-card.bidjoin:hover { background: #fbe9bd; }
+.gw-sc-ev.bid, .gw-sc-card.bid { background: #ffffff; color: #713f12; }
+.gw-sc-ev.bid { outline: 1px solid #e3cfa6; outline-offset: -1px; }
+.gw-sc-card.bid { box-shadow: inset 0 0 0 1px #e3cfa6; }
+.gw-sc-ev.bid:hover, .gw-sc-card.bid:hover { background: #fdf8ee; }
+.gw-sc-ev.bidjoin i.fa-gavel, .gw-sc-ev.bid i.fa-gavel, .gw-sc-card i.fa-gavel { color: #a16207; opacity: 1; }
+/* 마감이 지난 공고 — 바탕만 옅게(글자 대비는 그대로 7:1 넘게) */
+.gw-sc-ev.bidjoin.gw-bs-closed, .gw-sc-card.bidjoin.gw-bs-closed { background: #f7f1e3; color: #5c4a2e; }
+.gw-sc-ev.bid.gw-bs-closed, .gw-sc-card.bid.gw-bs-closed { color: #5c4a2e; }
+.gw-sc-d-kind.bidjoin { background: #fdf3d8; color: #713f12; }
+.gw-sc-d-kind.bid { background: #ffffff; color: #713f12; box-shadow: inset 0 0 0 1px #e3cfa6; }
+
+.gw-bs-hm { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 1400px 아래 달 보기 막대는 칸이 좁아 시각을 빼고 공고명부터(시각은 그날 목록·창에) */
+@media (max-width: 1399.98px) { .gw-sc-month .gw-sc-ev .gw-bs-hm { display: none; } }
+
+/* 날짜 줄 오른쪽 — 그날 마감 공고 수(달 보기) */
+.gw-bs-daysum { margin-left: auto; font-size: 0.75rem; line-height: 22px; color: var(--sc-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 주 보기·그날 창 카드 */
+.gw-bs-card-s { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 4px; font-size: 0.75rem; color: #5c4a2e; min-width: 0; }
+.gw-bs-card-x { display: block; margin-top: 2px; font-size: 0.71875rem; color: #5c4a2e; overflow-wrap: anywhere; }
+.gw-bs-mark { font-weight: 700; }
+.gw-bs-due {
+  display: inline-flex; align-items: center; padding: 0 6px; border-radius: 6px;
+  background: #f2f4f6; color: #333d4b; font-size: 0.71875rem; font-weight: 600; line-height: 18px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.gw-bs-due.soon { background: #fde68a; color: #713f12; }
+.gw-bs-due.past { background: #eef1f5; color: #4e5968; }
+
+/* 공고 창 */
+.gw-bs-dline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 12px; font-size: 0.875rem; color: var(--sc-ink); font-variant-numeric: tabular-nums; }
+.gw-bs-dline .gw-bs-due { font-size: 0.75rem; line-height: 20px; }
+.gw-bs-past { margin-left: 4px; font-size: 0.75rem; color: var(--sc-ink-2); }
+.gw-bs-no { font-variant-numeric: tabular-nums; user-select: all; }
+.gw-bs-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+
+/* 표시했지만 달력에 없는 공고·풀어 둔 조건 — 달력 위 한 줄(알림이 아니라 안내라 회색) */
+.gw-bs-info { margin: 0 0 12px; padding: 8px 14px; border-radius: 12px; background: #f2f4f6; color: #333d4b; font-size: 0.8125rem; }
+.gw-bs-info[hidden] { display: none; }
+.gw-bs-info-row { margin: 2px 0; }
+.gw-bs-info-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; margin-left: -10px;
+  border: 0; border-radius: 8px; background: transparent; color: #333d4b; font-size: 0.8125rem;
+}
+.gw-bs-info-btn:hover { background: #e5e8eb; }
+.gw-bs-info-btn:focus-visible { outline: 2px solid var(--sc-ink); outline-offset: 1px; }
+.gw-bs-info-btn b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.gw-bs-info-chev { font-size: 0.75rem; transition: transform 0.15s ease-out; }
+.gw-bs-info-btn[aria-expanded="true"] .gw-bs-info-chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .gw-bs-info-chev { transition: none; } }
+.gw-bs-info-list { list-style: none; margin: 4px 0 2px; padding: 0; max-height: 220px; overflow-y: auto; border-top: 1px solid #e5e8eb; }
+.gw-bs-info-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid #e5e8eb; }
+.gw-bs-info-list li:last-child { border-bottom: 0; }
+.gw-bs-info-list a { font-weight: 600; color: var(--sc-ink); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.gw-bs-info-k { padding: 0 6px; border-radius: 6px; background: #fdf3d8; color: #713f12; font-size: 0.75rem; font-weight: 600; }
+.gw-bs-info-d { font-variant-numeric: tabular-nums; color: var(--sc-ink-2); }
+.gw-bs-info-r { color: var(--sc-ink-2); min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 767.98px) {
+  .gw-bs-daysum { display: none; }        /* 휴대폰 달 보기는 칸이 좁아 날짜를 눌러 그날 목록에서 */
+  .gw-bs-info-btn { min-height: 44px; }
+  .gw-bs-info-list li { padding: 10px 0; }
+}

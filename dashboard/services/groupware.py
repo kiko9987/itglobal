@@ -162,7 +162,7 @@ AREAS = [
         # 일정(11-29 부장님) — 구글 캘린더 '일정공유'(현장 일정) + 휴가 + 쉬는 날을 한 달력에. 홈 바로 아래.
         # 사무실 직원만(현장·미화 세션엔 안 보임 — field 없음, 문지기도 이 경로를 열지 않음)
         'key': 'schedule', 'label': '일정', 'icon': 'fas fa-calendar-days',
-        # 공사·방문·입찰 셋으로(11-30 부장님), 셋은 따로 보는 캘린더(12-05). 입찰은 아직 개발 중(gw_schedule_more.py 가 '개발 중' 안내를 바로 보냄)
+        # 공사·방문·입찰 셋으로(11-30 부장님), 셋은 따로 보는 캘린더(12-05). 입찰 일정은 12-05 2단계(gw_schedule_more.py — 보는 사람은 입찰 공고와 같게)
         # 방문 일정은 영업 > 방문 배정과 같은 사람에게만(planner — 시공·미화 빼고, 12-05)
         'items': [{'href': '/schedule', 'label': '공사 일정', 'icon': 'fas fa-calendar-days'},
                   {'href': '/schedule/visits', 'label': '방문 일정', 'icon': 'fas fa-route', 'planner': True},
