@@ -4758,8 +4758,11 @@ def _register_handlers(app):
         from dashboard.services.restart_request import decide
         user_id = (body.get('user') or {}).get('id', '')
         request_id = ((body.get('actions') or [{}])[0]).get('value', '')
+        container = body.get('container') or {}
+        card = (container.get('channel_id') or (body.get('channel') or {}).get('id', ''),
+                container.get('message_ts') or (body.get('message') or {}).get('ts', ''))
         try:
-            notice = decide(request_id, user_id, approve, client)
+            notice = decide(request_id, user_id, approve, client, card=card)
         except Exception as exc:
             logger.error(f"[RESTART] 승인 처리 실패: {exc}", exc_info=True)
             notice = '처리 중 오류가 났어요. 로그를 확인해 주세요.'
@@ -4768,8 +4771,8 @@ def _register_handlers(app):
             try:
                 client.chat_postEphemeral(channel=(body.get('channel') or {}).get('id', ''),
                                           user=user_id, text=notice)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(f"[RESTART] 버튼 안내 표시 실패: {exc}")
 
     @app.action("server_restart_approve")
     def handle_server_restart_approve(ack, body, client):
