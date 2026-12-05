@@ -1769,7 +1769,7 @@ def _send_dms_for_next_visit(assignments: List[Dict],
                 continue
             # 시간대 표기 (오전/오후 등) — 있으면 header 에 부착 (2026-07-21)
             _my_shift = _shifts.get(duty_ini, '')
-            _shift_tag = f' ({_my_shift} 담당)' if _my_shift else ''
+            _shift_tag = f'({_my_shift} 담당)' if _my_shift else ''
             lines = [_BLANK]
             lines.append(
                 f'>:wave: *{duty_name}님*, {target_date.isoformat()} 온라인 상담 당번{_shift_tag}이에요.'

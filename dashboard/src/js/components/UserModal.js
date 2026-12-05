@@ -757,7 +757,7 @@ export default class UserModal {
     // 확인 다이얼로그
     const confirmMessage = newSuffix
       ? `"${newSuffix}"로 프로젝트 코드 접미사를 저장할까요?`
-      : '프로젝트 코드 접미사를 삭제할까요?';
+      : '프로젝트 코드 접미사를 삭제하시겠어요?';
 
     if (!confirm(confirmMessage)) {
       return;

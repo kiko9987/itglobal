@@ -11156,7 +11156,7 @@ def _build_visit_notice_blocks(lead_no: str, category_display: str, initial: str
                     "confirm": {
                         "title": {"type": "plain_text", "text": "방문 완료 처리"},
                         "text": {"type": "plain_text",
-                                 "text": "이 방문을 완료 처리할까요?\n(슬랙 리스트에서 삭제돼요)"},
+                                 "text": "이 방문을 완료 처리하시겠어요?\n(슬랙 리스트에서 삭제돼요)"},
                         "confirm": {"type": "plain_text", "text": "완료 확정"},
                         "deny": {"type": "plain_text", "text": "취소"},
                     },
@@ -12729,7 +12729,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
                             "title": {"type": "plain_text",
                                       "text": "취소 되돌리기"},
                             "text": {"type": "plain_text",
-                                     "text": "이 방문 취소를 되돌릴까요?"},
+                                     "text": "이 방문 취소를 되돌리시겠어요?"},
                             "confirm": {"type": "plain_text",
                                         "text": "되돌리기"},
                             "deny": {"type": "plain_text", "text": "닫기"},
@@ -12833,7 +12833,7 @@ def _process_visit_cancel(client, body) -> None:
                         "confirm": {
                             "title": {"type": "plain_text", "text": "취소 되돌리기"},
                             "text": {"type": "plain_text",
-                                     "text": "이 방문 취소를 되돌릴까요?"},
+                                     "text": "이 방문 취소를 되돌리시겠어요?"},
                             "confirm": {"type": "plain_text", "text": "되돌리기"},
                             "deny": {"type": "plain_text", "text": "닫기"},
                         },

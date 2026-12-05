@@ -270,12 +270,12 @@ def validate(text: str, files: list) -> Optional[str]:
     if not (text or '').strip() and not files:
         return '보낼 글을 쓰거나 파일을 올려 주세요.'
     if len((text or '').strip()) > MAX_TEXT:
-        return f'글이 너무 깁니다({MAX_TEXT}자까지).'
+        return f'글이 너무 길어요({MAX_TEXT}자까지).'
     if len(files or []) > MAX_FILES:
-        return f'파일은 {MAX_FILES}개까지 보낼 수 있습니다.'
+        return f'파일은 {MAX_FILES}개까지 보낼 수 있어요.'
     big = [f.get('name') for f in files or [] if int(f.get('size') or 0) > MAX_FILE_BYTES]
     if big:
-        return f'30MB 넘는 파일은 보낼 수 없습니다: {", ".join(map(str, big))[:150]}'
+        return f'30MB 넘는 파일은 보낼 수 없어요: {", ".join(map(str, big))[:150]}'
     return None
 
 
@@ -440,14 +440,14 @@ def resend(r, job_id: str, now: float) -> Optional[str]:
     """[다시 보내기] — 실패·갔는지 모름일 때만. 문제가 있으면 문구, 아니면 None."""
     # 두 사람이(또는 두 번) 거의 같이 눌러도 한 번만
     if not r.set(K_RESEND_LOCK + str(job_id), '1', nx=True, ex=10):
-        return '이미 다시 보내는 중입니다.'
+        return '이미 다시 보내는 중이에요.'
     job = load_job(r, job_id)
     if not job:
-        return '보낼 작업을 찾지 못했습니다(14일이 지났을 수 있습니다).'
+        return '보낼 작업을 찾지 못했어요(14일이 지났을 수 있어요).'
     if r.get(K_ACTIVE) == job_id:
-        return '봇 폰이 아직 이 글을 처리하고 있습니다. 잠시 뒤 카드를 다시 봐 주세요.'
+        return '봇 폰이 아직 이 글을 처리하고 있어요. 잠시 뒤 카드를 다시 봐 주세요.'
     if job.get('status') not in (ST_FAILED, ST_UNKNOWN):
-        return None if job.get('status') in (ST_QUEUED, ST_SENDING) else '이미 카톡으로 간 글입니다.'
+        return None if job.get('status') in (ST_QUEUED, ST_SENDING) else '이미 카톡으로 간 글이에요.'
     if job.get('status') == ST_UNKNOWN:
         job['done_steps'] = []           # 어디까지 갔는지 모르니 사람이 확인하고 누른 것 — 처음부터
     job.update(status=ST_QUEUED, tries=0, error='', queued_at=int(now))
@@ -463,7 +463,7 @@ def watch_alerts(r, now: float) -> list:
     if job and now - float(job.get('queued_at') or now) > QUEUE_STALE_SEC:
         mins = int((now - float(job['queued_at'])) // 60)
         out.append(('kakao_send_stale',
-                    f":warning: 슬랙에서 카톡으로 보낼 글이 {mins}분째 기다리고 있습니다 "
+                    f":warning: 슬랙에서 카톡으로 보낼 글이 {mins}분째 기다리고 있어요 "
                     f"(방 '{job['room']}', {r.llen(K_QUEUE)}건). 봇 폰 '카톡 연결' 앱을 확인해 주세요."))
     return out
 
@@ -496,7 +496,7 @@ def card_blocks(job: dict) -> tuple:
     elif st == ST_FAILED:
         head = f"⚠️ {who} → 카톡 전송 실패: {_esc(job.get('error') or '')}"
     elif st == ST_UNKNOWN:
-        head = (f"❓ {who} → 카톡으로 갔는지 확인하지 못했습니다 ({_esc(job.get('error') or '')}). "
+        head = (f"❓ {who} → 카톡으로 갔는지 확인하지 못했어요 ({_esc(job.get('error') or '')}). "
                 "카톡 방을 먼저 보고, 안 갔으면 [다시 보내기]를 눌러 주세요.")
     elif st == ST_SENDING:
         head = f"📤 {who} → 카톡 보내는 중…"
@@ -560,10 +560,10 @@ def _react_notice(job: dict, c, r=None) -> None:
         return
     who = (job.get('react') or {}).get('sender') or ''
     if st == ST_UNKNOWN:
-        msg = (f"❔ {who}님 글에 남긴 카톡 공감이 들어갔는지 확인하지 못했습니다({_esc(job.get('error') or '')}). "
+        msg = (f"❔ {who}님 글에 남긴 카톡 공감이 들어갔는지 확인하지 못했어요({_esc(job.get('error') or '')}). "
                "카톡 방에서 확인해 주세요.")
     else:
-        msg = f"⚠️ {who}님 글에 카톡 공감을 남기지 못했습니다: {_esc(job.get('error') or '')}"
+        msg = f"⚠️ {who}님 글에 카톡 공감을 남기지 못했어요: {_esc(job.get('error') or '')}"
     c.chat_postEphemeral(channel=job['channel'], user=job['user_id'], text=msg)
     job['noticed'] = True
     if r is not None:
@@ -588,14 +588,14 @@ def _react(c, job, add=None, remove=()):
 def _note_text(job: dict) -> tuple:
     st = job.get('status')
     if st == ST_SENT:
-        return '✅ 다시 보내서 카톡으로 갔습니다.', None
+        return '✅ 다시 보내서 카톡으로 갔어요.', None
     if st in (ST_QUEUED, ST_SENDING):
         return '⏳ 카톡으로 다시 보내는 중…', None
     if st == ST_UNKNOWN:
-        head = (f"❔ 카톡으로 갔는지 확인하지 못했습니다 ({_esc(job.get('error') or '')}). "
+        head = (f"❔ 카톡으로 갔는지 확인하지 못했어요 ({_esc(job.get('error') or '')}). "
                 "카톡 방을 먼저 보고, 안 갔으면 [다시 보내기]를 눌러 주세요.")
     else:
-        head = f"⚠️ 카톡으로 보내지 못했습니다: {_esc(job.get('error') or '')}"
+        head = f"⚠️ 카톡으로 보내지 못했어요: {_esc(job.get('error') or '')}"
     blocks = [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': head}},
               {'type': 'actions', 'elements': [{'type': 'button', 'action_id': A_RESEND, 'value': job['id'],
                                                 'text': {'type': 'plain_text', 'text': '다시 보내기'}}]}]
@@ -630,9 +630,9 @@ PIN_VERSION = '2'                      # 12-04 실시간 방식 — 버튼 없�
 
 
 def pin_card_blocks(room: str) -> tuple:
-    text = (f"이 채널은 카톡 *{_esc(room)}* 방과 이어져 있습니다.\n"
-            "채널에 쓴 글과 사진·파일은 카톡 방으로 그대로 갑니다(앞에 내 이름이 붙음). "
-            "스레드 댓글은 카톡으로 가지 않습니다.\n"
+    text = (f"이 채널은 카톡 *{_esc(room)}* 방과 이어져 있어요.\n"
+            "채널에 쓴 글과 사진·파일은 카톡 방으로 그대로 가요(앞에 내 이름이 붙음). "
+            "스레드 댓글은 카톡으로 가지 않아요.\n"
             "⏳ 보내는 중 · ✅ 카톡 전송 · ⚠️ 실패(스레드에서 [다시 보내기])")
     return text, [{'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}}]
 

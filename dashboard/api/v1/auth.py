@@ -75,7 +75,7 @@ def get_csrf_token():
         logger.error(f"CSRF 토큰 생성 실패: {e}")
         return jsonify({
             'success': False,
-            'error': 'CSRF 토큰 생성 중 오류가 발생했습니다.',
+            'error': 'CSRF 토큰 생성 중 오류가 발생했어요.',
             'code': 'TOKEN_GENERATION_FAILED'
         }), 500
 
@@ -117,6 +117,6 @@ def check_session():
         logger.error(f"세션 확인 실패: {e}")
         return jsonify({
             'success': False,
-            'error': '세션 확인 중 오류가 발생했습니다.',
+            'error': '세션 확인 중 오류가 발생했어요.',
             'code': 'SESSION_CHECK_FAILED'
         }), 500

@@ -105,7 +105,7 @@ def _validate_session(require_admin=False):
     """세션 검증 공통 로직"""
     if 'user' not in session:
         if request.is_json:
-            return jsonify({'error': '로그인이 필요합니다.', 'redirect': '/login'}), 401
+            return jsonify({'error': '로그인이 필요해요.', 'redirect': '/login'}), 401
         return _to_login('access_denied')
     
     # 세션 유효성 검사
@@ -113,7 +113,7 @@ def _validate_session(require_admin=False):
     if not user.get('email') or not user.get('name'):
         session.clear()
         if request.is_json:
-            return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
+            return jsonify({'error': '세션이 만료됐어요.', 'redirect': '/login'}), 401
         return _to_login('session_expired')
     
     # 로그인 시간 기반 세션 검증
@@ -125,7 +125,7 @@ def _validate_session(require_admin=False):
             if datetime.now() - login_time > timedelta(hours=SESSION_TIMEOUT_HOURS):
                 session.clear()
                 if request.is_json:
-                    return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
+                    return jsonify({'error': '세션이 만료됐어요.', 'redirect': '/login'}), 401
                 return _to_login('session_expired')
             # 하루 한 번 로그인(2026-11-29 부장님): 화면이 열려 있으면 30분마다 연장(ping)해 4시간에 안 걸리고,
             #   대신 새벽 4시가 지나면 그날 로그인은 끝난다. 현장 휴대폰 세션은 기기 열쇠로 다시 열려서 제외.
@@ -136,14 +136,14 @@ def _validate_session(require_admin=False):
                 if session_workday(datetime.fromisoformat(login_at_str)) != session_workday(datetime.now()):
                     session.clear()
                     if request.is_json:
-                        return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
+                        return jsonify({'error': '세션이 만료됐어요.', 'redirect': '/login'}), 401
                     return _to_login('session_expired')
         except (ValueError, TypeError) as e:
             # 잘못된 날짜 형식으로 세션 무효화
             logger.warning(f"세션 시간 파싱 실패: {e}")
             session.clear()
             if request.is_json:
-                return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
+                return jsonify({'error': '세션이 만료됐어요.', 'redirect': '/login'}), 401
             return _to_login('session_expired')
 
     # 현장·미화 직원 슬랙 링크 세션(2026-11-10): 사용자 표(users)에 계정이 없고 인사카드로 확인한다.
@@ -158,11 +158,11 @@ def _validate_session(require_admin=False):
         if not ok:
             session.clear()
             if request.is_json:
-                return jsonify({'error': '세션이 만료되었습니다.', 'redirect': '/login'}), 401
+                return jsonify({'error': '세션이 만료됐어요.', 'redirect': '/login'}), 401
             return _to_login('session_expired')
         if require_admin:
             if request.is_json:
-                return jsonify({'error': '관리자 권한이 필요합니다.'}), 403
+                return jsonify({'error': '관리자 권한이 필요해요.'}), 403
             return redirect('/hr/me')
         return None
 
@@ -175,21 +175,21 @@ def _validate_session(require_admin=False):
         if not current_user:
             session.clear()
             if request.is_json:
-                return jsonify({'error': '사용자 계정을 찾을 수 없습니다.', 'redirect': '/login'}), 401
+                return jsonify({'error': '사용자 계정을 찾을 수 없어요.', 'redirect': '/login'}), 401
             return _to_login('user_deleted')
 
         # 사용자가 비활성화됨
         if not current_user.get('is_active', True):
             session.clear()
             if request.is_json:
-                return jsonify({'error': '계정이 비활성화되었습니다.', 'redirect': '/login'}), 401
+                return jsonify({'error': '계정이 비활성화됐어요.', 'redirect': '/login'}), 401
             return _to_login('account_disabled')
 
         # 사용자가 퇴사 처리됨
         if current_user.get('is_resigned', False):
             session.clear()
             if request.is_json:
-                return jsonify({'error': '퇴사 처리된 계정입니다.', 'redirect': '/login'}), 401
+                return jsonify({'error': '퇴사 처리된 계정이에요.', 'redirect': '/login'}), 401
             return _to_login('account_resigned')
 
         # 세션 무효화 타임스탬프 확인 (권한/상태 변경 시 모든 세션 강제 종료)
@@ -204,7 +204,7 @@ def _validate_session(require_admin=False):
                 if login_time < invalidate_time:
                     session.clear()
                     if request.is_json:
-                        return jsonify({'error': '권한이 변경되어 다시 로그인해야 합니다.', 'redirect': '/login'}), 401
+                        return jsonify({'error': '권한이 변경되어 다시 로그인해야 해요.', 'redirect': '/login'}), 401
                     return _to_login('session_invalidated')
             except Exception as e:
                 import logging
@@ -225,7 +225,7 @@ def _validate_session(require_admin=False):
     permission_level = session['user'].get('permission_level', '')
     if require_admin and permission_level not in ['admin', 'super_admin']:
         if request.is_json:
-            return jsonify({'error': '관리자 권한이 필요합니다.'}), 403
+            return jsonify({'error': '관리자 권한이 필요해요.'}), 403
         return redirect(url_for('projects.project_list'))
     
     return None
@@ -278,7 +278,7 @@ def editor_required(f):
         permission = session['user'].get('permission_level', 'viewer')
         if permission not in ['editor', 'admin', 'super_admin']:
             if request.is_json:
-                return jsonify({'error': '편집 권한이 필요합니다.'}), 403
+                return jsonify({'error': '편집 권한이 필요해요.'}), 403
             return redirect(url_for('projects.project_list'))
 
         return f(*args, **kwargs)

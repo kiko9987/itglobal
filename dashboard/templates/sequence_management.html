@@ -175,7 +175,7 @@
                         <h6 class="mb-2"><i class="fas fa-exclamation-triangle me-2"></i> 주의사항</h6>
                         <p class="mb-0">
                             시퀀스 리셋은 DB 시퀀스를 Google Sheets 최댓값으로 되돌려요.
-                            이 작업은 되돌릴 수 없으며, 리셋 후 다음 프로젝트 번호는 <strong id="nextNumber">-</strong>가 돼요.
+                            이 작업은 되돌릴 수 없어요. 리셋한 뒤 다음 프로젝트 번호: <strong id="nextNumber">-</strong>
                         </p>
                     </div>
                 </div>
@@ -256,7 +256,7 @@
 
         // 시퀀스 리셋
         async function resetSequence() {
-            if (!confirm('정말로 시퀀스를 리셋할까요?\n\n이 작업은 되돌릴 수 없어요.')) {
+            if (!confirm('정말로 시퀀스를 리셋하시겠어요?\n\n이 작업은 되돌릴 수 없어요.')) {
                 return;
             }
 

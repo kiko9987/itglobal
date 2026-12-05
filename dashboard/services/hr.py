@@ -345,7 +345,7 @@ def _after_person_change(before: dict, after: dict, changed: Dict, by: str) -> N
         lists = privileged_lists_with(sid)
         if lists:
             logger.error(f"[HR] 퇴사 처리한 {after.get('name')}이 아직 {'·'.join(lists)} 명단에 있어요 — "
-                         f"명단(코드·.env)을 고쳐야 권한이 빠집니다 (처리 {by})", extra={'force_alert': True})
+                         f"명단(코드·.env)을 고쳐야 권한이 빠져요 (처리 {by})", extra={'force_alert': True})
 
 
 def find_by_slack(slack_id: str) -> Optional[dict]:

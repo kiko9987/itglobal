@@ -355,7 +355,7 @@ def run_sync(dry_run: bool = False) -> dict:
         return {'summary': summary, 'plans': {t: pl for t, (_, pl) in plans.items()}}
     if len(pushes) > max_push():
         _notify_admin('cost_tab_mass_push',
-                      f':warning: 개인 원가 탭 → PM 으로 원가 {len(pushes)}건이 한 번에 바뀌려 해서 멈췄습니다 '
+                      f':warning: 개인 원가 탭 → PM 으로 원가 {len(pushes)}건이 한 번에 바뀌려 해서 멈췄어요 '
                       f'(한도 {max_push()}건). 탭에서 원가 칸을 실수로 지웠거나 붙여 넣었는지 확인해 주세요. '
                       f'예: {", ".join(c for c, _ in pushes[:5])}')
         logger.warning(f'[COST_TAB] 원가 {len(pushes)}건 한꺼번에 → 중단 (한도 {max_push()})')
@@ -722,14 +722,14 @@ def rebuild_tab(tab: str, backup_dir: str, apply: bool = False) -> dict:
             'booleanRule': {'condition': {'type': 'NUMBER_LESS', 'values': [{'userEnteredValue': '0'}]},
                             'format': {'textFormat': {'bold': True, 'foregroundColor': {'red': 0.85}}}}}}})
     reqs.append({'setBasicFilter': {'filter': {'range': rng(0, WIDTH, 0)}}})
-    note = '서버가 메인(공사 현황)에서 자동으로 채우는 칸입니다. 원가(제품대·도급비·자재비·기타비)만 입력하세요.'
+    note = '서버가 메인(공사 현황)에서 자동으로 채우는 칸이에요. 원가(제품대·도급비·자재비·기타비)만 입력하세요.'
     for c0, c1 in ((0, COST_IDX[0]), (PROFIT_IDX, WIDTH)):
         reqs.append({'addProtectedRange': {'protectedRange': {
             'range': rng(c0, c1, 0), 'description': note, 'warningOnly': True}}})
     reqs.append({'addProtectedRange': {'protectedRange': {
-        'range': rng(0, WIDTH, 0, 1), 'description': '머리글 — 바꾸면 자동 동기화가 멈춥니다.', 'warningOnly': True}}})
+        'range': rng(0, WIDTH, 0, 1), 'description': '머리글 — 바꾸면 자동 동기화가 멈춰요.', 'warningOnly': True}}})
     reqs.append({'updateCells': {'range': rng(COST_IDX[0], COST_IDX[0] + 1, 0, 1), 'rows': [{'values': [{
-        'note': '노란 칸(제품대~기타비)만 입력하면 5분 안에 PM·메인 시트에 반영됩니다. '
+        'note': '노란 칸(제품대~기타비)만 입력하면 5분 안에 PM·메인 시트에 반영돼요. '
                 'PM 에서 고친 원가도 이 탭에 다시 채워집니다. 나머지 칸은 서버가 메인 값으로 채웁니다.'}]}],
         'fields': 'note'}})
     svc.spreadsheets().batchUpdate(spreadsheetId=sid, body={'requests': reqs}).execute()

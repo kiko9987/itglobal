@@ -282,7 +282,7 @@ def _build_blocks(
                         'title': {'type': 'plain_text', 'text': '공사 취소 확인'},
                         'text': {
                             'type': 'plain_text',
-                            'text': f'{code} 공사를 취소할까요?\n'
+                            'text': f'{code} 공사를 취소하시겠어요?\n'
                                     f'관리 사이트의 [공사 취소] 버튼과 동일하게 처리돼요.',
                         },
                         'confirm': {'type': 'plain_text', 'text': '공사 취소'},
