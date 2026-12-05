@@ -101,7 +101,7 @@ def test_dm_site_line_has_no_blank_marker(env):
     _, client = _send()
     text = client.posted[0]['blocks'][0]['text']['text']
     assert '현장: 서초구 서초대로 274\n' in text
-    assert '지금 상태: 수금은 끝났는데 중도금·잔금 계산서가 아직 없습니다.' in text
+    assert '지금 상태: 수금은 끝났는데 중도금·잔금 계산서가 아직 없어요.' in text
     assert pn.status('G9001-TT')['site'] == '서초구 서초대로 274'
 
 
@@ -125,7 +125,7 @@ def test_amount_evidence_only_from_what_can_be_judged():
                **{'계약금 계산서': '발행', '잔금 계산서': '발행', '잔금_메모': '12/01 입금 500,000원 시험상사'})
     ev = pn.evaluate(rec, issued={'over_issued': 1_300_000}, today=TODAY)
     lines = ' '.join(ev['reasons']['amount']['lines'])
-    assert '100,000원 많습니다' in lines
+    assert '100,000원 많아요' in lines
     assert '1,300,000원' in lines and '계산서 합계' in lines
     assert '잔금 칸 금액' in lines and '500,000원' in lines
     assert ev['order'][0] == 'amount'
@@ -260,7 +260,7 @@ def test_no_bot_token(env, monkeypatch):
 def test_definite_slack_failure_leaves_no_record_and_allows_retry(env, client):
     with pytest.raises(pn.NudgeError) as ei:
         _send('collect', client=client)
-    assert ei.value.code == 'SLACK_FAILED' and '보내지 못했습니다' in ei.value.message
+    assert ei.value.code == 'SLACK_FAILED' and '보내지 못했어요' in ei.value.message
     _assert_nothing_recorded()
     _, c2 = _send('collect')
     assert len(c2.posted) == 1
@@ -269,7 +269,7 @@ def test_definite_slack_failure_leaves_no_record_and_allows_retry(env, client):
 def test_unknown_result_is_marked_unknown_not_sent(env):
     with pytest.raises(pn.NudgeError) as ei:
         _send('collect', client=FakeSlack(post_error=TimeoutError('read timed out')))
-    assert ei.value.code == 'SLACK_UNKNOWN' and '갔는지 알 수 없습니다' in ei.value.message
+    assert ei.value.code == 'SLACK_UNKNOWN' and '갔는지 알 수 없어요' in ei.value.message
     assert pn.sent_today('G9001-TT', TODAY) == {}                 # '오늘 보냄'으로 잠기지 않는다
     assert pn.history('G9001-TT')[0]['state'] == 'unknown'        # 기록에는 '갔는지 모름'으로 남는다
     _, c2 = _send('collect')                                      # 다시 보낼 수 있고, 보내면 그 줄이 '보냄'이 된다
@@ -407,7 +407,7 @@ def test_error_before_claim_is_answered_as_not_sent(env, monkeypatch):
     c = FakeSlack()
     with pytest.raises(pn.NudgeError) as ei:
         _send('collect', client=c)
-    assert ei.value.code == 'NOT_SENT' and '보내지 않았습니다' in ei.value.message
+    assert ei.value.code == 'NOT_SENT' and '보내지 않았어요' in ei.value.message
     assert c.opened == [] and c.posted == []
     _assert_nothing_recorded()
 
@@ -590,7 +590,7 @@ def test_amount_reason_not_raised_for_same_amount_in_float_shape():
 def test_amount_reason_numbers_come_from_the_compared_values():
     rec = _rec(중도금='4,730,000원', 미수금=0, **{'중도금_메모': '입금 4,000,000원'})
     line = next(x for x in pn.evaluate(rec, today=TODAY)['reasons']['amount']['lines'] if x.startswith('중도금 칸'))
-    assert line == '중도금 칸 금액(4,730,000원)과 입금 메모 합계(4,000,000원)가 다릅니다.'
+    assert line == '중도금 칸 금액(4,730,000원)과 입금 메모 합계(4,000,000원)가 달라요.'
 
 
 def test_unreadable_cell_is_reported_as_unchecked_not_silently_equal():
@@ -639,7 +639,7 @@ def test_partly_sent_today_blocks_the_whole_message(env):
     with pytest.raises(pn.NudgeError) as ei:
         _send(['invoice', 'collect'], client=c, by=SUPER)
     assert ei.value.code == 'ALREADY_SENT' and ei.value.data['already'] == ['collect']
-    assert '하나도 보내지 않았습니다' in ei.value.message and '수금(김관리 님' in ei.value.message
+    assert '하나도 보내지 않았어요' in ei.value.message and '수금(김관리 님' in ei.value.message
     assert c.opened == [] and c.posted == []
     assert set(pn.sent_today('G9001-TT', TODAY)) == {'collect'} and len(_rows()) == 1   # 계산서 자리도 잡지 않았다
     _, c2 = _send(['invoice'], by=SUPER)                                               # 빼고 다시 보내면 간다
@@ -863,7 +863,7 @@ def test_nudge_post_is_not_resent_after_disconnect_and_is_marked_unknown(env, mo
     with pytest.raises(pn.NudgeError) as ei:
         pn.send('G9001-TT', ['invoice', 'collect'], '', by_name='김관리', by_email='admin@example.com', today=TODAY)
     assert w.calls == ['conversations.open', 'chat.postMessage']               # 발송은 딱 한 번
-    assert ei.value.code == 'SLACK_UNKNOWN' and '갔는지 알 수 없습니다' in ei.value.message
+    assert ei.value.code == 'SLACK_UNKNOWN' and '갔는지 알 수 없어요' in ei.value.message
     assert [r['state'] for r in _rows()] == ['unknown', 'unknown']             # 한 통의 모든 사유가 같은 '모름'
     h = pn.history('G9001-TT')
     assert len(h) == 1 and h[0]['state'] == 'unknown' and h[0]['label'] == '계산서 발행 · 수금'
@@ -908,7 +908,7 @@ def test_api_shows_unsure_text_after_disconnect(client, env, monkeypatch):
     r = client.post('/api/project-nudge/G9001-TT', json={'reasons': ['collect', 'amount'], 'memo': '확인 부탁'})
     j = r.get_json()
     assert r.status_code == 502 and j['error']['code'] == 'SLACK_UNKNOWN'
-    assert '갔는지 알 수 없습니다' in j['error']['message']
+    assert '갔는지 알 수 없어요' in j['error']['message']
     last = client.get('/api/project-nudge/G9001-TT/last').get_json()['data']['last']
     assert last['state'] == 'unknown' and last['label'] == '수금 · 금액 확인'
 
@@ -937,7 +937,7 @@ def test_amount_reason_names_the_other_project_when_sum_is_off(monkeypatch):
     monkeypatch.setattr(pn, '_deposit_index', lambda: index_from_records(recs))
     lines = pn._amount_lines(recs[1], None, [])
     line = next(l for l in lines if '입금 메모 합계' in l)
-    assert '잔금 칸 금액(500,000원)과 입금 메모 합계(5,500,000원)가 다릅니다.' in line
+    assert '잔금 칸 금액(500,000원)과 입금 메모 합계(5,500,000원)가 달라요.' in line
     assert '같은 입금이 G2639-JW 잔금에도 적혀 있는데' in line
 
 
@@ -947,7 +947,7 @@ def test_amount_reason_index_failure_keeps_old_warning(monkeypatch):
     monkeypatch.setattr(pn, '_deposit_index', boom)
     un = []
     lines = pn._amount_lines(_lb_rec('G2687-JW', 550000), None, un)
-    assert any('입금 메모 합계(5,500,000원)가 다릅니다.' in l for l in lines)
+    assert any('입금 메모 합계(5,500,000원)가 달라요.' in l for l in lines)
     assert '수금 칸과 입금 메모 합계' not in un
 
 

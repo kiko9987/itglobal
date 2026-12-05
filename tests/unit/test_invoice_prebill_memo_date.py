@@ -243,7 +243,7 @@ def test_issued_warn_full(monkeypatch):
     """전액 발행 → '추가로 발행할 금액 없음' + 기존 계산서 있으면 수정발행 안내 (사용자 확정 문구)."""
     s = _issued_summary(monkeypatch, G3991)
     assert sb._fmt_issued_warn(s) == (
-        ':white_check_mark: 총액 3,410,000원(VAT 포함) 전액 발행됨 — 추가로 발행할 금액이 없습니다.\n'
+        ':white_check_mark: 총액 3,410,000원(VAT 포함) 전액 발행됨 — 추가로 발행할 금액이 없어요.\n'
         '수정발행이 필요할 때만 아래 기존 발행 계산서를 선택하세요.')
 
 
@@ -252,14 +252,14 @@ def test_issued_warn_partial(monkeypatch):
                         **{'중도금 계산서': '발행', '잔금 계산서': ''})
     assert sb._fmt_issued_warn(s) == (
         ':clipboard: 발행됨 1,705,000원 / 총액 3,410,000원 (VAT 포함)\n'
-        '→ 남은 공급가액 1,550,000원이 발행 금액에 입력되었습니다. 확인 후 조정하세요.')
+        '→ 남은 공급가액 1,550,000원이 발행 금액에 입력됐어요. 확인 후 조정하세요.')
 
 
 def test_issued_warn_uncertain(monkeypatch):
     s = _issued_summary(monkeypatch, '')        # 입금 0 발행인데 메모에 금액 없음
     assert s['uncertain']
     assert sb._fmt_issued_warn(s) == (
-        ':warning: 이미 발행한 계산서가 있지만 금액을 모두 확인하지 못했습니다. 발행 금액을 직접 확인하세요.')
+        ':warning: 이미 발행한 계산서가 있지만 금액을 모두 확인하지 못했어요. 발행 금액을 직접 확인하세요.')
 
 
 def test_modal_replace_checkbox_and_submit_roundtrip(monkeypatch):

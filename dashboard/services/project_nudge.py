@@ -202,9 +202,9 @@ def _invoice_lines(rec: dict, unchecked: List[str]) -> Dict[str, List[str]]:
     done = [s for s in _STAGES if bs.get(s) == '미발행']
     part = [s for s in _STAGES if bs.get(s) == '발행예정']
     if done:
-        out['strong'].append(f"수금은 끝났는데 {'·'.join(done)} 계산서가 아직 없습니다.")
+        out['strong'].append(f"수금은 끝났는데 {'·'.join(done)} 계산서가 아직 없어요.")
     if part:
-        out['weak'].append(f"받은 돈이 있는데 {'·'.join(part)} 계산서가 아직 없습니다.")
+        out['weak'].append(f"받은 돈이 있는데 {'·'.join(part)} 계산서가 아직 없어요.")
     return out
 
 
@@ -215,9 +215,9 @@ def _collect_lines(rec: dict, today: date) -> Dict[str, List[str]]:
         return out
     end = _end_date(rec)
     if end and end < today:
-        out['strong'].append(f'공사는 {end.month}월 {end.day}일에 끝났는데 미수금이 {_won(unpaid)} 남아 있습니다.')
+        out['strong'].append(f'공사는 {end.month}월 {end.day}일에 끝났는데 미수금이 {_won(unpaid)} 남아 있어요.')
     else:
-        out['weak'].append(f'미수금이 {_won(unpaid)} 남아 있습니다.')
+        out['weak'].append(f'미수금이 {_won(unpaid)} 남아 있어요.')
     return out
 
 
@@ -230,14 +230,14 @@ def _amount_lines(rec: dict, issued, unchecked: List[str]) -> List[str]:
     total2 = _num(rec.get('총액 2'))
     paid = sum(_num(rec.get(s)) for s in _STAGES)
     if total2 > 0 and paid - total2 >= 2:
-        lines.append(f'받은 돈({_won(paid)})이 총액({_won(total2)})보다 {_won(paid - total2)} 많습니다.')
+        lines.append(f'받은 돈({_won(paid)})이 총액({_won(total2)})보다 {_won(paid - total2)} 많아요.')
     memo_loaded = '계산서_메모' in rec     # 칸 메모를 못 읽은 날은 이 열 자체가 없다(project_service 메모 로드 실패)
     if issued is ISSUED_FAILED or not memo_loaded:
         unchecked.append('발행한 계산서 합계')
     else:
         over = int((issued or {}).get('over_issued') or 0)
         if over > 0:
-            lines.append(f'발행한 계산서 합계({_won(over)})가 총액({_won(total2)})보다 많습니다.')
+            lines.append(f'발행한 계산서 합계({_won(over)})가 총액({_won(total2)})보다 많아요.')
     try:
         from dashboard.services.payer_split import split_share_notice
         notice = split_share_notice(rec)
@@ -271,9 +271,9 @@ def _amount_lines(rec: dict, issued, unchecked: List[str]) -> List[str]:
                 prob = cell_note_problem(code, s, rec.get(s), rec.get(f'{s}_메모'), index or None)
                 if prob is not None:
                     # 문장의 칸 금액도 비교와 같은 함수로 — '같은 숫자인데 다르다'가 나올 수 없게(12-04 G4123-MJ)
-                    line = f"{s} 칸 금액({_won(cell_amount(rec.get(s)))})과 입금 메모 합계({_won(prob['note_total'])})가 다릅니다."
+                    line = f"{s} 칸 금액({_won(cell_amount(rec.get(s)))})과 입금 메모 합계({_won(prob['note_total'])})가 달라요."
                     if prob['shared_with']:
-                        line += f" 같은 입금이 {shared_text(prob['shared_with'])}에도 적혀 있는데 칸 금액 합이 입금액과 맞지 않습니다."
+                        line += f" 같은 입금이 {shared_text(prob['shared_with'])}에도 적혀 있는데 칸 금액 합이 입금액과 맞지 않아요."
                     lines.append(line)
         except Exception as exc:
             logger.warning(f"[알리기] 입금 메모 합계 점검 실패 ({rec.get('프로젝트 코드')}): {exc}", exc_info=True)
@@ -349,19 +349,19 @@ def resolve_manager(code: str, rec: dict) -> dict:
     name, email = resolve_project_manager(code, {'manager': raw})
     if not email:
         if name:
-            why = f"담당자 '{name}'의 그룹웨어 계정을 찾지 못해 보낼 수 없습니다. 담당자 칸의 이름을 확인해 주세요."
+            why = f"담당자 '{name}'의 그룹웨어 계정을 찾지 못해 보낼 수 없어요. 담당자 칸의 이름을 확인해 주세요."
         else:
-            why = '이 공사에는 담당자가 없어 보낼 수 없습니다. 담당자 칸을 먼저 채워 주세요.'
+            why = '이 공사에는 담당자가 없어 보낼 수 없어요. 담당자 칸을 먼저 채워 주세요.'
         return {'name': name, 'email': '', 'ok': False, 'why': why}
     user = next((u for u in (_db().get_all_users() or [])
                  if (u.get('email') or '').strip().lower() == email.lower()), None)
     if user and (user.get('is_resigned') or not user.get('is_active', True)):
         return {'name': name, 'email': email, 'ok': False,
-                'why': f'담당자 {name} 님은 퇴사했거나 계정을 쓰지 않아 보낼 수 없습니다.'}
+                'why': f'담당자 {name} 님은 퇴사했거나 계정을 쓰지 않아 보낼 수 없어요.'}
     note = ''
     if raw and raw != '-' and raw != name:
         # 담당자 칸 이름으로는 계정을 못 찾아 코드 끝 이니셜의 사람이 잡힌 경우 — 받는 사람이 칸과 다르다고 알린다
-        note = f"담당자 칸은 '{raw}'인데 그 이름의 계정이 없어, 공사 코드 끝 이니셜의 {name} 님에게 보냅니다."
+        note = f"담당자 칸은 '{raw}'인데 그 이름의 계정이 없어, 공사 코드 끝 이니셜의 {name} 님에게 보내요."
     return {'name': name, 'email': email, 'ok': True, 'why': '', 'note': note}
 
 
@@ -467,20 +467,20 @@ def _claim_all(conn, code: str, reasons: List[str], day: str, now: datetime, fie
         if already:
             if len(reasons) == 1:
                 r = already[0]
-                msg = (f"오늘 {r['by_name'] or '다른 관리자'} 님이 {(r['sent_at'] or '')[11:16]}에 이미 보냈습니다. "
-                       '같은 사유는 하루에 한 번만 보냅니다.')
+                msg = (f"오늘 {r['by_name'] or '다른 관리자'} 님이 {(r['sent_at'] or '')[11:16]}에 이미 보냈어요. "
+                       '같은 사유는 하루에 한 번만 보내요.')
             else:
-                msg = (f'오늘 이미 보낸 사유가 섞여 있어 하나도 보내지 않았습니다: {_already_msg(already)}. '
+                msg = (f'오늘 이미 보낸 사유가 섞여 있어 하나도 보내지 않았어요: {_already_msg(already)}. '
                        '그 사유를 빼고 다시 보내 주세요.')
             raise NudgeError('ALREADY_SENT', msg, 409,
                              {'sent': _hist_row(already[0]), 'already': [r['reason'] for r in already]})
         if busy:
-            raise NudgeError('BUSY', '방금 누른 요청을 아직 보내는 중입니다. 잠시 뒤 창을 다시 열어 확인해 주세요.', 409)
+            raise NudgeError('BUSY', '방금 누른 요청을 아직 보내는 중이에요. 잠시 뒤 창을 다시 열어 확인해 주세요.', 409)
         conn.commit()
         return claimed
     except sqlite3.IntegrityError:
         conn.rollback()       # BEGIN IMMEDIATE 안이라 생기지 않아야 하지만, 생기면 아무것도 잡지 않은 것으로
-        raise NudgeError('BUSY', '방금 다른 요청과 겹쳐 보내지 않았습니다. 다시 눌러 주세요.', 409)
+        raise NudgeError('BUSY', '방금 다른 요청과 겹쳐 보내지 않았어요. 다시 눌러 주세요.', 409)
     except BaseException:
         conn.rollback()
         raise
@@ -497,7 +497,7 @@ def status(code: str, today: Optional[date] = None) -> dict:
     code = (code or '').strip()
     rec = find_record(code)
     if rec is None:
-        raise NudgeError('PROJECT_NOT_FOUND', '공사를 찾지 못했습니다. 화면을 새로 고친 뒤 다시 열어 주세요.', 404)
+        raise NudgeError('PROJECT_NOT_FOUND', '공사를 찾지 못했어요. 화면을 새로 고친 뒤 다시 열어 주세요.', 404)
     today = today or date.today()
     ev = evaluate(rec, _issued_summary(code), today)
     done = sent_today(code, today)
@@ -663,7 +663,7 @@ def _slack_error(exc) -> tuple:
     return code, ('permanent' if code in _SLACK_PERMANENT else 'failed')
 
 
-_MSG_PERMANENT = '슬랙 설정이나 담당자 슬랙 계정에 문제가 있어 보내지 못했습니다. 다시 눌러도 같으니 전산 담당자에게 알려 주세요.'
+_MSG_PERMANENT = '슬랙 설정이나 담당자 슬랙 계정에 문제가 있어 보내지 못했어요. 다시 눌러도 같으니 전산 담당자에게 알려 주세요.'
 
 
 def normalize_reasons(reasons) -> List[str]:
@@ -677,7 +677,7 @@ def normalize_reasons(reasons) -> List[str]:
         raise NudgeError('VALIDATION_ERROR', '알릴 사유를 하나 이상 골라 주세요.')
     unknown = picked - set(REASONS)
     if unknown:
-        raise NudgeError('VALIDATION_ERROR', '알 수 없는 사유가 있습니다. 화면을 새로 고친 뒤 다시 골라 주세요.')
+        raise NudgeError('VALIDATION_ERROR', '알 수 없는 사유가 있어요. 화면을 새로 고친 뒤 다시 골라 주세요.')
     return sorted(picked, key=_reason_rank)
 
 
@@ -692,7 +692,7 @@ def send(code: str, reasons, memo: str, by_name: str, by_email: str,
     reasons = normalize_reasons(reasons)
     memo = re.sub(r'\s+', ' ', str(memo or '')).strip()
     if len(memo) > MEMO_MAX:
-        raise NudgeError('VALIDATION_ERROR', f'메모는 {MEMO_MAX}자까지 쓸 수 있습니다. 지금 {len(memo)}자입니다.')
+        raise NudgeError('VALIDATION_ERROR', f'메모는 {MEMO_MAX}자까지 쓸 수 있어요. 지금 {len(memo)}자예요.')
     if not memo and any(r in MEMO_REQUIRED for r in reasons):
         raise NudgeError('VALIDATION_ERROR', '계약서를 고르면 무엇이 모자라거나 틀렸는지 메모에 적어 주세요.')
     label = ' · '.join(REASONS[r] for r in reasons)
@@ -702,15 +702,15 @@ def send(code: str, reasons, memo: str, by_name: str, by_email: str,
     try:
         rec = find_record(code)
         if rec is None:
-            raise NudgeError('PROJECT_NOT_FOUND', '공사를 찾지 못했습니다. 화면을 새로 고친 뒤 다시 열어 주세요.', 404)
+            raise NudgeError('PROJECT_NOT_FOUND', '공사를 찾지 못했어요. 화면을 새로 고친 뒤 다시 열어 주세요.', 404)
         mgr = resolve_manager(code, rec)
         if not mgr['ok']:
             raise NudgeError('NO_MANAGER', mgr['why'], 409)
         sid = _lookup_slack_id(mgr['email'])
         if sid is None:
-            raise NudgeError('SLACK_UNAVAILABLE', '지금 슬랙에 연결되지 않아 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 503)
+            raise NudgeError('SLACK_UNAVAILABLE', '지금 슬랙에 연결되지 않아 보내지 못했어요. 잠시 뒤 다시 보내 주세요.', 503)
         if not sid:
-            raise NudgeError('NO_SLACK', f"담당자 {mgr['name']} 님의 슬랙 계정을 찾지 못해 보내지 못했습니다. "
+            raise NudgeError('NO_SLACK', f"담당자 {mgr['name']} 님의 슬랙 계정을 찾지 못해 보내지 못했어요. "
                                          '슬랙에 등록된 메일이 그룹웨어 로그인 메일과 같은지 확인해 주세요.', 409)
         client = client or _client()
         if client is None:
@@ -731,7 +731,7 @@ def send(code: str, reasons, memo: str, by_name: str, by_email: str,
         raise
     except Exception as exc:
         logger.error(f'[알리기] 보내기 전 단계 오류 ({what}): {exc}', exc_info=True)
-        raise NudgeError('NOT_SENT', '보내기 전에 오류가 나서 보내지 않았습니다. 잠시 뒤 다시 보내 주세요.', 500)
+        raise NudgeError('NOT_SENT', '보내기 전에 오류가 나서 보내지 않았어요. 잠시 뒤 다시 보내 주세요.', 500)
 
     who = f'{what} → {mgr["email"]}'
     try:
@@ -745,8 +745,8 @@ def send(code: str, reasons, memo: str, by_name: str, by_email: str,
             logger.error(f'[알리기] DM 방 열기 실패 — 설정·계정 문제 {err} ({who})', extra={'force_alert': True})
             raise NudgeError('SLACK_FAILED', _MSG_PERMANENT, 502)
         logger.warning(f'[알리기] DM 방 열기 실패 {err} ({who}): {exc}')
-        raise NudgeError('SLACK_FAILED', '슬랙에서 담당자와의 대화방을 열지 못해 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 502)
-    unsure_msg = ('슬랙의 답을 받지 못해 갔는지 알 수 없습니다. '
+        raise NudgeError('SLACK_FAILED', '슬랙에서 담당자와의 대화방을 열지 못해 보내지 못했어요. 잠시 뒤 다시 보내 주세요.', 502)
+    unsure_msg = ('슬랙의 답을 받지 못해 갔는지 알 수 없어요. '
                   f"{mgr['name']} 님께 받았는지 물어보거나 다시 보내 주세요.")
     try:
         # 연결 오류 때 저절로 다시 보내지 않는 클라이언트로 — 두 번 가지 않게(끊기면 아래 '모름' 길)
@@ -762,7 +762,7 @@ def send(code: str, reasons, memo: str, by_name: str, by_email: str,
             logger.error(f'[알리기] DM 발송 실패 — 설정·계정 문제 {err} ({who})', extra={'force_alert': True})
             raise NudgeError('SLACK_FAILED', _MSG_PERMANENT, 502)
         logger.warning(f'[알리기] DM 발송 실패 {err} ({who}): {exc}')
-        raise NudgeError('SLACK_FAILED', '슬랙이 메시지를 받지 않아 보내지 못했습니다. 잠시 뒤 다시 보내 주세요.', 502)
+        raise NudgeError('SLACK_FAILED', '슬랙이 메시지를 받지 않아 보내지 못했어요. 잠시 뒤 다시 보내 주세요.', 502)
     except Exception as exc:       # 답을 못 받음 — 갔는지 알 수 없다
         _finish_failed(claimed, 'unknown', now, 'DM 결과 모름')
         logger.warning(f'[알리기] DM 발송 결과 모름 ({who}): {exc}')

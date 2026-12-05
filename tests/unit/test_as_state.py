@@ -69,7 +69,7 @@ def test_transition_busy_and_unreadable(env, monkeypatch):
     assert not ok and '다른 처리' in why
     monkeypatch.setattr(svc, 'get_as_data', lambda no: None)
     ok, why = svc.transition('AS-0103', svc.STATUS_REQUESTED, svc.STATUS_ACCEPTED)
-    assert not ok and '읽지 못했습니다' in why
+    assert not ok and '읽지 못했어요' in why
 
 
 def test_transition_without_redis_still_checks_sheet(env, monkeypatch):

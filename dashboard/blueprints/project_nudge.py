@@ -30,7 +30,7 @@ def _admin_only(f):
     def wrapped(*args, **kwargs):
         level = (session.get('user') or {}).get('permission_level', '')
         if level not in ADMIN_LEVELS:
-            return APIResponse.error(message='관리자만 쓸 수 있는 기능입니다.',
+            return APIResponse.error(message='관리자만 쓸 수 있는 기능이에요.',
                                      error_code=APIErrorCode.FORBIDDEN, status_code=403)
         return f(*args, **kwargs)
     return wrapped
@@ -51,7 +51,7 @@ def api_status(code):
         return _fail(exc)
     except Exception as exc:
         logger.error(f'[알리기] 상태 조회 실패 ({code}): {exc}', exc_info=True)
-        return APIResponse.error(message='공사 상태를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.',
+        return APIResponse.error(message='공사 상태를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.',
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
 
 
@@ -63,7 +63,7 @@ def api_last(code):
         return APIResponse.success(data={'last': pn.last_summary((code or '').strip())})
     except Exception as exc:
         logger.error(f'[알리기] 마지막 알림 조회 실패 ({code}): {exc}', exc_info=True)
-        return APIResponse.error(message='마지막 알림을 불러오지 못했습니다.',
+        return APIResponse.error(message='마지막 알림을 불러오지 못했어요.',
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
 
 
@@ -88,7 +88,7 @@ def api_send(code):
     except Exception as exc:
         # send() 는 보내기 전 오류를 NOT_SENT 로 바꿔 주므로 여기는 보낸 뒤 단계의 예상 못 한 오류다
         logger.error(f'[알리기] 보내기 실패 ({code}): {exc}', exc_info=True, extra={'force_alert': True})
-        return APIResponse.error(message='보내는 중에 오류가 났습니다. 갔는지 알 수 없으니 창을 다시 열어 기록을 확인해 주세요.',
+        return APIResponse.error(message='보내는 중에 오류가 났어요. 갔는지 알 수 없으니 창을 다시 열어 기록을 확인해 주세요.',
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
     _audit(user, code, f"담당자에게 알리기: {res['sent']['label']} → {res['to_name']}")
     return APIResponse.success(data=res)

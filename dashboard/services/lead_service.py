@@ -331,7 +331,7 @@ def update_lead(lead_no: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
                 f"[LEADS] 리드 {lead_no} 업데이트 실패 — 시트 읽기 실패로 저장 못 함 "
                 f"(누락 필드: {', '.join(map(str, update_data.keys()))})"
             )
-            return {'success': False, 'message': '리드 데이터를 찾을 수 없습니다'}
+            return {'success': False, 'message': '리드 데이터를 찾을 수 없어요'}
 
         # 리드 행 찾기 (문자열 strip 비교)
         lead_row_index = None
@@ -342,14 +342,14 @@ def update_lead(lead_no: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
 
         if lead_row_index is None:
             logger.error(f"[LEADS] 리드 {lead_no} 업데이트 실패 — 시트에 해당 리드 없음")
-            return {'success': False, 'message': f'리드 {lead_no}를 찾을 수 없습니다'}
+            return {'success': False, 'message': f'리드 {lead_no}를 찾을 수 없어요'}
 
         # Google Sheets 행 번호 (헤더 1행 + 0-based → +2)
         sheet_row_number = lead_row_index + 2
 
         cfg = _get_sheet_config()
         if cfg is None:
-            return {'success': False, 'message': 'ONLINE_LEADS_SHEET_ID가 설정되지 않았습니다'}
+            return {'success': False, 'message': 'ONLINE_LEADS_SHEET_ID가 설정되지 않았어요'}
 
         manager = get_sheets_manager()
 
@@ -374,7 +374,7 @@ def update_lead(lead_no: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
             updates.append((cell_range, value))
 
         if not updates:
-            return {'success': False, 'message': '업데이트할 필드가 없습니다'}
+            return {'success': False, 'message': '업데이트할 필드가 없어요'}
 
         # 1회 batchUpdate API 호출로 모든 셀 갱신 (GoogleSheetsManager.update_cell 부재)
         # 일시 에러(SSL/timeout/connection/NoneType .read 등)는 최대 2회 자동 재시도
@@ -425,7 +425,7 @@ def update_lead(lead_no: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
 
         return {
             'success': True,
-            'message': f'리드 {lead_no}가 업데이트되었습니다'
+            'message': f'리드 {lead_no}가 업데이트됐어요'
         }
 
     except Exception as exc:

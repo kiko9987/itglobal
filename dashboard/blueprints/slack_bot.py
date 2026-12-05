@@ -16940,8 +16940,8 @@ def _invoice_amount_warning(code, amt_digits, vat_val, has_replace=False, stage=
     sep = (vat_val or 'sep') == 'sep'
     if sep and amt % 1000 and (amt * 10) % 11 == 0 and (amt * 10 // 11) % 1000 == 0:
         supply = amt * 10 // 11
-        return (f"⚠️ {amt:,}원은 부가세 포함 금액으로 보입니다(공급가 {supply:,}원 + 부가세). "
-                f"'VAT 별도'로 보내면 {round(amt * 1.1):,}원으로 발행됩니다. 공급가로 고치거나 VAT를 확인하세요.")
+        return (f"⚠️ {amt:,}원은 부가세 포함 금액으로 보여요(공급가 {supply:,}원 + 부가세). "
+                f"'VAT 별도'로 보내면 {round(amt * 1.1):,}원으로 발행돼요. 공급가로 고치거나 VAT를 확인하세요.")
     if has_replace or not code or code == '-':
         return ''
     try:
@@ -16966,8 +16966,8 @@ def _invoice_amount_warning(code, amt_digits, vat_val, has_replace=False, stage=
         except Exception:
             pass
         if amt in _supplies:
-            return (f"⚠️ {amt:,}원은 공급가(부가세 제외)로 보입니다. 'VAT 포함'으로 보내면 "
-                    f"공급가 {round(amt / 1.1):,}원 + 부가세로 나뉘어 부가세만큼 덜 발행됩니다. "
+            return (f"⚠️ {amt:,}원은 공급가(부가세 제외)로 보여요. 'VAT 포함'으로 보내면 "
+                    f"공급가 {round(amt / 1.1):,}원 + 부가세로 나뉘어 부가세만큼 덜 발행돼요. "
                     f"공급가라면 'VAT 별도'로 바꾸세요.")
     # 공급가 → 발행액. 총액 비율로 환산하되, '현금 · 부가세 없음' 몫이 있는 나눠 내는 공사는 총액 2 가 줄어
     #   비율이 틀어지므로 부가세 10% 그대로(2026-10-21 G4148)
@@ -16989,13 +16989,13 @@ def _invoice_amount_warning(code, amt_digits, vat_val, has_replace=False, stage=
         if _iss_p + gross > int(_p['amount']) + 1000:
             head = (f"이미 발행 {_iss_p:,}원 + 이번 {gross:,}원(부가세 포함) = {_iss_p + gross:,}원으로"
                     if _iss_p > 0 else f"이번 {gross:,}원(부가세 포함)이")
-            return (f"⚠️ {head} {_pt(_p)}의 부담액 {int(_p['amount']):,}원을 넘습니다. "
+            return (f"⚠️ {head} {_pt(_p)}의 부담액 {int(_p['amount']):,}원을 넘어요. "
                     f"금액·VAT·발행 단계(누구 계산서인지)를 확인하세요.")
     issued = round((_project_issued_invoice(code) or {}).get('issued_gross') or 0)
     if issued + gross > total2 + 1000:
         head = (f"이미 발행 {issued:,}원 + 이번 {gross:,}원(부가세 포함) = {issued + gross:,}원으로"
                 if issued > 0 else f"이번 {gross:,}원(부가세 포함)이")
-        return f"⚠️ {head} 총액 {round(total2):,}원을 넘습니다. 금액과 VAT를 확인하세요."
+        return f"⚠️ {head} 총액 {round(total2):,}원을 넘어요. 금액과 VAT를 확인하세요."
     return ''
 
 
@@ -17167,23 +17167,23 @@ def _fmt_issued_warn(summary, doc='tax') -> str:
     if summary['issued_supply'] > 0 and not summary['uncertain']:
         left_gross = max(0, total2 - int(summary.get('issued_gross') or 0))
         if summary['remaining_supply'] <= 0 or (cash and left_gross <= 0):
-            txt = (f":white_check_mark: 총액 {total2:,}원{vat} 전액 발행됨 — 추가로 발행할 금액이 없습니다.")
+            txt = (f":white_check_mark: 총액 {total2:,}원{vat} 전액 발행됨 — 추가로 발행할 금액이 없어요.")
             if summary.get('active') and not cash:
                 txt += "\n수정발행이 필요할 때만 아래 기존 발행 계산서를 선택하세요."
         elif cash:
             txt = (f":clipboard: 발행됨 {summary['issued_gross']:,}원 / 총액 {total2:,}원 (VAT 포함)\n"
-                   f"→ 남은 금액 {left_gross:,}원(VAT 포함)이 현금영수증 발행 금액에 입력되었습니다. 확인 후 조정하세요.")
+                   f"→ 남은 금액 {left_gross:,}원(VAT 포함)이 현금영수증 발행 금액에 입력됐어요. 확인 후 조정하세요.")
         else:
             left = '남은 공급가액' if has_vat else '남은 금액'
             txt = (f":clipboard: 발행됨 {summary['issued_gross']:,}원 / 총액 {total2:,}원"
                    + (f" {vat}" if vat else '') + "\n"
-                   f"→ {left} {summary['remaining_supply']:,}원이 발행 금액에 입력되었습니다. 확인 후 조정하세요.")
+                   f"→ {left} {summary['remaining_supply']:,}원이 발행 금액에 입력됐어요. 확인 후 조정하세요.")
     else:
         # 발행 금액 일부/전부 미상(메모에 금액 없음 등) → 부정확한 잔여 프리필 안 함, 직접 확인 유도
-        txt = ":warning: 이미 발행한 계산서가 있지만 금액을 모두 확인하지 못했습니다. 발행 금액을 직접 확인하세요."
+        txt = ":warning: 이미 발행한 계산서가 있지만 금액을 모두 확인하지 못했어요. 발행 금액을 직접 확인하세요."
     if summary.get('over_issued'):
         txt += (f"\n:warning: 발행 계산서 합계 {summary['over_issued']:,}원이 총액 {summary['total2']:,}원을 "
-                f"넘습니다 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.")
+                f"넘어요 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.")
     return txt
 
 

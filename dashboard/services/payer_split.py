@@ -195,7 +195,7 @@ def resolve_deposit_column(payers: Dict[str, dict], stage: str, partner: str, am
     names = ', '.join(f"{payer_title(p)}({s} 칸)" for s, p in payers.items())
     if installment in INSTALLMENTS:
         if stage not in payers:
-            out['error'] = f"{stage} 칸에는 부담자가 없습니다 — 누가 낸 돈인지 골라 주세요: {names}"
+            out['error'] = f"{stage} 칸에는 부담자가 없어요 — 누가 낸 돈인지 골라 주세요: {names}"
             return out
         out.update(stage=stage, installment=installment)
         return out
@@ -206,7 +206,7 @@ def resolve_deposit_column(payers: Dict[str, dict], stage: str, partner: str, am
     if stage in payers:
         out.update(stage=stage)
         return out
-    out['error'] = (f"누가 낸 돈인지 알 수 없습니다(입금자 {partner or '미상'}) — [재지정]에서 부담자와 차수를 "
+    out['error'] = (f"누가 낸 돈인지 알 수 없어요(입금자 {partner or '미상'}) — [재지정]에서 부담자와 차수를 "
                     f"골라 주세요: {names}")
     return out
 
@@ -599,15 +599,15 @@ def share_check(payers: list, rec: dict, basis: str = 'supply') -> str:
         want = expected_total2(rec, payers)
         supply = sum(payer_supply(p, ratio) for p in payers)
         if basis == 'gross' and gross != want:
-            return f"부담액 합계(VAT 포함) {gross:,}원이 공사 총액(총액2: {want:,}원)과 {want - gross:+,}원 다릅니다."
+            return f"부담액 합계(VAT 포함) {gross:,}원이 공사 총액(총액2: {want:,}원)과 {want - gross:+,}원 달라요."
         if gross != want and abs(t1 - supply) > tol:
-            return f"부담액 합계(VAT 별도) {supply:,}원이 공사 총액(총액1) {t1:,}원과 {t1 - supply:+,}원 다릅니다."
+            return f"부담액 합계(VAT 별도) {supply:,}원이 공사 총액(총액1) {t1:,}원과 {t1 - supply:+,}원 달라요."
         if t2 > 0 and abs(t2 - gross) > tol and not any(p.get('vat_free') for p in payers):
             # 표기는 PM 화면과 같게 '총액2', 금액과는 괄호로 구분('총액 2 16,446,200원'이 2억으로 읽힘, 10-21)
-            return f"부담액 합계(받을 돈) {gross:,}원이 총액2({t2:,}원)와 {t2 - gross:+,}원 다릅니다."
+            return f"부담액 합계(받을 돈) {gross:,}원이 총액2({t2:,}원)와 {t2 - gross:+,}원 달라요."
         return ''
     if t2 > 0 and abs(t2 - gross) > 1:
-        return f"부담액 합계 {gross:,}원이 공사 총액 {t2:,}원과 {t2 - gross:+,}원 다릅니다."
+        return f"부담액 합계 {gross:,}원이 공사 총액 {t2:,}원과 {t2 - gross:+,}원 달라요."
     return ''
 
 
@@ -691,7 +691,7 @@ def plan_payers(rows: list, rec: dict, basis: str = 'supply') -> Tuple[Dict[str,
         if not name:
             errors.append(f"{i}번째 줄: 사업자명을 입력해 주세요.")
         elif _SEP_RE.search(name):
-            errors.append(f"{i}번째 줄: 사업자명에 '·' 기호는 쓸 수 없습니다.")
+            errors.append(f"{i}번째 줄: 사업자명에 '·' 기호는 쓸 수 없어요.")
         if amount <= 0:
             errors.append(f"{i}번째 줄: 부담액을 입력해 주세요.")
         method = r.get('method') if r.get('method') in METHODS else '계산서'
@@ -701,7 +701,7 @@ def plan_payers(rows: list, rec: dict, basis: str = 'supply') -> Tuple[Dict[str,
                       'method': method, 'vat_free': bool(r.get('vat_free')) and method == '현금',
                       'stage': stage})
     if len(clean) > 3:
-        errors.append('부담자는 3명까지 정할 수 있습니다(칸이 계약금·중도금·잔금 3개).')
+        errors.append('부담자는 3명까지 정할 수 있어요(칸이 계약금·중도금·잔금 3개).')
     if errors:
         return {}, errors, warns
     if not clean:
@@ -710,7 +710,7 @@ def plan_payers(rows: list, rec: dict, basis: str = 'supply') -> Tuple[Dict[str,
     for p in clean:
         if p['stage']:
             if p['stage'] in taken:
-                errors.append(f"{p['stage']} 칸에 두 사람을 넣을 수 없습니다.")
+                errors.append(f"{p['stage']} 칸에 두 사람을 넣을 수 없어요.")
             taken[p['stage']] = p
     existing = stage_payers(rec or {})
     for p in clean:
@@ -730,7 +730,7 @@ def plan_payers(rows: list, rec: dict, basis: str = 'supply') -> Tuple[Dict[str,
     for s in STAGES:
         got = _num((rec or {}).get(s))
         if got > 0 and s not in taken:
-            errors.append(f"{s} 칸에 이미 입금 {got:,}원이 있습니다 — 그 돈을 낸 부담자를 {s} 칸에 지정해 주세요.")
+            errors.append(f"{s} 칸에 이미 입금 {got:,}원이 있어요 — 그 돈을 낸 부담자를 {s} 칸에 지정해 주세요.")
     msg = share_check(clean, rec, 'gross' if basis == 'gross' else 'supply')
     if msg:
         warns.append(msg)
