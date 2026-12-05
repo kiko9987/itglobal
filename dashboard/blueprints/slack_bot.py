@@ -4762,7 +4762,7 @@ def _register_handlers(app):
             notice = decide(request_id, user_id, approve, client)
         except Exception as exc:
             logger.error(f"[RESTART] 승인 처리 실패: {exc}", exc_info=True)
-            notice = '처리 중 오류가 났습니다. 로그를 확인해 주세요.'
+            notice = '처리 중 오류가 났어요. 로그를 확인해 주세요.'
         logger.info(f"[RESTART] {'승인' if approve else '취소'} 버튼 user={user_id} req={request_id} → {notice or 'OK'}")
         if notice:
             try:

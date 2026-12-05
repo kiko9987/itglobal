@@ -88,13 +88,13 @@ def _on_job_event(event) -> None:
             if n >= need:
                 _notify_admin_bg(f'job_stuck_{jid}',
                                  f':warning: 예약 작업 `{jid}` 이 이전 실행이 안 끝나 {n}회 연속 건너뜀 — '
-                                 f'멈춰 있을 수 있습니다. 계속되면 서버 재시작 필요.')
+                                 f'멈춰 있을 수 있어요. 계속되면 서버 재시작 필요.')
         elif event.code == EVENT_JOB_MISSED:
             from apscheduler.triggers.cron import CronTrigger
             job = _scheduler.get_job(jid) if _scheduler is not None else None
             if job is not None and isinstance(job.trigger, CronTrigger):
                 _notify_admin_bg(f'job_missed_{jid}',
-                                 f':warning: 정해진 시각 작업 `{jid}` 이 제시간에 실행되지 못해 건너뛰었습니다 '
+                                 f':warning: 정해진 시각 작업 `{jid}` 이 제시간에 실행되지 못해 건너뛰었어요 '
                                  f'(예정 {getattr(event, "scheduled_run_time", "")}).')
         else:
             _job_skip_streak.pop(jid, None)
@@ -134,17 +134,17 @@ def _safe_ops_watch():
         stale = _stale_interval_jobs(now)
         if stale:
             _notify_admin('jobs_stale',
-                          ':warning: 예약 작업이 오래 실행되지 않았습니다 — '
+                          ':warning: 예약 작업이 오래 실행되지 않았어요 — '
                           + ', '.join(f'`{j}` {m}분' for j, m in stale))
         from dashboard.services import sheet_write_queue as q
         if not q.worker_alive():
             _notify_admin('sheet_queue_worker_dead',
-                          ':rotating_light: 시트 쓰기 워커가 멈췄습니다 — 관리 사이트 편집이 시트에 안 써집니다. 서버 재시작 필요.')
+                          ':rotating_light: 시트 쓰기 워커가 멈췄어요 — 관리 사이트 편집이 시트에 안 써져요. 서버 재시작 필요.')
         age = q.oldest_pending_age()
         if age > 600:
             st = q.get_stats()
             _notify_admin('sheet_queue_stale',
-                          f':warning: 시트 쓰기 대기열이 {int(age // 60)}분째 줄지 않습니다 '
+                          f':warning: 시트 쓰기 대기열이 {int(age // 60)}분째 줄지 않아요 '
                           f'(대기 {st.get("pending")}건·처리 중 {st.get("processing")}건) — 구글 시트 지연 또는 워커 멈춤.')
     except Exception as exc:
         logger.warning(f'[SCHED] 운영 감시 실패: {exc}')
@@ -190,8 +190,8 @@ def _check_redis_wiped() -> None:
     if res and res.get('wiped'):
         _notify_admin(
             'redis_wiped',
-            f":rotating_light: *Redis 가 비워졌습니다* (재시작·flush 추정). 입금 인입·계산서 요청·금액 요청 "
-            f"{res.get('restored', 0)}건은 DB 사본으로 되채웠습니다.\n"
+            f":rotating_light: *Redis 가 비워졌어요* (재시작·flush 추정). 입금 인입·계산서 요청·금액 요청 "
+            f"{res.get('restored', 0)}건은 DB 사본으로 되채웠어요.\n"
             "확인할 것: ① 그사이 들어온 입금의 #수금_관리 카드 누락(수금 폴러는 기준값을 새로 잡음) "
             "② 공사확정 카드 연결(project_card_msg) — 없으면 리컨사일러·유령 코드 점검이 멈춤 "
             "③ 방문·리드 카드 연결. Redis AOF 설정도 확인해 주세요."
@@ -220,7 +220,7 @@ def _redis_healthy() -> bool:
         _notify_admin(
             'redis_down',
             f':rotating_light: *Redis 헬스체크 실패* — `{exc}`. '
-            f'모든 sync 작업 정지됨. Docker 확인 바랍니다.'
+            f'모든 sync 작업 정지됨. Docker를 확인해 주세요.'
         )
         return False
 
@@ -942,7 +942,7 @@ def _safe_rebuild_visit_canvas():
                     _rc.expire(_streak_key, 6 * 3600)
                     if n >= 3:
                         _notify_admin('rebuild_canvas_fail',
-                                      f':warning: 방문 캔버스1이 {n}번 연속 갱신되지 않았습니다 — `{_reason[:150]}`')
+                                      f':warning: 방문 캔버스1이 {n}번 연속 갱신되지 않았어요 — `{_reason[:150]}`')
                 except Exception:
                     pass
         elif _rc is not None:
@@ -1060,7 +1060,7 @@ def _safe_refund_match_scan():
         _fail_streak('refund_match', False, '')
     except Exception as exc:
         logger.warning(f'[SCHED] 입금 반환 짝짓기 실패: {exc}')
-        _fail_streak('refund_match', True, f'입금 반환 짝짓기(10분) 실패 `{str(exc)[:150]}` — 반환 후보 카드가 안 뜹니다')
+        _fail_streak('refund_match', True, f'입금 반환 짝짓기(10분) 실패 `{str(exc)[:150]}` — 반환 후보 카드가 안 떠요')
 
 
 def _safe_payment_sync():
@@ -1201,7 +1201,7 @@ def _safe_channeltalk_pending_check():
 
             text = (
                 f':alarm_clock: <!here> *고객이 {elapsed // 60}분째 답변을 기다리고 있어요*\n'
-                f'_이 thread에서 답변 부탁드립니다._'
+                f'_이 thread에서 답변 부탁드려요._'
             )
             try:
                 req = urllib.request.Request(
@@ -1292,7 +1292,7 @@ def _eap_test_mode_weekday_alert(today=None) -> bool:
     except Exception:
         return False
     _notify_admin('eap_test_mode', ':warning: *전자결재 주말 시험 모드가 평일에 켜져 있어요* — 이체 요청 DM 이 '
-                  '경영지원이 아니라 시험자에게만 갑니다. `.env` 의 `EAPPROVAL_EXECUTOR_DM_IDS` 를 지우고 재시작해 주세요.')
+                  '경영지원이 아니라 시험자에게만 가요. `.env` 의 `EAPPROVAL_EXECUTOR_DM_IDS` 를 지우고 재시작해 주세요.')
     logger.error('[SCHED] 전자결재 주말 시험 모드가 평일에 켜져 있음', extra={'force_alert': True})
     return True
 
@@ -1860,7 +1860,7 @@ def _safe_cert_expiry_check():
             _notify_admin(
                 f'cert_expiry_{host}',
                 f':warning: *SSL 인증서 만료 임박* — `{host}` 인증서가 *{days_left}일* 후 만료. '
-                f'Caddy 는 유효기간이 1/3 남으면 자동 갱신하는데 아직 안 됐습니다 → '
+                f'Caddy 는 유효기간이 1/3 남으면 자동 갱신하는데 아직 안 됐어요 → '
                 f'Caddy 로그(C:\\Users\\SECOM\\caddy\\service_stderr.log)·재시작 점검.'
             )
         else:
