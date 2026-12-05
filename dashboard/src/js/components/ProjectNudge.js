@@ -58,10 +58,10 @@ export default class ProjectNudge {
       const json = await resp.json().catch(() => null);
       // 로그인이 풀리면 서버가 로그인 화면으로 돌려보내(HTML) JSON 이 아니게 온다
       if (resp.status === 401 || (!json && (resp.redirected || resp.ok))) {
-        return { ok: false, code: 'LOGIN', message: '로그인이 풀렸습니다. 화면을 새로 고쳐 다시 로그인한 뒤 눌러 주세요.' };
+        return { ok: false, code: 'LOGIN', message: '로그인이 풀렸어요. 화면을 새로 고쳐 다시 로그인한 뒤 눌러 주세요.' };
       }
       if (!json) {
-        return { ok: false, code: 'BAD_RESPONSE', message: `서버가 알 수 없는 답을 보냈습니다 (HTTP ${resp.status}). 잠시 뒤 다시 해 주세요.` };
+        return { ok: false, code: 'BAD_RESPONSE', message: `서버가 알 수 없는 답을 보냈어요(HTTP ${resp.status}). 잠시 뒤 다시 해 주세요.` };
       }
       const e = json.error;
       const isObj = e && typeof e === 'object';
@@ -69,16 +69,16 @@ export default class ProjectNudge {
       return {
         ok,
         code: (isObj ? e.code : '') || '',
-        message: (isObj ? e.message : e) || (ok ? '' : `요청이 실패했습니다 (HTTP ${resp.status}).`),
+        message: (isObj ? e.message : e) || (ok ? '' : `요청이 실패했어요(HTTP ${resp.status}).`),
         details: (isObj && e.details) || null,
         data: json.data,
       };
     } catch (err) {
       logger.warn('[알리기] 요청 실패', err);
       if (err && err.name === 'AbortError') {
-        return { ok: false, code: 'TIMEOUT', message: '서버의 답을 받지 못했습니다.' };
+        return { ok: false, code: 'TIMEOUT', message: '서버의 답을 받지 못했어요.' };
       }
-      return { ok: false, code: 'NETWORK', message: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 해 주세요.' };
+      return { ok: false, code: 'NETWORK', message: '서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 해 주세요.' };
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -93,7 +93,7 @@ export default class ProjectNudge {
     this._api(`/api/project-nudge/${encodeURIComponent(code)}/last`).then((r) => {
       if (!r.ok) {
         logger.warn(`[알리기] 마지막 알림 조회 실패 (${code}): ${r.message}`);
-        this._paintLast(code, '마지막 알림을 불러오지 못했습니다');
+        this._paintLast(code, '마지막 알림을 불러오지 못했어요');
         return;
       }
       this._last[code] = (r.data && r.data.last) || null;
@@ -146,7 +146,7 @@ export default class ProjectNudge {
     } catch (err) {
       // 창을 못 띄운 채 아무 일도 없는 것처럼 보이지 않게 한다
       logger.error('[알리기] 창 열기 실패', err);
-      window.alert('알리기 창을 열지 못했습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.');
+      window.alert('알리기 창을 열지 못했어요. 화면을 새로 고친 뒤 다시 눌러 주세요.');
     } finally {
       this._opening = false;
     }
@@ -160,11 +160,11 @@ export default class ProjectNudge {
       const sent = x.sent_today;
       let none;
       if (x.key === 'amount') {
-        none = `${x.unchecked && x.unchecked.length ? '확인된 차이는 없습니다.' : '자동으로 확인되는 차이는 없습니다.'} 확인할 내용을 메모에 적어 주세요.`;
+        none = `${x.unchecked && x.unchecked.length ? '확인된 차이는 없어요.' : '자동으로 확인되는 차이는 없어요.'} 확인할 내용을 메모에 적어 주세요.`;
       } else if (x.key === 'contract') {
-        none = '자동으로 확인하는 내용은 없습니다. 계약서에 빠졌거나 틀린 정보를 메모에 적어 주세요.';
+        none = '자동으로 확인하는 내용은 없어요. 계약서에 빠졌거나 틀린 정보를 메모에 적어 주세요.';
       } else {
-        none = x.unchecked && x.unchecked.length ? '상태를 확인하지 못했습니다.' : '지금 확인되는 것은 없습니다.';
+        none = x.unchecked && x.unchecked.length ? '상태를 확인하지 못했어요.' : '지금 확인되는 것은 없어요.';
       }
       const lines = x.lines && x.lines.length
         ? x.lines.map((t) => `<li>${esc(t)}</li>`).join('')
@@ -173,7 +173,7 @@ export default class ProjectNudge {
         ? `<div class="pn-unchecked"><i class="fas fa-circle-question" aria-hidden="true"></i>지금 확인하지 못한 항목: ${esc(x.unchecked.join(', '))}</div>`
         : '';
       const sentLine = sent
-        ? `<div class="pn-sent"><i class="fas fa-check" aria-hidden="true"></i>오늘 ${esc(shortAt(sent.at).split(' ')[1] || '')} ${esc(sent.by_name || '관리자')} 님이 보냈습니다. 같은 사유는 하루에 한 번만 보냅니다.</div>`
+        ? `<div class="pn-sent"><i class="fas fa-check" aria-hidden="true"></i>오늘 ${esc(shortAt(sent.at).split(' ')[1] || '')} ${esc(sent.by_name || '관리자')} 님이 보냈어요. 같은 사유는 하루에 한 번만 보낼 수 있어요.</div>`
         : '';
       return `
         <label class="pn-reason${sent ? ' is-sent' : ''}" data-pn-reason="${esc(x.key)}">
@@ -189,7 +189,7 @@ export default class ProjectNudge {
   }
 
   _historyHtml(history) {
-    if (!history || !history.length) return '<p class="pn-empty">아직 보낸 알림이 없습니다.</p>';
+    if (!history || !history.length) return '<p class="pn-empty">아직 보낸 알림이 없어요.</p>';
     return `<ul class="pn-history">${history.map((h) => `
       <li>
         <span class="pn-h-at">${esc(shortAt(h.at))}</span>
@@ -202,21 +202,21 @@ export default class ProjectNudge {
   _bodyHtml(code, st) {
     const mgr = st.manager || {};
     const to = mgr.ok
-      ? `<span class="pn-to"><i class="fas fa-user" aria-hidden="true"></i>${esc(mgr.name)} 님의 슬랙 개인 메시지로 보냅니다.</span>`
+      ? `<span class="pn-to"><i class="fas fa-user" aria-hidden="true"></i>${esc(mgr.name)} 님에게 슬랙 개인 메시지로 보내요.</span>`
       : '';
     return `
       <div class="pn-project">
         <span class="pn-code">${esc(code)}</span><span class="pn-site">${esc(st.site)}</span>
         ${st.cancelled ? '<span class="pn-cancelled">취소된 공사</span>' : ''}
       </div>
-      ${st.note ? `<div class="pn-projnote"><span class="pn-projnote-label">공사 메모</span><span class="pn-projnote-text">${esc(st.note)}</span><span class="pn-projnote-hint">메시지에 함께 보냅니다</span></div>` : ''}
+      ${st.note ? `<div class="pn-projnote"><span class="pn-projnote-label">공사 메모</span><span class="pn-projnote-text">${esc(st.note)}</span><span class="pn-projnote-hint">메시지에 함께 보내요</span></div>` : ''}
       ${to}
       ${mgr.ok && mgr.note ? `<div class="pn-notice" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i><span>${esc(mgr.note)}</span></div>` : ''}
       ${mgr.ok ? '' : `<div class="pn-notice" role="alert"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(mgr.why)}</span></div>`}
       <div class="pn-result" data-pn-result role="status" aria-live="polite" hidden></div>
       <fieldset class="pn-reasons"${mgr.ok ? '' : ' disabled'} aria-describedby="pnReasonsHelp">
         <legend class="form-label">알릴 내용</legend>
-        <p class="pn-reasons-help" id="pnReasonsHelp">여러 개를 고르면 메시지 한 통으로 보냅니다.</p>
+        <p class="pn-reasons-help" id="pnReasonsHelp">여러 개를 고르면 메시지 한 통으로 보내요.</p>
         <div data-pn-reasons>${this._reasonHtml(st)}</div>
       </fieldset>
       <div class="pn-memo">
@@ -235,14 +235,14 @@ export default class ProjectNudge {
     const st = r.ok ? r.data : null;
     const body = st
       ? this._bodyHtml(code, st)
-      : `<div class="pn-notice" role="alert"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(r.message || '공사 상태를 불러오지 못했습니다.')}</span></div>`;
+      : `<div class="pn-notice" role="alert"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(r.message || '공사 상태를 불러오지 못했어요.')}</span></div>`;
     const canSend = !!(st && st.manager && st.manager.ok);
     host.innerHTML = `
       <div class="modal fade pn-modal" id="ilActionModal" tabindex="-1" aria-labelledby="pnTitle">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 560px;"><div class="modal-content">
           <div class="modal-header" style="background-color:#fafbfc; border-bottom:1px solid var(--gray-200); padding:1.1rem 1.25rem;">
             <h5 class="modal-title" id="pnTitle" style="font-weight:600; color:var(--gray-900); display:flex; align-items:center; gap:0.5rem;">
-              <i class="fas fa-bell" style="color:#17a2b8;" aria-hidden="true"></i>담당자에게 알리기</h5>
+              <i class="fas fa-bell" style="color:#6b7684;" aria-hidden="true"></i>담당자에게 알리기</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
           <div class="modal-body">${body}
             <div class="pn-notice" data-pn-alert role="alert" hidden><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span></span></div>
@@ -293,7 +293,7 @@ export default class ProjectNudge {
     }
     let why = '';
     if (anyLeft && !picked.length) why = '알릴 내용을 하나 이상 골라 주세요.';
-    else if (anyLeft && needMemo && !memo) why = '계약서를 고르면 메모를 적어야 보낼 수 있습니다.';
+    else if (anyLeft && needMemo && !memo) why = '계약서를 고르면 메모를 적어야 보낼 수 있어요.';
     const hint = el.querySelector('[data-pn-hint]');
     if (hint && hint.textContent !== why) hint.textContent = why;
     if (!this._sending) btn.disabled = !!why;
@@ -330,8 +330,8 @@ export default class ProjectNudge {
         const oldServer = r.code === 'VALIDATION_ERROR' && picked.length > 1 && !/메모/.test(r.message || '');
         this._alert(el, unsure
           ? `${r.message} 갔는지 알 수 없으니 아래 보낸 기록을 확인하고, 기록에 없으면 다시 보내 주세요.`
-          : (oldServer ? '지금은 서버가 여러 사유를 한 번에 받지 못해 보내지 않았습니다. 사유를 하나씩 골라 보내 주세요.'
-            : (r.message || '보내지 못했습니다. 잠시 뒤 다시 보내 주세요.')));
+          : (oldServer ? '지금은 서버가 여러 사유를 한 번에 받지 못해 보내지 않았어요. 사유를 하나씩 골라 보내 주세요.'
+            : (r.message || '보내지 못했어요. 잠시 뒤 다시 보내 주세요.')));
         // 다른 관리자가 먼저 보냈거나 결과를 모르는 경우 — 창 안 상태를 서버 기준으로 다시 맞춘다
         // 사람이 골라 둔 것은 그대로 두고 다시 그린다 — 이미 보낸 사유만 잠겨 빠진다
         if (unsure || ['ALREADY_SENT', 'BUSY', 'SLACK_UNKNOWN', 'INTERNAL_ERROR'].includes(r.code)) await this._refresh(el, code, null, picked);
@@ -342,8 +342,8 @@ export default class ProjectNudge {
       this._last[code] = sent;
       this._paintLast(code);
       const box = el.querySelector('[data-pn-result]');
-      box.innerHTML = `<i class="fas fa-circle-check" aria-hidden="true"></i><span>${esc(r.data.to_name)} 님에게 보냈습니다. ${esc(sent.label)} · ${esc(shortAt(sent.at))}${
-        recorded ? '' : '<br>메시지는 갔지만 보낸 기록을 남기지 못했습니다. 오늘 이 내용을 다시 보내지 말고 전산 담당자에게 알려 주세요.'}</span>`;
+      box.innerHTML = `<i class="fas fa-circle-check" aria-hidden="true"></i><span>${esc(r.data.to_name)} 님에게 보냈어요. ${esc(sent.label)} · ${esc(shortAt(sent.at))}${
+        recorded ? '' : '<br>메시지는 갔지만 보낸 기록을 남기지 못했어요. 오늘 이 내용을 다시 보내지 말고 전산 담당자에게 알려 주세요.'}</span>`;
       box.hidden = false;
       el.querySelector('#pnMemo').value = '';
       // 기록이 안 남았으면 서버는 '아직 안 보냄'으로 답한다 — 서버 기준으로 다시 그리면 또 보낼 수 있게 풀려 버리므로 여기서만 잠근다
@@ -379,7 +379,7 @@ export default class ProjectNudge {
     } else {
       logger.warn(`[알리기] 창 상태 새로 고침 실패 (${code}): ${r.message}`);
       const box = el.querySelector('[data-pn-alert] span');
-      if (box && !box.textContent.includes('다시 열어')) box.textContent += ' 보낸 기록을 새로 불러오지 못했습니다. 창을 닫고 다시 열어 확인해 주세요.';
+      if (box && !box.textContent.includes('다시 열어')) box.textContent += ' 보낸 기록을 새로 불러오지 못했어요. 창을 닫고 다시 열어 확인해 주세요.';
     }
     this._syncSend(el);
   }
