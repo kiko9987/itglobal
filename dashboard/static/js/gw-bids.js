@@ -455,6 +455,8 @@
     box.hidden = true;   // 옛 서버(규칙 목록 없음)에서는 숨김
     box.innerHTML = '<legend>입찰 불가로 볼 조건</legend><div class="gw-bd-rules-list" id="bdRuleList"></div>' +
       '<span class="gw-bd-sub gw-bd-rules-help">체크한 조건에 걸린 공고는 「입찰 불가능한 공고」로 옮겨 사유와 함께 보여요</span>' +
+      // 체크를 푼 조건이 있을 때만 — 홈·아침 알림 건수는 모두 체크한 기준이라 탭 건수와 달라 보이는 까닭(12-05 부장님)
+      '<span class="gw-bd-sub gw-bd-rules-diff" id="bdRuleDiff" role="status"></span>' +
       '<span class="visually-hidden" id="bdRuleLive" aria-live="polite"></span>';
     $('bdTabs').insertAdjacentElement('afterend', box);
     box.addEventListener('change', function (ev) {
@@ -483,6 +485,8 @@
         ' <span class="gw-bd-rule-n" aria-label="걸린 공고 ' + esc(r.count) + '건">' + esc(r.count) + '</span></label>';
     }).join('');
     if (focused) { var again = $('bdRule_' + focused); if (again) again.focus(); }   // 다시 그려도 키보드 위치 유지
+    var offN = rules.filter(function (r) { return !r.on; }).length;
+    $('bdRuleDiff').textContent = offN ? '조건 ' + offN + '개를 풀어 둬서 홈·알림 건수(모두 체크 기준)와 달라요' : '';
   }
 
   function load() {

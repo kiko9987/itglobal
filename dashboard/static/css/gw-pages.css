@@ -5665,6 +5665,8 @@ body.modal-open #hrDrawer { z-index: 1039; }                   /* 수정 창(105
   text-align: center;
 }
 .gw-bd-rules-help { font-size: 12px; }
+.gw-bd-rules-diff { flex-basis: 100%; font-size: 12px; }   /* 조건을 풀었을 때만 글이 들어감 — 한 줄 아래에 */
+.gw-bd-rules-diff:empty { margin-top: -6px; }   /* 비었을 땐 줄 간격만 지움 — 낭독기가 글 바뀜을 읽도록 숨기지는 않음 */
 @media (max-width: 767px) {
   .gw-bd-xrule { min-height: 44px; }   /* 누를 자리 44px */
   .gw-bd-rules-help { flex-basis: 100%; }
