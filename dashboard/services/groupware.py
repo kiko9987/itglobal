@@ -118,7 +118,7 @@ def list_pilots() -> list[dict]:
 def add_pilot(email: str, by: str) -> None:
     email = (email or '').strip().lower()
     if not email or '@' not in email:
-        raise ValueError('이메일 형식이 아닙니다.')
+        raise ValueError('이메일 형식이 아니에요.')
     with _conn() as conn:
         conn.execute('INSERT OR IGNORE INTO gw_pilots (email, added_by, added_at) VALUES (?, ?, ?)',
                      (email, by, _now()))

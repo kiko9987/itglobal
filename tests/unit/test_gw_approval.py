@@ -99,7 +99,7 @@ def test_act_calls_same_slack_function(db, monkeypatch):
     assert '새로 고친' in ga.act(aid, 'approve', k) and len(calls) == 1
     assert ga.act(aid, 'reject', k, '  ') == '사유를 적어 주세요.' and len(calls) == 1
     assert ga.act(aid, 'reject', k, '증빙 없음') is None and calls[-1][3] == '증빙 없음'
-    assert ga.act(aid, 'hack', k) == '알 수 없는 처리입니다.'
+    assert ga.act(aid, 'hack', k) == '알 수 없는 처리예요.'
     assert '슬랙 계정' in ga.act(aid, 'approve', ga.viewer('none@itg-aircon.com'), rev=0)
 
 

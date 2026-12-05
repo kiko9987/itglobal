@@ -103,11 +103,11 @@ def season(year: int) -> dict:
 def set_season(year: int, by: str, status: Optional[str] = None, due_date: Optional[str] = None,
                notice: Optional[str] = None) -> dict:
     if not hr.is_hr_admin(by):
-        raise PermissionError('연말정산 설정은 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('연말정산 설정은 경영지원·대표만 할 수 있어요.')
     cur = season(year)
     st = status or cur['status']
     if st not in SEASON_LABEL:
-        raise ValueError('상태 값이 올바르지 않습니다.')
+        raise ValueError('상태 값이 올바르지 않아요.')
     due = cur.get('due_date') if due_date is None else (due_date or None)
     if due:
         date.fromisoformat(due)
@@ -167,10 +167,10 @@ def my_view(person: dict, year: Optional[int] = None) -> dict:
 def _editable(year: int, person_id: int) -> dict:
     s = season(year)
     if s['status'] != OPEN:
-        raise PermissionError('지금은 연말정산 자료를 받는 기간이 아닙니다.')
+        raise PermissionError('지금은 연말정산 자료를 받는 기간이 아니에요.')
     sub = _sub(year, person_id)
     if sub['status'] not in (DRAFT, RETURNED):
-        raise PermissionError('이미 제출했습니다. 고치려면 「수정하기」를 눌러 주세요.')
+        raise PermissionError('이미 제출했어요. 고치려면 「수정하기」를 눌러 주세요.')
     return sub
 
 
@@ -179,14 +179,14 @@ def save_answers(person_id: int, year: int, data: Dict) -> dict:
     vals = {}
     if 'method' in data:
         if data['method'] not in (METHOD_BULK, METHOD_PDF, None, ''):
-            raise ValueError('자료 제출 방식이 올바르지 않습니다.')
+            raise ValueError('자료 제출 방식이 올바르지 않아요.')
         vals['method'] = data['method'] or None
     for k in ('bulk_consent', 'family_consent'):
         if k in data:
             vals[k] = bool(data[k])
     if 'family_status' in data:
         if data['family_status'] not in ('none', 'changed', None, ''):
-            raise ValueError('부양가족 변경 여부가 올바르지 않습니다.')
+            raise ValueError('부양가족 변경 여부가 올바르지 않아요.')
         vals['family_status'] = data['family_status'] or None
     for k in ('family_note', 'note'):
         if k in data:
@@ -198,7 +198,7 @@ def save_answers(person_id: int, year: int, data: Dict) -> dict:
 def upload(person_id: int, year: int, kind: str, file_name: str, data: bytes, by: str) -> dict:
     """본인 자료 업로드(간소화 PDF·추가 증빙). 기간 안·제출 전에만."""
     if kind not in ('simple', 'extra'):
-        raise ValueError('자료 종류가 올바르지 않습니다.')
+        raise ValueError('자료 종류가 올바르지 않아요.')
     _editable(year, person_id)
     return hr.save_document(person_id, KIND_TYPES[kind], file_name, data, by, tag=tag(year), trusted=True)
 
@@ -207,7 +207,7 @@ def delete_upload(person_id: int, year: int, doc_id: int, by: str) -> None:
     _editable(year, person_id)
     d = hr.document_file(doc_id)
     if not d or d['person_id'] != person_id or d.get('tag') != tag(year) or d['doc_type'] == KIND_TYPES['result']:
-        raise PermissionError('지울 수 없는 자료입니다.')
+        raise PermissionError('지울 수 없는 자료예요.')
     hr.delete_document(doc_id, by, trusted=True)
 
 
@@ -244,10 +244,10 @@ def submit(person_id: int, year: int, person: dict) -> dict:
 def reopen(person_id: int, year: int) -> dict:
     """본인이 제출을 되돌려 고치기 — 기간 안이고 경영지원이 완료 처리하기 전까지."""
     if season(year)['status'] != OPEN:
-        raise PermissionError('지금은 연말정산 자료를 받는 기간이 아닙니다.')
+        raise PermissionError('지금은 연말정산 자료를 받는 기간이 아니에요.')
     sub = _sub(year, person_id)
     if sub['status'] != SUBMITTED:
-        raise PermissionError('제출한 상태에서만 수정할 수 있습니다.')
+        raise PermissionError('제출한 상태에서만 수정할 수 있어요.')
     # 지금 상태를 조건으로 건 UPDATE — 예전엔 읽고 나서 통째로 덮어써서, 그 사이 경영지원이 [완료]·[보완 요청]을
     # 누르면 그걸 '작성 중'으로 덮었다(경영지원 쪽 set_status 는 11-24 에 막음, 이쪽은 11-29 부장님 '미리 수정')
     with _conn() as conn:
@@ -298,9 +298,9 @@ def set_status(person_id: int, year: int, status: str, by: str, reason: str = ''
     직원이 그 사이 「수정하기」로 '작성 중'이 된 걸 [완료]가 덮을 수 있었다(11-24 조용한 실패 점검).
     조건이 안 맞으면 StatusConflict."""
     if not hr.is_hr_admin(by):
-        raise PermissionError('경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('경영지원·대표만 할 수 있어요.')
     if status not in _ADMIN_FROM:
-        raise ValueError('상태 값이 올바르지 않습니다.')
+        raise ValueError('상태 값이 올바르지 않아요.')
     if status == RETURNED and not reason.strip():
         raise ValueError('보완 요청 사유를 적어 주세요.')
     sets = {RETURNED: ('returned_reason = ?', reason.strip()[:500]),
@@ -325,7 +325,7 @@ ROSTER_CHECK_SHEET = '확인 필요'      # 명단 엑셀에서 주민번호가 
 def roster_xlsx(year: int, by: str) -> bytes:
     """홈택스 일괄제공 신청용 명단(재직자 이름·주민번호 전체). 받으면 기록이 남는다."""
     if not hr.is_hr_admin(by):
-        raise PermissionError('경영지원·대표만 받을 수 있습니다.')
+        raise PermissionError('경영지원·대표만 받을 수 있어요.')
     import openpyxl
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -387,7 +387,7 @@ def bundle_zip_report(year: int, by: str) -> tuple:
     zip 에 누락_파일_목록.txt(이름·종류·파일명·사유만, 경로·주민번호 X), 요약표에 '누락' 칸, ERROR 알림
     (11-24 조용한 실패 점검)."""
     if not hr.is_hr_admin(by):
-        raise PermissionError('경영지원·대표만 받을 수 있습니다.')
+        raise PermissionError('경영지원·대표만 받을 수 있어요.')
     from dashboard.utils.spreadsheet_safe import csv_safe_row   # 직원 메모가 수식으로 안 되게 (2026-11-13)
     buf = io.BytesIO()
     summary = io.StringIO()
@@ -444,7 +444,7 @@ def bundle_zip_report(year: int, by: str) -> tuple:
 def upload_result(person_id: int, year: int, file_name: str, data: bytes, by: str) -> dict:
     """세무사가 준 근로소득 원천징수영수증 — 그 사람 서류함에(꼬리표 붙여)."""
     if not hr.is_hr_admin(by):
-        raise PermissionError('경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('경영지원·대표만 할 수 있어요.')
     return hr.save_document(person_id, KIND_TYPES['result'], file_name, data, by, tag=tag(year))
 
 
@@ -473,9 +473,9 @@ def _due_text(year: int) -> str:
 def notify_pending(year: int, by: str) -> dict:
     """아직 제출 안 했거나 보완 요청을 받은 사람에게 DM."""
     if not hr.is_hr_admin(by):
-        raise PermissionError('경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('경영지원·대표만 할 수 있어요.')
     if season(year)['status'] != OPEN:
-        raise PermissionError('연말정산이 진행 중일 때만 알림을 보낼 수 있습니다.')
+        raise PermissionError('연말정산이 진행 중일 때만 알림을 보낼 수 있어요.')
     sent, skipped = [], []
     for r in admin_rows(year):
         if r['status'] in (SUBMITTED, DONE):

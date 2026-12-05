@@ -164,7 +164,7 @@ def field_gatekeeper():
     if field_path_allowed(request.method, request.path):
         return None
     if request.path.startswith('/api/') or request.is_json:
-        return jsonify({'success': False, 'message': '현장 계정은 쓸 수 없는 기능입니다.'}), 403
+        return jsonify({'success': False, 'message': '현장 계정은 쓸 수 없는 기능이에요.'}), 403
     return redirect('/home')
 
 

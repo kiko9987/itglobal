@@ -28,7 +28,7 @@
       body: body ? JSON.stringify(body) : undefined
     }).then(function (r) {
       return jsonOrEnd(r).then(function (j) {
-        if (!r.ok || j.success === false) throw new Error(j.message || ('처리하지 못했습니다 (' + r.status + ')'));
+        if (!r.ok || j.success === false) throw new Error(j.message || ('처리하지 못했어요 (' + r.status + ')'));
         return j;
       });
     });
@@ -48,7 +48,7 @@
   // 빼기는 확인 뒤 — 누르는 즉시 권한이 사라졌음
   function render() {
     chips(document.getElementById('gwHrAdmins'), data.hr_admins, function (email) {
-      if (!window.confirm(email + ' — 인사카드 관리자에서 뺄까요?\n바로 전 직원 인사카드를 볼 수 없게 됩니다.')) return;
+      if (!window.confirm(email + ' — 인사카드 관리자에서 뺄까요?\n바로 전 직원 인사카드를 볼 수 없게 돼요.')) return;
       saveRole('hr_admins', data.hr_admins.filter(function (x) { return x !== email; }));
     }, true);
     chips(document.getElementById('gwLeaveViewers'), data.leave_viewers, function (email) {
