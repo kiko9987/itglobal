@@ -17,8 +17,12 @@ def _seed(monkeypatch, *nos, grade='B+', **kw):
 
 
 def _cat(no):
+    """(기본값 = 모든 제외 규칙을 켠 화면에서의 분류, 사유). 12-05 부터 공고문 사유는 excl_rules 에 따로 있다."""
+    import json
     with g._conn() as conn:
-        return tuple(conn.execute('SELECT category, reason FROM g2b_bids WHERE bid_no=?', (no,)).fetchone())
+        cat, reason, ex = conn.execute('SELECT category, reason, excl_rules FROM g2b_bids WHERE bid_no=?', (no,)).fetchone()
+    whys = [x['why'] for x in json.loads(ex)]
+    return (g.OTHER if cat == g.ELIGIBLE and whys else cat), ' · '.join(x for x in [reason] + whys if x)
 
 
 # ── 등급 읽기 ──
@@ -48,12 +52,13 @@ def test_score_table_row_never_blocks():
 
 def test_classify_adds_credit_reason_only_with_flags_and_grade():
     args = (_item(), ['경기도'], [[MECH]], [MECH], [])
-    assert g.classify(*args)['category'] == g.ELIGIBLE
-    assert g.classify(*args, CREDIT_LOW, '')['category'] == g.ELIGIBLE           # 우리 등급을 모르면 막지 않음
-    c = g.classify(*args, CREDIT_LOW, 'B+')
-    assert c['category'] == g.OTHER and c['reason'] == '신용평가등급 BB0 이상(우리 B+) — 공고문 기준'
+    assert g.classify(*args)['rules'] == []
+    assert g.classify(*args, CREDIT_LOW, '')['rules'] == []                     # 우리 등급을 모르면 막지 않음
+    c = g.classify(*args, CREDIT_LOW, 'B+')                                        # 12-05: 분류는 그대로, 규칙 코드로 따로
+    assert c['category'] == g.ELIGIBLE and c['reason'] == ''
+    assert c['rules'] == [{'code': 'credit_rating', 'why': '신용평가등급 BB0 이상(우리 B+) — 공고문 기준'}]
     c = g.classify(_item(arsltCmptYn='Y'), ['경기도'], [[MECH]], [MECH], [], CREDIT_LOW, 'B+')
-    assert c['reason'] == '실적제한 있음 · 신용평가등급 BB0 이상(우리 B+) — 공고문 기준'
+    assert c['reason'] == '실적제한 있음' and [x['code'] for x in c['rules']] == ['credit_rating']
 
 
 # ── 공고문을 읽으면 분류가 바뀐다 ──
@@ -65,9 +70,11 @@ def test_reading_notice_moves_bid_to_blocked_with_reason(db, monkeypatch):
     assert _cat('N1') == (g.OTHER, '신용평가등급 BB0 이상(우리 B+) — 공고문 기준')
     assert g.list_bids()['items'] == []
     blocked = g.list_bids(g.BLOCKED)['items']                                    # 숨기지 않고 사유와 함께 계속 보임
-    assert [x['bid_no'] for x in blocked] == ['N1'] and 'BB0 이상' in blocked[0]['reason']
+    assert [x['bid_no'] for x in blocked] == ['N1'] and 'BB0 이상' in blocked[0]['rules'][0]['why']
+    assert [x['bid_no'] for x in g.list_bids(hide=[])['items']] == ['N1']         # 규칙을 끄면 입찰 가능 쪽에(사유 그대로)
+    assert g.list_bids(g.BLOCKED, hide=[])['items'] == []
     v = g.get_view('N1')
-    assert v['category'] == g.OTHER and v['notice']['flags'][0]['ok'] is False and v['notice_state'] == 'ok'
+    assert v['rules'][0]['code'] == 'credit_rating' and v['notice']['flags'][0]['ok'] is False and v['notice_state'] == 'ok'
     assert g.get_view('없음') is None
 
 
@@ -87,13 +94,15 @@ def test_notice_state_by_source_and_files():
     assert g.notice_state('공동주택', None) == 'na' and g.notice_state('누리장터', 'fail') == 'na'
 
 
-def test_failed_reread_unblocks_instead_of_keeping_stale_reason(db, monkeypatch):
+def test_failed_reread_keeps_earlier_reading(db, monkeypatch):
+    # 12-06 검수로 바꿈: 다시 읽기 실패로 읽어 둔 신용등급 기준을 지우면 미달 공고가 '입찰 가능'·알림에 섞인다
     _seed(monkeypatch, 'N1')
     n._save('N1', 'ok', '', 'f', {'flags': CREDIT_LOW, 'sections': []})
     assert _cat('N1')[0] == g.OTHER
-    n._save('N1', 'fail', '공고문을 받지 못했어요.')
-    assert _cat('N1') == (g.ELIGIBLE, '')
-    assert g.list_bids()['items'][0]['notice_state'] == 'fail'
+    v = n._save('N1', 'fail', '공고문을 받지 못했어요.')
+    assert v['status'] == 'ok' and v['reread_error'] == '공고문을 받지 못했어요.'
+    assert _cat('N1')[0] == g.OTHER
+    assert g.list_bids(g.BLOCKED)['items'][0]['notice_state'] == 'ok'
 
 
 def test_grade_change_reclassifies_with_saved_notice(db, monkeypatch):
@@ -163,7 +172,7 @@ def test_digest_follows_notice_classification_and_never_repeats(db, monkeypatch)
     assert '공고문을 아직 읽지 않았어요' in after.split('•')[0]
     # 이미 알린 공고는 뒤에 분류가 오가도 다시 알리지 않는다
     n._save('N3', 'ok', '', 'f', {'flags': CREDIT_LOW})
-    n._save('N3', 'fail', '다시 읽기 실패')                                        # 불가능 → 다시 가능
+    n._save('N3', 'ok', '', 'f', {'flags': []})                                  # 다시 읽어 기준이 없어짐 → 다시 가능
     assert _cat('N3')[0] == g.ELIGIBLE
     assert g.send_morning_digest(force=True)['sent'] is False and len(sent) == 1
     # 한 번도 알리지 않은 공고가 등급이 올라 가능해지면 그때 처음 알림
@@ -196,7 +205,7 @@ def test_notice_api_returns_new_category(db, monkeypatch):
         resp = view('N1')
     j = resp.get_json()
     assert j['success'] and j['notice']['status'] == 'ok'
-    assert j['item']['category'] == g.OTHER and 'BB0 이상' in j['item']['reason']
+    assert j['item']['rules'][0]['code'] == 'credit_rating' and 'BB0 이상' in j['item']['rules'][0]['why']
 
 
 # ── 조용한 실패 점검 반영(12-04): '읽었다'와 '등급 기준을 판정했다'는 다르다 ──

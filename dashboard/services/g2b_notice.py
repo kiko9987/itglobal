@@ -119,7 +119,8 @@ _RULES = [
     ('credit', 'warn', '신용평가등급 기준', re.compile(r'신용\s*(평가\s*)?등급')),
     ('confirm', 'warn', '제조사·대리점 확약서', re.compile(r'(제조|대리점|공급|A/?S|기술지원).{0,30}확약서|확약서.{0,20}(제조|대리점)')),
     ('direct', 'warn', '직접생산 확인', re.compile(r'직접\s*생산')),
-    ('perf', 'warn', '실적 조건', re.compile(r'(이행|납품|시공|공사|수행|계약)\s*실적')),
+    # 대개 적격심사 평가 항목 — 실적이 참가 조건이면 flags_of 가 perf_req 로 따로 잡음(12-05)
+    ('perf', 'warn', '실적 관련 문구', re.compile(r'(이행|납품|시공|공사|수행|계약)\s*실적')),
     ('sme', 'info', '중소기업·소기업 제한', re.compile(r'(중소기업자?\s*(간\s*경쟁|만|로\s*제한|에\s*한)|소기업.{0,12}(제한|만\s*참)|소상공인.{0,12}(제한|만\s*참))')),
     ('brief_must', 'warn', '현장설명 참석 필수', re.compile(r'현장\s*설명.{0,40}(참석하지\s*않은|참석한\s*자|참석\s*(필수|의무)|미참석)')),
     ('brief_none', 'info', '현장설명 없음', re.compile(r'현장\s*설명을?\s*실시하지\s*않')),
@@ -137,7 +138,7 @@ _GRADE_LOOSE = re.compile(_G + r"(?:이상|이하|미만|초과)")   # 등급 �
 # 적격심사 배점표 줄('A- 이상 30점')은 참가 기준이 아니라 점수 — 이 줄로는 '안 됨'이라 하지 않는다
 _SCORE_RE = re.compile(r'\d\s*점|배점|평점')
 _DASH = str.maketrans({'－': '-', '–': '-', '−': '-', '‐': '-', '＋': '+', '˚': '°', 'º': '°'})   # 전각·수학 빼기 등
-PARSER_VER = 2   # 읽는 규칙이 바뀌면 올린다 — 옛 규칙으로 읽어 둔 마감 전 공고문은 run_pending 이 다시 읽음
+PARSER_VER = 3   # 읽는 규칙이 바뀌면 올린다(3 = 실적 참가 조건 줄, 12-05) — 옛 규칙으로 읽어 둔 마감 전 공고문은 run_pending 이 다시 읽음
 
 
 def _norm(line: str) -> str:
@@ -199,6 +200,58 @@ def credit_block(flags: Optional[List[dict]], ours: str) -> str:
     return f'신용평가등급 {need} 이상(우리 {ours})' if state == 'block' else ''
 
 
+# ── 실적이 '참가 조건'인지(12-05 부장님: 실적 신고를 한 적이 없어 납품 실적이 조건이면 들어갈 수 없음) ──
+#   참가 조건 = '…실적이 있는 자/업체', '실적 … 보유 업체', '제한경쟁(납품실적 제한)', '시행령 제20조 … 실적 제한'
+#   평가 항목 = 적격심사 '이행실적 심사기준·평가요소·배점·평가에서 제외' — 실적이 없으면 점수가 낮을 뿐 참가는 됨
+#   (12-05 운영 공고문 216건 실측: 물품 적격심사 공고 대부분이 평가 항목, 참가 조건은 축산 ICT 2건·공사 2건)
+#   일반 '실적제한 경쟁입찰' 안내(입찰유의서)는 조건으로 보지 않는다 — 공식 실적제한은 나라장터 공고 정보로 따로 잡음
+_PERF_REQ = re.compile(
+    r'실적(?:이|을)\s*(?:있는|가진|갖춘|보유한|보유하고)|실적\s*(?:있는|보유)\s*(?:자|업체|업자|사업자|법인)'
+    r'|실적.{0,30}보유\s*(?:한\s*)?(?:자|업체|업자|사업자)|실적이\s*.{0,15}이상인\s*(?:자|업체)'
+    r'|(?:납품|이행|공급)\s*실적\s*(?:으로\s*)?제한|따른\s*실적\s*제한|제한\s*경쟁\s*\([^)]*실적')
+# 평가 항목·부정 문구는 줄 전체가 아니라 조건 문구 둘레만 본다(12-05 조용한 실패 점검 — 표 칸이 합쳐진 긴 줄)
+_PERF_EVAL = re.compile(r'(?<!신용)평가|심사|배점|평점|\d\s*점|가산')
+_PERF_NOT = re.compile(r'적용하지\s*(?:아니|않)|(?:제한|적용)(?:을|을\s*하지|하지|이|은)?\s*(?:않|없)|미적용|아니오|해당\s*없')
+# 납품·이행 실적(물품) — 우리는 실적이 없어 못 넘음. 시공·설치 실적만이면 민간 공사 세금계산서로 될 수도 있어 사람이 확인
+_PERF_GOODS = re.compile(r'납품|물품|이행\s*실적|공급\s*실적|제한\s*경쟁\s*\(')
+_PERF_LINES = 4
+
+
+def _perf_hits(line: str) -> List[str]:
+    """줄에서 실적 참가 조건 문구마다 'block'/'check'. 평가 항목·'적용하지 아니함' 둘레의 문구는 뺀다."""
+    t = _norm(line)
+    out = []
+    for m in _PERF_REQ.finditer(t):
+        near = t[max(0, m.start() - 20):m.end() + 25]
+        after = t[m.start():m.end() + 30]
+        if _PERF_EVAL.search(near) or _PERF_NOT.search(after):
+            continue
+        out.append('block' if _PERF_GOODS.search(t[max(0, m.start() - 60):m.end() + 5]) else 'check')
+    return out
+
+
+def perf_req_lines(lines: List[str]) -> List[str]:
+    """공고문 줄 중 실적을 참가 조건으로 적은 줄."""
+    return [ln for ln in lines if _perf_hits(ln)]
+
+
+def perf_verdict(flags: Optional[List[dict]]) -> str:
+    """공고문에서 실적이 참가 조건인지 — 'block'(납품·이행 실적 조건 → 우리는 못 들어감)
+    / 'check'(시공·설치 실적 조건 — 민간 실적으로 될 수도 있어 사람이 확인) / ''(참가 조건 아님·못 찾음).
+    저장된 줄에 규칙을 다시 대어 판정한다(규칙을 고치면 다시 읽지 않아도 판정이 따라옴)."""
+    hits = []
+    for f in flags or []:
+        if f.get('key') == 'perf_req':
+            for ln in f.get('lines') or [f.get('line') or '']:
+                hits += _perf_hits(ln)
+    if not hits:
+        return ''
+    return 'block' if 'block' in hits else 'check'
+
+
+PERF_BLOCK_REASON = '납품 실적이 참가 조건'
+
+
 # 같은 조건 문구가 여러 줄이면 실제 기준이 적힌 줄을 먼저(일반 안내·근거 법령 줄보다)
 _PREFER = {
     'perf': re.compile(r'실적이\s*있는|실적.{0,15}(이상|보유|있는\s*(자|업체))'),
@@ -243,6 +296,13 @@ def flags_of(text: str) -> List[dict]:
         out.append({'key': key, 'level': level, 'label': label, 'line': best[:_FLAG_CHARS]})
     if any(f['key'] == 'brief_must' for f in out):
         out = [f for f in out if f['key'] != 'brief_none']
+    req = perf_req_lines(lines)
+    if req:   # 실적이 참가 조건 — '실적 관련 문구'(대개 평가 항목) 대신 조건 줄을 보여 준다
+        out = [f for f in out if f['key'] != 'perf']
+        kept = [_clip(ln, _PERF_REQ) for ln in req[:_PERF_LINES]]   # 긴 줄은 조건 문구 둘레로 — 앞에서 자르면 판정이 사라짐
+        if [_perf_hits(k) for k in kept] != [_perf_hits(ln) for ln in req[:_PERF_LINES]]:
+            kept = req[:_PERF_LINES]   # 잘라서 판정이 달라지면(드묾) 줄 전체를 남긴다
+        out.insert(0, {'key': 'perf_req', 'level': 'warn', 'label': '실적 참가 조건', 'line': kept[0], 'lines': kept})
     return out
 
 
@@ -255,8 +315,26 @@ def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
+# 이미 읽어 둔(ok) 공고문을 다시 읽다 실패한 시각 — 같은 공고를 run_pending 이 매번 다시 받지 않게(하루 뒤 재시도).
+# 프로세스 메모리에만(재시작하면 한 번 더 시도). 표 칸을 늘리지 않으려는 것.
+_reread_failed: Dict[str, datetime] = {}
+
+
 def _save(bid_no: str, status: str, message: str = '', file_name: str = '', res: Optional[dict] = None) -> dict:
     from dashboard.services.g2b_bids import _conn
+    if status != 'ok':
+        # 이미 ok 로 읽어 둔 공고문이면 다시 읽기 실패(받기·변환·단락 못 찾음)로 덮지 않는다(12-06 검수).
+        # 덮으면 flags 가 비어 신용등급 미달·납품 실적 규칙이 풀리고 '입찰 가능'·홈 건수·아침 알림에 섞인다.
+        with _conn() as conn:
+            old = conn.execute("SELECT * FROM g2b_notice WHERE bid_no=? AND status='ok'", (bid_no,)).fetchone()
+        if old:
+            _reread_failed[bid_no] = datetime.now()
+            logger.warning(f'[G2B] 공고문 다시 읽기 실패 — 전에 읽은 내용을 그대로 둠 {bid_no}: {message}')
+            v = view(dict(old))
+            v['reread_error'] = message or '공고문을 다시 읽지 못했어요.'
+            return v
+    else:
+        _reread_failed.pop(bid_no, None)
     res = res or {}
     row = {'bid_no': bid_no, 'status': status, 'message': message, 'file_name': file_name,
            'sections': json.dumps(res.get('sections') or [], ensure_ascii=False),
@@ -325,7 +403,8 @@ def read_notice(bid_no: str) -> dict:
     return _save(bid_no, 'ok', '', f['name'], res)
 
 
-def run_pending(limit: int = 40) -> int:   # 한 건 1~2초(11-20 실측 31건 37초)
+def run_pending(limit: int = 150) -> int:   # 한 건 1~2초(11-20 실측 31건 37초, 12-05 실측 216건 약 6분)
+    # 150 = 읽는 규칙 판(PARSER_VER)이 바뀐 뒤 마감 전 공고(12-05 약 100건)를 재시작 직후 한 번에 다시 읽도록(백그라운드)
     """입찰 가능한 공고(마감 전) 중 아직 안 읽은 것·실패 뒤 하루 지난 것·옛 규칙으로 읽은 것을 몇 건씩."""
     from dashboard.services.g2b_bids import ELIGIBLE, _conn, _safe_err
     if not _run_lock.acquire(blocking=False):
@@ -341,6 +420,9 @@ def run_pending(limit: int = 40) -> int:   # 한 건 1~2초(11-20 실측 31건 3
                 'ORDER BY b.close_at ASC LIMIT ?', (ELIGIBLE, now_s, retry, PARSER_VER, limit)).fetchall()
         done = 0
         for (bid_no,) in rows:
+            failed = _reread_failed.get(bid_no)
+            if failed and datetime.now() - failed < timedelta(days=1):
+                continue   # 옛 판으로 읽어 둔 것을 다시 읽다 실패 — 하루 뒤에(옛 내용은 그대로 쓰임)
             try:
                 read_notice(bid_no)
                 done += 1
@@ -360,12 +442,16 @@ def view(row: Optional[dict]) -> Optional[dict]:
     flags = json.loads(row.get('flags') or '[]')
     grade = get_profile().get('credit_grade') or ''
     credit = credit_verdict(flags, grade)[0]   # 분류(credit_block)와 같은 판정을 화면에도
+    perf = perf_verdict(flags)                 # 분류(classify)와 같은 판정
     for f in flags:
         if f.get('key') == 'credit':
             f['ok'] = {'block': False, 'pass': True}.get(credit)
+        if f.get('key') == 'perf_req':
+            f['ok'] = False if perf == 'block' else None
     return {'status': row.get('status') or '', 'message': row.get('message') or '',
             'file_name': row.get('file_name') or '', 'read_at': (row.get('read_at') or '')[:16],
-            'sections': json.loads(row.get('sections') or '[]'), 'flags': flags, 'credit': credit}
+            'sections': json.loads(row.get('sections') or '[]'), 'flags': flags, 'credit': credit, 'perf': perf,
+            'stale': row.get('status') == 'ok' and int(row.get('ver') or 0) < PARSER_VER}
 
 
 def views_for(bid_nos: List[str]) -> Dict[str, dict]:
