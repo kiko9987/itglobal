@@ -2,6 +2,8 @@
 
 실적이 참가 자격으로 적힌 공고만 '입찰 불가능'. 적격심사 '평가 항목'(배점)으로 나오는 실적은 점수일 뿐이라 막지 않는다.
 시공·설치 실적만 조건이면 민간 실적으로 될 수도 있어 막지 않고 '실적 조건 확인 필요'로 표시. 문구는 12-05 운영 공고문 실측."""
+import pytest
+
 from dashboard.services import g2b_bids as g
 from dashboard.services import g2b_notice as n
 from test_g2b_bids import MECH, _fake_api, _item, db  # noqa: F401  (db 픽스처 재사용)
@@ -169,7 +171,7 @@ def test_old_parser_reading_is_not_shown_as_checked(db, monkeypatch):
     assert it['notice_state'] == 'pending' and it['notice']['stale'] is True     # 다시 읽기 전엔 '확인 전'
 
 
-def test_rule_hit_bids_are_not_notified_until_released(db, monkeypatch):
+def test_rule_hit_bids_stay_out_of_dm_and_home_until_reread_clears(db, monkeypatch):
     sent = []
     monkeypatch.setattr(g, '_post_slack', lambda ch, text: sent.append(text) or True)
     _seed(monkeypatch, 'N1', 'N2')
@@ -178,8 +180,72 @@ def test_rule_hit_bids_are_not_notified_until_released(db, monkeypatch):
     assert g.send_morning_digest(force=True)['eligible'] == 1
     with g._conn() as conn:
         assert conn.execute("SELECT notified_at FROM g2b_bids WHERE bid_no='N1'").fetchone()[0] == ''   # 알렸다고 표시 안 함
-    n._save('N1', 'fail', '다시 읽기 실패')                                          # 규칙에서 풀리면 그때 처음 알림
+    n._save('N1', 'fail', '다시 읽기 실패')                                          # 다시 읽기 실패로는 풀리지 않음
+    assert _rules('N1')[1] == [DELIVERY] and g.home_summary()[0] == 1
+    n._save('N1', 'ok', '', 'f', {'flags': []})                                     # 공고문을 다시 읽어 조건이 없어지면 그때 처음 알림
     assert g.send_morning_digest(force=True)['eligible'] == 1 and len(sent) == 2
+
+
+# ── 이미 읽은 공고문을 다시 읽다 실패해도 옛 내용(규칙)을 지우지 않는다(12-06 검수) ──
+def _old_ok(monkeypatch, flags):
+    _seed(monkeypatch, 'N1')
+    n._save('N1', 'ok', '', '공고문.hwpx', {'flags': flags, 'sections': [{'title': '참가자격', 'lines': ['x']}]})
+    with g._conn() as conn:
+        conn.execute('UPDATE g2b_notice SET ver=2')                              # 옛 판으로 읽어 둔 것 → 다시 읽기 대상
+
+
+CREDIT_LOW = [{'key': 'credit', 'level': 'warn', 'label': '신용평가등급 기준', 'line': '신용평가등급 BB0 이상'}]
+
+
+@pytest.mark.parametrize('how', ['download', 'convert', 'no_section'])
+@pytest.mark.parametrize('flags,code', [(None, 'delivery_record'), (CREDIT_LOW, 'credit_rating')])
+def test_failed_reread_keeps_old_reading_and_rules(db, monkeypatch, how, flags, code):
+    from dashboard.services import doc_viewer
+    _old_ok(monkeypatch, flags if flags is not None else _perf(GOODS_REQ))
+    assert [r['code'] for r in _rules('N1')[1]] == [code]
+    if how == 'download':
+        def boom(url):
+            raise RuntimeError('파일을 받지 못했어요(응답 500).')
+        monkeypatch.setattr(n, '_download', boom)
+    else:
+        monkeypatch.setattr(n, '_download', lambda url: b'data')
+        if how == 'convert':
+            def bad(data, ext):
+                raise doc_viewer.DocConvertError('깨진 파일')
+            monkeypatch.setattr(doc_viewer, 'convert_to_markdown', bad)
+        else:
+            monkeypatch.setattr(doc_viewer, 'convert_to_markdown', lambda data, ext: '관계없는 글')
+    v = n.read_notice('N1')
+    assert v['status'] == 'ok' and v['reread_error'] and v['flags']              # 전에 읽은 내용 + 실패 사유
+    with g._conn() as conn:
+        st, fl, ver = conn.execute('SELECT status, flags, ver FROM g2b_notice WHERE bid_no=?', ('N1',)).fetchone()
+    assert st == 'ok' and fl != '[]' and ver == 2                                 # 덮지 않음(다음에 다시 읽기 대상 유지)
+    assert [r['code'] for r in _rules('N1')[1]] == [code]
+    assert g.list_bids()['counts']['eligible'] == 0 and g.home_summary()[0] == 0  # 입찰 가능·홈 건수에 섞이지 않음
+
+
+def test_failed_reread_is_not_retried_every_run(db, monkeypatch):
+    _old_ok(monkeypatch, _perf(GOODS_REQ))
+    calls = []
+
+    def boom(url):
+        calls.append(url)
+        raise RuntimeError('파일을 받지 못했어요(응답 500).')
+    monkeypatch.setattr(n, '_download', boom)
+    monkeypatch.setattr(n, '_reread_failed', {})
+    n.run_pending()
+    n.run_pending()
+    assert len(calls) == 1                                                        # 하루 안에는 다시 받지 않음
+
+
+def test_first_read_failure_still_saved_as_fail(db, monkeypatch):
+    _seed(monkeypatch, 'N1')
+
+    def boom(url):
+        raise RuntimeError('파일을 받지 못했어요(응답 500).')
+    monkeypatch.setattr(n, '_download', boom)
+    v = n.read_notice('N1')
+    assert v['status'] == 'fail' and 'reread_error' not in v                     # 처음 읽는 공고는 그대로 실패로 저장
 
 
 def test_cut_long_line_and_tricky_wording():

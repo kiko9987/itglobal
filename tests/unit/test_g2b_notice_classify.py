@@ -94,13 +94,15 @@ def test_notice_state_by_source_and_files():
     assert g.notice_state('공동주택', None) == 'na' and g.notice_state('누리장터', 'fail') == 'na'
 
 
-def test_failed_reread_unblocks_instead_of_keeping_stale_reason(db, monkeypatch):
+def test_failed_reread_keeps_earlier_reading(db, monkeypatch):
+    # 12-06 검수로 바꿈: 다시 읽기 실패로 읽어 둔 신용등급 기준을 지우면 미달 공고가 '입찰 가능'·알림에 섞인다
     _seed(monkeypatch, 'N1')
     n._save('N1', 'ok', '', 'f', {'flags': CREDIT_LOW, 'sections': []})
     assert _cat('N1')[0] == g.OTHER
-    n._save('N1', 'fail', '공고문을 받지 못했어요.')
-    assert _cat('N1') == (g.ELIGIBLE, '')
-    assert g.list_bids()['items'][0]['notice_state'] == 'fail'
+    v = n._save('N1', 'fail', '공고문을 받지 못했어요.')
+    assert v['status'] == 'ok' and v['reread_error'] == '공고문을 받지 못했어요.'
+    assert _cat('N1')[0] == g.OTHER
+    assert g.list_bids(g.BLOCKED)['items'][0]['notice_state'] == 'ok'
 
 
 def test_grade_change_reclassifies_with_saved_notice(db, monkeypatch):
@@ -170,7 +172,7 @@ def test_digest_follows_notice_classification_and_never_repeats(db, monkeypatch)
     assert '공고문을 아직 읽지 않았어요' in after.split('•')[0]
     # 이미 알린 공고는 뒤에 분류가 오가도 다시 알리지 않는다
     n._save('N3', 'ok', '', 'f', {'flags': CREDIT_LOW})
-    n._save('N3', 'fail', '다시 읽기 실패')                                        # 불가능 → 다시 가능
+    n._save('N3', 'ok', '', 'f', {'flags': []})                                  # 다시 읽어 기준이 없어짐 → 다시 가능
     assert _cat('N3')[0] == g.ELIGIBLE
     assert g.send_morning_digest(force=True)['sent'] is False and len(sent) == 1
     # 한 번도 알리지 않은 공고가 등급이 올라 가능해지면 그때 처음 알림

@@ -247,6 +247,7 @@
       (flags ? '<ul class="gw-bd-chks gw-bd-ntc-flags" aria-label="공고문에서 찾은 조건">' + flags + '</ul>'
         : '<p class="gw-bd-ntc-msg">확약서·실적·신용등급·직접생산 같은 눈에 띄는 조건 문구는 없었어요.</p>') +
       raw + '<p class="gw-bd-sub gw-bd-ntc-src">' + esc(n.file_name) + ' 에서 ' + esc(when(n.read_at)) + '에 읽음 · 공고문 원본이 기준이에요 ' +
+      (n.reread_error ? '<span role="status">· 다시 읽지 못해 전에 읽은 내용을 보여 드려요(' + esc(n.reread_error) + ') </span>' : '') +
       btn('다시 읽기') + '</p>';   // 잘못 읽어 막힌 공고를 화면에서 다시 읽을 수 있게(12-04)
   }
   function detail(it) {
@@ -481,12 +482,13 @@
     list.innerHTML = rules.map(function (r) {
       var id = 'bdRule_' + r.code;
       return '<label class="gw-bd-xrule" for="' + esc(id) + '"><input type="checkbox" id="' + esc(id) + '" data-rule="' + esc(r.code) +
-        '" data-label="' + esc(r.label) + '"' + (r.on ? ' checked' : '') + '> ' + esc(r.label) +
-        ' <span class="gw-bd-rule-n" aria-label="걸린 공고 ' + esc(r.count) + '건">' + esc(r.count) + '</span></label>';
+        '" data-label="' + esc(r.label) + '" aria-label="' + esc(r.label + ', 걸린 공고 ' + r.count + '건') + '"' +
+        (r.on ? ' checked' : '') + '> ' + esc(r.label) +
+        ' <span class="gw-bd-rule-n" aria-hidden="true">' + esc(r.count) + '</span></label>';   // 건수는 입력 이름에 넣어 읽힘
     }).join('');
     if (focused) { var again = $('bdRule_' + focused); if (again) again.focus(); }   // 다시 그려도 키보드 위치 유지
     var offN = rules.filter(function (r) { return !r.on; }).length;
-    $('bdRuleDiff').textContent = offN ? '조건 ' + offN + '개를 풀어 둬서 홈·알림 건수(모두 체크 기준)와 달라요' : '';
+    $('bdRuleDiff').textContent = offN ? '조건 ' + offN + '개를 풀어 뒀어요. 홈 건수와 아침 알림은 모두 체크한 기준이라 이 화면 건수와 달라요' : '';
   }
 
   function load() {

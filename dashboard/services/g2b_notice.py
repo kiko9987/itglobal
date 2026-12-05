@@ -315,8 +315,26 @@ def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
+# 이미 읽어 둔(ok) 공고문을 다시 읽다 실패한 시각 — 같은 공고를 run_pending 이 매번 다시 받지 않게(하루 뒤 재시도).
+# 프로세스 메모리에만(재시작하면 한 번 더 시도). 표 칸을 늘리지 않으려는 것.
+_reread_failed: Dict[str, datetime] = {}
+
+
 def _save(bid_no: str, status: str, message: str = '', file_name: str = '', res: Optional[dict] = None) -> dict:
     from dashboard.services.g2b_bids import _conn
+    if status != 'ok':
+        # 이미 ok 로 읽어 둔 공고문이면 다시 읽기 실패(받기·변환·단락 못 찾음)로 덮지 않는다(12-06 검수).
+        # 덮으면 flags 가 비어 신용등급 미달·납품 실적 규칙이 풀리고 '입찰 가능'·홈 건수·아침 알림에 섞인다.
+        with _conn() as conn:
+            old = conn.execute("SELECT * FROM g2b_notice WHERE bid_no=? AND status='ok'", (bid_no,)).fetchone()
+        if old:
+            _reread_failed[bid_no] = datetime.now()
+            logger.warning(f'[G2B] 공고문 다시 읽기 실패 — 전에 읽은 내용을 그대로 둠 {bid_no}: {message}')
+            v = view(dict(old))
+            v['reread_error'] = message or '공고문을 다시 읽지 못했어요.'
+            return v
+    else:
+        _reread_failed.pop(bid_no, None)
     res = res or {}
     row = {'bid_no': bid_no, 'status': status, 'message': message, 'file_name': file_name,
            'sections': json.dumps(res.get('sections') or [], ensure_ascii=False),
@@ -402,6 +420,9 @@ def run_pending(limit: int = 150) -> int:   # 한 건 1~2초(11-20 실측 31건 
                 'ORDER BY b.close_at ASC LIMIT ?', (ELIGIBLE, now_s, retry, PARSER_VER, limit)).fetchall()
         done = 0
         for (bid_no,) in rows:
+            failed = _reread_failed.get(bid_no)
+            if failed and datetime.now() - failed < timedelta(days=1):
+                continue   # 옛 판으로 읽어 둔 것을 다시 읽다 실패 — 하루 뒤에(옛 내용은 그대로 쓰임)
             try:
                 read_notice(bid_no)
                 done += 1
