@@ -1,6 +1,6 @@
 {% extends "modern_base.html" %}
 
-{% block title %}방문 일정 - 아이티글로벌그룹{% endblock %}
+{% block title %}방문 배정 - 아이티글로벌그룹{% endblock %}
 
 {% block additional_css %}
 <link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
@@ -12,7 +12,7 @@
    확정하면 차량 배정(/vehicles/assign)이 코스를 팀으로 받아 쓰고, 배정 담당(SJ)에게 DM 이 간다. #}
 <div class="gw-page gw-va gw-vp-page" id="vpPage">
   <div class="gw-page-head">
-    <h1 class="gw-page-title">방문 일정</h1>
+    <h1 class="gw-page-title">방문 배정</h1>
     <div class="gw-page-actions gw-va-daynav">
       <button type="button" class="btn btn-sm btn-outline-secondary" id="vpPrev" aria-label="전날"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
       <input type="date" class="form-control form-control-sm gw-va-date" id="vpDay" aria-label="날짜">
@@ -23,7 +23,7 @@
   {% include 'gw/_visit_tabs.html' %}
   {% include 'gw/_dm_help.html' %}
 
-  <section class="gw-vp" id="vpPlan" aria-label="방문 일정">
+  <section class="gw-vp" id="vpPlan" aria-label="방문 배정">
     <div class="gw-va-status" id="vpStatus"></div>
     <div class="gw-vp-info" id="vpInfo"></div>
     {# 차량 배정과 같은 모양(11-22 부장님): 왼쪽 사람 → 위 코스 카드(= 차 카드). 아래 현장 목록(캔버스1)을 지역끼리 모아

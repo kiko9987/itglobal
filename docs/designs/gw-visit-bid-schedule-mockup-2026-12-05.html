@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 — 일정에 방문·입찰 넣기 (2026-12-05)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pretendard/1.3.9/static/pretendard.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+/* 이 파일은 설계 시안이에요. 색·크기는 dashboard/static/css/gw-schedule.css(12-05 b2b5ae0 기준)의 값을 그대로 옮겼고,
+   새로 더하는 것(방문·입찰 겹)만 'NEW' 주석을 달았어요. 이름·현장·공고는 모두 가짜예요. */
+:root {
+  --sc-ink: #191f28; --sc-ink-2: #4e5968; --sc-ink-3: #6b7684; --sc-line: #e5e8eb; --sc-hover: #f9fafb;
+  --sc-accent: #c2410c; --sc-accent-soft: #fff1e8; --sc-accent-text: #c2410c;
+  --sc-lh: 26px; --sc-head: 28px; --sc-dayline: #d1d6dd; --sc-weekline: #aab3bf; --sc-lanes: 7;
+  /* NEW — 방문(청록)·입찰(갈색 글자, 바탕 없음) */
+  --sc-visit-bg: #dcf3ee; --sc-visit-hover: #c8ebe3; --sc-visit-ink: #134e48; --sc-visit-line: #2a9886;
+  --sc-bid-ink: #713f12; --sc-bid-icon: #a16207; --sc-bid-line: #b7791f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: Pretendard, -apple-system, 'Malgun Gothic', sans-serif; background: #f2f4f6; color: var(--sc-ink); font-size: 14px; -webkit-font-smoothing: antialiased; }
+button { font: inherit; cursor: pointer; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ── 시안 바깥 틀(제품 화면 아님) ── */
+.mk-head { padding: 28px 40px 8px; max-width: 1600px; }
+.mk-head h1 { margin: 0 0 6px; font-size: 1.5rem; }
+.mk-head p { margin: 4px 0; color: var(--sc-ink-2); line-height: 1.6; }
+.mk-sec { padding: 20px 40px 28px; border-top: 1px dashed #c9d0d8; }
+.mk-sec > h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.mk-sec > .mk-note { margin: 0 0 14px; color: var(--sc-ink-2); line-height: 1.6; max-width: 1100px; }
+.mk-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #0f1e36; color: #fff; font-size: 0.75rem; font-weight: 700; vertical-align: 2px; }
+.mk-tag.rec { background: var(--sc-accent); }
+.mk-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.mk-pair > div > h3 { margin: 0 0 6px; font-size: 0.95rem; }
+.mk-pair > div > p { margin: 0 0 8px; font-size: 0.8125rem; color: var(--sc-ink-2); line-height: 1.55; }
+.mk-drawers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+
+/* ── 일정 화면(gw-schedule.css 옮김) ── */
+.gw-sc { }
+.gw-sc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.gw-sc-h1 { margin: 0 10px 0 0; font-size: 1.375rem; font-weight: 700; }
+.btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid #d1d6db; border-radius: 8px; background: #fff; color: var(--sc-ink); font-size: 0.875rem; }
+.btn-primary { background: #0f1e36; border-color: #0f1e36; color: #fff; }
+.gw-sc-icon { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--sc-ink-2); display: inline-flex; align-items: center; justify-content: center; }
+.gw-sc-title { margin: 0 6px 0 4px; font-size: 1.2rem; font-weight: 700; white-space: nowrap; }
+.gw-sc-sync { font-size: 0.8125rem; color: var(--sc-ink-3); }
+.gw-sc-bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.gw-sc-find { position: relative; }
+.gw-sc-find i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--sc-ink-3); font-size: 0.8rem; }
+.gw-sc-find input { width: 220px; min-height: 32px; padding: 4px 10px 4px 30px; border: 1px solid #8b95a1; border-radius: 8px; font: inherit; font-size: 0.875rem; }
+.gw-seg { display: inline-flex; padding: 3px; border: 1px solid var(--sc-line); border-radius: 10px; background: #fff; }
+.gw-seg-btn { min-height: 28px; min-width: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--sc-ink-2); font-size: 0.875rem; }
+.gw-seg-btn[aria-pressed="true"], .gw-seg-btn[aria-selected="true"] { background: var(--sc-accent-soft); color: var(--sc-accent-text); font-weight: 700; }
+.gw-sc-create { background: var(--sc-accent); border-color: var(--sc-accent); color: #fff; font-weight: 700; }
+.gw-sc-filter-btn { display: none; }
+
+.gw-sc-body { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 16px; align-items: start; }
+.gw-sc-side { background: #fff; border-radius: 12px; padding: 14px 12px 12px; }
+.gw-sc-mini-t { font-size: 0.875rem; font-weight: 700; margin: 0 0 6px 4px; }
+.gw-sc-mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; text-align: center; font-size: 0.75rem; }
+.gw-sc-mini-grid span { height: 26px; line-height: 26px; }
+.gw-sc-mini-grid .wd { height: auto; line-height: 1.6; color: var(--sc-ink-3); }
+.gw-sc-mini-grid .sun { color: #b91c1c; } .gw-sc-mini-grid .sat { color: #1d4ed8; } .gw-sc-mini-grid .out { color: #6b7684; }
+.gw-sc-mini-grid .today { background: var(--sc-accent); color: #fff; font-weight: 700; border-radius: 999px; }
+.gw-sc-group { border: 0; margin: 16px 0 0; padding: 0; min-width: 0; }
+.gw-sc-group legend, .gw-sc-group-head { font-size: 0.8125rem; font-weight: 700; color: var(--sc-ink-2); margin: 0 0 4px 4px; padding: 0; line-height: 1.5; }
+.gw-sc-check { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px; border-radius: 8px; font-size: 0.875rem; margin: 0; cursor: pointer; }
+.gw-sc-check input { width: 16px; height: 16px; margin: 0; accent-color: #c2410c; flex: none; }
+.gw-sc-n { margin-left: auto; font-size: 0.8125rem; color: var(--sc-ink-2); font-variant-numeric: tabular-nums; }
+.gw-sc-sw { width: 22px; height: 12px; border-radius: 999px; flex: none; border: 2px solid transparent; }
+.gw-sc-sw.field { background: #e8eef7; border-color: #7b8fae; }
+.gw-sc-sw.leave { background: #e6f4ea; border-color: #4f9d69; }
+.gw-sc-sw.sat { background: #e0f2fe; border-color: #3b9bd1; }
+.gw-sc-sw.mine { background: var(--sc-accent-soft); border-color: #ea8a4f; }
+.gw-sc-sw.proxy { background: #ede9fe; border-color: #8b5cf6; }
+.gw-sc-sw.off-full { background: #e5e7eb; border-color: #6b7280; }
+.gw-sc-sw.off-part { background: #f8fafc; border: 2px dashed #6b7280; }
+.gw-sc-sw.bday { background: #fce7f3; border-color: #db2777; }
+.gw-sc-sw.visit { background: var(--sc-visit-bg); border-color: var(--sc-visit-line); }          /* NEW */
+.gw-sc-sw.bid { background: #fff; border-color: var(--sc-bid-line); }                            /* NEW — 바탕 없는 막대와 같게 흰 알약 */
+.gw-sc-sub { display: flex; align-items: center; gap: 6px; margin: -4px 0 2px 34px; font-size: 0.8125rem; }   /* NEW — 방문 줄 아래 '날짜 없는 방문 2건' */
+.gw-sc-sub a { color: var(--sc-accent-text); text-underline-offset: 3px; }
+.gw-sc-rule { border-top: 1px solid var(--sc-line); margin: 4px 4px; }
+.gw-sc-order-sw { width: 14px; margin-right: 8px; text-align: center; font-size: 0.8125rem; color: #b45309; }
+.gw-sc-legends { margin-top: 6px; }
+.gw-sc-legend { display: flex; align-items: center; gap: 8px; margin: 4px 4px 0; font-size: 0.8125rem; color: var(--sc-ink-2); }
+.gw-sc-who-tabs { display: flex; width: 100%; margin: 12px 0 0; }
+.gw-sc-who-tabs .gw-seg-btn { flex: 1; min-height: 32px; }
+.gw-sc-owner { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; font-size: 0.875rem; }
+.gw-sc-owner input { width: 16px; height: 16px; margin: 0; accent-color: #c2410c; }
+.gw-sc-code { display: inline-block; min-width: 34px; padding: 1px 5px; border-radius: 5px; background: #eef1f5; color: #333d4b; font-size: 0.71875rem; font-weight: 700; text-align: center; }
+.gw-sc-code.mine { background: var(--sc-accent-soft); color: #9a3412; }
+.gw-sc-me { display: inline-block; margin-left: 2px; padding: 0 5px; border-radius: 999px; background: var(--sc-accent); color: #fff; font-size: 0.75rem; font-weight: 700; }
+.gw-sc-owner-acts { float: right; font-size: 0.75rem; color: var(--sc-accent-text); }
+.gw-sc-owner-acts span { margin-left: 8px; }
+
+.gw-sc-main { min-width: 0; }
+.gw-sc-cal { background: #fff; border-radius: 12px; overflow: hidden; }
+.gw-sc-wdrow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--sc-weekline); }
+.gw-sc-wd { text-align: center; font-size: 0.75rem; font-weight: 600; color: var(--sc-ink-3); padding: 7px 0; }
+.gw-sc-wd.sun { color: #b91c1c; } .gw-sc-wd.sat { color: #1d4ed8; }
+.gw-sc-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: var(--sc-head) repeat(var(--sc-lanes), var(--sc-lh)) 20px; border-bottom: 1px solid var(--sc-weekline); }
+.gw-sc-week:last-child { border-bottom: 0; }
+.gw-sc-day { grid-row: 1 / -1; display: flex; align-items: flex-start; gap: 2px; padding: 3px 4px 0; min-width: 0; border-left: 1px solid var(--sc-dayline); }
+.gw-sc-day.c0 { border-left: 0; }
+.gw-sc-day.we { background: #fbfbfc; }
+.gw-sc-dnum { flex: none; height: 22px; min-width: 22px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; font-size: 0.8125rem; font-weight: 600; color: var(--sc-ink); line-height: 22px; font-variant-numeric: tabular-nums; }
+.gw-sc-day.out .gw-sc-dnum { color: #6b7684; font-weight: 400; }
+.gw-sc-day.sat .gw-sc-dnum { color: #1d4ed8; }
+.gw-sc-day.sun .gw-sc-dnum { color: #b91c1c; }
+.gw-sc-day.today .gw-sc-dnum { background: var(--sc-accent); color: #fff; }
+.gw-sc-idle { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 82%; margin: 2px 0 0 auto; height: 18px; font-size: 0.75rem; line-height: 18px; color: var(--sc-ink-2); white-space: nowrap; overflow: hidden; }
+.gw-sc-idle b { flex: none; padding: 0 7px; border-radius: 999px; background: #fef3c7; color: #92400e; }
+/* NEW — 날짜 줄 요약 칩(나안): '방문 4'. 대기 칩(노랑)과 다른 청록 테두리 */
+.gw-sc-vsum { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 0 auto; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--sc-visit-bg); color: var(--sc-visit-ink); font-size: 0.75rem; font-weight: 700; line-height: 18px; white-space: nowrap; border: 0; }
+.gw-sc-vsum i { font-size: 0.6875rem; }
+.gw-sc-vsum + .gw-sc-idle { margin-left: 4px; }
+
+.gw-sc-ev { position: relative; z-index: 1; min-width: 0; margin: 1px 6px; padding: 0 7px; border: 0; border-radius: 6px; font-size: 0.8125rem; line-height: calc(var(--sc-lh) - 2px); height: calc(var(--sc-lh) - 2px); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #1e2a3b; background: #e8eef7; }
+.gw-sc-ev b { font-weight: 700; }
+.gw-sc-ev i { font-size: 0.75rem; opacity: 0.85; }
+.gw-sc-ev.mine { background: var(--sc-accent-soft); color: #7c2d12; }
+.gw-sc-ev.leave { background: #e6f4ea; color: #14532d; }
+.gw-sc-ev.sat { background: #e0f2fe; color: #075985; }
+.gw-sc-ev.off-part { background: #f8fafc; color: #374151; outline: 1px dashed #9ca3af; outline-offset: -1px; }
+.gw-sc-ev.timed { background: transparent; color: var(--sc-ink); }
+.gw-sc-ev.timed.mine { color: #7c2d12; }
+.gw-sc-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.gw-sc-ev.cont-l { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.gw-sc-ev.cont-r { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* NEW — 방문: 청록 바탕 + 위치 핀. 내 방문은 다른 일정처럼 주황(핀은 그대로) */
+.gw-sc-ev.visit { background: var(--sc-visit-bg); color: var(--sc-visit-ink); }
+.gw-sc-ev.visit.mine { background: var(--sc-accent-soft); color: #7c2d12; }
+.gw-sc-ev.visit.done { opacity: 1; background: #eef7f5; color: #3f6b65; }          /* 다녀온 방문 — 옅게 + 체크 */
+.gw-sc-ev.visit.done.mine { background: #fff7f1; color: #8a4a2a; }
+.gw-sc-ev.visit .vi { color: var(--sc-visit-line); opacity: 1; }
+.gw-sc-ev.visit.mine .vi { color: #c2410c; }
+.gw-sc-ev.visit.range { background: transparent; outline: 1px dashed var(--sc-visit-line); outline-offset: -1px; }   /* 나안(기간 점선) */
+.gw-sc-tail { font-weight: 600; color: var(--sc-ink-3); margin-left: 4px; font-variant-numeric: tabular-nums; }
+/* NEW — 입찰: 마감 시각이 있는 '점' 일정이라 바탕 없이(시간 일정과 같은 모양) + 망치 아이콘·갈색 글자 */
+.gw-sc-ev.bid { background: transparent; color: var(--sc-bid-ink); }
+.gw-sc-ev.bid .bi { color: var(--sc-bid-icon); opacity: 1; }
+.gw-sc-ev.bid .bk { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: 4px; background: #fdf3d8; color: #713f12; font-size: 0.71875rem; font-weight: 700; line-height: 17px; }
+.gw-sc-more { position: relative; z-index: 1; margin: 0 6px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 0.8125rem; font-weight: 700; color: var(--sc-ink-2); height: 20px; line-height: 20px; }
+
+/* 주 보기 */
+.gw-sc-weekview { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.gw-sc-wcol { min-width: 0; border-left: 1px solid var(--sc-line); }
+.gw-sc-wcol:first-child { border-left: 0; }
+.gw-sc-wcol.we { background: #fbfbfc; }
+.gw-sc-whead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; padding: 10px 10px 8px; border-bottom: 1px solid var(--sc-line); }
+.gw-sc-wwd { font-size: 0.8125rem; font-weight: 600; color: var(--sc-ink-2); }
+.gw-sc-wnum { font-size: 1.25rem; font-weight: 700; line-height: 1.2; }
+.gw-sc-wcol.sat .gw-sc-wwd, .gw-sc-wcol.sat .gw-sc-wnum { color: #1d4ed8; }
+.gw-sc-wcol.sun .gw-sc-wwd, .gw-sc-wcol.sun .gw-sc-wnum { color: #b91c1c; }
+.gw-sc-wcol.today .gw-sc-wnum { color: #fff; background: var(--sc-accent); border-radius: 999px; padding: 0 8px; }
+.gw-sc-wcount { margin-left: auto; font-size: 0.75rem; color: var(--sc-ink-3); }
+.gw-sc-wbody { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-height: 380px; }
+.gw-sc-wsec { margin: 4px 2px 0; font-size: 0.71875rem; font-weight: 700; color: var(--sc-ink-3); }   /* NEW — 주 보기 칸 안 '방문'·'입찰' 작은 머리 */
+.gw-sc-card { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: #e8eef7; color: #1e2a3b; text-align: left; font-size: 0.8125rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.gw-sc-card.mine { background: var(--sc-accent-soft); color: #7c2d12; }
+.gw-sc-card.leave { background: #e6f4ea; color: #14532d; }
+.gw-sc-card.off-part { background: #f8fafc; color: #374151; box-shadow: inset 0 0 0 1px #9ca3af; }
+.gw-sc-card.timed { background: transparent; box-shadow: inset 0 0 0 1px var(--sc-line); }
+.gw-sc-card.visit { background: var(--sc-visit-bg); color: var(--sc-visit-ink); }                                   /* NEW */
+.gw-sc-card.visit.mine { background: var(--sc-accent-soft); color: #7c2d12; }
+.gw-sc-card.visit.done { background: #eef7f5; color: #3f6b65; }
+.gw-sc-card.bid { background: #fff; color: var(--sc-bid-ink); box-shadow: inset 0 0 0 1px #ead9b5; }                 /* NEW */
+.gw-sc-card .vi { color: var(--sc-visit-line); } .gw-sc-card.mine .vi { color: #c2410c; } .gw-sc-card .bi { color: var(--sc-bid-icon); }
+.gw-sc-card b { font-weight: 700; }
+.gw-sc-card-s { display: block; margin-top: 2px; font-size: 0.75rem; color: #4e5968; }
+.gw-sc-card.mine .gw-sc-card-s { color: #9a3412; }
+
+/* 오른쪽 창(정적으로 펼쳐 보임) */
+.gw-drawer-panel { background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--sc-line); overflow: hidden; }
+.gw-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--sc-line); }
+.gw-drawer-head h2 { margin: 0; font-size: 1rem; }
+.gw-drawer-body { padding: 16px 18px 20px; }
+.gw-sc-d-kind { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; background: #e8eef7; color: #1e2a3b; }
+.gw-sc-d-kind.visit { background: var(--sc-visit-bg); color: var(--sc-visit-ink); }
+.gw-sc-d-kind.mine { background: var(--sc-accent-soft); color: #7c2d12; }
+.gw-sc-d-kind.bid { background: #fdf3d8; color: #713f12; }
+.gw-sc-d-title { margin: 10px 0 14px; font-size: 1.125rem; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+.gw-dl { margin: 0 0 16px; }
+.gw-dl > div { display: flex; gap: 10px; padding: 6px 0; align-items: baseline; }
+.gw-dl dt { flex: 0 0 88px; color: #6b7079; font-size: 13px; font-weight: 400; }
+.gw-dl dd { margin: 0; flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; color: #1a1c20; overflow-wrap: anywhere; }
+.gw-dl dd a { color: #1a1c20; font-weight: 700; text-underline-offset: 3px; }
+.gw-sc-cp { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; margin: -5px 0 -5px 2px; border: 0; background: transparent; color: var(--sc-ink-3); border-radius: 6px; vertical-align: middle; }
+.gw-sc-opt { font-size: 0.75rem; color: var(--sc-ink-3); margin-left: 4px; }
+.gw-sc-dday { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #fdf3d8; color: #713f12; font-size: 0.75rem; font-weight: 700; }
+.gw-sc-state { display: inline-block; padding: 0 7px; border-radius: 999px; background: #eef1f5; color: #333d4b; font-size: 0.75rem; font-weight: 700; }
+.gw-sc-state.ok { background: #e6f4ea; color: #14532d; }
+.gw-sc-quote { margin: 0 0 16px; padding: 10px 12px; border-radius: 8px; background: #f2f4f6; font-size: 0.8125rem; color: var(--sc-ink-2); line-height: 1.6; }
+.gw-sc-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.gw-sc-acts .btn { min-height: 40px; padding: 0 16px; }
+.gw-sc-d-note { margin: 10px 0 0; font-size: 0.78125rem; color: var(--sc-ink-3); line-height: 1.55; }
+.gw-sc-d-sec { margin: 16px 0 8px; font-size: 0.875rem; font-weight: 700; }
+.gw-sc-d-sec span { color: var(--sc-ink-3); font-weight: 600; margin-left: 2px; }
+.gw-sc-dlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* ── 넓이별(실제 화면과 같은 경계) ── */
+@media (max-width: 2199px) { :root { --sc-lanes: 6; } }
+@media (max-width: 1399.98px) {
+  :root { --sc-lanes: 5; }
+  .gw-sc-filter-btn { display: inline-flex; border-color: var(--sc-accent); color: var(--sc-accent-text); }
+  .gw-sc-body { grid-template-columns: minmax(0, 1fr); }
+  .gw-sc-mini { display: none; }
+  /* [필터] 위쪽 판 — 시안에선 열린 모습. NEW: '달력에 표시'를 두 칸으로(7줄 → 4줄) 판 높이를 253px 안에 */
+  .gw-sc-side { display: grid; grid-template-columns: 440px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 32px; padding: 14px 16px; }
+  .gw-sc-side > .gw-sc-group { grid-column: 1; grid-row: 1 / span 2; margin-top: 0; }
+  .gw-sc-side > .gw-sc-group .gw-sc-layers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+  .gw-sc-side > .gw-sc-group .gw-sc-sub { grid-column: 1 / -1; }
+  .gw-sc-who { grid-column: 2; grid-row: 1; }
+  .gw-sc-who .gw-sc-who-tabs { max-width: 240px; margin-top: 0; }
+  .gw-sc-who #mkOwners { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 8px; }
+  .gw-sc-legends { grid-column: 2; grid-row: 2; align-self: end; display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 12px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--sc-line); }
+  .gw-sc-legends .gw-sc-legend { margin: 0; }
+  .mk-drawers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 1150 아래(1080 세로 모니터 등)는 담당자 목록이 판 높이를 정함 — 왼쪽을 두 칸으로 넓히면 오른쪽이 좁아져 오히려 높아져서 왼쪽은 한 칸 300px */
+@media (min-width: 768px) and (max-width: 1149.98px) {
+  .gw-sc-side { grid-template-columns: 300px minmax(0, 1fr); gap: 0 24px; }
+  .gw-sc-side > .gw-sc-group .gw-sc-layers { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767.98px) {
+  .mk-head, .mk-sec { padding-left: 12px; padding-right: 12px; }
+  .mk-pair, .mk-drawers { grid-template-columns: minmax(0, 1fr); }
+  .gw-sc-bar .gw-sc-h1 { order: -3; flex: 1 1 auto; margin: 0; }
+  .gw-sc-bar > .gw-sc-create { order: -2; }
+  .gw-sc-br { display: block; order: -1; flex-basis: 100%; height: 0; }
+  .gw-sc-title { font-size: 1.05rem; flex: 1; margin: 0; text-align: center; }
+  .gw-sc-sync { display: none; }
+  .gw-sc-bar-end { margin-left: 0; width: 100%; }
+  .gw-sc-find { flex: 1; } .gw-sc-find input { width: 100%; min-height: 44px; font-size: 16px; }
+  .gw-sc-bar .btn, .gw-sc-icon, .gw-sc-bar .gw-seg-btn { min-height: 44px; }
+  .gw-sc-icon { width: 44px; }
+  .gw-sc-side { display: block; }
+  .gw-sc-side > .gw-sc-group .gw-sc-layers { grid-template-columns: minmax(0, 1fr); }
+  .gw-sc-check { min-height: 44px; }
+  .gw-sc-who #mkOwners { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gw-sc-legends { display: block; }
+  .gw-sc-weekview { display: block; }
+  .gw-sc-wcol { border-left: 0; border-bottom: 1px solid var(--sc-line); }
+  .gw-sc-wcol.we { background: #fff; }
+  .gw-sc-whead { min-height: 44px; align-items: center; border-bottom: 0; padding: 10px 14px 4px; }
+  .gw-sc-wnum { font-size: 1.05rem; }
+  .gw-sc-wbody { padding: 4px 14px 12px; min-height: 0; }
+  .gw-sc-card { padding: 10px 12px; font-size: 0.875rem; min-height: 44px; }
+  .mk-month-phone-hide { display: none; }
+}
+@media (min-width: 768px) { .gw-sc-br { display: none; } .mk-phone-only { display: none; } }
+</style>
+</head>
+<body>
+
+<style>
+/* NEW — 위쪽 줄 하위 메뉴(일정 > 공사 일정·방문 일정·입찰 일정)를 시안에서 보여 주는 띠. 실제는 그룹웨어 위쪽 줄 */
+.mk-topnav { display: flex; gap: 4px; margin: 0 0 14px; padding: 6px; border-radius: 10px; background: #fff; width: max-content; max-width: 100%; overflow-x: auto; }
+.mk-topnav span { padding: 6px 14px; border-radius: 8px; font-size: 0.875rem; color: var(--sc-ink-2); white-space: nowrap; }
+.mk-topnav span.on { background: var(--sc-accent-soft); color: var(--sc-accent-text); font-weight: 700; }
+/* NEW — 입찰 일정 화면의 '참가 가능 마감 n' 칩(날짜 줄) */
+.gw-sc-bsum { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 0 auto; height: 18px; padding: 0 7px; border-radius: 999px; background: #fdf3d8; color: #713f12; font-size: 0.75rem; font-weight: 700; line-height: 18px; white-space: nowrap; border: 0; }
+.gw-sc-vsum + .gw-sc-bsum { margin-left: 4px; }
+/* NEW — 방문 일정 화면: 사람(코스)별 하루 한 줄 '방문 3곳' 수 표시 */
+.gw-sc-card .bk { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: 4px; background: #fdf3d8; color: #713f12; font-size: 0.71875rem; font-weight: 700; }
+.gw-sc-cnt { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: rgba(255,255,255,.7); font-size: 0.71875rem; font-weight: 700; line-height: 17px; }
+.gw-sc-ev.visit.none { background: #f2f4f6; color: #4e5968; }        /* 배정 전 */
+.gw-sc-card.visit.none { background: #f2f4f6; color: #4e5968; }
+.gw-sc-stops { margin: 4px 0 0; padding: 0 0 0 18px; font-size: 0.75rem; line-height: 1.55; }
+.gw-sc-card.mine .gw-sc-stops { color: #9a3412; }
+.gw-sc-steps { list-style: none; margin: 0 0 16px; padding: 0; counter-reset: st; }
+.gw-sc-steps li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--sc-line); font-size: 0.875rem; counter-increment: st; }
+.gw-sc-steps li:last-child { border-bottom: 0; }
+.gw-sc-steps li::before { content: counter(st); flex: none; width: 22px; height: 22px; border-radius: 999px; background: var(--sc-visit-bg); color: var(--sc-visit-ink); font-size: 0.75rem; font-weight: 700; text-align: center; line-height: 22px; }
+.gw-sc-steps .s { display: block; font-size: 0.75rem; color: var(--sc-ink-3); }
+.gw-sc-steps a { color: #1a1c20; font-weight: 700; text-underline-offset: 3px; }
+</style>
+
+<header class="mk-head">
+  <h1>일정에 방문·입찰 넣기 — 화면 시안</h1>
+  <p>지금 쓰는 「일정 &gt; 공사 일정」 화면을 그대로 두고, 같은 화면에 <b>방문</b>과 <b>입찰</b>을 겹으로 더한 모습이에요. 위쪽 메뉴의 <b>방문 일정·입찰 일정</b>(지금은 '개발 중')도 같은 화면을 열되, 처음 켜지는 겹만 달라요. 오늘은 2026년 12월 5일(토)로 두었어요.</p>
+  <p>이름·현장·고객·공고는 모두 가짜예요. 방문 건수는 실제와 비슷하게(평일 하루 12~15곳, 11-24~12-07 방문 배정 기록 기준) 넣었어요. 새로 더한 모양: 청록 <i class="fas fa-location-dot" style="color:#2a9886"></i> 방문, 갈색 <i class="fas fa-gavel" style="color:#a16207"></i> 입찰.</p>
+</header>
+
+<!-- ① 공사 일정 -->
+<section class="mk-sec" id="s1">
+  <h2>① 공사 일정(/schedule) — 방문은 날짜 줄 요약, 내 방문만 한 줄<span class="mk-tag rec">권고</span></h2>
+  <p class="mk-note">공사 일정이 주인공인 화면이라, 하루 12~15곳인 방문을 하나씩 놓지 않아요. <b>내 방문은 하루 한 줄(코스, 'n곳')</b>로, 나머지는 날짜 옆 <b>'방문 n'</b>(누르면 그날 목록)으로 보여요. 입찰은 입찰 공고 화면에서 <b>검토 중·참여</b>로 표시한 공고의 마감만 바탕 없는 줄로 놓아요. 1400px 아래는 [필터]를 누르면 위쪽 판이 열려요(여기선 열린 모습).</p>
+  <div class="mk-topnav" aria-hidden="true"><span class="on">공사 일정</span><span>방문 일정</span><span>입찰 일정</span></div>
+  <div class="gw-sc">
+    <div class="gw-sc-bar">
+      <h1 class="gw-sc-h1">일정</h1>
+      <span class="gw-sc-br" aria-hidden="true"></span>
+      <button type="button" class="btn">오늘</button>
+      <span><button type="button" class="gw-sc-icon" aria-label="이전 달"><i class="fas fa-chevron-left"></i></button><button type="button" class="gw-sc-icon" aria-label="다음 달"><i class="fas fa-chevron-right"></i></button></span>
+      <h2 class="gw-sc-title">2026년 12월</h2>
+      <span class="gw-sc-sync">9:41 기준 <i class="fas fa-rotate-right"></i></span>
+      <div class="gw-sc-bar-end">
+        <div class="gw-sc-find"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><label class="visually-hidden" for="mkQ">일정 찾기</label><input id="mkQ" type="search" placeholder="현장·이름·공정 찾기"></div>
+        <button type="button" class="btn gw-sc-filter-btn" aria-expanded="true"><i class="fas fa-sliders-h"></i>필터</button>
+        <div class="gw-seg" role="group" aria-label="보기"><button type="button" class="gw-seg-btn" aria-pressed="true">월</button><button type="button" class="gw-seg-btn" aria-pressed="false">주</button></div>
+      </div>
+      <button type="button" class="btn gw-sc-create"><i class="fas fa-plus"></i>일정 만들기</button>
+    </div>
+    <div class="gw-sc-body">
+      <aside class="gw-sc-side" aria-label="보기 고르기">
+        <div class="gw-sc-mini"><div class="gw-sc-mini-t">2026년 12월</div><div class="gw-sc-mini-grid" id="mkMini"></div></div>
+        <fieldset class="gw-sc-group">
+          <legend>달력에 표시</legend>
+          <div class="gw-sc-layers">
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw field"></span>현장 일정<span class="gw-sc-n">18</span></label>
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw visit"></span>방문<span class="gw-sc-n" id="mkVisitN"></span></label>
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw bid"></span>입찰<span class="gw-sc-n">4</span></label>
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw leave"></span>휴가<span class="gw-sc-n">2</span></label>
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw sat"></span>스케줄 휴무<span class="gw-sc-n">2</span></label>
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw off-full"></span>외주 휴무·개인일정<span class="gw-sc-n">1</span></label>
+            <label class="gw-sc-check"><input type="checkbox" checked><span class="gw-sc-sw bday"></span>생일<span class="gw-sc-n">1</span></label>
+          </div>
+          <div class="gw-sc-rule"></div>
+          <label class="gw-sc-check"><input type="checkbox"><span class="gw-sc-order-sw"><i class="fas fa-box-open"></i></span>발주 완료 안 된 일정만<span class="gw-sc-n">2</span></label>
+        </fieldset>
+        <div class="gw-sc-legends">
+          <p class="gw-sc-legend"><span class="gw-sc-sw mine"></span>주황은 내가 맡은 일정이에요.</p>
+          <p class="gw-sc-legend"><span class="gw-sc-sw off-part"></span>점선은 외주 개인 일정이에요.</p>
+          <p class="gw-sc-legend"><span class="gw-sc-sw visit"></span>'방문 n'은 다른 사람 방문 수예요.</p>
+        </div>
+        <div class="gw-sc-who">
+          <div class="gw-seg gw-sc-who-tabs" role="tablist"><button type="button" class="gw-seg-btn" role="tab" aria-selected="true">담당자</button><button type="button" class="gw-seg-btn" role="tab" aria-selected="false">시공팀</button></div>
+          <div class="gw-sc-group-head" style="margin-top:6px">이 기간 일정 <span class="gw-sc-owner-acts"><span>내 일정만</span><span>모두 해제</span></span></div>
+          <div id="mkOwners"></div>
+        </div>
+      </aside>
+      <section class="gw-sc-main"><div class="gw-sc-cal" id="mkMonth"></div></section>
+    </div>
+  </div>
+</section>
+
+<!-- ② 방문 일정 -->
+<section class="mk-sec" id="s2">
+  <h2>② 방문 일정(/schedule/visits) — 같은 화면, 방문이 주인공</h2>
+  <p class="mk-note">처음 켜진 겹: 방문·휴가·스케줄 휴무(현장 일정은 꺼짐, 켜면 보여요). 방문은 <b>사람(코스)마다 하루 한 줄</b> — '방문 일정 배정'에서 확정한 코스 그대로예요. 확정 전인 날은 담당(시트 영업 담당자)별로 묶고, 담당이 없으면 '배정 전 n곳' 한 줄. 주 보기에서는 코스 안 방문지를 가는 순서대로 다 보여요.</p>
+  <div class="mk-topnav" aria-hidden="true"><span>공사 일정</span><span class="on">방문 일정</span><span>입찰 일정</span></div>
+  <div class="gw-sc-cal" id="mkVMonth"></div>
+  <h3 style="margin:18px 0 8px;font-size:1rem">주 보기(12월 6일 ~ 12일)</h3>
+  <div class="gw-sc-cal" id="mkVWeek"></div>
+</section>
+
+<!-- ③ 입찰 일정 -->
+<section class="mk-sec" id="s3">
+  <h2>③ 입찰 일정(/schedule/bids) — 같은 화면, 입찰이 주인공</h2>
+  <p class="mk-note">검토 중·참여로 표시한 공고는 <b>마감·현장설명회·참가 등록 마감·개찰</b>을 모두 줄로 놓아요. 표시하지 않은 '참가 가능' 공고는 마감일 날짜 옆에 <b>'마감 n'</b>만(누르면 입찰 공고 화면을 그날 마감으로 걸러 열어요). 하루 20~40건이라 하나씩 놓지 않아요.</p>
+  <div class="mk-topnav" aria-hidden="true"><span>공사 일정</span><span>방문 일정</span><span class="on">입찰 일정</span></div>
+  <div class="gw-sc-cal" id="mkBMonth"></div>
+</section>
+
+<!-- ④ 일정 창 -->
+<section class="mk-sec" id="s4">
+  <h2>④ 일정 창 — 방문 코스 · 입찰 공고 · 그날 목록</h2>
+  <p class="mk-note">1단계는 <b>보기만</b> 해요. 방문 날짜·담당은 지금처럼 리드 화면·방문 일정 배정에서 고치고, 입찰은 입찰 공고 화면에서 표시해요. 창마다 맞는 곳으로 가는 버튼 하나만 강조해요.</p>
+  <div class="mk-drawers">
+    <aside class="gw-drawer-panel" aria-label="방문 코스 창">
+      <div class="gw-drawer-head"><h2>일정</h2><button type="button" class="gw-sc-icon" aria-label="닫기"><i class="fas fa-xmark"></i></button></div>
+      <div class="gw-drawer-body">
+        <span class="gw-sc-d-kind mine"><i class="fas fa-location-dot"></i> 내 방문</span>
+        <p class="gw-sc-d-title">12월 7일(월) 방문 3곳</p>
+        <dl class="gw-dl">
+          <div><dt>함께 가는 사람</dt><dd><span class="gw-sc-code mine">HG</span> 홍길동 · <span class="gw-sc-code">JW</span> 박가짜</dd></div>
+          <div><dt>배정</dt><dd><span class="gw-sc-state ok">확정</span> <span class="gw-sc-opt">12월 4일 17:20 · 차량 1호</span></dd></div>
+        </dl>
+        <ol class="gw-sc-steps">
+          <li><span><a href="#">구로 바른카페</a> <span class="gw-sc-opt">L-04101 · 방문 예약</span><span class="s">서울 구로구 가짜로 12 · 오전 방문 원하심</span></span></li>
+          <li><span><a href="#">양천 맛있는집</a> <span class="gw-sc-opt">L-04102 · 방문 예약</span><span class="s">서울 양천구 가짜로 8, 2층</span></span></li>
+          <li><span><a href="#">마포 공유오피스</a> <span class="gw-sc-opt">ETC-a1b2c3 · 공사 확정</span><span class="s">서울 마포구 가짜로 30 · 현장 소장 미팅</span></span></li>
+        </ol>
+        <div class="gw-sc-acts"><a class="btn" style="border-color:#c2410c;color:#c2410c;font-weight:700" href="#">이날 방문 배정 열기</a></div>
+        <p class="gw-sc-d-note">곳 이름을 누르면 리드를 열어요. 날짜·담당은 리드 화면이나 방문 일정 배정에서 고쳐요.</p>
+      </div>
+    </aside>
+    <aside class="gw-drawer-panel" aria-label="입찰 창">
+      <div class="gw-drawer-head"><h2>일정</h2><button type="button" class="gw-sc-icon" aria-label="닫기"><i class="fas fa-xmark"></i></button></div>
+      <div class="gw-drawer-body">
+        <span class="gw-sc-d-kind bid"><i class="fas fa-gavel"></i> 입찰 마감</span>
+        <p class="gw-sc-d-title">가짜시 청사 냉난방기 교체 구매</p>
+        <dl class="gw-dl">
+          <div><dt>입찰 마감</dt><dd>12월 9일(수) 10:00 <span class="gw-sc-dday">D-4</span></dd></div>
+          <div><dt>참가 등록 마감</dt><dd>12월 8일(화) 18:00</dd></div>
+          <div><dt>현장설명회</dt><dd>없음</dd></div>
+          <div><dt>개찰</dt><dd>12월 9일(수) 11:00</dd></div>
+          <div><dt>공고 기관</dt><dd>가짜시 회계과</dd></div>
+          <div><dt>공고 번호</dt><dd>R26BK00000001-000<button type="button" class="gw-sc-cp" aria-label="공고 번호 복사"><i class="far fa-copy"></i></button></dd></div>
+          <div><dt>표시</dt><dd><span class="gw-sc-state ok">참여</span> <span class="gw-sc-opt">박가짜 · 12월 3일</span></dd></div>
+        </dl>
+        <div class="gw-sc-acts"><a class="btn" style="border-color:#c2410c;color:#c2410c;font-weight:700" href="#">입찰 공고에서 열기</a><a class="btn" href="#">나라장터<span class="visually-hidden"> (새 창)</span> <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a></div>
+        <p class="gw-sc-d-note">표시를 '안 함'으로 바꾸면 달력에서 빠져요.</p>
+      </div>
+    </aside>
+    <aside class="gw-drawer-panel" aria-label="그날 목록 창">
+      <div class="gw-drawer-head"><h2>12월 9일(수)</h2><button type="button" class="gw-sc-icon" aria-label="닫기"><i class="fas fa-xmark"></i></button></div>
+      <div class="gw-drawer-body" id="mkDay"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- ⑤ 갈리는 지점 -->
+<section class="mk-sec" id="s5">
+  <h2>⑤ 안이 갈리는 곳 — 나란히 보기</h2>
+  <p class="mk-note">같은 주(12월 6일 ~ 12일)를 두 가지로 그렸어요. 왼쪽이 권고안이에요.</p>
+  <h3 style="margin:16px 0 8px;font-size:1rem">갈림 1. 공사 일정 화면에 방문을 어떻게 놓을까</h3>
+  <div class="mk-pair">
+    <div><h3>가안 — 내 방문만 한 줄, 나머지는 '방문 n'<span class="mk-tag rec">권고</span></h3><p>공사 일정이 그대로 보여요. 남의 방문은 칩을 눌러 그날 목록에서 봐요.</p><div class="gw-sc-cal" id="mkA1"></div></div>
+    <div><h3>나안 — 방문도 하나씩 막대</h3><p>누가 어디 가는지 다 보이지만, 하루 12곳이면 공사 일정이 '+N개' 뒤로 밀려요.</p><div class="gw-sc-cal" id="mkB1"></div></div>
+  </div>
+  <h3 style="margin:20px 0 8px;font-size:1rem">갈림 2. 날짜가 기간인 방문(12월 9일~11일 중 하루, 배정 전)</h3>
+  <div class="mk-pair">
+    <div><h3>가안 — 첫날에 놓고 '~11일' 꼬리<span class="mk-tag rec">권고</span></h3><p>사흘 내내 가는 일로 읽히지 않아요. 배정이 확정되면 그날로 옮겨 가요.</p><div class="gw-sc-cal" id="mkA2"></div></div>
+    <div><h3>나안 — 기간 전체에 점선 막대</h3><p>기간은 한눈에 보이지만 외주 개인일정 점선과 모양이 겹치고, 줄을 사흘 차지해요.</p><div class="gw-sc-cal" id="mkB2"></div></div>
+  </div>
+  <h3 style="margin:20px 0 8px;font-size:1rem">갈림 3. 입찰은 어떤 공고를 올릴까</h3>
+  <div class="mk-pair">
+    <div><h3>가안 — 표시한 공고만 줄로, 나머지는 '마감 n'<span class="mk-tag rec">권고</span></h3><p>지금 표시는 1건뿐이라, 쓰려면 입찰 공고 화면에서 표시하는 습관이 필요해요.</p><div class="gw-sc-cal" id="mkA3"></div></div>
+    <div><h3>나안 — '참가 가능' 공고 마감을 모두 줄로</h3><p>표시가 없어도 보이지만, 마감일마다 20~40줄이라 거의 '+N개'로 접혀요.</p><div class="gw-sc-cal" id="mkB3"></div></div>
+  </div>
+</section>
+
+<script>
+(function () {
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+  var TODAY = '2026-12-05';
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parse(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function add(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function diff(a, b) { return Math.round((parse(b) - parse(a)) / 864e5); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var ME = 'HG';
+  var NAMES = { HG: '홍길동', JW: '박가짜', YG: '이가짜', SJ: '정가짜', MJ: '최가짜', TH: '권가짜', MS: '윤가짜', SD: '서가짜', SH: '송가짜', JK: '조가짜', MW: '문가짜', YM: '양가짜', JSH: '장가짜' };
+
+  // ── 가짜 자료 ──
+  var FIELD = [
+    ['2026-12-01', '2026-12-03', 'YG', '김철수 강서 PAC 23평 2대 설치(1일)'],
+    ['2026-12-04', '2026-12-04', 'YG', '아이티(2) 하남 철거·설치'],
+    ['2026-12-07', '2026-12-07', 'MJ', '남가짜 구로 천장형 설치(0.5)'],
+    ['2026-12-08', '2026-12-08', 'HG', '아이티(2) 수원 제품 설치(0.5)'],
+    ['2026-12-09', '2026-12-10', 'HG', '아이티(3) 화성 선배관'],
+    ['2026-12-09', '2026-12-09', 'JW', '남가짜 마곡 시스템 4대 설치'],
+    ['2026-12-10', '2026-12-10', 'SJ', '김철수 송파 철거'],
+    ['2026-12-11', '2026-12-11', 'HG', '김철수 평택 마무리'],
+    ['2026-12-14', '2026-12-16', 'MJ', '남가짜 성수 시스템 8대 설치'],
+    ['2026-12-15', '2026-12-15', 'HG', '거래처 미팅', '14:00'],
+    ['2026-12-17', '2026-12-17', 'HG', '아이티(1) 오산 A/S 점검'],
+    ['2026-12-18', '2026-12-18', 'YG', '아이티(2) 일산 냉난방기 교체'],
+    ['2026-12-21', '2026-12-23', 'JW', '김철수 판교 사무실 선배관'],
+    ['2026-12-22', '2026-12-22', 'SJ', '남가짜 영등포 마무리'],
+    ['2026-12-28', '2026-12-29', 'YG', '아이티(2) 김포 창고 설치']
+  ];
+  var OFF = [['2026-12-16', '김철수 개인일정']];
+  var LEAVE = [['2026-12-10', '2026-12-10', '정가짜', '연차'], ['2026-12-24', '2026-12-24', '최가짜', '오후 반차']];
+  var SAT = [['2026-12-12', '박가짜, 정가짜 스케줄 휴무'], ['2026-12-26', '전체 스케줄 휴무']];
+  var PLACES = ['구로 바른카페', '양천 맛있는집', '마포 공유오피스', '분당 수학학원', '영등포 한식뷔페', '광명 필라테스', '김포 물류창고', '하남 베이커리', '송파 병원 2층', '인천 PC방', '부천 한빛치과', '강남 오피스 3층', '수원 미용실', '일산 학원', '성남 카페', '안양 사무실', '고양 식당', '의정부 헬스장', '평택 공장 사무동', '용인 어린이집', '시흥 창고', '파주 카페', '남양주 교회', '서초 치과'];
+  var COMBOS = [['YG'], ['SJ'], ['MJ', 'TH'], ['MS'], ['JW'], ['YG', 'SJ'], ['HG', 'JW']];   // 내(HG) 방문은 이틀에 한 번쯤
+  // 날짜마다 코스: {day, members, stops:[{place, st}], confirmed}
+  var COURSES = [];
+  var seed = 7; function rnd(n) { seed = (seed * 9301 + 49297) % 233280; return Math.floor(seed / 233280 * n); }
+  var p = 0;
+  for (var d = parse('2026-11-30'); d <= parse('2026-12-19'); d = add(d, 1)) {
+    var dow = d.getDay(); if (dow === 0) continue;
+    var di = iso(d), total = dow === 6 ? 4 : 11 + rnd(5), confirmed = di <= '2026-12-07';
+    var cs = dow === 6 ? [['YG'], ['JW']] : COMBOS.slice(0, 5 + rnd(3));
+    if (dow !== 6 && d.getDate() % 2 === 0 && cs.length < 7) cs = cs.concat([['HG']]);
+    if (di === '2026-12-07') cs = [['HG', 'JW']].concat(COMBOS.slice(1, 6));
+    var left = total;
+    cs.forEach(function (m, i) {
+      var k = i === cs.length - 1 ? left : Math.max(1, Math.min(left - (cs.length - 1 - i), 1 + rnd(3)));
+      left -= k;
+      var stops = [];
+      for (var j = 0; j < k; j++) stops.push({ place: PLACES[p++ % PLACES.length], st: di < TODAY ? 'D' : (rnd(9) === 0 ? 'C' : 'R') });
+      if (k > 0) COURSES.push({ day: di, members: confirmed || rnd(4) ? m : [], stops: stops, confirmed: confirmed });
+    });
+  }
+  // 12/7 내 코스는 창 시안과 같게
+  COURSES.forEach(function (c) { if (c.day === '2026-12-07' && c.members[0] === 'HG') c.stops = [{ place: '구로 바른카페', st: 'R' }, { place: '양천 맛있는집', st: 'R' }, { place: '마포 공유오피스', st: 'C' }]; });
+  var RANGE = { day: '2026-12-09', end: '2026-12-11', members: [], stops: [{ place: '강남 사무실 이전 상담', st: 'R' }], confirmed: false };
+  // 방문 하나하나(공사 일정 화면용)
+  function visits() {
+    var out = [];
+    COURSES.forEach(function (c) { c.stops.forEach(function (s) { out.push({ day: c.day, members: c.members, place: s.place, st: s.st }); }); });
+    return out;
+  }
+  var BID = [
+    ['2026-12-08', '18:00', '등록 마감', '가짜시 청사 냉난방기 교체'],
+    ['2026-12-09', '10:00', '마감', '가짜시 청사 냉난방기 교체'],
+    ['2026-12-09', '11:00', '개찰', '가짜시 청사 냉난방기 교체'],
+    ['2026-12-11', '14:00', '현설', '가짜초 시스템 에어컨 설치'],
+    ['2026-12-16', '18:00', '마감', '가짜초 시스템 에어컨 설치'],
+    ['2026-12-17', '11:00', '개찰', '가짜초 시스템 에어컨 설치'],
+    ['2026-12-22', '10:00', '마감', '가짜구 보건소 냉난방 개선'],
+    ['2026-12-28', '17:00', '마감', '가짜도서관 공조기 교체']
+  ];
+  var ELIG = { '2026-12-07': 27, '2026-12-08': 35, '2026-12-09': 21, '2026-12-10': 40, '2026-12-11': 11, '2026-12-14': 6, '2026-12-15': 5, '2026-12-16': 3, '2026-12-17': 1 };   // 운영 DB 12-05 실측 분포(참가 가능·마감 전)
+
+  function isMine(m) { return m.indexOf(ME) >= 0; }
+  function who(m) { return m.length ? m.map(function (o) { return '<b>' + o + '</b>'; }).join('·') : '<b>배정 전</b>'; }
+  var VI = function (st) { return '<i class="fas ' + (st === 'D' ? 'fa-circle-check' : 'fa-location-dot') + ' vi"></i> '; };
+
+  function base(opt) {
+    var out = [];
+    if (opt.sat !== false) SAT.forEach(function (s) { out.push({ g: 0, s: s[0], e: s[0], cls: 'sat', html: '<i class="fas fa-calendar-check"></i> ' + s[1], t: s[1] }); });
+    if (opt.leave !== false) LEAVE.forEach(function (l) { out.push({ g: 1, s: l[0], e: l[1], cls: 'leave', html: '<i class="fas fa-umbrella-beach"></i> <b>' + l[2] + '</b> ' + l[3], t: l[2] + ' ' + l[3] }); });
+    if (opt.field !== false) {
+      OFF.forEach(function (o) { out.push({ g: 1, s: o[0], e: o[0], cls: 'off-part', html: '<i class="fas fa-user-clock"></i> ' + o[1], t: o[1] }); });
+      FIELD.forEach(function (f) {
+        var m = f[2] === ME, timed = !!f[4];
+        out.push({ g: 2, s: f[0], e: f[1], cls: (m ? 'mine' : 'field') + (timed ? ' timed' : ''), html: (timed ? '<span class="gw-sc-time">' + f[4] + '</span> ' : '') + '<b>' + f[2] + '</b> ' + esc(f[3]), t: f[2] + ' ' + f[3], kind: 'field' });
+      });
+    }
+    return out;
+  }
+  function visitItem(v, rangeBar) {
+    var m = isMine(v.members), range = !!v.end;
+    return { g: 3, s: v.day, e: range && rangeBar ? v.end : v.day, kind: 'visit', v: v,
+      cls: 'visit' + (m ? ' mine' : '') + (v.st === 'D' ? ' done' : '') + (!v.members.length ? ' none' : '') + (range && rangeBar ? ' range' : ''),
+      html: VI(v.st) + who(v.members) + ' ' + esc(v.place) + (v.st === 'C' ? '<span class="gw-sc-tail">공사 확정</span>' : '') + (range && !rangeBar ? '<span class="gw-sc-tail">~' + parse(v.end).getDate() + '일</span>' : ''),
+      t: (v.members.join('·') || '배정 전') + ' ' + v.place + ' 방문' };
+  }
+  function courseItem(c) {
+    var m = isMine(c.members), done = c.stops.every(function (s) { return s.st === 'D'; });
+    return { g: 3, s: c.day, e: c.day, kind: 'course', c: c, cls: 'visit' + (m ? ' mine' : '') + (done ? ' done' : '') + (!c.members.length ? ' none' : ''),
+      html: VI(done ? 'D' : 'R') + who(c.members) + ' ' + esc(c.stops[0].place) + (c.stops.length > 1 ? ' 외 ' + (c.stops.length - 1) : '') + '<span class="gw-sc-cnt">' + c.stops.length + '곳</span>',
+      t: (c.members.join('·') || '배정 전') + ' 방문 ' + c.stops.length + '곳' };
+  }
+  function bidItem(b) {
+    return { g: 4, s: b[0], e: b[0], kind: 'bid', b: b, cls: 'bid', html: '<i class="fas fa-gavel bi"></i> <span class="gw-sc-time">' + b[1] + '</span> <span class="bk">' + b[2] + '</span>' + esc(b[3]), t: '입찰 ' + b[2] + ' ' + b[3] };
+  }
+  function sortItems(out) { out.sort(function (a, b) { return a.g - b.g || (a.s < b.s ? -1 : a.s > b.s ? 1 : 0) || diff(b.s, b.e) - diff(a.s, a.e); }); return out; }
+
+  // mode: 'work'(공사 일정) · 'visits'(방문 일정) · 'bids'(입찰 일정)
+  function items(opt) {
+    var out = base(opt);
+    if (opt.mode === 'work') {
+      if (opt.visitAll) visits().forEach(function (v) { out.push(visitItem(v)); });
+      else COURSES.filter(function (c) { return isMine(c.members); }).forEach(function (c) { out.push(courseItem(c)); });   // 내 코스는 하루 한 줄
+      if (opt.bid !== false) BID.filter(function (b) { return b[2] === '마감'; }).forEach(function (b) { out.push(bidItem(b)); });
+    }
+    if (opt.mode === 'visits') { COURSES.forEach(function (c) { out.push(courseItem(c)); }); }
+    if (opt.mode === 'range') { out.push(visitItem({ day: RANGE.day, end: RANGE.end, members: [], place: RANGE.stops[0].place, st: 'R' }, opt.rangeBar)); }
+    if (opt.mode === 'bids') {
+      BID.forEach(function (b) { out.push(bidItem(b)); });
+      if (opt.eligAll) Object.keys(ELIG).forEach(function (d) { for (var i = 0; i < ELIG[d]; i++) out.push({ g: 5, s: d, e: d, cls: 'bid', html: '<i class="fas fa-gavel bi"></i> <span class="bk">마감</span>참가 가능 공고 ' + (i + 1), t: '공고' }); });
+    }
+    return sortItems(out);
+  }
+  function otherVisits(di) { return visits().filter(function (v) { return v.day === di && !isMine(v.members); }).length; }
+
+  function month(el, start, weeks, opt) {
+    var list = items(opt);
+    var L = opt.lanes || parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sc-lanes'), 10) || 6;
+    var h = '<div class="gw-sc-month" style="--sc-lanes:' + L + '"><div class="gw-sc-wdrow">' + WD.map(function (x, i) { return '<div class="gw-sc-wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + x + '</div>'; }).join('') + '</div>';
+    for (var w = 0; w < weeks; w++) {
+      var ws = add(start, w * 7), a = iso(ws), b = iso(add(ws, 6));
+      var segs = list.filter(function (it) { return it.e >= a && it.s <= b; }).map(function (it) {
+        var s0 = it.s < a ? a : it.s, e0 = it.e > b ? b : it.e;
+        return { it: it, col: diff(a, s0), span: diff(s0, e0) + 1, cl: it.s < a, cr: it.e > b };
+      });
+      var occ = [];
+      segs.forEach(function (sg) { for (var ln = 0; ; ln++) { occ[ln] = occ[ln] || [0, 0, 0, 0, 0, 0, 0]; var ok = true; for (var c = sg.col; c < sg.col + sg.span; c++) if (occ[ln][c]) { ok = false; break; } if (ok) { for (c = sg.col; c < sg.col + sg.span; c++) occ[ln][c] = 1; sg.ln = ln; break; } } });
+      var more = [0, 0, 0, 0, 0, 0, 0];
+      segs.forEach(function (sg) { if (sg.ln >= L) for (var c = sg.col; c < sg.col + sg.span; c++) more[c]++; });
+      h += '<div class="gw-sc-week">';
+      for (var i = 0; i < 7; i++) {
+        var d = add(ws, i), di = iso(d);
+        var vsum = opt.mode === 'work' && !opt.visitAll && opt.visitChip !== false ? otherVisits(di) : 0;
+        var bsum = opt.mode === 'bids' && !opt.eligAll ? (ELIG[di] || 0) : 0;
+        var md = (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+        h += '<div class="gw-sc-day' + (i === 0 ? ' c0' : '') + (i === 0 ? ' we sun' : i === 6 ? ' we sat' : '') + (d.getMonth() !== 11 ? ' out' : '') + (di === TODAY ? ' today' : '') + '" style="grid-column:' + (i + 1) + '">' +
+          '<span class="gw-sc-dnum">' + (d.getDate() === 1 ? (d.getMonth() + 1) + '월 1일' : d.getDate()) + '</span>' +
+          (vsum ? '<button type="button" class="gw-sc-vsum" aria-label="' + md + ' 다른 사람 방문 ' + vsum + '곳 보기"><i class="fas fa-location-dot" aria-hidden="true"></i>방문 ' + vsum + '</button>' : '') +
+          (bsum ? '<button type="button" class="gw-sc-bsum" aria-label="' + md + ' 마감 참가 가능 공고 ' + bsum + '건 보기"><i class="fas fa-gavel" aria-hidden="true"></i>마감 ' + bsum + '</button>' : '') +
+          (opt.idle && di >= TODAY && i !== 0 && di !== '2026-12-12' && di <= '2026-12-19' ? '<span class="gw-sc-idle"><b>대기</b>오가짜</span>' : '') + '</div>';
+      }
+      segs.forEach(function (sg) {
+        if (sg.ln >= L) return;
+        h += '<button type="button" tabindex="-1" class="gw-sc-ev ' + sg.it.cls + (sg.cl ? ' cont-l' : '') + (sg.cr ? ' cont-r' : '') + '" style="grid-column:' + (sg.col + 1) + ' / span ' + sg.span + ';grid-row:' + (sg.ln + 2) + '" title="' + esc(sg.it.t) + '">' + sg.it.html + '</button>';
+      });
+      for (var j = 0; j < 7; j++) if (more[j]) h += '<button type="button" tabindex="-1" class="gw-sc-more" style="grid-column:' + (j + 1) + ';grid-row:' + (L + 2) + '">+' + more[j] + '개</button>';
+      h += '</div>';
+    }
+    el.innerHTML = h + '</div>';
+  }
+
+  function card(it) {
+    var sub = '', extra = '';
+    if (it.kind === 'visit') sub = it.v.st === 'C' ? '공사 확정' : it.v.st === 'D' ? '다녀옴' : it.v.end ? parse(it.v.day).getDate() + '~' + parse(it.v.end).getDate() + '일 중 하루' : '';
+    if (it.kind === 'course') { sub = it.c.confirmed ? '배정 확정' : '확정 전 · 시트 담당자 기준'; extra = '<ol class="gw-sc-stops">' + it.c.stops.map(function (s) { return '<li>' + esc(s.place) + (s.st === 'C' ? ' · 공사 확정' : '') + '</li>'; }).join('') + '</ol>'; }
+    if (it.kind === 'bid') sub = '입찰 ' + it.b[2] + ' ' + it.b[1];
+    return '<button type="button" class="gw-sc-card ' + it.cls.replace(' range', '') + '"><span class="gw-sc-card-t">' + it.html.replace(/<span class="gw-sc-cnt">.*?<\/span>/, '') + '</span>' + (sub ? '<span class="gw-sc-card-s">' + sub + '</span>' : '') + extra + '</button>';
+  }
+  function week(el, start, opt) {
+    var list = items(opt);
+    var h = '<div class="gw-sc-weekview">';
+    for (var i = 0; i < 7; i++) {
+      var d = add(start, i), di = iso(d);
+      var day = list.filter(function (it) { return it.s <= di && di <= it.e; });
+      var b0 = day.filter(function (it) { return it.g < 3; }), vs = day.filter(function (it) { return it.g === 3; }), bs = day.filter(function (it) { return it.g === 4; });
+      var nv = vs.reduce(function (s, it) { return s + (it.c ? it.c.stops.length : 1); }, 0);
+      var ov = opt.mode === 'work' ? otherVisits(di) : 0;
+      h += '<div class="gw-sc-wcol' + (i === 0 ? ' we sun' : i === 6 ? ' we sat' : '') + (di === TODAY ? ' today' : '') + '"><div class="gw-sc-whead"><span class="gw-sc-wwd">' + WD[i] + '</span><span class="gw-sc-wnum">' + d.getDate() + '</span><span class="gw-sc-wcount">' + (day.length ? day.length + '개' : '') + '</span></div><div class="gw-sc-wbody">' +
+        b0.map(card).join('') +
+        (vs.length ? '<p class="gw-sc-wsec">' + (opt.mode === 'work' ? '내 방문 ' : '방문 ') + nv + '곳</p>' + vs.map(card).join('') : '') +
+        (ov ? '<button type="button" class="gw-sc-vsum" style="margin:0;align-self:flex-start"><i class="fas fa-location-dot" aria-hidden="true"></i>다른 사람 방문 ' + ov + '</button>' : '') +
+        (bs.length ? '<p class="gw-sc-wsec">입찰</p>' + bs.map(card).join('') : '') +
+        (day.length || ov ? '' : '<p class="gw-sc-wsec" style="font-weight:400">일정 없음</p>') + '</div></div>';
+    }
+    el.innerHTML = h + '</div>';
+  }
+  function dayList(el, di) {
+    var list = items({ mode: 'work' }).filter(function (it) { return it.s <= di && di <= it.e; });
+    var cs = COURSES.filter(function (c) { return c.day === di; }).map(courseItem);
+    var n = cs.reduce(function (s, it) { return s + it.c.stops.length; }, 0);
+    function sec(t, arr, cnt) { return arr.length ? '<p class="gw-sc-d-sec">' + t + ' <span>' + (cnt || arr.length) + '</span></p><ul class="gw-sc-dlist">' + arr.map(function (it) { return '<li>' + card(it) + '</li>'; }).join('') + '</ul>' : ''; }
+    el.innerHTML = '<span class="gw-sc-idle" style="max-width:none;margin:0 0 4px"><b>대기</b>오가짜</span>' +
+      sec('현장 일정', list.filter(function (it) { return it.g < 3; })) + sec('방문', cs, n + '곳') + sec('입찰', list.filter(function (it) { return it.g === 4; }));
+  }
+  function owners(el) {
+    var rows = [['HG', 14], ['JW', 22], ['YG', 25], ['SJ', 19], ['MJ', 12], ['MS', 9], ['TH', 8], ['SD', 7], ['SH', 6], ['JK', 5], ['MW', 4], ['YM', 3], ['JSH', 2], ['', 6]];   // 실제와 같은 13명 + 담당 모름(12-05 인사카드 기술영업 재직자 수)
+    el.innerHTML = rows.map(function (r) {
+      return '<label class="gw-sc-owner"><input type="checkbox" checked><span class="gw-sc-code' + (r[0] === ME ? ' mine' : '') + '">' + (r[0] || '기타') + '</span>' + (r[0] ? NAMES[r[0]] : '담당 모름') + (r[0] === ME ? '<span class="gw-sc-me">나</span>' : '') + '<span class="gw-sc-n">' + r[1] + '</span></label>';
+    }).join('');
+  }
+  function mini(el) {
+    var s = parse('2026-11-29'), h = WD.map(function (x, i) { return '<span class="wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + x + '</span>'; }).join('');
+    for (var i = 0; i < 35; i++) { var d = add(s, i), di = iso(d); h += '<span class="' + (d.getMonth() !== 11 ? 'out' : d.getDay() === 0 ? 'sun' : d.getDay() === 6 ? 'sat' : '') + (di === TODAY ? ' today' : '') + '">' + d.getDate() + '</span>'; }
+    el.innerHTML = h;
+  }
+
+  function draw() {
+    var phone = window.matchMedia('(max-width: 767.98px)').matches;
+    var wk = parse('2026-12-06'), m0 = parse('2026-11-29');
+    mini(document.getElementById('mkMini'));
+    owners(document.getElementById('mkOwners'));
+    document.getElementById('mkVisitN').textContent = visits().filter(function (v) { return v.day >= '2026-12-01'; }).length;
+    if (phone) {   // 휴대폰은 주 보기가 기본(지금과 같음)
+      week(document.getElementById('mkMonth'), wk, { mode: 'work' });
+      week(document.getElementById('mkVMonth'), wk, { mode: 'visits', field: false });
+      document.getElementById('mkVWeek').parentNode.querySelector('h3').hidden = true;
+      document.getElementById('mkVWeek').hidden = true;
+      week(document.getElementById('mkBMonth'), wk, { mode: 'bids', field: false });
+    } else {
+      month(document.getElementById('mkMonth'), m0, 5, { mode: 'work', idle: true });
+      month(document.getElementById('mkVMonth'), m0, 5, { mode: 'visits', field: false });
+      week(document.getElementById('mkVWeek'), wk, { mode: 'visits', field: false });
+      month(document.getElementById('mkBMonth'), m0, 5, { mode: 'bids', field: false, leave: false, sat: false });
+    }
+    dayList(document.getElementById('mkDay'), '2026-12-09');
+    var L = 6;
+    month(document.getElementById('mkA1'), wk, 1, { lanes: L, mode: 'work', bid: false });
+    month(document.getElementById('mkB1'), wk, 1, { lanes: L, mode: 'work', bid: false, visitAll: true });
+    month(document.getElementById('mkA2'), wk, 1, { lanes: 4, mode: 'range', field: false });
+    month(document.getElementById('mkB2'), wk, 1, { lanes: 4, mode: 'range', field: false, rangeBar: true });
+    month(document.getElementById('mkA3'), wk, 1, { lanes: L, mode: 'bids', field: false, leave: false, sat: false });
+    month(document.getElementById('mkB3'), wk, 1, { lanes: L, mode: 'bids', field: false, leave: false, sat: false, eligAll: true });
+  }
+  draw();
+  var t; window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(draw, 100); });
+})();
+</script>
+</body>
+</html>

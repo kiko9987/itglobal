@@ -736,10 +736,10 @@
     }).join('') || '<p class="gw-va-sempty">이날 방문 일정이 없어요.</p>';
     // 방문 일정 탭이 보이는 사람(두 화면 다 여는 사람)에게만 [방문 일정으로] — 같은 날짜로
     var canPlan = !!document.querySelector('[data-vtab][href^="/visits/plan"]');
-    pre.innerHTML = n ? '<i class="fas fa-circle-info" aria-hidden="true"></i><span>방문 일정이 아직 확정 전이에요. ' +
+    pre.innerHTML = n ? '<i class="fas fa-circle-info" aria-hidden="true"></i><span>방문 배정이 아직 확정 전이에요. ' +
       '코스를 먼저 짜면 현장이 코스 카드에 들어와요.</span>' +
       (canPlan ? '<a class="btn btn-sm btn-outline-secondary gw-va-pretogo" href="/visits/plan?day=' + encodeURIComponent(S.day) +
-        '">방문 일정으로 <i class="fas fa-arrow-right" aria-hidden="true"></i></a>' : '') : '';
+        '">방문 배정으로 <i class="fas fa-arrow-right" aria-hidden="true"></i></a>' : '') : '';
     pre.hidden = !n;
     var wasOpen = el.dataset.ready ? el.open : schedOpenPref();
     el.innerHTML = '<summary><i class="fas fa-calendar-day" aria-hidden="true"></i><span class="gw-va-stitle">' +
@@ -778,7 +778,7 @@
   }
   // 서버가 못 읽은 칸(11-24 조용한 실패 점검 18번) — 빈 목록을 '없음'으로 믿지 않게 화면 위에 한 줄. 배정은 막지 않는다
   var PARTIAL_NAMES = { leads: '리드 시트', visits: '방문 일정', teams: '방문 일정 코스', schedule: '방문 일정 목록',
-                        off: '휴가', online: '온라인 당번', plan: '방문 일정 확정' };
+                        off: '휴가', online: '온라인 당번', plan: '방문 배정 확정' };
   function visitsMissing() {
     return S.partial.some(function (k) { return k === 'leads' || k === 'visits' || k === 'teams' || k === 'plan'; });
   }
@@ -804,7 +804,7 @@
     var bits = [];
     var p = S.plan;
     if (p && p.confirmed_at) {
-      var t = '방문 일정 확정 ' + p.confirmed_at.slice(11, 16) + (p.confirmed_name ? ' · ' + p.confirmed_name : '');
+      var t = '방문 배정 확정 ' + p.confirmed_at.slice(11, 16) + (p.confirmed_name ? ' · ' + p.confirmed_name : '');
       bits.push('<i class="fas fa-route" aria-hidden="true"></i> ' +
         (p.can_open ? '<a href="/visits/plan?day=' + encodeURIComponent(S.day) + '">' + esc(t) + '</a>' : esc(t)));
     } else if (S.courses && S.courses.source === 'sheet') {

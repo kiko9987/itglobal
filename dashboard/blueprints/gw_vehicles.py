@@ -462,7 +462,7 @@ def _plan_body():
 @gw_page
 def api_plan_save():
     if not _can_plan():
-        return jsonify({'success': False, 'message': '방문 일정은 관리자만 수정할 수 있어요.'}), 403
+        return jsonify({'success': False, 'message': '방문 배정은 관리자만 수정할 수 있어요.'}), 403
     day, plan = _plan_body()
     try:
         leads = _plan_leads()
@@ -483,7 +483,7 @@ def api_plan_save():
 @gw_page
 def api_plan_confirm():
     if not _can_plan():
-        return jsonify({'success': False, 'message': '방문 일정은 관리자만 확정할 수 있어요.'}), 403
+        return jsonify({'success': False, 'message': '방문 배정은 관리자만 확정할 수 있어요.'}), 403
     day, plan = _plan_body()
     try:
         st = vp.start_confirm(day, plan, _me(), _plan_leads(), _fresh_leads)
@@ -514,7 +514,7 @@ def api_plan_send_now():
     """[일정만 먼저 보내기](11-25 부장님) — 차량 배정을 확정하기 전에 기다리던 방문 일정 DM 만 지금 보낸다.
     그 뒤 차량 배정을 확정하면 차는 차량 DM 으로 따로 간다. 관리자만."""
     if not _can_assign():
-        return jsonify({'success': False, 'message': '방문 일정은 관리자만 수정할 수 있어요.'}), 403
+        return jsonify({'success': False, 'message': '방문 배정은 관리자만 수정할 수 있어요.'}), 403
     day = ((request.get_json(silent=True) or {}).get('day') or '').strip()
     if not va.valid_day(day):
         return jsonify({'success': False, 'message': '날짜가 올바르지 않아요.'}), 400

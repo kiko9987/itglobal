@@ -466,12 +466,12 @@ def test_plan_routes_permission(db, monkeypatch):
 
 
 def test_menu_planner_only():
-    """영업 > 방문 일정 메뉴는 일정 담당에게만(11-22)."""
+    """영업 > 방문 배정 메뉴는 일정 담당에게만(11-22). 이름은 12-05 부장님 '방문 일정'→'방문 배정'(일정 > 방문 일정과 겹쳐서)."""
     labels = lambda nav: [c['label'] for a in nav['areas'] if a['key'] == 'sales' for c in a['children']]
-    assert '방문 일정' not in labels(gw.build_nav('/leads', 'user'))
+    assert '방문 배정' not in labels(gw.build_nav('/leads', 'user'))
     on = labels(gw.build_nav('/visits/plan', 'user', planner=True))
-    assert on.index('방문 일정') == on.index('고객 리드') + 1
-    assert '방문 일정' not in [c['label'] for a in gw.build_nav('/home', 'field', field=True)['areas'] for c in a['children']]
+    assert on.index('방문 배정') == on.index('고객 리드') + 1
+    assert not {'방문 배정', '방문 일정'} & {c['label'] for a in gw.build_nav('/home', 'field', field=True)['areas'] for c in a['children']}
 
 
 def test_view_all_edit_admin(db, monkeypatch):

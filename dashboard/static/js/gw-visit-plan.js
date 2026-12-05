@@ -470,7 +470,7 @@
     if (late) notes.push('확정 뒤 새로 생긴 현장 ' + late + '건 — 코스에 넣고 다시 확정해 주세요.');
     if (!d.editable) notes.push('오늘과 지난 날 일정은 고칠 수 없어요.' +
       (d.source === 'sheet' ? ' 시트 영업 담당자대로 보여 줘요(방문 완료한 현장 포함).' : ''));
-    else if (!P.canEdit) notes.push('방문 일정은 관리자만 수정할 수 있어요.');
+    else if (!P.canEdit) notes.push('방문 배정은 관리자만 수정할 수 있어요.');
     $('vpStatus').innerHTML = parts.join(' ') + notes.map(function (n) { return '<span class="gw-va-draft">' + esc(n) + '</span>'; }).join('');
   }
   function render() {
@@ -779,7 +779,7 @@
     inp.addEventListener('paste', function (e) { e.preventDefault(); });
   })($('vpDay'));
   function go(day) {
-    if (P.dirty && P.canEdit && !window.confirm('저장하지 않은 방문 일정이 있어요. 다른 날로 갈까요?')) { $('vpDay').value = P.day; return; }
+    if (P.dirty && P.canEdit && !window.confirm('저장하지 않은 방문 배정이 있어요. 다른 날로 갈까요?')) { $('vpDay').value = P.day; return; }
     load(day);
   }
   $('vpPrev').addEventListener('click', function () { if (P.day) go(addDays(P.day, -1)); });
@@ -818,7 +818,7 @@
     if (!placed.length) { say('사람과 현장을 넣은 코스가 없어요.', 'err'); return; }
     var people = {}, nSites = 0;
     placed.forEach(function (c) { nSites += c.leads.length; c.members.forEach(function (m) { people[m] = 1; }); });
-    var lines = [P.data.day_label + ' 방문 일정을 ' + (P.data.confirmed_at ? '다시 ' : '') + '확정할까요?',
+    var lines = [P.data.day_label + ' 방문 배정을 ' + (P.data.confirmed_at ? '다시 ' : '') + '확정할까요?',
       '코스 ' + placed.length + '개 · 현장 ' + nSites + '건 · 담당자 ' + Object.keys(people).length + '명',
       dmWhen()];
     if (ws.length) {

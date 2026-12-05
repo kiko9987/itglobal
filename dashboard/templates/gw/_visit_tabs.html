@@ -2,8 +2,8 @@
    탭을 누르면 지금 보고 있는 날짜 그대로 넘어간다. 두 화면을 다 열 수 있는 사람에게만 보인다.
    vtab_on = 'plan' | 'cars' #}
 {% if vtabs and vtabs.plan and vtabs.cars %}
-<nav class="gw-vtabs" aria-label="방문 일정·차량 배정">
-  <a class="gw-vtab" href="/visits/plan" data-vtab{% if vtab_on == 'plan' %} aria-current="page"{% endif %}>방문 일정</a>
+<nav class="gw-vtabs" aria-label="방문 배정·차량 배정">
+  <a class="gw-vtab" href="/visits/plan" data-vtab{% if vtab_on == 'plan' %} aria-current="page"{% endif %}>방문 배정</a>
   <a class="gw-vtab" href="/vehicles/assign" data-vtab{% if vtab_on == 'cars' %} aria-current="page"{% endif %}>차량 배정</a>
 </nav>
 <script>
