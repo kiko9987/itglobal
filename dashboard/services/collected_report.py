@@ -84,9 +84,9 @@ MAX_RANGE_DAYS = 62
 def check_range(start: date, end: date) -> Optional[str]:
     """저장 전에 기간이 말이 되는지. 문제 있으면 안내 문구."""
     if start > end:
-        return '시작일이 끝날보다 늦습니다.'
+        return '시작일이 끝날보다 늦어요.'
     if (end - start).days + 1 > MAX_RANGE_DAYS:
-        return f'기간은 {MAX_RANGE_DAYS}일을 넘길 수 없습니다.'
+        return f'기간은 {MAX_RANGE_DAYS}일을 넘길 수 없어요.'
     return None
 
 
@@ -101,21 +101,21 @@ def range_notes(year: int, month: int, saved: Optional[dict] = None) -> list[str
     py, pm = _shift(year, month, -1)
     ps, pe, _ = resolve_range(py, pm, saved)
     if pe >= s:
-        notes.append(f'{pm}월({_md(ps)}~{_md(pe)})과 {_md(s)}~{_md(min(pe, e))}가 겹칩니다. '
-                     f'그 사이 수금분은 두 달에 모두 들어갑니다.')
+        notes.append(f'{pm}월({_md(ps)}~{_md(pe)})과 {_md(s)}~{_md(min(pe, e))}가 겹쳐요. '
+                     f'그 사이 수금분은 두 달에 모두 들어가요.')
     elif (s - pe).days > 1:
         notes.append(f'{pm}월이 {_md(pe)}에 끝나서 {_md(pe + timedelta(days=1))}~{_md(s - timedelta(days=1))} '
-                     f'수금분은 어느 달에도 들어가지 않습니다.')
+                     f'수금분은 어느 달에도 들어가지 않아요.')
     ny, nm = _shift(year, month, 1)
     nxt = _saved(saved, ny, nm)
     if nxt:
         ns, ne = nxt
         if ns <= e:
-            notes.append(f'{nm}월({_md(ns)}~{_md(ne)})과 {_md(max(ns, s))}~{_md(e)}가 겹칩니다. '
-                         f'그 사이 수금분은 두 달에 모두 들어갑니다.')
+            notes.append(f'{nm}월({_md(ns)}~{_md(ne)})과 {_md(max(ns, s))}~{_md(e)}가 겹쳐요. '
+                         f'그 사이 수금분은 두 달에 모두 들어가요.')
         elif (ns - e).days > 1:
             notes.append(f'{nm}월이 {_md(ns)}부터라서 {_md(e + timedelta(days=1))}~{_md(ns - timedelta(days=1))} '
-                         f'수금분은 어느 달에도 들어가지 않습니다.')
+                         f'수금분은 어느 달에도 들어가지 않아요.')
     return notes
 
 

@@ -28,7 +28,7 @@ def get_summary():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({'error': '데이터를 불러올 수 없습니다.'}), 500
+            return jsonify({'error': '데이터를 불러올 수 없어요.'}), 500
 
         analyzer = DataAnalyzer(df)
         summary = analyzer.get_summary_stats()
@@ -48,7 +48,7 @@ def get_summary():
         logger.error(f"[{error_id}] 요약 통계 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '요약 통계를 생성할 수 없습니다.',
+            'error': '요약 통계를 생성할 수 없어요.',
             'error_id': error_id
         }), 500
 
@@ -64,7 +64,7 @@ def get_regional_analysis():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({'error': '데이터를 불러올 수 없습니다.'}), 500
+            return jsonify({'error': '데이터를 불러올 수 없어요.'}), 500
 
         analyzer = DataAnalyzer(df)
         regional = analyzer.get_regional_analysis()
@@ -77,7 +77,7 @@ def get_regional_analysis():
         logger.error(f"[{error_id}] 지역별 분석 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '지역별 분석을 수행할 수 없습니다.',
+            'error': '지역별 분석을 수행할 수 없어요.',
             'error_id': error_id
         }), 500
 
@@ -93,7 +93,7 @@ def get_outstanding_analysis():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({'error': '데이터를 불러올 수 없습니다.'}), 500
+            return jsonify({'error': '데이터를 불러올 수 없어요.'}), 500
 
         analyzer = DataAnalyzer(df)
         outstanding = analyzer.get_outstanding_analysis()
@@ -113,7 +113,7 @@ def get_outstanding_analysis():
         logger.error(f"[{error_id}] 미수금 분석 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '미수금 분석을 수행할 수 없습니다.',
+            'error': '미수금 분석을 수행할 수 없어요.',
             'error_id': error_id
         }), 500
 
@@ -129,7 +129,7 @@ def get_brand_analysis():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({'error': '데이터를 불러올 수 없습니다.'}), 500
+            return jsonify({'error': '데이터를 불러올 수 없어요.'}), 500
 
         analyzer = DataAnalyzer(df)
         brands = analyzer.get_brand_analysis()
@@ -142,7 +142,7 @@ def get_brand_analysis():
         logger.error(f"[{error_id}] 브랜드별 분석 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '브랜드별 분석을 수행할 수 없습니다.',
+            'error': '브랜드별 분석을 수행할 수 없어요.',
             'error_id': error_id
         }), 500
 
@@ -158,7 +158,7 @@ def get_monthly_sales():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({'error': '데이터를 불러올 수 없습니다.'}), 500
+            return jsonify({'error': '데이터를 불러올 수 없어요.'}), 500
 
         analyzer = DataAnalyzer(df)
         monthly = analyzer.get_monthly_sales()
@@ -171,6 +171,6 @@ def get_monthly_sales():
         logger.error(f"[{error_id}] 월별 매출 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '월별 매출 분석을 수행할 수 없습니다.',
+            'error': '월별 매출 분석을 수행할 수 없어요.',
             'error_id': error_id
         }), 500

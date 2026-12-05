@@ -210,7 +210,7 @@ def api_create_job():
         return jsonify({'success': False, 'error': '프로젝트 코드를 선택해 주세요.'}), 400
     project = _find_project(code)
     if not project:
-        return jsonify({'success': False, 'error': f'공사현황에서 {code} 를 찾지 못했습니다.'}), 404
+        return jsonify({'success': False, 'error': f'공사현황에서 {code} 를 찾지 못했어요.'}), 404
     brief = _project_brief(project)
     job_id = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{code}"
     d = INBOX / job_id
@@ -264,20 +264,20 @@ def api_upload_file(job_id):
     kind = (request.form.get('kind') or '').strip()
     f = request.files.get('file')
     if kind not in ('photo', 'order') or not f:
-        return jsonify({'success': False, 'error': '파일 종류가 올바르지 않습니다.'}), 400
+        return jsonify({'success': False, 'error': '파일 종류가 올바르지 않아요.'}), 400
     ext = Path(f.filename or '').suffix.lower() or '.jpg'
     if ext == '.jpeg':
         ext = '.jpg'
     if ext not in ALLOWED_EXT:
-        return jsonify({'success': False, 'error': f'{ext} 파일은 올릴 수 없습니다(사진·PDF만).'}), 400
+        return jsonify({'success': False, 'error': f'{ext} 파일은 올릴 수 없어요(사진·PDF만).'}), 400
     content = f.read()
     if not content:
-        return jsonify({'success': False, 'error': '빈 파일입니다.'}), 400
+        return jsonify({'success': False, 'error': '빈 파일이에요.'}), 400
 
     with _job_lock:
         job = _read_json(d / 'job.json') or {}
         if job.get('status') not in ('uploading', 'queued'):
-            return jsonify({'success': False, 'error': '이미 초안이 작성된 건에는 파일을 더할 수 없습니다.'}), 409
+            return jsonify({'success': False, 'error': '이미 초안이 작성된 건에는 파일을 더할 수 없어요.'}), 409
         n = sum(1 for x in job.get('files', []) if x.get('kind') == kind) + 1
         name = f'{kind}_{n:02d}{ext}'
         (d / 'files' / name).write_bytes(content)
@@ -307,7 +307,7 @@ def api_save_order_text(job_id):
     with _job_lock:
         job = _read_json(d / 'job.json') or {}
         if job.get('status') not in ('uploading', 'queued'):
-            return jsonify({'success': False, 'error': '이미 초안이 작성된 건은 지시 글을 바꿀 수 없습니다.'}), 409
+            return jsonify({'success': False, 'error': '이미 초안이 작성된 건은 지시 글을 바꿀 수 없어요.'}), 409
         job['order_text'] = text
         _write_json(d / 'job.json', job)
     if text:  # 드라이브에도 같이 백업 (문서 폴더/시공사례/날짜_작업지시.txt)
@@ -364,11 +364,11 @@ def api_save_draft(job_id):
         new = json.loads(raw)
         assert isinstance(new, dict)
     except Exception:
-        return jsonify({'success': False, 'error': '초안 형식이 올바르지 않습니다.'}), 400
+        return jsonify({'success': False, 'error': '초안 형식이 올바르지 않아요.'}), 400
     with _job_lock:
         cur = _read_json(d / 'draft.json')
         if cur is None:
-            return jsonify({'success': False, 'error': '아직 초안이 없습니다.'}), 409
+            return jsonify({'success': False, 'error': '아직 초안이 없어요.'}), 409
         if not (d / 'draft.orig.json').exists():
             _write_json(d / 'draft.orig.json', cur)
         for sec in ('homepage', 'blog'):
@@ -399,5 +399,5 @@ def api_set_status(job_id):
     elif action == 'requeue' and st in ('drafted', 'cancelled'):
         job = _update_job(job_id, status='queued', queued_at=_now(), draft_error='')
     else:
-        return jsonify({'success': False, 'error': '지금 상태에서는 할 수 없는 작업입니다.'}), 409
+        return jsonify({'success': False, 'error': '지금 상태에서는 할 수 없는 작업이에요.'}), 409
     return jsonify({'success': True, 'job': _job_summary(job)})

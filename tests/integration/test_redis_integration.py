@@ -234,7 +234,7 @@ def test_lock_acquire_release(lock_manager):
     )
 
     assert result['success'] is True
-    assert result['message'] == '편집 모드로 전환되었습니다.'
+    assert result['message'] == '편집 모드로 전환됐어요.'
     assert result['lock_info']['project_code'] == "TEST001"
 
     # 락 해제
@@ -245,7 +245,7 @@ def test_lock_acquire_release(lock_manager):
     )
 
     assert result['success'] is True
-    assert result['message'] == '편집 모드가 종료되었습니다.'
+    assert result['message'] == '편집 모드가 종료됐어요.'
 
 
 def test_lock_acquire_by_different_user(lock_manager):

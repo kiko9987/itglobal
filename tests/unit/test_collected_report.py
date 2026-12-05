@@ -120,7 +120,7 @@ def test_resolve_range_default_and_saved():
     # 다음 달은 바꾼 끝날 다음 날부터 (빠지는 날 없게), 앞 달 끝은 그대로라 앞 달과는 겹침 → 안내
     assert cr.resolve_range(2026, 11, saved) == (date(2026, 10, 24), date(2026, 11, 25), False)
     assert cr.range_notes(2026, 11, saved) == []
-    assert any('겹칩니다' in n for n in cr.range_notes(2026, 10, saved))   # 9월(8/26~9/25)과 9/24~9/25
+    assert any('겹쳐요' in n for n in cr.range_notes(2026, 10, saved))   # 9월(8/26~9/25)과 9/24~9/25
     # 깨진 값은 무시
     assert cr.resolve_range(2026, 10, {'2026-10': 'x'})[2] is False
 
@@ -128,7 +128,7 @@ def test_resolve_range_default_and_saved():
 def test_range_notes_gap_with_next_month():
     saved = {'2026-10': '2026-09-26|2026-10-23', '2026-11': '2026-10-26|2026-11-25'}
     notes = cr.range_notes(2026, 10, saved)
-    assert len(notes) == 1 and '10/24~10/25' in notes[0] and '들어가지 않습니다' in notes[0]
+    assert len(notes) == 1 and '10/24~10/25' in notes[0] and '들어가지 않아요' in notes[0]
 
 
 def test_collect_uses_saved_range_and_label():

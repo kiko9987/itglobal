@@ -35,7 +35,7 @@ def get_project_folder_id(project_code):
         # 캐시에 없으면 현재 폴더 경로에서 ID 추출 시도
         project_data = get_project_by_code(project_code)
         if not project_data:
-            return jsonify({'success': False, 'error': '프로젝트를 찾을 수 없습니다'})
+            return jsonify({'success': False, 'error': '프로젝트를 찾을 수 없어요'})
 
         folder_path = project_data.get('견적서 및 계약서 폴더 경로', '')
         folder_id = None
@@ -73,7 +73,7 @@ def get_project_folder_id(project_code):
         logger.warning(f"[FOLDER_ID] 폴더 ID를 찾을 수 없음: {project_code}, 경로: {folder_path}")
         return jsonify({
             'success': False,
-            'error': '폴더 ID를 찾을 수 없습니다',
+            'error': '폴더 ID를 찾을 수 없어요',
             'folder_path': folder_path
         })
 
@@ -82,7 +82,7 @@ def get_project_folder_id(project_code):
         logger.error(f"[{error_id}] 폴더 ID 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '폴더 ID 조회 중 오류가 발생했습니다.',
+            'error': '폴더 ID 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -329,7 +329,7 @@ def convert_folder_paths_to_ids():
     if not sheet_id:
         return jsonify({
             'success': False,
-            'error': 'Google Sheets ID가 설정되지 않았습니다.'
+            'error': 'Google Sheets ID가 설정되지 않았어요.'
         }), 500
 
     sheet_name = os.getenv('GOOGLE_SHEET_NAME', '공사 현황')
@@ -348,7 +348,7 @@ def convert_folder_paths_to_ids():
 
     return jsonify({
         'success': True,
-        'message': '폴더 경로 변환이 백그라운드에서 시작됐습니다. 서버 로그의 [FOLDER_CONVERT_BG] 태그로 진행률 확인.',
+        'message': '폴더 경로 변환이 백그라운드에서 시작됐어요. 서버 로그의 [FOLDER_CONVERT_BG] 태그로 진행률 확인.',
         'background': True,
     }), 202
 
@@ -371,7 +371,7 @@ def get_folder_name(project_code):
         from dashboard.services.project_service import load_data
         df = load_data()
         if df is None:
-            return jsonify({'success': False, 'error': '데이터를 불러올 수 없습니다'}), 500
+            return jsonify({'success': False, 'error': '데이터를 불러올 수 없어요'}), 500
 
         # DataFrame을 딕셔너리 리스트로 변환
         df = df.fillna('')  # NaN 값을 빈 문자열로 변환
@@ -386,7 +386,7 @@ def get_folder_name(project_code):
 
         if not project:
             logger.warning(f"프로젝트 코드 {project_code}를 찾을 수 없습니다")
-            return jsonify({'success': False, 'error': '프로젝트를 찾을 수 없습니다'})
+            return jsonify({'success': False, 'error': '프로젝트를 찾을 수 없어요'})
 
         # 폴더명 추출 (여러 가능한 컬럼명 확인)
         folder_name_keys = ['견적서 및 계약서 폴더명', '폴더명', 'folder_name']
@@ -415,7 +415,7 @@ def get_folder_name(project_code):
         logger.error(f"[{error_id}] 폴더명 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '폴더명 조회 중 오류가 발생했습니다.',
+            'error': '폴더명 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -450,7 +450,7 @@ def open_project_folder(project_code):
         from dashboard.services.project_service import load_data
         df = load_data()
         if df is None:
-            return jsonify({'success': False, 'error': '데이터를 불러올 수 없습니다'}), 500
+            return jsonify({'success': False, 'error': '데이터를 불러올 수 없어요'}), 500
 
         df = df.fillna('')
         project = next(
@@ -458,11 +458,11 @@ def open_project_folder(project_code):
             None,
         )
         if not project:
-            return jsonify({'success': False, 'error': '프로젝트를 찾을 수 없습니다'})
+            return jsonify({'success': False, 'error': '프로젝트를 찾을 수 없어요'})
 
         folder_path = str(project.get('견적서 및 계약서 폴더 경로', '') or '').strip()
         if not folder_path or folder_path == '-':
-            return jsonify({'success': False, 'error': '폴더 경로가 설정되지 않았습니다'})
+            return jsonify({'success': False, 'error': '폴더 경로가 설정되지 않았어요'})
 
         folder_id = _resolve_drive_folder_id(folder_path)
         if folder_id:
@@ -478,7 +478,7 @@ def open_project_folder(project_code):
             'success': False,
             'folder_type': 'local_path',
             'folder_path': folder_path,
-            'error': 'Drive 폴더가 아니라 서버에서 열 수 없습니다',
+            'error': 'Drive 폴더가 아니라 서버에서 열 수 없어요',
         })
 
     except Exception as e:
@@ -486,6 +486,6 @@ def open_project_folder(project_code):
         logger.error(f"[{error_id}] 폴더 열기 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '폴더 열기 중 오류가 발생했습니다.',
+            'error': '폴더 열기 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500

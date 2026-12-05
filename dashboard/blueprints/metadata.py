@@ -25,7 +25,7 @@ def preview_project_code():
         owner = request.args.get('owner', '').strip()
 
         if not company or not owner:
-            return jsonify({"ok": False, "error": "사업자와 담당자가 필요합니다"})
+            return jsonify({"ok": False, "error": "사업자와 담당자가 필요해요"})
 
         # 현재 데이터 로드
         from dashboard.services.project_service import load_data
@@ -33,7 +33,7 @@ def preview_project_code():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({"ok": False, "error": "데이터를 불러올 수 없습니다"})
+            return jsonify({"ok": False, "error": "데이터를 불러올 수 없어요"})
 
         # 프로젝트 코드 생성 로직
         try:
@@ -144,7 +144,7 @@ def preview_project_code():
         logger.error(f"[{error_id}] 프로젝트 코드 미리보기 오류: {str(e)}", exc_info=True)
         return jsonify({
             "ok": False,
-            "error": "프로젝트 코드 생성 중 오류가 발생했습니다.",
+            "error": "프로젝트 코드 생성 중 오류가 발생했어요.",
             "error_id": error_id
         })
 
@@ -158,7 +158,7 @@ def get_staff_directory():
         return jsonify({'ok': True, **directory()})
     except Exception as exc:
         logger.error(f"[STAFF] 명단 조회 실패: {exc}", exc_info=True)
-        return jsonify({'ok': False, 'error': '직원 명단을 불러오지 못했습니다.'}), 500
+        return jsonify({'ok': False, 'error': '직원 명단을 불러오지 못했어요.'}), 500
 
 
 @metadata_bp.route('/meta/options', methods=['GET'])
@@ -186,7 +186,7 @@ def get_meta_options():
         if df is None:
             df = load_data()
         if df is None:
-            return jsonify({'error': '데이터를 불러올 수 없습니다.'}), 500
+            return jsonify({'error': '데이터를 불러올 수 없어요.'}), 500
 
         # 사업자 목록 추출
         companies = []
@@ -294,7 +294,7 @@ def get_meta_options():
         logger.error(f"[{error_id}] 메타 옵션 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '메타 옵션 조회 중 오류가 발생했습니다.',
+            'error': '메타 옵션 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -329,6 +329,6 @@ def get_system_info():
         logger.error(f"[{error_id}] 시스템 정보 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '시스템 정보 조회 중 오류가 발생했습니다.',
+            'error': '시스템 정보 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500

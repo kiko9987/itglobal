@@ -23,11 +23,11 @@ def acquire_project_lock():
 
         data = request.get_json()
         if not data:
-            return jsonify({'success': False, 'message': '요청 데이터가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '요청 데이터가 필요해요.'}), 400
 
         project_code = data.get('project_code')
         if not project_code:
-            return jsonify({'success': False, 'message': '프로젝트 코드가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '프로젝트 코드가 필요해요.'}), 400
 
         # 사용자 정보 추출
         user_data = session.get('user', {})
@@ -37,7 +37,7 @@ def acquire_project_lock():
         # 탭 ID 추출 (다중 탭 구분용 - 프론트에서 전달)
         tab_id = data.get('tab_id')
         if not tab_id:
-            return jsonify({'success': False, 'message': '탭 ID가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '탭 ID가 필요해요.'}), 400
 
         # 프로젝트 잠금 획득
         lock_manager = get_project_lock_manager()
@@ -65,7 +65,7 @@ def acquire_project_lock():
         logger.error(f"[{error_id}] 프로젝트 잠금 획득 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 획득 중 오류가 발생했습니다.',
+            'message': '잠금 획득 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -78,11 +78,11 @@ def release_project_lock():
 
         data = request.get_json()
         if not data:
-            return jsonify({'success': False, 'message': '요청 데이터가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '요청 데이터가 필요해요.'}), 400
 
         project_code = data.get('project_code')
         if not project_code:
-            return jsonify({'success': False, 'message': '프로젝트 코드가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '프로젝트 코드가 필요해요.'}), 400
 
         # 사용자 정보 추출
         user_data = session.get('user', {})
@@ -91,7 +91,7 @@ def release_project_lock():
         # 탭 ID 추출 (다중 탭 구분용 - 프론트에서 전달)
         tab_id = data.get('tab_id')
         if not tab_id:
-            return jsonify({'success': False, 'message': '탭 ID가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '탭 ID가 필요해요.'}), 400
 
         # 프로젝트 잠금 해제 (사용자 + 탭 ID 일치 확인)
         lock_manager = get_project_lock_manager()
@@ -118,7 +118,7 @@ def release_project_lock():
         logger.error(f"[{error_id}] 프로젝트 잠금 해제 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 해제 중 오류가 발생했습니다.',
+            'message': '잠금 해제 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -143,7 +143,7 @@ def get_project_lock_status(project_code):
         logger.error(f"[{error_id}] 잠금 상태 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 상태 조회 중 오류가 발생했습니다.',
+            'message': '잠금 상태 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -156,11 +156,11 @@ def force_release_project_lock():
 
         data = request.get_json()
         if not data:
-            return jsonify({'success': False, 'message': '요청 데이터가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '요청 데이터가 필요해요.'}), 400
 
         project_code = data.get('project_code')
         if not project_code:
-            return jsonify({'success': False, 'message': '프로젝트 코드가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '프로젝트 코드가 필요해요.'}), 400
 
         # 관리자 정보
         user_data = session.get('user', {})
@@ -172,7 +172,7 @@ def force_release_project_lock():
         result = lock_manager.force_release_lock(project_code, admin_email, admin_permission)
 
         # 권한 부족 시 403 반환
-        if not result['success'] and '권한이 필요합니다' in result.get('message', ''):
+        if not result['success'] and '권한이 필요해요' in result.get('message', ''):
             return jsonify(result), 403
 
         # 감사 로그 기록
@@ -211,7 +211,7 @@ def force_release_project_lock():
         logger.error(f"[{error_id}] 강제 잠금 해제 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '강제 잠금 해제 중 오류가 발생했습니다.',
+            'message': '강제 잠금 해제 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -224,11 +224,11 @@ def project_lock_heartbeat():
 
         data = request.get_json()
         if not data:
-            return jsonify({'success': False, 'message': '요청 데이터가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '요청 데이터가 필요해요.'}), 400
 
         project_code = data.get('project_code')
         if not project_code:
-            return jsonify({'success': False, 'message': '프로젝트 코드가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '프로젝트 코드가 필요해요.'}), 400
 
         # 사용자 정보 추출
         user_data = session.get('user', {})
@@ -238,7 +238,7 @@ def project_lock_heartbeat():
         # 탭 ID 추출 (다중 탭 구분용 - 프론트에서 전달)
         tab_id = data.get('tab_id')
         if not tab_id:
-            return jsonify({'success': False, 'message': '탭 ID가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '탭 ID가 필요해요.'}), 400
 
         # 잠금 연장 (acquire_lock은 같은 사용자 + 같은 탭이면 자동으로 연장)
         lock_manager = get_project_lock_manager()
@@ -257,7 +257,7 @@ def project_lock_heartbeat():
         logger.error(f"[{error_id}] 프로젝트 잠금 연장 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 연장 중 오류가 발생했습니다.',
+            'message': '잠금 연장 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -290,7 +290,7 @@ def release_all_user_project_locks():
                     logger.warning(f"[SECURITY] 권한 없는 잠금 해제 시도: {current_user_email}이(가) {requested_user_email}의 락 해제 시도")
                     return jsonify({
                         'success': False,
-                        'message': '다른 사용자의 잠금을 해제할 권한이 없습니다.'
+                        'message': '다른 사용자의 잠금을 해제할 권한이 없어요.'
                     }), 403
 
                 # 관리자는 다른 사용자 락 해제 가능
@@ -323,7 +323,7 @@ def release_all_user_project_locks():
 
         return jsonify({
             'success': True,
-            'message': f'{released_count}개의 잠금이 해제되었습니다.',
+            'message': f'{released_count}개의 잠금이 해제됐어요.',
             'released_count': released_count,
             'released_locks': [lock.get('project_code') for lock in user_locks]
         })
@@ -333,7 +333,7 @@ def release_all_user_project_locks():
         logger.error(f"[{error_id}] 사용자 잠금 해제 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 해제 중 오류가 발생했습니다.',
+            'message': '잠금 해제 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -358,6 +358,6 @@ def get_all_project_locks():
         logger.error(f"[{error_id}] 모든 잠금 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 목록 조회 중 오류가 발생했습니다.',
+            'message': '잠금 목록 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500

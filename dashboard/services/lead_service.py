@@ -247,12 +247,12 @@ def create_lead(lead_data: Dict[str, Any]) -> Dict[str, Any]:
             if not normalized.get(field):
                 return {
                     'success': False,
-                    'message': f'필수 필드가 누락되었습니다: {field}'
+                    'message': f'필수 필드가 누락됐어요: {field}'
                 }
 
         cfg = _get_sheet_config()
         if cfg is None:
-            return {'success': False, 'message': 'ONLINE_LEADS_SHEET_ID가 설정되지 않았습니다'}
+            return {'success': False, 'message': 'ONLINE_LEADS_SHEET_ID가 설정되지 않았어요'}
 
         manager = get_sheets_manager()
 
@@ -302,7 +302,7 @@ def create_lead(lead_data: Dict[str, Any]) -> Dict[str, Any]:
         return {
             'success': True,
             'lead_no': new_lead_no,
-            'message': f'리드 {new_lead_no}가 생성되었습니다'
+            'message': f'리드 {new_lead_no}가 생성됐어요'
         }
 
     except Exception as exc:

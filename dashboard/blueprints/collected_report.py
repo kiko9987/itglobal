@@ -90,7 +90,7 @@ def collected_json():
     except Exception as e:
         eid = generate_error_id()
         logger.error(f'[{eid}] 수금 완료 정산 자료 오류: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': '자료를 불러오지 못했습니다.', 'error_id': eid}), 500
+        return jsonify({'success': False, 'error': '자료를 불러오지 못했어요.', 'error_id': eid}), 500
 
 
 @collected_report_bp.route('/api/settlement/collected/range', methods=['POST'])
@@ -106,7 +106,7 @@ def collected_range():
         if not 1 <= m <= 12:
             raise ValueError
     except ValueError:
-        return jsonify({'success': False, 'error': '정산 월이 올바르지 않습니다.'}), 400
+        return jsonify({'success': False, 'error': '정산 월이 올바르지 않아요.'}), 400
     key = f'{y}-{m:02d}'
     u = session.get('user') or {}
     user = (u.get('name') or u.get('email')) if isinstance(u, dict) else u
@@ -118,7 +118,7 @@ def collected_range():
         try:
             s, e = date.fromisoformat(str(body.get('start'))), date.fromisoformat(str(body.get('end')))
         except ValueError:
-            return jsonify({'success': False, 'error': '날짜가 올바르지 않습니다.'}), 400
+            return jsonify({'success': False, 'error': '날짜가 올바르지 않아요.'}), 400
         err = cr.check_range(s, e)
         if err:
             return jsonify({'success': False, 'error': err}), 400
@@ -132,7 +132,7 @@ def collected_range():
     except Exception as ex:
         eid = generate_error_id()
         logger.error(f'[{eid}] 정산 기간 저장 오류: {ex}', exc_info=True)
-        return jsonify({'success': False, 'error': '기간을 저장하지 못했습니다.', 'error_id': eid}), 500
+        return jsonify({'success': False, 'error': '기간을 저장하지 못했어요.', 'error_id': eid}), 500
 
 
 @collected_report_bp.route('/api/settlement/collected.xlsx')
@@ -146,4 +146,4 @@ def collected_xlsx():
     except Exception as e:
         eid = generate_error_id()
         logger.error(f'[{eid}] 수금 완료 엑셀 오류: {e}', exc_info=True)
-        return jsonify({'success': False, 'error': '엑셀을 만들지 못했습니다.', 'error_id': eid}), 500
+        return jsonify({'success': False, 'error': '엑셀을 만들지 못했어요.', 'error_id': eid}), 500

@@ -95,7 +95,7 @@ def api_list_as():
     except Exception as exc:
         logger.error(f'[AS] 목록 조회 실패: {exc}', exc_info=True)
         return APIResponse.error(
-            message='A/S 목록 조회 중 오류가 발생했습니다',
+            message='A/S 목록 조회 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR, status_code=500,
         )
 
@@ -114,7 +114,7 @@ def api_open_check(project_code):
     except Exception as exc:
         logger.error(f'[AS] open-check 실패 ({project_code}): {exc}', exc_info=True)
         return APIResponse.error(
-            message='진행 중 A/S 확인 중 오류가 발생했습니다',
+            message='진행 중 A/S 확인 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR, status_code=500,
         )
 
@@ -139,7 +139,7 @@ def api_request_as():
             existing = _find_open_as(project_code)
             if existing:
                 return APIResponse.error(
-                    message=f"이미 진행 중인 A/S 가 있습니다 ({existing.get('No')} · {existing.get('진행 상태')}). 완료 후 다시 요청해주세요.",
+                    message=f"이미 진행 중인 A/S 가 있어요 ({existing.get('No')} · {existing.get('진행 상태')}). 완료 후 다시 요청해주세요.",
                     error_code='AS_ALREADY_OPEN', status_code=409,
                     details={'as_no': existing.get('No'), 'status': existing.get('진행 상태')},
                 )
@@ -157,7 +157,7 @@ def api_request_as():
             address = (manual.get('address') or '').strip()
             if not address:
                 return APIResponse.error(
-                    message='현장 주소는 필수입니다 (코드 없는 A/S)',
+                    message='현장 주소는 필수예요 (코드 없는 A/S)',
                     error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
                 )
             as_no, _row = as_service.create_as_row(
@@ -172,7 +172,7 @@ def api_request_as():
 
         if not _row:   # 시트에 못 씀 → 카드·DM 없이 실패로 (2026-10-28 5차: 예전엔 성공으로 보였음)
             return APIResponse.error(
-                message='A/S 요청을 시트에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+                message='A/S 요청을 시트에 저장하지 못했어요. 잠시 후 다시 시도해 주세요.',
                 error_code=APIErrorCode.INTERNAL_ERROR, status_code=503,
             )
         _sync_slack(as_no, send_dm=True, dm_override=dm_override)
@@ -181,7 +181,7 @@ def api_request_as():
     except Exception as exc:
         logger.error(f'[AS] 요청 생성 실패: {exc}', exc_info=True)
         return APIResponse.error(
-            message='A/S 요청 생성 중 오류가 발생했습니다',
+            message='A/S 요청 생성 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR, status_code=500,
         )
 
@@ -204,24 +204,24 @@ def api_accept_as(as_no):
             )
         if vtype in ('내부', '외주') and not vname:
             return APIResponse.error(
-                message='내부/외주는 방문자 이름이 필수입니다',
+                message='내부/외주는 방문자 이름이 필수예요',
                 error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
             )
         if not start:
             return APIResponse.error(
-                message='방문 예정일은 필수입니다',
+                message='방문 예정일은 필수예요',
                 error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
             )
 
         # 상태 가드 — 요청됨 에서만 접수 가능 (stale 버튼/동시편집 중복 접수 방지)
         _cur = as_service.get_as_data(as_no)
         if _cur is None:   # 못 읽으면 통과시키지 않음 (2026-10-28 5차)
-            return APIResponse.error(message='A/S 정보를 읽지 못했습니다. 새로고침 후 다시 시도해 주세요.',
+            return APIResponse.error(message='A/S 정보를 읽지 못했어요. 새로고침 후 다시 시도해 주세요.',
                                      error_code=APIErrorCode.INTERNAL_ERROR, status_code=503)
         cur_status = str(_cur.get('진행 상태', '')).strip() or as_service.STATUS_REQUESTED
         if cur_status != as_service.STATUS_REQUESTED:
             return APIResponse.error(
-                message=f'이미 처리된 A/S 입니다 (현재: {cur_status}). 새로고침 후 확인해주세요.',
+                message=f'이미 처리된 A/S예요 (현재: {cur_status}). 새로고침 후 확인해주세요.',
                 error_code='AS_STATE_CONFLICT', status_code=409,
             )
 
@@ -242,9 +242,9 @@ def api_accept_as(as_no):
         })
         if not ok:
             if why in as_service.STATUSES:
-                return APIResponse.error(message=f'이미 처리된 A/S 입니다 (현재: {why}). 새로고침 후 확인해주세요.',
+                return APIResponse.error(message=f'이미 처리된 A/S예요 (현재: {why}). 새로고침 후 확인해주세요.',
                                          error_code='AS_STATE_CONFLICT', status_code=409)
-            return APIResponse.error(message=f'접수하지 못했습니다 — {why}',
+            return APIResponse.error(message=f'접수하지 못했어요 — {why}',
                                      error_code=APIErrorCode.INTERNAL_ERROR, status_code=503)
         # 접수 메모(선택) — 새 컬럼 없이 M열(메모/이력)에 누적
         memo = (data.get('memo') or '').strip()
@@ -263,7 +263,7 @@ def api_accept_as(as_no):
     except Exception as exc:
         logger.error(f'[AS] 접수 실패 ({as_no}): {exc}', exc_info=True)
         return APIResponse.error(
-            message='A/S 접수 중 오류가 발생했습니다',
+            message='A/S 접수 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR, status_code=500,
         )
 
@@ -277,27 +277,27 @@ def api_complete_as(as_no):
         resolution = (data.get('resolution') or '').strip()
         if not resolution:
             return APIResponse.error(
-                message='조치 내용은 필수입니다',
+                message='조치 내용은 필수예요',
                 error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
             )
         # 상태 가드 — 접수 완료 에서만 조치완료 가능 (stale 버튼/동시편집 방지)
         _cur = as_service.get_as_data(as_no)
         if _cur is None:
-            return APIResponse.error(message='A/S 정보를 읽지 못했습니다. 새로고침 후 다시 시도해 주세요.',
+            return APIResponse.error(message='A/S 정보를 읽지 못했어요. 새로고침 후 다시 시도해 주세요.',
                                      error_code=APIErrorCode.INTERNAL_ERROR, status_code=503)
         cur_status = str(_cur.get('진행 상태', '')).strip() or as_service.STATUS_REQUESTED
         if cur_status != as_service.STATUS_ACCEPTED:
             return APIResponse.error(
-                message=f'접수 완료 상태에서만 조치완료할 수 있습니다 (현재: {cur_status}). 새로고침 후 확인해주세요.',
+                message=f'접수 완료 상태에서만 조치완료할 수 있어요 (현재: {cur_status}). 새로고침 후 확인해주세요.',
                 error_code='AS_STATE_CONFLICT', status_code=409,
             )
         ok, why = as_service.transition(as_no, as_service.STATUS_ACCEPTED, as_service.STATUS_COMPLETED)
         if not ok:
             if why in as_service.STATUSES:
                 return APIResponse.error(
-                    message=f'접수 완료 상태에서만 조치완료할 수 있습니다 (현재: {why}). 새로고침 후 확인해주세요.',
+                    message=f'접수 완료 상태에서만 조치완료할 수 있어요 (현재: {why}). 새로고침 후 확인해주세요.',
                     error_code='AS_STATE_CONFLICT', status_code=409)
-            return APIResponse.error(message=f'조치완료하지 못했습니다 — {why}',
+            return APIResponse.error(message=f'조치완료하지 못했어요 — {why}',
                                      error_code=APIErrorCode.INTERNAL_ERROR, status_code=503)
         # 조치 내용도 M열(메모/이력)에 누적 (덮어쓰지 않음)
         new_log = as_service.append_as_log(as_no, resolution, _current_initial())
@@ -311,7 +311,7 @@ def api_complete_as(as_no):
     except Exception as exc:
         logger.error(f'[AS] 조치완료 실패 ({as_no}): {exc}', exc_info=True)
         return APIResponse.error(
-            message='조치 완료 중 오류가 발생했습니다',
+            message='조치 완료 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR, status_code=500,
         )
 
@@ -330,9 +330,9 @@ def api_cancel_as(as_no):
         if not ok:
             if why in as_service.STATUSES:
                 return APIResponse.error(
-                    message=f'취소할 수 없는 상태입니다 (현재: {why}). 새로고침 후 확인해주세요.',
+                    message=f'취소할 수 없는 상태예요 (현재: {why}). 새로고침 후 확인해주세요.',
                     error_code='AS_STATE_CONFLICT', status_code=409)
-            return APIResponse.error(message=f'요청 취소하지 못했습니다 — {why}',
+            return APIResponse.error(message=f'요청 취소하지 못했어요 — {why}',
                                      error_code=APIErrorCode.INTERNAL_ERROR, status_code=503)
         new_log = as_service.append_as_log(as_no, f'요청 취소 — {reason}', _current_initial())
         overr = {'진행 상태': as_service.STATUS_CANCELLED}
@@ -343,5 +343,5 @@ def api_cancel_as(as_no):
         return APIResponse.success(data={'as_no': as_no})
     except Exception as exc:
         logger.error(f'[AS] 요청 취소 실패 ({as_no}): {exc}', exc_info=True)
-        return APIResponse.error(message='요청 취소 중 오류가 발생했습니다',
+        return APIResponse.error(message='요청 취소 중 오류가 발생했어요',
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
