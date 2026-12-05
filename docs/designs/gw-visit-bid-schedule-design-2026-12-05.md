@@ -3,15 +3,18 @@
 시안: `docs/designs/gw-visit-bid-schedule-mockup-2026-12-05.html`
 스크린샷: 공유 노트 `방문_입찰_일정\시안\` (2560·1920·1200·1080·390)
 
-이번 단계는 설계까지예요. 운영 코드(`dashboard/`)는 고치지 않았어요.
+> **12-05 부장님 결정으로 바뀜 — 셋은 따로 보는 캘린더예요.**
+> "공사일정과 방문일정 입찰일정을 한 캘린더로 볼 생각은 없어. 셋다 별도의 캘린더로 보면 해결되는거 아니야?"
+> 그래서 2·3·4절의 '한 화면에 겹 더하기' 안은 쓰지 않아요(기록으로만 남겨요). 공사 일정(`/schedule`)은 화면·필터 판·기억된 설정까지 그대로예요.
+> 1단계(방문 일정) 구현은 5절 1단계에 있어요.
 
 ## 0. 한 줄 결론
 
-화면은 하나만 둬요. 지금의 「일정 > 공사 일정」 화면 틀 그대로, 방문·입찰을 **겹**으로 더해요.
+공사 일정·방문 일정·입찰 일정은 **각각 따로 여는 캘린더**예요. 셋 다 공사 일정과 같은 틀(같은 부품·같은 경계·오른쪽 창)을 써요.
 
-이미 걸려 있는 메뉴 「방문 일정」·「입찰 일정」(지금은 '개발 중' 안내)은 **같은 화면을 열되 처음 켜지는 겹만 다르게** 해요.
+방문은 하루 12~15곳이라 하나씩 놓지 않아요. 방문은 **사람(코스)마다 하루 한 줄**로 놓아요. 입찰은 **표시한 공고만** 줄로 놓아요(2단계).
 
-방문은 하루 12~15곳이라 하나씩 놓지 않아요. 방문은 **사람(코스)마다 하루 한 줄**로 놓아요. 입찰은 **표시한 공고만** 줄로 놓아요.
+영업 > '방문 일정'(`/visits/plan`)은 **'방문 배정'**으로 이름을 바꿔요(12-05 부장님 '배정으로 바꾸면 될거 같아').
 
 ## 1. 지금 있는 것 (코드로 확인)
 
@@ -137,33 +140,40 @@
 
 ## 5. 구현 단계
 
-**1단계 — 방문 일정 (보기만)**
+**1단계 — 방문 일정 (보기만, 12-05 구현)**
 
-바뀌는 파일:
-- `services/gw_schedule.py`: `visit_items(start, end)`
-  - 리드 한 번 읽기: `lead_service.get_lead_records`
-  - 날짜 나누기: `visit_assignment_sync._parse_visit_date_start/_end` 재사용
-  - `visit_open`, 다녀옴: `visit_auto_completed`·K열
-  - 확정 코스: `visit_plan.confirmed_courses`
-  - 결과를 코스로 묶음
-- `range_view`에 `visits` 추가. 실패하면 `notes` 한 줄로 알리고 '방문 0'처럼 보이지 않게 해요(발주 표시와 같은 방식).
-- `blueprints/gw_schedule.py`: `form` 숫자를 5로 올려요. 재시작 전 서버면 화면이 방문 겹을 숨겨요.
-- `blueprints/gw_schedule_more.py`: `/schedule/visits` → `schedule.html` preset으로 바꿔요.
-- `templates/gw/schedule.html`: 겹 체크 두 줄과 preset을 더해요.
-- `static/js/gw-schedule.js`: `visibleVisits`·`courseItem`·칩·일정 창·그날 창을 더하고, `layers`에 visit·bid를 더하고, PREF를 화면별로 나눠요.
-- `static/css/gw-schedule.css`: `.visit`·`.bid`·칩, 1150~1399 두 칸(768~1149는 한 칸).
-- **'날짜 확인 필요' 묶음**(12-05 부장님 결정, 8절): `visit_items`가 날짜를 못 읽거나(끝<시작 포함) 지났는데 처리 안 된 '방문 예약'을 따로 돌려줘요. 방문 일정 화면 위쪽에 '날짜 확인 필요 n건'으로 보이고, 누르면 리드 화면(`/leads?search=`)으로 가요. 조용히 빠지는 방문이 없게 하는 자리예요.
-- 1단계가 운영에 나간 뒤(별도 커밋): `.env` `VISIT_CANVAS_AUDIT_ENABLED=0`으로 16시 점검을 끄고, `visit_plan._audit`의 캔버스1 대조를 빼요.
-- 테스트: `tests/unit/test_gw_schedule_visits.py`(날짜 나누기·기간·담당 이니셜·완료·확정 코스 우선).
+따로 여는 캘린더라 공사 일정 파일(`gw-schedule.js`·`gw-schedule.css`·`schedule.html`·`gw_schedule.py`)은 고치지 않았어요. 모양은 같은 요소 id(`scPage`·`scSide`·`scCal`·`scDrawer` …)를 써서 `gw-schedule.css`가 그대로 입혀져요.
 
-재시작이 필요해요(서버·템플릿). JS·CSS는 바로 반영돼요.
+새 파일:
+- `services/gw_visit_schedule.py` — `range_view(start, end, leads, my_name, today)`
+  - 하루 방문은 배정 화면과 같은 `visit_plan.visits(day, leads, done)`(같은 판정·같은 다녀옴)을 써요. 리드는 `gw_vehicles._lead_rows()`로 한 번만 읽어요.
+  - 코스: 그룹웨어에서 확정한 날은 `visit_plan_day.confirmed_plan`의 코스(사내 업무·사람 없는 코스는 뺌), 확정 전 날은 시트 영업 담당자 조합(`day_schedule`의 who), 담당이 없으면 그날 '배정 전' 한 줄.
+  - 기간 방문(12/9~12/11)은 확정한 날이 있으면 그날만, 없으면 시작 날에만 놓아요.
+  - 휴가·쉬는 날·스케줄 휴무는 공사 일정과 같은 함수(`gw_schedule.leave_items`·`holidays`·`sat_off`)로 읽어요.
+  - 실패 알리기: 리드 시트 못 읽음 → `LeadsUnavailable`(API 503, '방문 0'으로 보이지 않게), 하루 계산 실패 → `failed_days`(그날 '불러오지 못함'), 확정 배정·다녀옴 확인 실패 → `notes` 한 줄, 날짜 확인 계산 실패 → `checks_ok=False`.
+  - 한 번에 62일까지.
+- `templates/gw/visit_schedule.html`, `static/js/gw-visit-schedule.js`, `static/css/gw-visit-schedule.css`
+  - 달력에 표시: 방문 코스·배정 전 방문·휴가·스케줄 휴무. 현장 일정·발주·생일·외주 개인일정·'일정 만들기'는 없어요.
+  - 막대: 핀 + 굵은 이니셜 'MJ·KG' + 'n곳' + 첫 지역('외'). 내 코스는 주황, 모두 다녀왔으면 체크. 날짜 줄 오른쪽에 그날 'n곳'.
+  - 코스 창: 가는 사람·메모·현장 목록(다녀옴·'… 중 하루'·본인 방문 필수·리드 링크), 아래 '방문 배정에서 이날 보기'.
+  - 기억된 설정 키는 `gw.visitsched.v1`(공사 일정과 따로).
+- `tests/unit/test_gw_visit_schedule.py`
 
-**2단계 — 입찰 일정**
-- `services/gw_schedule.py`: `bid_items`
+고친 파일:
+- `blueprints/gw_schedule_more.py`: `/schedule/visits`(보기 권한은 방문 배정과 같게, 현장 세션은 `/leave`), `/api/schedule/visits`.
+- `services/groupware.py`: 메뉴 '방문 일정'은 `planner` 권한일 때만 보여요. `/visits/plan` 이름은 '방문 배정'.
+- '방문 배정' 이름 바꾸기: `visit_plan.html`·`_visit_tabs.html`·`_dm_help.html`·`gw-visit-plan.js`·`gw_vehicles.py`(403 문구)·`gw-vehicle-assign.js`. 'DM으로 보내는 방문 일정'처럼 방문 자체를 가리키는 말은 그대로 뒀어요.
+- **'날짜 확인 필요' 묶음**(8절): 상태 '방문 예약'인 리드 중 날짜를 못 읽음·끝이 시작보다 앞·날짜가 지났는데 처리 안 됨. 달력 위 한 줄, 누르면 목록, 번호를 누르면 리드 화면(`/leads?search=`).
+- 16시 점검 끄기는 이번 커밋에 넣지 않았어요(운영에 나간 뒤 따로: `.env` `VISIT_CANVAS_AUDIT_ENABLED=0`, `visit_plan._audit`의 캔버스1 대조).
+
+재시작이 필요해요(새 라우트·템플릿). JS·CSS는 새 파일이라 재시작 뒤 함께 반영돼요. Vite 빌드는 없어요.
+
+**2단계 — 입찰 일정** (방문 일정처럼 따로 여는 캘린더로)
+- `services/gw_schedule.py`(또는 새 `gw_bid_schedule.py`): `bid_items`
   - `g2b_bids`에서 `mark IN ('review','join')`인 공고의 `close_at`·`open_at`
   - `json_extract(raw,'$.dcmtgOprtnDt')`·`'$.bidQlfctRgstDt'`
   - 날짜별 eligible 마감 건수
-- `/schedule/bids` preset을 만들어요.
+- `/schedule/bids` 화면을 방문 일정과 같은 방식(따로 된 템플릿·JS)으로 만들어요.
 - 입찰 화면에 `/bids?no=` 딥링크(줄 펼치기)를 더해요. 지금 `gw-bids.js`는 주소의 값을 읽지 않아요.
   - ⚠️ 12-05 기준 `claude/gw-bids-filter-7de1d9`는 main에 병합됐지만, `claude/gw-bids-delivery-perf`는 커밋 3개가 아직 main 밖이에요(같은 파일). **그 브랜치가 병합된 뒤에** 시작해요. 1단계(방문)는 기다리지 않아도 돼요.
 
@@ -231,10 +241,10 @@
 
 ## 부장님 결정 필요
 
-1. **메뉴 구조**: 한 화면 + 메뉴 셋은 처음 켜진 겹만 다르게(권고)로 갈지.
-2. **공사 일정 화면의 방문**: 내 코스만 한 줄 + '방문 n'(권고) / 방문 하나씩 막대 / 공사 일정 화면엔 방문을 아예 넣지 않음 중에서 고르기.
+1. ~~메뉴 구조~~ → **정함(12-05): 셋은 따로 보는 캘린더**.
+2. ~~공사 일정 화면의 방문~~ → **정함(12-05): 공사 일정엔 넣지 않음**(따로 된 캘린더라서).
 3. **입찰 표시 습관**: '검토 중·참여'를 누가 표시할지. 지금은 표시가 1건뿐이라, 정하지 않으면 입찰 일정이 비어 보여요.
-4. **같은 이름 메뉴**: 영업 > '방문 일정'(`/visits/plan`)을 '방문 배정'으로 바꿀지.
+4. ~~같은 이름 메뉴~~ → **정함(12-05): '방문 배정'으로 바꿈**.
 5. **리드 화면 [캘린더] 보기**: 방문 일정이 생기면 없앨지 둘지(2단계 뒤에 정해도 돼요).
 6. ~~16시 캔버스 점검~~ → **정함(12-05): 화면의 '날짜 확인 필요'로 옮긴 뒤 끄기**(8절).
 
