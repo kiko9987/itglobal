@@ -57,16 +57,21 @@ def get_sheets_manager() -> GoogleSheetsManager:
 
 
 def _project_sheet_range(manager) -> str:
-    """공사 현황 읽기 범위 — 끝 열은 헤더 지도의 마지막 열 (config 'A1:AS5000' 의 열 글자는 무시, 2026-10-22).
+    """공사 현황 읽기 범위 — 열 글자 없이 행만 (config 'A1:AV5000' 의 열 글자는 무시).
 
-    config 끝 열이 고정이면 열을 끼워 넣었을 때 마지막 열(_version)이 잘려 PM 저장이 모두 409 가 난다.
+    2026-10-22 부터 끝 열을 헤더 지도의 마지막 열로 잡았는데, 지도는 1분 캐시라 열을 넣은 직후엔 옛 끝 열까지만
+    읽어 맨 끝 Lead No·_version 이 DataFrame 에서 빠졌다(PM 저장 409, 리컨사일러가 Lead No 를 빈 값으로 봄).
+    2026-12-05: '공사 현황!1:5000' 처럼 행 범위로 읽어 늘 시트의 모든 열을 받는다 — 열 이름은 헤더 행이 정한다.
+    manager 는 예전 호출 모양 그대로 받는다(쓰지 않음).
     """
     import re as _re
-    rng = PROJECT_CONFIG.get('sheet_range', '공사 현황!A:AS')
+    rng = PROJECT_CONFIG.get('sheet_range', '공사 현황!A:AV')
     m = _re.match(r'^(.*)!([A-Z]+)(\d*):([A-Z]+)(\d*)$', rng)
     if not m:
         return rng
-    return f"{m.group(1)}!{m.group(2)}{m.group(3)}:{manager.get_last_column_letter()}{m.group(5)}"
+    if m.group(3) and m.group(5):
+        return f"{m.group(1)}!{m.group(3)}:{m.group(5)}"
+    return m.group(1)          # 행 한도가 없으면 탭 전체
 
 
 def _note_columns(manager) -> dict:

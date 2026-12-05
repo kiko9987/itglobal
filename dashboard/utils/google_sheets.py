@@ -80,7 +80,7 @@ def _should_retry_http_error(exception):
 # 마지막으로 읽은 지도(Redis) → 코드의 기본 배치(_STATIC_COLUMN_MAPPING) 순. pytest 중에는 기본 배치.
 import threading as _threading
 
-_STATIC_COLUMN_MAPPING = {   # 헤더를 못 읽을 때만 쓰는 기본 배치 — 시트와 같게 유지 (46열 A:AT)
+_STATIC_COLUMN_MAPPING = {   # 헤더를 못 읽을 때만 쓰는 기본 배치 — 시트와 같게 유지 (48열 A:AV)
     'A': '프로젝트 코드',
     'B': '사업자',
     'C': '담당자',
@@ -127,10 +127,14 @@ _STATIC_COLUMN_MAPPING = {   # 헤더를 못 읽을 때만 쓰는 기본 배치 
     'AO': '잔금 부담자',
     'AP': '견적서 및 계약서 폴더 경로',
     'AQ': '공사 확정',
-    'AR': 'Airtable Record ID',
+    # 2026-12-05 부장님: 일의 순서대로 — 옛 'Airtable Record ID'(에어테이블 해지로 안 씀) 자리를 '견적 No'로,
+    #   그 오른쪽에 '계약서'·'원가 확정' 2열 삽입
+    'AR': '견적 No',
+    'AS': '계약서',
+    'AT': '원가 확정',
     # 리드 연결 (2026-07 신규)
-    'AS': 'Lead No',
-    'AT': '_version',
+    'AU': 'Lead No',
+    'AV': '_version',
 }
 
 _HEADER_MAP_TTL = 60
@@ -197,6 +201,21 @@ def _header_map_redis_key() -> str:
     return f"sheet_header_map:{os.getenv('GOOGLE_SHEET_ID', '').strip()}:{main_sheet_name()}"
 
 
+def _store_fresh_mapping(fresh: dict) -> None:
+    """방금 헤더에서 읽은 지도를 캐시·Redis(마지막 지도)에 둔다. 배치가 바뀌었으면 로그."""
+    cache = _header_map_cache
+    if cache['map'] is not None and fresh != cache['map']:
+        moved = sorted(set(fresh.items()) ^ set(cache['map'].items()))
+        logger.warning(f'[SHEET/열] 공사 현황 열 배치가 바뀜 — {moved[:12]}')
+    cache.update(map=dict(fresh), at=time.time())
+    try:
+        import json as _json
+        from .redis_client import get_redis_client
+        get_redis_client().redis.set(_header_map_redis_key(), _json.dumps(fresh, ensure_ascii=False))
+    except Exception:
+        pass
+
+
 def main_column_mapping(service=None) -> dict:
     """공사 현황 {열 글자: 필드명} — 헤더 기준(1분 캐시). 실패 시 마지막 지도 → 기본 배치."""
     if not _header_lookup_enabled():
@@ -221,16 +240,7 @@ def main_column_mapping(service=None) -> dict:
         except Exception as exc:
             logger.warning(f'[SHEET/열] 헤더 읽기 실패 — 마지막 지도 사용: {exc}')
         if fresh:
-            if cache['map'] is not None and fresh != cache['map']:
-                moved = sorted(set(fresh.items()) ^ set(cache['map'].items()))
-                logger.warning(f'[SHEET/열] 공사 현황 열 배치가 바뀜 — {moved[:12]}')
-            cache.update(map=fresh, at=time.time())
-            try:
-                import json as _json
-                from .redis_client import get_redis_client
-                get_redis_client().redis.set(_header_map_redis_key(), _json.dumps(fresh, ensure_ascii=False))
-            except Exception:
-                pass
+            _store_fresh_mapping(fresh)
         else:
             if cache['map'] is None:
                 last = None
@@ -246,6 +256,31 @@ def main_column_mapping(service=None) -> dict:
         return dict(cache['map'])
     finally:
         _header_map_lock.release()
+
+
+def fresh_main_column_mapping(service=None) -> dict:
+    """공사 현황 {열 글자: 필드명} — 1분 캐시를 건너뛰고 헤더 행을 지금 읽는다 (2026-12-05).
+
+    쓰기 대기열이 시트에 쓰기 직전에 부른다. 대기열 항목은 넣을 때의 열 글자를 담고 있어, 그 사이 열을
+    끼워 넣으면(12-05 견적 No·계약서·원가 확정) 버전 칸 글자가 다른 열(원가 확정)을 가리킨다. 읽은 지도는
+    캐시에도 넣어 다른 경로도 곧바로 새 배치를 따른다. 읽지 못하면 지금 지도(캐시→마지막 지도→기본 배치).
+    """
+    if not _header_lookup_enabled():
+        return dict(_STATIC_COLUMN_MAPPING)
+    fresh = None
+    try:
+        svc = service if service is not None else getattr(GoogleSheetsManager(), 'service', None)
+        fresh = _read_header_mapping(svc)
+    except Exception as exc:
+        logger.warning(f'[SHEET/열] 쓰기 전 헤더 읽기 실패 — 지금 지도 사용: {exc}')
+    if not fresh:
+        return main_column_mapping(service)
+    if _header_map_lock.acquire(timeout=5):   # 다른 스레드가 헤더를 읽는 중이면 잠깐만 기다림
+        try:
+            _store_fresh_mapping(fresh)
+        finally:
+            _header_map_lock.release()
+    return dict(fresh)
 
 
 def invalidate_main_column_mapping() -> None:
@@ -721,13 +756,13 @@ class GoogleSheetsManager:
 
         Args:
             sheet_id: 구글 시트 ID
-            range_name: 데이터 범위 (없으면 공사 현황 A~마지막 열)
+            range_name: 데이터 범위 (없으면 공사 현황 탭 전체)
 
         Returns:
             pandas.DataFrame: 시트 데이터
         """
         if not range_name:
-            range_name = f'{main_sheet_name()}!A:{self.get_last_column_letter()}'
+            range_name = main_sheet_name()   # 탭 전체 — 열 지도(1분 캐시)와 상관없이 모든 열 (2026-12-05)
         # API 모니터링 시작
         monitor = get_api_monitor()
         request_id = monitor.start_request('google_sheets')
@@ -1363,7 +1398,7 @@ class GoogleSheetsManager:
         return {field: column_index(letter) for letter, field in self.get_column_mapping().items()}
 
     def get_last_column_letter(self):
-        """공사 현황 마지막 열 글자 (읽기·쓰기 범위 끝). 지금은 AS."""
+        """공사 현황 마지막 열 글자 (읽기·쓰기 범위 끝). 12-05 열 추가 뒤 AV (그 전 AT)."""
         return column_letter(max(column_index(l) for l in self.get_column_mapping()))
 
     def _fetch_current_cell_value(self, sheet_id, sheet_name, column, row_number, field_name):
@@ -1682,8 +1717,11 @@ class GoogleSheetsManager:
         Raises:
             Exception: API 호출 실패 시 (재시도 후에도 실패하면)
         """
-        end_col = end_col or self.get_last_column_letter()
-        row_range = f'{sheet_name}!{start_col}{row_number}:{end_col}{row_number}'
+        if end_col or start_col != 'A':
+            end_col = end_col or self.get_last_column_letter()
+            row_range = f'{sheet_name}!{start_col}{row_number}:{end_col}{row_number}'
+        else:   # 행 전체 — 열 지도(1분 캐시)가 옛 배치여도 끝 열(_version)까지 받는다 (2026-12-05)
+            row_range = f'{sheet_name}!{row_number}:{row_number}'
 
         # _execute_with_retry를 사용하여 재시도/로깅/모니터링 적용
         result = self._execute_with_retry(
@@ -2022,13 +2060,14 @@ class GoogleSheetsManager:
         PM 프로젝트 수정 PUT 이 사용)를 덮어써 PM 저장이 전부 500 이 났다(2026-10-16 08:23~). 같은
         클래스에 같은 이름 메서드를 두면 뒤엣것이 조용히 이긴다 — 새 메서드는 고유한 이름으로.
         """
-        last_col = last_col or self.get_last_column_letter()
+        # 끝 열을 안 주면 행 전체 — 열 지도(1분 캐시)와 상관없이 모든 칸 (2026-12-05)
+        rng = f"'{sheet_name}'!A{row}:{last_col}{row}" if last_col else f"'{sheet_name}'!{row}:{row}"
         with self._lock:
             try:
                 result = self._execute_with_retry(
                     lambda: self.service.spreadsheets().values().get(
                         spreadsheetId=sheet_id,
-                        range=f"'{sheet_name}'!A{row}:{last_col}{row}",
+                        range=rng,
                         valueRenderOption='UNFORMATTED_VALUE',
                     ),
                     f"get_row_map({row})",

@@ -78,15 +78,38 @@ def _col_index(letter: str) -> int:
 def _changed_cells(field_changes, field_to_index, current_values, code_changed=False):
     """PUT 편집에서 실제로 시트에 쓸 셀만 추림 — 바뀐 필드 + _version (+ 코드 재산출 시 A).
 
-    Returns: [{'col': 'AB', 'value': 'N입금'}, ...] (열 순서)
+    Returns: [{'col': 'AB', 'field': '계약금 계산서', 'value': 'N입금'}, ...] (열 순서)
+      'field' 는 쓰기 직전 열 글자를 헤더에서 다시 찾는 데 쓴다 — 대기 중에 열을 끼워 넣어도
+      엉뚱한 칸에 쓰지 않게 (2026-12-05). 'col' 은 넣을 때의 글자(옛 항목 호환·헤더를 못 읽을 때).
     """
+    i2f = {i: f for f, i in field_to_index.items()}
     idx = {field_to_index[ch['field_name']] for ch in field_changes
            if ch['field_name'] in field_to_index}
     idx.add(field_to_index['_version'])
     if code_changed:
         idx.add(0)
-    return [{'col': _col_letter(i), 'value': current_values[i] if i < len(current_values) else ''}
+    return [{'col': _col_letter(i), 'field': i2f.get(i, ''),
+             'value': current_values[i] if i < len(current_values) else ''}
             for i in sorted(idx)]
+
+
+def _cells_to_updates(sheet_name: str, row_number: int, cells: list, f2l: dict) -> list:
+    """대기열 cells → batch 범위. 'field' 가 있으면 지금 헤더(f2l)의 글자로 쓴다 (2026-12-05).
+
+    헤더에서 그 필드를 못 찾으면(이름이 바뀌었거나 지워짐) 옛 글자로 쓰지 않고 예외 — 대기열이 재시도하고
+    끝내 안 되면 데드레터(관리자 알림). 다른 칸을 덮는 것보다 낫다."""
+    out = []
+    for c in cells:
+        field = c.get('field')
+        col = c['col']
+        if field:
+            col = f2l.get(field)
+            if not col:
+                raise RuntimeError(f'공사 현황 헤더에 {field!r} 칸이 없음 — 쓰지 않음')
+            if col != c['col']:
+                logger.warning(f'[QUEUE] 열이 옮겨짐 — {field}: {c["col"]} → {col} (새 위치에 씀)')
+        out.append({'range': f"{sheet_name}!{col}{row_number}", 'values': [[c['value']]]})
+    return out
 
 
 # 프로젝트 전역 상수 임포트
@@ -3686,12 +3709,19 @@ def _queue_row(manager, payload: dict) -> int:
     return int(found)
 
 
+def _fresh_field_to_letter(manager) -> dict:
+    """{필드명: 열 글자} — 쓰기 직전이라 1분 캐시 대신 헤더를 지금 읽는다 (2026-12-05 열 추가 대비)."""
+    from ..utils.google_sheets import fresh_main_column_mapping
+    fresh_main_column_mapping(getattr(manager, 'service', None))   # 캐시를 지금 헤더로 맞춤
+    return manager.get_field_to_letter()
+
+
 def _queue_retry_guard(manager, payload: dict, row: int) -> None:
     """데드레터에서 다시 넣은 PM 저장 — 그 사이 다른 저장으로 버전이 바뀌었으면 옛 값으로 덮지 않고 실패로 둔다."""
     if not payload.get('_retried') or payload.get('version') is None:
         return
     try:
-        col = manager.get_field_to_letter()['_version']
+        col = _fresh_field_to_letter(manager)['_version']
         cur = int(float(str(manager.get_cell_value(payload['sheet_id'], payload['sheet_name'], f'{col}{row}') or 0)))
     except Exception:
         return
@@ -3704,7 +3734,7 @@ def _bump_version_update(manager, sheet_id: str, sheet_name: str, row: int, code
     """슬랙·취소·재개 같은 시스템 쓰기도 _version 을 올린다 — 안 올리면 그 뒤 오래 열린 PM 화면 저장이 409 없이
     이 기록을 덮었다(G4148 유형, 2026-11-16 점검 A2-3). [batch 한 칸] 또는 []."""
     try:
-        col = manager.get_field_to_letter()['_version']
+        col = _fresh_field_to_letter(manager)['_version']
         cur = int(float(str(manager.get_cell_value(sheet_id, sheet_name, f'{col}{row}') or 0)))
     except Exception as exc:
         logger.warning(f'[QUEUE] 버전 읽기 실패 — 버전 그대로 ({code}): {exc}')
@@ -3803,10 +3833,8 @@ def _handle_project_update_sheet(payload: dict) -> None:
     code = payload.get('project_code', '')
     cells = payload.get('cells')
     if cells is not None:
-        manager.batch_update_cells(sheet_id, [
-            {'range': f"{sheet_name}!{c['col']}{row_number}", 'values': [[c['value']]]}
-            for c in cells
-        ])
+        f2l = _fresh_field_to_letter(manager) if any(c.get('field') for c in cells) else {}
+        manager.batch_update_cells(sheet_id, _cells_to_updates(sheet_name, row_number, cells, f2l))
     else:
         manager.update_row(sheet_id, row_number, payload['current_values'], payload['range_name'])
     if payload.get('version') is not None:
@@ -3924,6 +3952,7 @@ def _handle_project_create_append(payload: dict) -> None:
         next_row = manager.find_next_empty_row(sheet_id)
         if not next_row:
             raise RuntimeError('시트의 다음 빈 행을 찾지 못함')
+        _fresh_field_to_letter(manager)   # 헤더를 지금 읽어 캐시를 맞춤 — 행 폭·Lead No·_version 칸이 새 배치를 따르게
         data.update(_new_row_formulas(manager.get_field_to_letter(), next_row))   # 실제로 쓸 행 기준 수식
         values = _build_row_values(data, manager, next_row)
         if not manager.append_row(sheet_id, values):

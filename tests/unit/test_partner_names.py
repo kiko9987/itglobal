@@ -206,7 +206,8 @@ def test_promote_writes_partner_and_bumps_version(promote_env):
     (op, payload), = promote_env['enq']
     f2l = main_field_to_letter()
     assert op == 'project_update_sheet' and payload['row_number'] == 10
-    assert payload['cells'] == [{'col': f2l['거래처명'], 'value': '한빛'}, {'col': f2l['_version'], 'value': '6'}]
+    assert payload['cells'] == [{'col': f2l['거래처명'], 'field': '거래처명', 'value': '한빛'},
+                                {'col': f2l['_version'], 'field': '_version', 'value': '6'}]
     assert promote_env['cache'] == [('G1', {'거래처명': '한빛', '_version': '6'})]
     (args, kw), = promote_env['notify']
     assert args[1] == [{'field_name': '거래처명', 'old_value': '온라인', 'new_value': '한빛'}]

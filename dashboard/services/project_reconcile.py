@@ -129,6 +129,19 @@ def reconcile_project_cards() -> dict:
             return result
 
         recs = get_project_records(force_refresh=True) or []
+        # 감시 칸이 통째로 없으면(열을 넣거나 이름을 바꾼 직후 읽은 데이터) 비교하지 않는다 — 없는 칸을 ''로 보면
+        #   리드가 붙은 카드마다 'Lead No 지워짐'으로 잡혀 댓글이 나가거나 기준값이 빈 값으로 덮인다(2026-12-05).
+        if recs:
+            absent = sorted(f for f in watch if f not in recs[0])
+            if absent:
+                # 읽기는 탭 전체라 잠깐 빠질 일은 없다 — 빠졌다면 머리글 이름이 바뀐 것: 관리자가 알아야 함(에러 알림)
+                logger.error(f'[RECONCILE] 감시 칸이 공사 현황에 없음 {absent[:4]} — 머리글 이름이 바뀐 듯, 카드 대조 멈춤')
+                try:
+                    from dashboard.utils.google_sheets import invalidate_main_column_mapping
+                    invalidate_main_column_mapping()
+                except Exception:
+                    pass
+                return result
         drift = []
         for r in recs:
             code = str(r.get('프로젝트 코드', '')).strip()
