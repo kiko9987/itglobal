@@ -2625,7 +2625,7 @@ def _reject_view(aid: int, body: dict) -> dict:
         'private_metadata': json.dumps({'aid': aid}),
         'blocks': [{'type': 'input', 'block_id': 'reason', 'label': {'type': 'plain_text', 'text': '반려 사유'},
                     'element': {'type': 'plain_text_input', 'action_id': 'reason', 'multiline': True, 'max_length': 500,
-                                'placeholder': {'type': 'plain_text', 'text': '요청자에게 그대로 전달됩니다.'}}}],
+                                'placeholder': {'type': 'plain_text', 'text': '요청자에게 그대로 전달돼요.'}}}],
     }
 
 
