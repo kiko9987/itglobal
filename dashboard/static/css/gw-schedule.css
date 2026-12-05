@@ -636,8 +636,17 @@
 /* [필터] 위쪽 판(768~1399px) 작은 손보기(12-04 부장님, 되돌린 판 기준) — 시공팀도 담당자처럼 여러 칸(이름과 숫자가 가깝게),
    담당자|시공팀 전환은 왼쪽 칸 전환만 한 크기로. 판 구조·휴대폰은 그대로 */
 @media (min-width: 768px) and (max-width: 1399.98px) {
-  #scCrews { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 8px; }
+  #scCrews { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 8px; }   /* 170→190(12-05 3안): 오른쪽이 넓어져 1200 에서 4칸이 되면 '대한냉열설비'+대기 표시가 잘림 — 1080·1200 은 3칸, 1399 는 4칸 */
   .gw-sc-who-tabs { max-width: 240px; }
+  /* 3안(12-05 부장님) — 지금 틀 유지: 왼쪽 묶음 300px(숫자가 이름 가까이), 거르기('발주 완료 안 된 일정만') 앞 구분선,
+     색 설명은 오른쪽 아래 빈 곳으로. 판 높이를 왼쪽 색 설명이 정하던 것(351px)을 줄여 달력이 위로(1080·1200 세로 모니터) */
+  .gw-page.gw-sc.side-open .gw-sc-side { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 32px; padding: 14px 16px; }
+  .gw-page.gw-sc.side-open .gw-sc-side > .gw-sc-group { grid-column: 1; grid-row: 1 / span 2; }
+  .gw-page.gw-sc.side-open .gw-sc-who { grid-column: 2; grid-row: 1; }
+  .gw-page.gw-sc.side-open .gw-sc-legends { grid-column: 2; grid-row: 2; align-self: end; display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 12px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--sc-line); }
+  .gw-page.gw-sc.side-open .gw-sc-legends .gw-sc-legend { margin: 0; }
+  #scOrderRow { margin-top: 9px; position: relative; }
+  #scOrderRow::before { content: ''; position: absolute; top: -5px; left: 4px; right: 4px; border-top: 1px solid var(--sc-line); }
 }
 
 @media (max-width: 767.98px) {
