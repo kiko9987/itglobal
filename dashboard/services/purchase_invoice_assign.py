@@ -344,7 +344,7 @@ def _thread_blocks(text: str, elements: Optional[List[dict]] = None) -> List[dic
 def prompt_blocks(channel: str, msg_ts: str, parsed: Dict) -> List[dict]:
     """계산서 글 스레드에 다는 버튼 메시지."""
     value = button_value(channel, msg_ts, parsed)
-    return _thread_blocks('어느 프로젝트 건인지 지정해 주세요. 지정하면 바로 자금집행 요청을 할 수 있습니다.', [{
+    return _thread_blocks('어느 프로젝트 건인지 지정해 주세요. 지정하면 바로 자금집행 요청을 할 수 있어요.', [{
         'type': 'button', 'action_id': ACTION_OPEN, 'style': 'primary', 'value': value,
         'text': {'type': 'plain_text', 'text': '📍 프로젝트 지정', 'emoji': True},
     }])
@@ -506,7 +506,7 @@ def _transfer_blocks(transfer: bool, payee: Optional[Dict], approval: Optional[D
     if candidate:
         return [{'type': 'context', 'elements': [{'type': 'mrkdwn', 'text': (
             f"💡 {ea.title(candidate)} ({ea.initial(candidate.get('requester_name'))} · {int(candidate.get('amount') or 0):,}원)"
-            '과 같은 건으로 보여요. 지정하면 이 계산서를 그 결재에 연결합니다.')}]}]
+            '과 같은 건으로 보여요. 지정하면 이 계산서를 그 결재에 연결해요.')}]}]
     yes = {'text': {'type': 'plain_text', 'text': '이체 필요 — 자금집행 결재 올리기'}, 'value': 'yes'}
     no = {'text': {'type': 'plain_text', 'text': '이체 안 함 — 이미 냈거나 카드·다른 결재로 처리'}, 'value': 'no'}
     toggle = {'type': 'radio_buttons', 'action_id': ACTION_TRANSFER_TOGGLE, 'options': [yes, no]}

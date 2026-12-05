@@ -247,7 +247,7 @@ def test_reroute_card_wording():
     assert '받은 돈을 돌려준 출금' in body
     assert '받은 돈 : 12,000,000원 / 총액 12,000,000원 (더 받은 돈 없음)' in body
     assert '기록하면 : 계약금 1,200,000원 → 0원  ·  미수금 0원 → 1,200,000원 (다시 받을 돈)' in body
-    assert '미수금이 1,200,000원이 됩니다' in blocks[1]['elements'][0]['confirm']['text']['text']
+    assert '미수금이 1,200,000원이 돼요' in blocks[1]['elements'][0]['confirm']['text']['text']
     assert '[반환 아님]' in blocks[2]['elements'][0]['text']
 
 
@@ -423,7 +423,7 @@ def test_old_candidate_card_button_refuses_transfer_out(monkeypatch):
     client = type('S', (), {'chat_update': lambda self, **k: updates.append(k),
                             'pins_remove': lambda self, **k: None})()
     sb._do_refund_record(client, 'U_SB', 'C_IN', '111.222', 'ce68')
-    assert len(said) == 1 and '법인 간 이체로 보여 기록하지 않았습니다' in said[0]
+    assert len(said) == 1 and '법인 간 이체로 보여 기록하지 않았어요' in said[0]
     assert '[🔁 법인 간 이체로 처리]' in said[0] and '[반환 아님]' in said[0]
     # '⏳ 기록 중' → 원래 후보 카드(버튼 포함)로 되돌림
     assert updates[-1]['blocks'][1]['elements'][0]['action_id'] == 'payment_refund_record'

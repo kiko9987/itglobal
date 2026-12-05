@@ -517,7 +517,7 @@ def _build_intake_blocks(intake_id: str, clean_text: str, preview: dict,
                      for c in cands]
             ev = ' · 출발 계좌 출금 문자 확인됨' if transfer.get('evidence') else ''
             blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": (
-                f"🔁 *법인 간 이체로 보입니다* — 자금 이동 요청 {' / '.join(descs)}와 일치{ev}\n"
+                f"🔁 *법인 간 이체로 보여요* — 자금 이동 요청 {' / '.join(descs)}와 일치{ev}\n"
                 f"_경영지원이 이체한 돈이면 아래 버튼으로 처리하세요. 고객이 보낸 돈이면 평소처럼 지정._")}})
             tbtns = [{
                 "type": "button", "style": "primary",
@@ -539,8 +539,8 @@ def _build_intake_blocks(intake_id: str, clean_text: str, preview: dict,
     # 원본 압축 문자(농협 등)가 표준 양식으로 자동 변환된 경우 배지 표시
     if (preview or {}).get('converted'):
         blocks.append({"type": "context", "elements": [
-            {"type": "mrkdwn", "text": "🔄 _원본 농협 문자를 표준 양식으로 자동 변환한 카드입니다._"}]})
+            {"type": "mrkdwn", "text": "🔄 _원본 농협 문자를 표준 양식으로 자동 변환한 카드예요._"}]})
     if is_cash:
         blocks.append({"type": "context", "elements": [
-            {"type": "mrkdwn", "text": "💵 _현금 수령 메시지를 표준 양식으로 자동 변환한 카드입니다._"}]})
+            {"type": "mrkdwn", "text": "💵 _현금 수령 메시지를 표준 양식으로 자동 변환한 카드예요._"}]})
     return blocks

@@ -57,7 +57,7 @@ def test_channel_summary_unchanged_and_amount_goes_to_dm():
     from dashboard.services import ecount_sales as ecs
     reqs = [{'summary': '`G1` 금액 수정', 'permalink': 'https://x'}]
     t = pr.build_pin_remind_text({'amount_reqs': reqs, 'invoices': [{'summary': '10/29 G 1,000원 A'}]})
-    assert ':pushpin: *미처리 정산·입금 1건 — 확인 후 처리(지정/댓글) 부탁드립니다*' in t
+    assert ':pushpin: *미처리 정산·입금 1건 — 확인 후 처리(지정/댓글) 부탁드려요*' in t
     assert '금액 반영 대기' not in t
     blocks = ecs.build_blocks([], reqs)
     assert len(blocks) == 1

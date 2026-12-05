@@ -77,7 +77,7 @@ def test_overpay():
     w = sb._intake_warnings('G4139-MJ', 500000, {}, G_MEMO, records=_rec('G4139-MJ', 1_000_000, 300_000))
     assert _kinds(w) == ['overpay'] and w[0]['field'] == 'stage'
     assert w[0]['line'] == '과입금 의심 — 미수금보다 200,000원 더 들어옴 (총액 1,000,000 · 이미 받은 돈 700,000 · 미수금 300,000)'
-    assert '미수금보다 200,000원 더 들어온 입금입니다' in w[0]['modal'] and '이번 입금 500,000' in w[0]['modal']
+    assert '미수금보다 200,000원 더 들어온 입금이에요' in w[0]['modal'] and '이번 입금 500,000' in w[0]['modal']
     assert '>' not in w[0]['line']      # 슬랙 인용 기호 금지
 
 
@@ -147,7 +147,7 @@ def test_notify_sends_once_per_intake(monkeypatch):
     assert [m['channel'] for m in dm.sent] == list(sb._SETTLEMENT_CHECKER_IDS)   # 경영지원 전원에 1회씩
     txt = dm.sent[0]['text']
     assert '*자금 이동 요청*  `G4139-MJ`' in txt
-    assert 'MJ 님이 경고를 확인하고 입금을 지정했습니다. 법인 간 이체로 자금을 옮겨 주세요.' in txt
+    assert 'MJ 님이 경고를 확인하고 입금을 지정했어요. 법인 간 이체로 자금을 옮겨 주세요.' in txt
     assert '프로젝트 : G4139-MJ (글로벌) · 잔금' in txt
     assert '입금 : 650,000원 · 대연이엔지주식회 · 09/30' in txt
     assert '입금된 계좌 : 하나은행 (글로벌그룹)' in txt
@@ -163,7 +163,7 @@ def test_dm_overpay_and_not_acked_wording(monkeypatch):
     assert '미수금보다 200,000원 더 들어옴 (총액 3,014,000 · 이미 받은 돈 2,714,000 · 미수금 300,000)' in t
     acc = sb._intake_warnings('G4125-YM', 3014000, {}, R_HANA, records=_rec('G4125-YM', 3_014_000, 3_014_000))
     t2 = sb._build_intake_warn_dm([('G4125-YM', '잔금', 3014000, acc)], 'U', False)
-    assert '*계좌·사업자 불일치 확인*' in t2 and '경고가 표시되지 않았습니다' in t2
+    assert '*계좌·사업자 불일치 확인*' in t2 and '경고가 표시되지 않았어요' in t2
     assert '입금 계좌가 맞는지 확인해 주세요' in t2
 
 
@@ -279,7 +279,7 @@ def test_final_payment_leaving_balance_warns():
                             records=_rec('R4101-JSH', 13_200_000, 12_000_000), stage='잔금')
     assert _kinds(w) == ['short_final'] and w[0]['field'] == 'stage'
     assert w[0]['left'] == 1_600_000
-    assert '미수금 1,600,000원이 남습니다' in w[0]['modal'] and "'중도금'" in w[0]['modal']
+    assert '미수금 1,600,000원이 남아요' in w[0]['modal'] and "'중도금'" in w[0]['modal']
     assert w[0]['line'] == '잔금 후 미수금 남음 — 입금 후에도 1,600,000원 남음'
     assert w[0]['note'].startswith('⚠')            # 수금 파서가 건너뛰는 이력 줄
     assert '>' not in w[0]['line']

@@ -1214,11 +1214,11 @@ def _reason_message(reason: str) -> str:
     """save_business_license 실패 reason → 매니저용 명확·조치가능 안내 (2026-08-18)."""
     r = str(reason or '')
     if r == 'no_project_folder':
-        return ('⚠️ 견적서·계약서 폴더가 없거나 잘못 입력돼 저장하지 못했습니다. '
+        return ('⚠️ 견적서·계약서 폴더가 없거나 잘못 입력돼 저장하지 못했어요. '
                 'PM 사이트에서 이 프로젝트의 "견적서 및 계약서 폴더 경로"에 올바른 *폴더* 링크를 '
                 '입력한 뒤 파일을 다시 첨부해 주세요.')
     if r == 'invalid_file_signature':
-        return ('이미지·PDF 형식이 아니거나 파일이 손상돼 저장하지 못했습니다. '
+        return ('이미지·PDF 형식이 아니거나 파일이 손상돼 저장하지 못했어요. '
                 '사업자등록증 원본(사진·PDF)이 맞는지 확인해 주세요.')
     return f'저장 실패({r})'
 
@@ -1228,8 +1228,8 @@ def _exception_message(exc: Exception) -> str:
     detail = str(exc)
     if 'parentNotAFolder' in detail or 'not a folder' in detail.lower():
         return ('⚠️ "견적서 및 계약서 폴더 경로"에 폴더가 아니라 파일 링크가 입력돼 있어 '
-                '저장하지 못했습니다. PM 사이트에서 해당 칸을 *폴더* 링크로 고친 뒤 다시 첨부해 주세요.')
-    return (f'저장 중 오류가 발생했습니다 ({type(exc).__name__}). '
+                '저장하지 못했어요. PM 사이트에서 해당 칸을 *폴더* 링크로 고친 뒤 다시 첨부해 주세요.')
+    return (f'저장 중 오류가 발생했어요 ({type(exc).__name__}). '
             '잠시 후 다시 시도하거나, 계속 실패하면 폴더 경로를 확인해 주세요.')
 
 
@@ -1507,7 +1507,7 @@ def retry_pending_license(code: str, folder_hint: str = '') -> dict:
         if status == 'saved':
             biz_lines.append(f':memo: OCR 자동 등록 — 사업자명: *{business_name}* (시트에 저장됨)')
         elif payer_label:
-            biz_lines.append(f':memo: 나눠 내는 공사 — *{payer_label}* 부담자의 등록증으로 확인했습니다.')
+            biz_lines.append(f':memo: 나눠 내는 공사 — *{payer_label}* 부담자의 등록증으로 확인했어요.')
         elif status == 'mismatch':
             biz_lines.append(
                 f':memo: 등록증 상호와 시트 사업자명이 달라요. 어느 쪽이 맞는지 확인해 주세요.\n'
