@@ -649,6 +649,13 @@
   #scOrderRow { margin-top: 9px; position: relative; }
   #scOrderRow::before { content: ''; position: absolute; top: -5px; left: 4px; right: 4px; border-top: 1px solid var(--sc-line); }
 }
+/* 좁은 위쪽 판(768~1023px — 배율 150% 세로 모니터가 약 900px) — 왼쪽 300px 그대로면 담당자 13명이 2칸 7줄이 되어
+   오른쪽만 길어짐(12-05). 왼쪽 240px·담당자 칸 최소 156px(가장 긴 줄 나 표시 150px)이면 3칸 5줄로 왼쪽 체크와 높이가 맞음.
+   1024px 위는 지금 값이 두 칸 높이가 더 비슷해서 그대로 */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .gw-page.gw-sc.side-open .gw-sc-side { grid-template-columns: 240px minmax(0, 1fr); gap: 0 24px; }
+  #scOwners { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
+}
 
 @media (max-width: 767.98px) {
   .gw-page.gw-sc { --sc-lh: 19px; --sc-head: 26px; }
