@@ -162,9 +162,10 @@ AREAS = [
         # 일정(11-29 부장님) — 구글 캘린더 '일정공유'(현장 일정) + 휴가 + 쉬는 날을 한 달력에. 홈 바로 아래.
         # 사무실 직원만(현장·미화 세션엔 안 보임 — field 없음, 문지기도 이 경로를 열지 않음)
         'key': 'schedule', 'label': '일정', 'icon': 'fas fa-calendar-days',
-        # 공사·방문·입찰 셋으로(11-30 부장님) — 방문·입찰은 아직 개발 중(gw_schedule_more.py 가 '개발 중' 안내를 바로 보냄)
+        # 공사·방문·입찰 셋으로(11-30 부장님), 셋은 따로 보는 캘린더(12-05). 입찰은 아직 개발 중(gw_schedule_more.py 가 '개발 중' 안내를 바로 보냄)
+        # 방문 일정은 영업 > 방문 배정과 같은 사람에게만(planner — 시공·미화 빼고, 12-05)
         'items': [{'href': '/schedule', 'label': '공사 일정', 'icon': 'fas fa-calendar-days'},
-                  {'href': '/schedule/visits', 'label': '방문 일정', 'icon': 'fas fa-route'},
+                  {'href': '/schedule/visits', 'label': '방문 일정', 'icon': 'fas fa-route', 'planner': True},
                   {'href': '/schedule/bids', 'label': '입찰 일정', 'icon': 'fas fa-gavel'}],
     },
     {
@@ -188,8 +189,9 @@ AREAS = [
             # 순서(11-18 부장님): 자주 쓰는 프로젝트 → 일을 따오는 입구(리드·입찰) → 끝난 공사 글(시공사례) → 보고(통계)
             {'href': '/projects', 'label': '프로젝트', 'icon': 'fas fa-folder-open'},
             {'href': '/leads', 'label': '고객 리드', 'icon': 'fas fa-user-tie'},
-            {'href': '/visits/plan', 'label': '방문 일정', 'icon': 'fas fa-route', 'planner': True,   # 캔버스2·/일정확정 대신(11-22)
-             'also': ('/vehicles/assign',)},   # 차량 배정은 방문 일정 탭으로만 들어감(11-24) — 그 화면에서도 이 메뉴가 켜짐
+            # 캔버스2·/일정확정 대신(11-22). 이름 '방문 일정'→'방문 배정'(12-05 부장님 — 일정 > 방문 일정과 겹쳐서)
+            {'href': '/visits/plan', 'label': '방문 배정', 'icon': 'fas fa-route', 'planner': True,
+             'also': ('/vehicles/assign',)},   # 차량 배정은 방문 배정 탭으로만 들어감(11-24) — 그 화면에서도 이 메뉴가 켜짐
             {'href': '/bids', 'label': '입찰 공고', 'icon': 'fas fa-gavel'},   # 나라장터(11-18)
             {'href': '/case-posts', 'label': '시공 사례', 'icon': 'fas fa-camera', 'admin': True},
             {'href': '/stats', 'label': '매출 통계', 'icon': 'fas fa-chart-bar'},

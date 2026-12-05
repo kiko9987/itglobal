@@ -1,0 +1,93 @@
+{% extends "modern_base.html" %}
+
+{% block title %}방문 일정 - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+<link rel="stylesheet" href="{{ gw_asset('css/gw-schedule.css') }}">
+<link rel="stylesheet" href="{{ gw_asset('css/gw-visit-schedule.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 방문 일정(12-05 부장님 — 공사·방문·입찰은 따로 보는 캘린더). 틀·모양은 공사 일정(schedule.html)과 같은 부품·같은 id(gw-schedule.css 그대로),
+   그리기는 gw-visit-schedule.js. 보기만 — 방문 날짜·담당 고치기는 리드 화면·영업 > 방문 배정에서 #}
+<div class="gw-page gw-sc gw-vs" id="scPage">
+  <div class="gw-sc-bar">
+    <h1 class="gw-page-title gw-sc-h1">방문 일정</h1>
+    <span class="gw-sc-br" aria-hidden="true"></span>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="scToday" title="오늘로 (T)">오늘</button>
+    <div class="gw-sc-arrows">
+      <button type="button" class="btn btn-sm gw-sc-icon" id="scPrev" aria-label="이전 달" title="이전 (←)"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-sm gw-sc-icon" id="scNext" aria-label="다음 달" title="다음 (→)"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+    </div>
+    <h2 class="gw-sc-title" id="scTitle" aria-live="polite"></h2>
+    <div class="gw-sc-bar-end">
+      <div class="gw-sc-find">
+        <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+        <label class="visually-hidden" for="scSearch">방문 찾기</label>
+        <input type="search" class="form-control form-control-sm" id="scSearch" placeholder="현장·이름 찾기" title="지역·주소·리드 번호·담당자·문의 내용에서 찾아요. 보고 있는 달(주) 안에서만 찾아요." autocomplete="off" spellcheck="false" aria-describedby="scFound">
+        <span class="gw-sc-found" id="scFound" role="status" hidden></span>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary gw-sc-filter-btn" id="scFilterBtn" aria-expanded="false" aria-controls="scSide">
+        <i class="fas fa-sliders-h me-1" aria-hidden="true"></i>필터<span class="gw-sc-filter-n" id="scFilterN" hidden></span>
+      </button>
+      <div class="gw-seg" role="group" aria-label="보기">
+        <button type="button" class="gw-seg-btn" data-view="month" aria-pressed="true" title="달 보기 (M)">월</button>
+        <button type="button" class="gw-seg-btn" data-view="week" aria-pressed="false" title="주 보기 (W)">주</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="gw-callout gw-callout-warn gw-sc-alert" id="scAlert" role="status" hidden></div>
+  {# 날짜 확인 필요(설계 8절) — 달력에 놓이지 않는 방문. 없으면 숨김 #}
+  <section class="gw-vs-check" id="vsCheck" aria-labelledby="vsCheckBtn" hidden></section>
+
+  <div class="gw-sc-body">
+    <aside class="gw-sc-side" id="scSide" aria-label="보기 고르기">
+      <div class="gw-sc-mini" id="scMini"></div>
+      <fieldset class="gw-sc-group">
+        <legend>달력에 표시</legend>
+        <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="visit" checked><span class="gw-sc-sw visit" aria-hidden="true"></span>방문 코스<span class="gw-sc-n" data-n="visit"></span></label>
+        <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="none" checked><span class="gw-sc-sw vnone" aria-hidden="true"></span>배정 전 방문<span class="gw-sc-n" data-n="none"></span></label>
+        <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="leave" checked><span class="gw-sc-sw leave" aria-hidden="true"></span>휴가<span class="gw-sc-n" data-n="leave"></span></label>
+        <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="sat" checked><span class="gw-sc-sw sat" aria-hidden="true"></span>스케줄 휴무<span class="gw-sc-n" data-n="sat"></span></label>
+      </fieldset>
+      <div class="gw-sc-legends">
+        <p class="gw-sc-legend"><span class="gw-sc-sw mine" aria-hidden="true"></span>주황은 내가 가는 코스예요.</p>
+        <p class="gw-sc-legend"><i class="fas fa-circle-check gw-vs-done-i gw-vs-legend-i" aria-hidden="true"></i>체크는 다녀온 방문이에요.</p>
+      </div>
+      <div class="gw-sc-who" id="scWho">
+        <fieldset class="gw-sc-group" id="scOwnerBox">
+          <legend class="visually-hidden">담당자</legend>
+          <div class="gw-sc-group-head" aria-hidden="true"><span class="gw-sc-h-solo">담당자</span></div>
+          <div class="gw-sc-owner-acts">
+            <button type="button" class="btn btn-link btn-sm" id="scOwnersMe" hidden>내 방문만</button>
+            <button type="button" class="btn btn-link btn-sm" id="scOwnersAll">모두 보기</button>
+          </div>
+          <div id="scOwners"></div>
+        </fieldset>
+      </div>
+    </aside>
+
+    <section class="gw-sc-main" aria-labelledby="scTitle">
+      <div class="gw-sc-cal" id="scCal"><div class="gw-empty">불러오는 중…</div></div>
+    </section>
+  </div>
+</div>
+
+{# 코스·그날 목록 — 오른쪽에서 열리는 창(공사 일정과 같은 부품) #}
+<div class="gw-drawer gw-sc-drawer" id="scDrawer" hidden>
+  <div class="gw-drawer-backdrop" data-close></div>
+  <aside class="gw-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="scDrawerTitle">
+    <div class="gw-drawer-head">
+      <h2 id="scDrawerTitle" tabindex="-1">방문</h2>
+      <button type="button" class="btn-close" data-close aria-label="닫기"></button>
+    </div>
+    <div class="gw-drawer-body" id="scDrawerBody"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-visit-schedule.js') }}" defer></script>
+{% endblock %}

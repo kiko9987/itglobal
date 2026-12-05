@@ -81,7 +81,7 @@ def test_context_processor_picks_layout():
     tpl = "{{ gw_layout }}|{{ gw_can_switch|default(False) }}|{{ (gw_nav['items']|map(attribute='label')|join(',')) if gw_layout else '' }}"
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'someone@itg-aircon.com', 'permission_level': 'admin'}
-        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 일정,입찰 공고,시공 사례,매출 통계,공사 대조,견적서,견적 단가표'
+        assert render_template_string(tpl) == 'True|False|프로젝트,고객 리드,방문 배정,입찰 공고,시공 사례,매출 통계,공사 대조,견적서,견적 단가표'
     with app.test_request_context('/projects'):
         session['user'] = {'email': 'kiko@itg-aircon.com', 'permission_level': 'super_admin'}
         session['gw_off'] = True                         # 옛 세션에 남은 값은 무시
@@ -203,9 +203,11 @@ def test_layout_pick_failure_logs_error(monkeypatch):
 
 
 def test_schedule_area_has_three_kinds():
-    """일정 = 공사·방문·입찰(11-30 부장님) — 방문·입찰은 개발 중 화면, 가장 길게 맞는 메뉴 하나만 켜짐."""
+    """일정 = 공사·방문·입찰(11-30 부장님) — 가장 길게 맞는 메뉴 하나만 켜짐. 방문 일정은 영업 > 방문 배정과 같은 사람에게만(12-05)."""
     from dashboard.services.groupware import build_nav
+    area = [a for a in build_nav('/schedule', 'editor')['areas'] if a['key'] == 'schedule'][0]
+    assert [c['label'] for c in area['children']] == ['공사 일정', '입찰 일정']     # 방문 배정을 못 보는 사람(시공·미화 등)
     for path, on in (('/schedule', '공사 일정'), ('/schedule/visits', '방문 일정'), ('/schedule/bids', '입찰 일정')):
-        area = [a for a in build_nav(path, 'editor')['areas'] if a['key'] == 'schedule'][0]
+        area = [a for a in build_nav(path, 'editor', planner=True)['areas'] if a['key'] == 'schedule'][0]
         assert [c['label'] for c in area['children']] == ['공사 일정', '방문 일정', '입찰 일정']
         assert [c['label'] for c in area['children'] if c['active']] == [on]
