@@ -6,6 +6,8 @@
   - 그룹웨어 [일정 확정]을 한 날 → 확정한 코스 그대로(state 'confirmed')
   - 아니면 시트 영업 담당자 조합대로 묶음(state 'sheet' — 슬랙으로 확정한 날·확정 전 날)
   - 담당자가 없는 방문은 그날 '배정 전' 한 줄(state 'none')
+  막대 하나 = 코스 하나(12-05 부장님 '코스대로 한 막대로 — 한 차로 쭉 돌고, 방문 배정 기록이나 마찬가지').
+  같은 사람들이면 시트 담당자 칸 이름 순서가 달라도 한 코스(course_key). 차는 코스로 나누지 않고 창에 '어느 차·본인 차'만.
 날짜 확인 필요(설계 8절, 12-05 부장님 '옮긴 뒤 끄기') — 16시 캔버스 점검의 시트 자료 검사를 화면으로:
   날짜를 못 읽음 · 끝 날짜가 시작보다 앞 · 날짜가 지났는데 방문 완료 처리가 안 됨. 이런 방문은 달력에서 조용히 빠지므로 따로 모아 보인다.
 """
@@ -29,8 +31,16 @@ CHECK_TEXT = {
 _SITE_KEYS = ('lead_no', 'date', 'platform', 'addr', 'text', 'cat', 'place', 'contact', 'must', 'owner')
 
 
+_NEED_COLS = ('리드 No', '상태', '방문 예정일')   # 이 열이 없으면 '방문 0'이 아니라 못 읽음(헤더가 바뀐 경우)
+
+
 class LeadsUnavailable(Exception):
     """리드 시트를 못 읽음 — 방문이 없는 것처럼 보이면 안 되므로 화면 전체를 실패로."""
+
+
+def course_key(codes: Iterable[str]) -> Tuple[str, ...]:
+    """확정 전 날 코스를 묶는 기준 — 같은 사람들이면 한 막대(이름 순서 무관). 묶는 단위를 바꿀 땐 여기만."""
+    return tuple(sorted(dict.fromkeys(c for c in codes if c)))
 
 
 def _span(vd) -> Tuple[Optional[date], Optional[date]]:
@@ -95,8 +105,8 @@ def date_checks(leads: Iterable[dict], today: date, rc=None) -> List[Dict]:
     return out
 
 
-def _confirmed_rows(start: date, end: date) -> Dict[str, dict]:
-    """그 기간 그룹웨어에서 확정한 날 {day: confirmed_plan}."""
+def _confirmed_rows(start: date, end: date, bad: Optional[List[str]] = None) -> Dict[str, dict]:
+    """그 기간 그룹웨어에서 확정한 날 {day: confirmed_plan}. 기록이 깨진 날은 bad 에 모은다(화면이 알림)."""
     from dashboard.services import visit_plan as vp
     out = {}
     with vp._conn() as conn:
@@ -106,10 +116,47 @@ def _confirmed_rows(start: date, end: date) -> Dict[str, dict]:
             try:
                 plan = json.loads(r['confirmed_plan'])
             except (TypeError, ValueError):
-                continue
+                plan = None
             if isinstance(plan, dict):
                 out[r['day']] = plan
+            else:
+                logger.error(f"[방문 일정] {r['day']} 확정 배정 기록을 읽지 못함 → 시트 담당자 기준으로 보임")
+                if bad is not None:
+                    bad.append(r['day'])
     return out
+
+
+def _car_rows(start: date, end: date) -> Tuple[Dict[str, Dict[str, Dict]], Dict[str, str]]:
+    """그 기간 차량 배정 {day: {plate: {people, pm}}}, 차 이름 {plate: label}. 보기만."""
+    from dashboard.services import vehicle_assign as va
+    rows: Dict[str, Dict[str, Dict]] = {}
+    with va._conn() as conn:
+        for r in conn.execute('SELECT * FROM vehicle_assign WHERE day >= ? AND day <= ?',
+                              (start.isoformat(), end.isoformat())).fetchall():
+            r = dict(r)
+            pm = r.get('pm_people')
+            rows.setdefault(r['day'], {})[r['plate']] = va._row(va._split(r.get('people')), r.get('note') or '',
+                                                                va._split(pm) if pm is not None else None)
+    labels = {c['plate']: (c.get('label') or c['plate']) for c in va.fleet(include_inactive=True)}
+    return rows, labels
+
+
+def course_cars(members: Iterable[str], rows: Optional[Dict[str, Dict]], labels: Dict[str, str]) -> Optional[Dict]:
+    """코스의 차 — {'cars': [{plate, label}], 'own': [본인 차로 간 사람]}. 그날 차량 배정이 없으면 None."""
+    from dashboard.services import vehicle_assign as va
+    if not rows:
+        return None
+    mem = set(members)
+    cars, own = [], []
+    for plate, r in rows.items():
+        who = mem.intersection(va.riders(r))
+        if not who:
+            continue
+        if plate == va.OWN:
+            own += sorted(who)
+        else:
+            cars.append({'plate': plate, 'label': labels.get(plate, plate)})
+    return {'cars': cars, 'own': own}
 
 
 def _site(v: dict, done: bool, span: str) -> Dict:
@@ -131,7 +178,7 @@ def _span_text(lead: Optional[dict]) -> str:
 
 
 def day_courses(day: date, leads: List[dict], today: date, by_name: Dict[str, str], open_nos: set,
-                confirmed: Optional[dict], used_elsewhere: set) -> List[Dict]:
+                confirmed: Optional[dict], used_elsewhere: set, unmapped: Optional[set] = None) -> List[Dict]:
     """하루 방문 → 코스 줄들. leads 는 기간 리드(range_leads).
     여러 날 방문(기간)은 확정한 날이 있으면 그날만, 없으면 시작 날에만(사흘 내내 가는 일로 읽히지 않게)."""
     from dashboard.services import vehicle_assign as va
@@ -182,7 +229,10 @@ def day_courses(day: date, leads: List[dict], today: date, by_name: Dict[str, st
         for g in va.day_schedule(di, [by_no[n] for n in vmap if n in by_no]):
             for it in g['items']:
                 n = it.get('lead_no')
-                codes = tuple(dict.fromkeys(by_name[w] for w in it.get('who') or [] if w in by_name))
+                who = [w for w in it.get('who') or [] if w]
+                if unmapped is not None:
+                    unmapped.update(w for w in who if w not in by_name)
+                codes = course_key(by_name[w] for w in who if w in by_name)
                 if n in vmap and codes:
                     groups.setdefault(codes, []).append(n)
         for codes, nos in groups.items():
@@ -217,11 +267,22 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
         start, end = end, start
     if (end - start).days > MAX_DAYS:
         raise ValueError(f'한 번에 {MAX_DAYS}일까지만 볼 수 있어요.')
-    if not leads:
+    if not leads or any(k not in leads[0] for k in _NEED_COLS):
+        if leads:
+            logger.error(f'[방문 일정] 리드 시트에 필요한 열이 없음: {[k for k in _NEED_COLS if k not in leads[0]]}')
         raise LeadsUnavailable()
     today = today or date.today()
     notes: List[str] = []
     rc = _redis()
+    if rc is not None:
+        try:
+            rc.ping()
+        except Exception as e:
+            logger.error(f'[방문 일정] Redis 응답 없음 — 방문 완료는 시트 표시로만 판단: {type(e).__name__}: {e}')
+            rc = None
+    if rc is None:
+        notes.append('방문 완료 기록 일부를 읽지 못해 시트 표시로만 판단했어요. 다녀온 방문이 다녀오기 전처럼 보이거나 '
+                     '날짜 확인 필요에 잘못 올라올 수 있어요.')
 
     ini_to_name, name_to_ini = _load_initial_maps()
     staff = vp._staff()
@@ -230,15 +291,22 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
     names = dict(ini_to_name)
     names.update({p['code']: p['name'] for p in staff})
 
+    if not by_name:
+        notes.append('직원 이니셜 표를 읽지 못해 시트 담당자 방문이 배정 전으로 보일 수 있어요.')
+
     sub = range_leads(leads, start, end)
     try:
-        open_nos = {str(l.get('리드 No') or '').strip() for l in vp._open_leads(sub)}
+        from dashboard.services.visit_canvas_sync import visit_open
+        open_nos = {str(l.get('리드 No') or '').strip() for l in sub if visit_open(l, rc)}
     except Exception as e:
         logger.error(f'[방문 일정] 방문 완료 여부 확인 실패: {type(e).__name__}: {e}', exc_info=True)
         open_nos = {str(l.get('리드 No') or '').strip() for l in sub}
         notes.append('방문 완료 여부를 확인하지 못했어요. 다녀온 방문도 다녀오기 전처럼 보일 수 있어요.')
+    bad: List[str] = []
     try:
-        confirmed = _confirmed_rows(start, end)
+        confirmed = _confirmed_rows(start, end, bad)
+        if bad:
+            notes.append(f'{len(bad)}일의 확정 배정 기록을 읽지 못해 그날은 시트 담당자 기준으로 보여 드려요.')
     except Exception as e:
         logger.error(f'[방문 일정] 확정한 배정 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
         confirmed = {}
@@ -248,16 +316,31 @@ def range_view(start: date, end: date, leads: Optional[List[dict]], my_name: str
 
     courses: List[Dict] = []
     failed: List[str] = []
+    unmapped: set = set()
     d = start
     while d <= end:
         try:
-            courses += day_courses(d, sub, today, by_name, open_nos, confirmed.get(d.isoformat()), used_elsewhere)
+            courses += day_courses(d, sub, today, by_name, open_nos, confirmed.get(d.isoformat()), used_elsewhere,
+                                   unmapped)
         except Exception as e:
             logger.error(f'[방문 일정] {d} 방문 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
             failed.append(d.isoformat())
         d += timedelta(days=1)
     if failed:
         notes.append(f'{len(failed)}일의 방문을 불러오지 못했어요. 그날은 비어 보여도 방문이 있을 수 있어요.')
+    if unmapped:
+        notes.append(f"영업 담당자 이름을 직원 명단에서 찾지 못해 배정 전으로 보이는 방문이 있어요: {', '.join(sorted(unmapped))}")
+    # 차(창에 '어느 차·본인 차') — 그날 차량 배정 기록이 있을 때만
+    try:
+        car_rows, labels = _car_rows(start, end)
+        for c in courses:
+            if c['members']:
+                car = course_cars(c['members'], car_rows.get(c['day']), labels)
+                if car is not None:
+                    c['car'] = car
+    except Exception as e:
+        logger.error(f'[방문 일정] 차량 배정 읽기 실패: {type(e).__name__}: {e}', exc_info=True)
+        notes.append('차량 배정을 읽지 못해 코스의 차를 보여 드리지 못했어요.')
 
     try:
         checks, checks_ok = date_checks(leads, today, rc), True

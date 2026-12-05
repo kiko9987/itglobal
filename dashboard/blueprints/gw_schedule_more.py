@@ -19,16 +19,20 @@ _DEV = {
 }
 
 
-def _can_view_visits() -> bool:
-    """방문 일정 보기 — 영업 > 방문 배정과 같은 사람(현장 세션·시공·미화 부서 빼고, 관리자는 늘). 못 읽으면 안 보임."""
+def _can_view_visits():
+    """방문 일정 보기 — 영업 > 방문 배정과 같은 사람(현장 세션·시공·미화 부서 빼고, 관리자는 늘).
+    True/False, 확인 자체가 실패하면 None(권한이 없는 것처럼 보이지 않게 '잠시 뒤 다시'로)."""
     if _is_field():
         return False
     try:
         from dashboard.services import visit_plan as vp
-        return _is_admin() or vp.can_view(_me())
+        return bool(_is_admin() or vp.can_view(_me()))
     except Exception as e:
-        logger.error(f'[방문 일정] 보기 권한 확인 실패 → 안 보임: {e}', exc_info=True)
-        return False
+        logger.error(f'[방문 일정] 보기 권한 확인 실패: {type(e).__name__}: {e}', exc_info=True)
+        return None
+
+
+_RETRY = '방문 일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'
 
 
 @gw_schedule_more_bp.route('/schedule/visits')
@@ -36,15 +40,19 @@ def _can_view_visits() -> bool:
 def page_visit_schedule():
     if _is_field():
         return redirect('/leave')
-    if not _can_view_visits():
+    ok = _can_view_visits()
+    if ok is False:
         return redirect('/schedule')
-    return render_template('gw/visit_schedule.html')
+    return render_template('gw/visit_schedule.html')   # None(확인 실패)이면 화면은 열고 자료 API 가 503 으로 알림
 
 
 @gw_schedule_more_bp.route('/api/schedule/visits', methods=['GET'])
 @gw_page
 def api_visit_schedule():
-    if not _can_view_visits():
+    ok = _can_view_visits()
+    if ok is None:
+        return jsonify({'success': False, 'message': _RETRY}), 503
+    if not ok:
         return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
     from dashboard.blueprints.gw_schedule import _day
     from dashboard.blueprints.gw_vehicles import _lead_rows
@@ -53,16 +61,19 @@ def api_visit_schedule():
     try:
         start = _day(request.args.get('start'), today.replace(day=1))
         end = _day(request.args.get('end'), start)
+    except ValueError:
+        return jsonify({'success': False, 'message': '날짜를 읽지 못했어요.'}), 400
+    if abs((end - start).days) > vs.MAX_DAYS:
+        return jsonify({'success': False, 'message': f'한 번에 {vs.MAX_DAYS}일까지만 볼 수 있어요.'}), 400
+    try:
         name = ((_my_person() or {}).get('name') or (session.get('user') or {}).get('name') or '').strip()
         data = vs.range_view(start, end, _lead_rows(), name, today)
-    except ValueError as e:
-        return jsonify({'success': False, 'message': str(e)}), 400
     except vs.LeadsUnavailable:
         logger.error('[방문 일정] 리드 시트를 읽지 못해 방문 일정을 못 보여 줌')
         return jsonify({'success': False, 'message': '리드 시트를 읽지 못해 방문을 보여 드릴 수 없어요. 잠시 뒤 다시 열어 주세요.'}), 503
     except Exception as e:
         logger.error(f'[방문 일정] 화면 자료 실패: {type(e).__name__}: {e}', exc_info=True)
-        return jsonify({'success': False, 'message': '방문 일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'}), 500
+        return jsonify({'success': False, 'message': _RETRY}), 500
     return jsonify({'success': True, **data})
 
 

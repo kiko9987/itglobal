@@ -66,24 +66,31 @@
 
   // ── 불러오기 ─────────────────────────────────────────
   // 실패를 '방문 없음'으로 보이지 않게 — 로그인 끝남·연결 끊김·서버 실패는 달력 자리에 까닭과 [다시 불러오기]
+  var FAIL_MSG = '방문 일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.';
+  var LISTS = ['courses', 'leave', 'holidays', 'sat_off', 'people', 'checks', 'failed_days', 'notes'];
+  function oops(msg) { var e = new Error(msg); e.own = true; return e; }   // 우리 문구 — 나머지(그리기 중 오류)는 일반 문구로
   function api(u) {
     return fetch(u, { credentials: 'same-origin' }).catch(function () {
-      throw new Error('연결이 끊겼어요. 잠시 뒤 다시 열어 주세요.');
+      throw oops('연결이 끊겼어요. 잠시 뒤 다시 열어 주세요.');
     }).then(function (r) {
       var ct = r.headers.get('content-type') || '';
       if (r.status === 401 || r.redirected || (r.ok && ct.indexOf('application/json') === -1)) {
-        throw new Error('로그인이 끝났어요. 새로 고친 뒤 다시 열어 주세요.');
+        throw oops('로그인이 끝났어요. 새로 고친 뒤 다시 열어 주세요.');
       }
       return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok || j.success === false) throw new Error(j.message || '방문 일정을 불러오지 못했어요. (' + r.status + ')');
-        if (!Array.isArray(j.courses) || !Array.isArray(j.leave)) throw new Error('방문 일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.');
+        if (!r.ok || j.success === false) throw oops(j.message || FAIL_MSG);
+        // 모양이 틀린 응답을 빈 달력('방문 0')으로 그리지 않게 — 목록 칸은 모두 있어야 함
+        if (LISTS.some(function (k) { return !Array.isArray(j[k]); })) throw oops(FAIL_MSG);
         return j;
       });
     });
   }
 
   var loadingTimer = 0, loadedAt = 0, quietFails = 0, refreshNote = '';
+  var busy = false;   // 화면을 바꾸는 불러오기가 도는 중 — 저절로 새로 고침이 끼어 그 응답을 버리지 않게
   function load(quiet) {
+    if (quiet && busy) return;
+    if (!quiet) busy = true;
     var r = range();
     var my = ++seq;
     var cal = $('scCal');
@@ -96,6 +103,7 @@
     }
     api('/api/schedule/visits?start=' + iso(r.start) + '&end=' + iso(r.end)).then(function (j) {
       if (my !== seq) return;          // 빨리 넘기면 늦게 온 앞 화면 자료가 지금 화면을 덮지 않게
+      if (!quiet) busy = false;
       if (quiet && !refreshOk()) return;
       quietFails = 0;
       refreshNote = '';
@@ -107,6 +115,8 @@
       renderAll();
     }).catch(function (e) {
       if (my !== seq) return;
+      if (!quiet) busy = false;
+      if (!e || !e.own) { if (window.console) console.error('[방문 일정]', e); e = oops(FAIL_MSG); }
       if (quiet && data && data.start === iso(r.start)) {   // 저절로 새로 고침 실패 — 보던 달력은 두고, 두 번 넘으면 한 줄
         if (++quietFails >= 2) {
           var at = new Date(loadedAt);
@@ -533,16 +543,27 @@
     if (c.state === 'none') return '아직 담당자가 정해지지 않은 방문이에요.';
     return c.day < todayIso ? '리드 시트 영업 담당자 기준이에요.' : '아직 확정 전이에요. 리드 시트 영업 담당자 기준이에요.';
   }
+  // 코스의 차(차량 배정 기록) — 차가 달라도 막대는 코스 하나, 창에 '어느 차'와 본인 차로 간 사람만(12-05 부장님)
+  function carText(c) {
+    if (!c.members.length) return '';
+    var car = c.car;
+    if (!car) return c.day < todayIso ? '차량 배정 기록이 없어요' : '아직 차량 배정 전이에요';
+    var cars = car.cars.map(function (x) { return x.label; });
+    if (!cars.length && car.own.length) return '본인 차';
+    return cars.join(', ') || '차량 배정 기록이 없어요';
+  }
   function openCourse(it, fromDay) {
-    var c = it.c, nm = names();
+    var c = it.c, nm = names(), own = (c.car && c.car.cars.length) ? c.car.own : [];
     var chip = c.state === 'confirmed' ? (c.label || '확정') : STATE_WORD[c.state];
     var h = backBtn(fromDay) +
       '<div class="gw-sc-d-kind ' + it.kind + '">' + esc(chip) + '</div>' +
       '<p class="gw-sc-d-title">' + esc(mdw(c.day)) + ' 방문 ' + c.sites.length + '곳</p>' +
       '<dl class="gw-dl gw-sc-dl">' +
       '<div><dt>가는 사람</dt><dd>' + (c.members.length ? c.members.map(function (m) {
-        return '<span class="gw-sc-code' + (data.me === m ? ' mine' : '') + '">' + esc(m) + '</span> ' + esc(nm[m] || '');
+        return '<span class="gw-vs-who"><span class="gw-sc-code' + (data.me === m ? ' mine' : '') + '">' + esc(m) + '</span> ' + esc(nm[m] || '') +
+          (own.indexOf(m) >= 0 ? ' <span class="gw-vs-badge">본인 차</span>' : '') + '</span>';
       }).join('<span class="gw-vs-sep">·</span>') : '배정 전') + '</dd></div>' +
+      (c.members.length ? '<div><dt>차</dt><dd>' + esc(carText(c)) + '</dd></div>' : '') +
       (c.memo ? '<div><dt>메모</dt><dd>' + esc(c.memo) + '</dd></div>' : '') + '</dl>' +
       '<p class="gw-sc-d-note gw-vs-state">' + esc(stateNote(c)) + '</p>' +
       '<ol class="gw-vs-dsites">' + c.sites.map(function (s, i) {

@@ -28,6 +28,17 @@ def _lead(no, day, who='', status='방문 예약', note='천장형 실측'):
             '상담 내용': note, '온라인 상담자': '', '본인 방문 여부': ''}
 
 
+class _FakeRedis:
+    def __init__(self, done=()):
+        self.done = set(done)
+
+    def ping(self):
+        return True
+
+    def get(self, k):
+        return b'1' if k.split(':', 1)[1] in self.done else None
+
+
 @pytest.fixture
 def db(tmp_path, monkeypatch):
     from dashboard.utils.user_database import UserDatabase
@@ -40,7 +51,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setattr(vas, '_load_initial_maps',
                         lambda: ({p['code']: p['name'] for p in STAFF}, {p['name']: p['code'] for p in STAFF}))
     monkeypatch.setattr(vp, '_open_leads', lambda leads: [l for l in leads if visit_open(l, None)])
-    monkeypatch.setattr(vs, '_redis', lambda: None)
+    monkeypatch.setattr(vs, '_redis', lambda: _FakeRedis())
     monkeypatch.setattr(sc, 'leave_items', lambda a, b: [{'id': 'x:1', 'name': '서준', 'what': '연차', 'start': D1.isoformat(), 'end': D1.isoformat()}])
     monkeypatch.setattr(sc, 'holidays', lambda a, b: [])
     monkeypatch.setattr(sc, 'holidays_note', lambda a, b: '')
@@ -63,7 +74,7 @@ def test_courses_sheet_and_none(db):
              _lead('L-5', '2026-12-09', '서준', status='유선 상담')]          # 가지 않은 리드는 빠짐
     out = vs.range_view(D1, D1, leads, '김가람', TODAY)
     cs = [(c['members'], c['state'], [s['lead_no'] for s in c['sites']]) for c in out['courses']]
-    assert cs == [(['YM', 'LSH'], 'sheet', ['L-1', 'L-2']), (['TH'], 'sheet', ['L-3']), ([], 'none', ['L-4'])]
+    assert cs == [(['LSH', 'YM'], 'sheet', ['L-1', 'L-2']), (['TH'], 'sheet', ['L-3']), ([], 'none', ['L-4'])]
     assert out['me'] == 'YM'
     ppl = {p['code']: p['count'] for p in out['people']}
     assert ppl['YM'] == 1 and ppl['TH'] == 1 and ppl['JK'] == 0 and ppl[''] == 1     # 명단의 0건도, 배정 전은 '' 한 줄
@@ -134,16 +145,17 @@ def test_partial_failures_are_told(db, monkeypatch):
             raise RuntimeError('x')
         return real(day, *a, **k)
     monkeypatch.setattr(vs, 'day_courses', boom)
-    monkeypatch.setattr(vs, '_confirmed_rows', lambda a, b: (_ for _ in ()).throw(RuntimeError('db')))
+    monkeypatch.setattr(vs, '_confirmed_rows', lambda a, b, bad=None: (_ for _ in ()).throw(RuntimeError('db')))
+    import dashboard.services.visit_canvas_sync as vcs
     calls = {'n': 0}
-    real_open = vp._open_leads
+    real_open = vcs.visit_open
 
-    def open_once(leads):            # 기간 전체를 한 번에 볼 때만 실패(날짜별 확인은 그대로)
+    def open_once(l, rc):            # 기간 전체를 한 번에 볼 때 첫 리드에서만 실패(날짜별 확인은 그대로)
         calls['n'] += 1
         if calls['n'] == 1:
             raise RuntimeError('redis')
-        return real_open(leads)
-    monkeypatch.setattr(vp, '_open_leads', open_once)
+        return real_open(l, rc)
+    monkeypatch.setattr(vcs, 'visit_open', open_once)
     monkeypatch.setattr(vs, 'date_checks', lambda *a: (_ for _ in ()).throw(RuntimeError('chk')))
     out = vs.range_view(D1, D2, leads, '', TODAY)
     assert out['failed_days'] == ['2026-12-10'] and [c['day'] for c in out['courses']] == ['2026-12-09']
@@ -188,3 +200,47 @@ def test_api(db, monkeypatch):
             s['user'] = {'email': 'crew@example.com', 'permission_level': 'user'}
         assert cl.get('/api/schedule/visits?start=2026-12-09&end=2026-12-09').status_code == 403
         assert cl.get('/schedule/visits').status_code == 302
+        monkeypatch.setattr(bp, '_can_view_visits', lambda: None)     # 권한 확인이 실패하면 '볼 수 없음'이 아니라 잠시 뒤 다시
+        assert cl.get('/api/schedule/visits?start=2026-12-09&end=2026-12-09').status_code == 503
+
+
+def test_same_people_one_course_any_order(db):
+    """확정 전 날 — 같은 사람들이면 시트 담당자 칸 이름 순서가 달라도 한 막대(코스), 담당자별 숫자는 각자 1."""
+    leads = [_lead('L-1', '2026-12-09', '김가람,이나래'), _lead('L-2', '2026-12-09', '이나래, 김가람'),
+             _lead('L-3', '2026-12-09', '이나래,김가람')]
+    out = vs.range_view(D1, D1, leads, '', TODAY)
+    assert [(c['members'], len(c['sites'])) for c in out['courses']] == [(['LSH', 'YM'], 3)]
+    ppl = {p['code']: p['count'] for p in out['people']}
+    assert ppl['YM'] == 1 and ppl['LSH'] == 1
+    assert vs.course_key(['YM', 'LSH', 'YM']) == vs.course_key(['LSH', 'YM'])
+
+
+def test_course_car(db):
+    """코스의 차 — 차량 배정 기록에서 어느 차, 본인 차로 간 사람. 차가 달라도 막대는 코스 하나."""
+    leads = [_lead('L-1', '2026-12-04', '서준'), _lead('L-2', '2026-12-04', '서준')]
+    _confirm(date(2026, 12, 4), {'courses': [{'members': ['TH', 'JK'], 'leads': ['L-1', 'L-2'], 'memo': ''}],
+                                 'online': [], 'online_shared': False})
+    with va._conn() as conn:
+        conn.execute("INSERT INTO vehicle_assign (day, plate, people) VALUES ('2026-12-04', '12가3456', 'TH')")
+        conn.execute("INSERT INTO vehicle_assign (day, plate, people) VALUES ('2026-12-04', ?, 'JK')", (va.OWN,))
+    out = vs.range_view(date(2026, 12, 4), date(2026, 12, 4), leads, '', TODAY)
+    assert len(out['courses']) == 1
+    assert out['courses'][0]['car'] == {'cars': [{'plate': '12가3456', 'label': '12가3456'}], 'own': ['JK']}
+    out = vs.range_view(D1, D1, [_lead('L-3', '2026-12-09', '서준')], '', TODAY)
+    assert 'car' not in out['courses'][0]                         # 차량 배정 기록이 없는 날
+
+
+def test_quiet_gaps_are_told(db, monkeypatch):
+    """조용한 실패 점검(12-05) — Redis 응답 없음·확정 기록 깨짐·명단에 없는 담당자·시트 열 빠짐을 알린다."""
+    class Down(_FakeRedis):
+        def ping(self):
+            raise ConnectionError('x')
+    monkeypatch.setattr(vs, '_redis', lambda: Down())
+    with vp._conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO visit_plan_day (day, plan, confirmed_plan) VALUES ('2026-12-09', '{}', '{깨짐')")
+    out = vs.range_view(D1, D1, [_lead('L-1', '2026-12-09', '없는사람'), _lead('L-2', '2026-12-09', '서준')], '', TODAY)
+    joined = ' '.join(out['notes'])
+    assert '시트 표시로만 판단' in joined and '1일의 확정 배정 기록을 읽지 못해' in joined and '없는사람' in joined
+    assert [(c['state'], [s['lead_no'] for s in c['sites']]) for c in out['courses']] == [('sheet', ['L-2']), ('none', ['L-1'])]
+    with pytest.raises(vs.LeadsUnavailable):                      # 헤더가 바뀌어 열이 없으면 '방문 0'이 아니라 못 읽음
+        vs.range_view(D1, D1, [{'리드 No': 'L-1', '상태': '방문 예약'}], '', TODAY)

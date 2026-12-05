@@ -66,6 +66,7 @@
 /* 코스 창 — 현장 목록 */
 .gw-vs-state { margin: -8px 0 14px; }
 .gw-vs-sep { margin: 0 6px; color: var(--sc-ink-3); }
+.gw-vs-who { white-space: nowrap; }   /* 사람 이름이 줄 끝에서 갈라지지 않게 — 사람 단위로 다음 줄로 */
 .gw-vs-dsites { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .gw-vs-dsites > li { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--sc-line); border-radius: 10px; background: #ffffff; }
 .gw-vs-dsites > li .gw-vs-num { background: #dcf3ee; color: #134e48; margin-top: 1px; }
