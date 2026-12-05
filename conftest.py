@@ -118,9 +118,28 @@ def sheet_layout_45(monkeypatch):
     _STATIC_COLUMN_MAPPING 이라 이걸 45열(거래처명 빼고)로 바꾼다.
     """
     import dashboard.utils.google_sheets as gs
-    fields = [f for _, f in sorted(gs._STATIC_COLUMN_MAPPING.items(), key=lambda kv: gs.column_index(kv[0]))
-              if f != '거래처명']
-    monkeypatch.setattr(gs, '_STATIC_COLUMN_MAPPING', {gs.column_letter(i): f for i, f in enumerate(fields)})
+    monkeypatch.setattr(gs, '_STATIC_COLUMN_MAPPING', old_sheet_layout(with_partner=False))
+
+
+def old_sheet_layout(with_partner: bool = True) -> dict:
+    """12-05 열 추가 전 배치 {열 글자: 필드명} — 46열(A:AT, with_partner) 또는 45열(A:AS, 거래처명 전).
+
+    지금 기본 배치(48열)에서 거꾸로 만든다: '견적 No' → 'Airtable Record ID', '계약서'·'원가 확정' 뺌."""
+    import dashboard.utils.google_sheets as gs
+    fields = []
+    for _, f in sorted(gs._STATIC_COLUMN_MAPPING.items(), key=lambda kv: gs.column_index(kv[0])):
+        if f in ('계약서', '원가 확정') or (f == '거래처명' and not with_partner):
+            continue
+        fields.append('Airtable Record ID' if f == '견적 No' else f)
+    return {gs.column_letter(i): f for i, f in enumerate(fields)}
+
+
+# ── 공사 현황 46열 배치 (2026-12-05 견적 No·계약서·원가 확정 전) ─────────────
+@pytest.fixture
+def sheet_layout_46(monkeypatch):
+    """테스트 데이터를 12-05 전 위치(Lead No=AS, 버전=AT)로 짠 테스트용 — 기본 배치를 46열로 고정."""
+    import dashboard.utils.google_sheets as gs
+    monkeypatch.setattr(gs, '_STATIC_COLUMN_MAPPING', old_sheet_layout(with_partner=True))
 
 
 # ── 그룹웨어 일정: 방금 저장한 일정 기억(_recent)은 시험마다 비움(12-02) ────────

@@ -44,7 +44,7 @@ def test_changed_cells_version_column_follows_layout():
     vals = [''] * 46
     vals[45] = '3'
     cells = P._changed_cells([], shifted, vals)
-    assert cells == [{'col': 'AT', 'value': '3'}]
+    assert cells == [{'col': 'AT', 'field': '_version', 'value': '3'}]
 
 
 def test_changed_cells_excludes_untouched_payment_cell():
@@ -54,9 +54,9 @@ def test_changed_cells_excludes_untouched_payment_cell():
     ]
     cells = P._changed_cells(changes, F2I, _row())
     assert cells == [
-        {'col': 'Y', 'value': '잔금 - N입금'},
-        {'col': 'AB', 'value': 'N입금'},
-        {'col': 'AS', 'value': '1'},
+        {'col': 'Y', 'field': '계산서', 'value': '잔금 - N입금'},
+        {'col': 'AB', 'field': '잔금 계산서', 'value': 'N입금'},
+        {'col': 'AS', 'field': '_version', 'value': '1'},
     ]
     assert all(c['col'] != 'W' for c in cells)   # 잔금 값 셀은 절대 안 씀
 
@@ -68,7 +68,7 @@ def test_changed_cells_includes_code_column_on_rekey():
 
 def test_changed_cells_short_row_pads_blank():
     cells = P._changed_cells([], F2I, ['G1'])
-    assert cells == [{'col': 'AS', 'value': ''}]
+    assert cells == [{'col': 'AS', 'field': '_version', 'value': ''}]
 
 
 class _FakeManager:
