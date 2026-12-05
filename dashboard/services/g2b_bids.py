@@ -248,7 +248,7 @@ def _codes(text) -> List[dict]:
 def save_profile(data: dict, who: str) -> dict:
     grade = str(data.get('credit_grade') or '')
     if grade and grade not in CREDIT_GRADES:
-        raise ValueError('신용평가등급 값이 올바르지 않습니다.')
+        raise ValueError('신용평가등급 값이 올바르지 않아요.')
     until = str(data.get('credit_until') or '')[:10]
     if until and not re.match(r'^\d{4}-\d{2}-\d{2}$', until):
         raise ValueError('유효기간은 날짜(YYYY-MM-DD)로 넣어 주세요.')
@@ -1237,12 +1237,12 @@ def _status_view() -> dict:
 
 def set_mark(bid_no: str, mark: str, who: str) -> dict:
     if mark not in MARKS:
-        raise ValueError('표시 값이 올바르지 않습니다.')
+        raise ValueError('표시 값이 올바르지 않아요.')
     with _conn() as conn:
         cur = conn.execute('UPDATE g2b_bids SET mark=?, mark_by=?, mark_at=? WHERE bid_no=?',
                            (mark, who if mark else '', _now() if mark else '', bid_no))
         if cur.rowcount == 0:
-            raise LookupError('공고를 찾지 못했습니다.')
+            raise LookupError('공고를 찾지 못했어요.')
         r = dict(conn.execute('SELECT * FROM g2b_bids WHERE bid_no=?', (bid_no,)).fetchone())
     return _view(r, datetime.now().strftime('%Y-%m-%d %H:%M'))
 
