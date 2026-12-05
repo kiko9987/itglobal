@@ -95,13 +95,13 @@ export function initLeadProjectLoader(opts) {
       if (stale()) return;
       const leads = (json.data && json.data.leads) || json.leads || [];
       if (!leads.length) {
-        renderNoResults(results, query ? '검색 결과가 없습니다' : '표시할 리드가 없습니다');
+        renderNoResults(results, query ? '검색 결과가 없어요' : '표시할 리드가 없어요');
         return;
       }
       renderResults(results, leads, (lead) => applyLead(lead, opts));
     } catch (err) {
       console.error('[LEAD_PROJECT_LOADER] search error', err);
-      if (!stale()) renderNoResults(results, '검색 중 오류가 발생했습니다');
+      if (!stale()) renderNoResults(results, '검색 중 오류가 발생했어요');
     }
   };
 
@@ -269,7 +269,7 @@ function applyLead(lead, opts) {
     if (!allowed) {
       showMismatchAlert(
         opts,
-        `${company} 프로젝트에는 이 현장(유입구분: ${inflow})을 지정할 수 없습니다. 사업자를 확인하세요.`,
+        `${company} 프로젝트에는 이 현장(유입구분: ${inflow})을 지정할 수 없어요. 사업자를 확인하세요.`,
       );
       return; // 어떤 필드도 채우지 않고 리드 링크도 하지 않음
     }
@@ -281,7 +281,7 @@ function applyLead(lead, opts) {
   const linkedCodes = Array.isArray(lead.linked_codes) ? lead.linked_codes : [];
   if (linkedCodes.length) {
     const ok = window.confirm(
-      `${lead.lead_no} 현장에는 이미 공사가 있습니다 — ${linkedCodes.join(', ')}\n\n`
+      `${lead.lead_no} 현장에는 이미 공사가 있어요 — ${linkedCodes.join(', ')}\n\n`
       + '입찰이 나뉘어 공사를 하나 더 등록하는 경우가 아니면 [취소]를 누르세요.',
     );
     if (!ok) return;

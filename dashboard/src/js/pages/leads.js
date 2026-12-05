@@ -101,10 +101,10 @@ async function refreshData(force = true) {
     //   "최신 데이터를 불러왔습니다"만 떠 빈 화면이 그대로였음(최종 점검 11-16)
     if (!app.table) await setupTable(rows);
     else app.filters.applyFilters(rows, true);
-    if (force) showPageAlert('최신 데이터를 불러왔습니다', 'success');
+    if (force) showPageAlert('최신 데이터를 불러왔어요', 'success');
   } catch (err) {
     logger.error('[LEADS] 새로고침 실패:', err);
-    showPageAlert('리드를 다시 불러오지 못했습니다. 잠시 뒤 [새로고침]을 눌러 주세요.', 'error');
+    showPageAlert('리드를 다시 불러오지 못했어요. 잠시 뒤 [새로고침]을 눌러 주세요.', 'error');
   } finally {
     document.getElementById('fullRefreshBtn')?.classList.remove('disabled');
   }
@@ -126,7 +126,7 @@ function ensureCalendar() {
     dayMaxEvents: 5,   // 하루 20건 가까이 몰려 칸이 길어지는 것 방지 → '+N개' 접기
     eventClick: (info) => {
       setView('table');
-      if (!app.table.revealLead(info.event.id)) showPageAlert('현재 필터에서 이 리드를 찾을 수 없습니다', 'warning');
+      if (!app.table.revealLead(info.event.id)) showPageAlert('현재 필터에서 이 리드를 찾을 수 없어요', 'warning');
     },
     events: [],
   });
@@ -239,7 +239,7 @@ async function init() {
   } catch (err) {
     logger.error('[LEADS] 초기화 실패:', err);
     hideLoadingOverlay();
-    showPageAlert('리드 목록을 불러오지 못했습니다. 잠시 뒤 [새로고침]을 눌러 주세요.', 'error');
+    showPageAlert('리드 목록을 불러오지 못했어요. 잠시 뒤 [새로고침]을 눌러 주세요.', 'error');
   }
 }
 

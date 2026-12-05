@@ -291,7 +291,7 @@ export default class ProjectRowAccordion {
         const target = (data?.target_user_email || '').trim().toLowerCase();
         if (!target || target !== me) return;
         const title = data.title || '편집 저장 실패';
-        const msg = data.message || '방금 저장하신 편집이 실제로 반영되지 않았습니다.';
+        const msg = data.message || '방금 저장하신 편집이 실제로 반영되지 않았어요.';
         const idSuffix = data.op_id ? ` (op_id: ${data.op_id.slice(0, 8)})` : '';
         // 시스템 알림 헤더 우선, 없으면 페이지 알림, 최후 alert
         const fullMsg = `⚠️ ${title}\n${msg}${idSuffix}`;
@@ -426,8 +426,8 @@ export default class ProjectRowAccordion {
         if (Object.keys(changes).length > 0) {
           const currentProjectName = this.currentProject?.['프로젝트명'] || '현재 프로젝트';
           const confirmed = confirm(
-            `"${currentProjectName}"에 저장하지 않은 변경사항이 있습니다.\n\n` +
-            `다른 프로젝트로 이동하시겠습니까?\n\n` +
+            `"${currentProjectName}"에 저장하지 않은 변경사항이 있어요.\n\n` +
+            `다른 프로젝트로 이동할까요?\n\n` +
             `• 확인: 변경사항을 버리고 이동\n` +
             `• 취소: 현재 프로젝트 계속 편집`
           );
@@ -467,8 +467,8 @@ export default class ProjectRowAccordion {
     if (!projectData || !projectData['프로젝트 코드']) {
       logger.error('[아코디언] 프로젝트 데이터가 유효하지 않습니다:', projectData);
       // 페이지 액션 결과 (아코디언 표 관련) → 페이지 헤더
-      if (window.showPageAlert) window.showPageAlert('프로젝트 정보를 불러올 수 없습니다', 'error');
-      else this.showToast('프로젝트 정보를 불러올 수 없습니다', 'error');
+      if (window.showPageAlert) window.showPageAlert('프로젝트 정보를 불러올 수 없어요', 'error');
+      else this.showToast('프로젝트 정보를 불러올 수 없어요', 'error');
       return;
     }
 
@@ -596,8 +596,8 @@ export default class ProjectRowAccordion {
       this.currentProject = null;
 
       // 사용자에게 알림 — 아코디언 표 관련 → 페이지 헤더
-      if (window.showPageAlert) window.showPageAlert('아코디언을 열 수 없습니다. 데이터를 확인해주세요.', 'error');
-      else this.showToast('아코디언을 열 수 없습니다. 데이터를 확인해주세요.', 'error');
+      if (window.showPageAlert) window.showPageAlert('아코디언을 열 수 없어요. 데이터를 확인해주세요.', 'error');
+      else this.showToast('아코디언을 열 수 없어요. 데이터를 확인해주세요.', 'error');
 
       // 오류 발생 시 생성된 DOM 정리
       document.querySelectorAll('.accordion-row').forEach(row => row.remove());
@@ -863,7 +863,7 @@ export default class ProjectRowAccordion {
     const s = String(value ?? '').trim() || '-';
     const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     if (s === '-' || isPartnerName(s)) return esc;
-    return `<span class="text-muted" title="아직 이름 없음 — 사업자명이 채워지면 그 상호로 자동으로 바뀝니다">${esc}</span>`;
+    return `<span class="text-muted" title="아직 이름 없음 — 사업자명이 채워지면 그 상호로 자동으로 바뀌어요">${esc}</span>`;
   }
 
   /**
@@ -897,8 +897,8 @@ export default class ProjectRowAccordion {
     }
     const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     return `<div class="compact-item">
-            <small title="나눠 내는 공사 — 사람별 상호는 [부담자 설정]에서 바꿉니다">사업자명</small>
-            <div title="나눠 내는 공사 — 사람별 상호는 [부담자 설정]에서 바꿉니다">${esc(bizDisplay(rowData))}</div>
+            <small title="나눠 내는 공사 — 사람별 상호는 [부담자 설정]에서 바꿔요">사업자명</small>
+            <div title="나눠 내는 공사 — 사람별 상호는 [부담자 설정]에서 바꿔요">${esc(bizDisplay(rowData))}</div>
           </div>`;
   }
 
@@ -1454,7 +1454,7 @@ export default class ProjectRowAccordion {
    * - 그 외 경로면 기존 API 경유
    */
   renderFolderLink(localPath, projectCode) {
-    if (!localPath) return '폴더 경로가 설정되지 않았습니다.';
+    if (!localPath) return '폴더 경로가 설정되지 않았어요.';
     // 휴대폰: itgfolder:// 는 윈도우 PC 탐색기 전용이라 안 열림 → 폴더 ID 면 구글 드라이브 웹으로 (2026-11-15)
     if (FOLDER_ID_RE.test(String(localPath).trim()) && window.matchMedia?.('(max-width: 767.98px)').matches) {
       const id = escHtml(String(localPath).trim());
@@ -1598,8 +1598,8 @@ export default class ProjectRowAccordion {
     return `
       <span class="nudge-action-slot" data-nudge-slot="${escHtml(code)}">
         <button type="button" class="btn btn-outline-secondary btn-sm construction-action-btn nudge-btn"
-                title="계산서 발행·수금·금액 확인을 이 공사 담당자에게 슬랙으로 알립니다 (관리자만 보임)"
-                onclick="window.projectNudge ? window.projectNudge.open('${escHtml(code)}') : alert('알리기 기능을 아직 불러오지 못했습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.')">
+                title="계산서 발행·수금·금액 확인을 이 공사 담당자에게 슬랙으로 알려요 (관리자만 보임)"
+                onclick="window.projectNudge ? window.projectNudge.open('${escHtml(code)}') : alert('알리기 기능을 아직 불러오지 못했어요. 화면을 새로 고친 뒤 다시 눌러 주세요.')">
           <i class="fas fa-bell" aria-hidden="true"></i><span>담당자에게 알리기</span>
         </button>
         <span class="nudge-last" data-nudge-last="${escHtml(code)}" hidden></span>
@@ -1644,7 +1644,7 @@ export default class ProjectRowAccordion {
               수금 특이사항
             </span>
             <div class="editable-value" data-field="수금 관련 특이사항" data-original-value="${escHtml(notes)}">
-              ${notes ? escHtml(notes) : '특이사항이 없습니다.'}
+              ${notes ? escHtml(notes) : '특이사항이 없어요.'}
             </div>
           </div>
         </div>
@@ -1749,7 +1749,7 @@ export default class ProjectRowAccordion {
 
       if (!projectCode) {
         logger.error('[폴더 열기] 프로젝트 코드가 없습니다');
-        this.showMessage('프로젝트 코드를 찾을 수 없습니다.', 'error');
+        this.showMessage('프로젝트 코드를 찾을 수 없어요.', 'error');
         return;
       }
 
@@ -2587,7 +2587,7 @@ export default class ProjectRowAccordion {
       '개별 카드 편집 기능은 제거되었으며, 통합 편집 모드를 사용해야 합니다.\n' +
       `호출 위치: projectCode=${projectCode}, cardType=${cardType}`
     );
-    this.showMessage('개별 카드 저장은 더 이상 지원되지 않습니다. 상단의 "편집" 버튼을 사용해주세요.', 'warning');
+    this.showMessage('개별 카드 저장은 더 이상 지원되지 않아요. 상단의 "편집" 버튼을 사용해주세요.', 'warning');
     return;
 
     // === 아래 코드는 실행되지 않음 (레거시 코드 보존) ===
@@ -2690,7 +2690,7 @@ export default class ProjectRowAccordion {
 
       if (!response.ok) {
         // 서버의 구체적인 에러 메시지 읽기
-        let errorMessage = `저장 중 오류가 발생했습니다 (HTTP ${response.status})`;
+        let errorMessage = `저장 중 오류가 발생했어요 (HTTP ${response.status})`;
         let serverErrorId = null;
         try {
           const errorData = await response.json();
@@ -2747,9 +2747,9 @@ export default class ProjectRowAccordion {
           }
         }));
 
-        this.showMessage('변경사항이 저장되었습니다.', 'success');
+        this.showMessage('변경사항이 저장됐어요.', 'success');
       } else {
-        throw new Error(result.message || '저장에 실패했습니다.');
+        throw new Error(result.message || '저장에 실패했어요.');
       }
 
     } catch (error) {
@@ -2758,7 +2758,7 @@ export default class ProjectRowAccordion {
       saveBtn.disabled = false;
       cancelBtn.disabled = false;
 
-      this.showMessage(error.message || '저장 중 오류가 발생했습니다.', 'error');
+      this.showMessage(error.message || '저장 중 오류가 발생했어요.', 'error');
     }
   }
 
@@ -3298,7 +3298,7 @@ export default class ProjectRowAccordion {
     return this._promptReasonModal(projectCode, {
       calendar: cal,
       title: '공사 취소', icon: 'fa-ban', color: '#dc3545', submit: '취소 확정', label: '취소 사유',
-      notice: '취소는 <b>바로 반영</b>되며, <b>매출 0원 처리</b>는 경영지원 확인(✅) 후 완료됩니다.',
+      notice: '취소는 <b>바로 반영</b>되며, <b>매출 0원 처리</b>는 경영지원 확인(✅) 후 완료돼요.',
       placeholder: '예: 고객 변심 / 타업체 진행 / 계약 해지',
     });
   }
@@ -3315,7 +3315,7 @@ export default class ProjectRowAccordion {
     return this._promptReasonModal(projectCode, {
       calendar: cal,
       title: '공사 재개', icon: 'fa-play', color: '#0d6efd', submit: '재개 확정', label: '재개 사유',
-      notice: '공사 취소가 풀리고 <b>금액이 취소 전으로</b> 돌아갑니다. 경영지원에는 #영업_관리 카드로 알립니다.',
+      notice: '공사 취소가 풀리고 <b>금액이 취소 전으로</b> 돌아가요. 경영지원에는 #영업_관리 카드로 알려요.',
       placeholder: '예: 고객이 다시 진행 요청 / 잘못 취소함',
     });
   }
@@ -3372,7 +3372,7 @@ export default class ProjectRowAccordion {
         this._calendarPick = calBox ? readChecked(calBox) : [];
         const v = (el.querySelector('#cancelReasonInput').value || '').trim();
         if (!v) {
-          el.querySelector('#cancelReasonAlert').textContent = `${o.label}를 입력해야 합니다.`;
+          el.querySelector('#cancelReasonAlert').textContent = `${o.label}를 입력해야 해요.`;
           return;
         }
         submitted = true;
@@ -3435,7 +3435,7 @@ export default class ProjectRowAccordion {
         result = text ? JSON.parse(text) : {};
       } catch (parseErr) {
         throw new Error(response.ok
-          ? '서버 응답 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.'
+          ? '서버 응답 처리 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.'
           : `서버 오류 (HTTP ${response.status})`);
       }
 
@@ -3474,9 +3474,9 @@ export default class ProjectRowAccordion {
           }
         }));
 
-        this.showMessage('공사가 취소되었습니다. (매출 0원 반영은 경영지원 확인 후)', 'success');
+        this.showMessage('공사가 취소됐어요. (매출 0원 반영은 경영지원 확인 후)', 'success');
       } else {
-        const err = new Error(result.error || '공사 취소에 실패했습니다.');
+        const err = new Error(result.error || '공사 취소에 실패했어요.');
         if (result.error_id) err.error_id = result.error_id;
         throw err;
       }
@@ -3496,7 +3496,7 @@ export default class ProjectRowAccordion {
         cancelBtn.innerHTML = originalBtnHTML;
       }
 
-      this.showMessage(error.message || '공사 취소 중 오류가 발생했습니다.', 'error');
+      this.showMessage(error.message || '공사 취소 중 오류가 발생했어요.', 'error');
     }
   }
 
@@ -3547,7 +3547,7 @@ export default class ProjectRowAccordion {
         result = text ? JSON.parse(text) : {};
       } catch (parseErr) {
         throw new Error(response.ok
-          ? '서버 응답 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.'
+          ? '서버 응답 처리 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.'
           : `서버 오류 (HTTP ${response.status})`);
       }
 
@@ -3582,15 +3582,15 @@ export default class ProjectRowAccordion {
           }
         }));
 
-        this.showMessage('공사가 재개되었습니다.', 'success');
+        this.showMessage('공사가 재개됐어요.', 'success');
       } else if (result.success && result.already_active) {
         // 이미 정상 상태 (백엔드가 200 + already_active=true 반환) — 실패 아님
         // 사용자에게 정보만 알리고 재개 버튼 로딩 해제
-        this.showMessage('이미 정상 상태입니다.', 'info');
+        this.showMessage('이미 정상 상태예요.', 'info');
         resumeBtn.disabled = false;
         resumeBtn.innerHTML = originalBtnHTML;
       } else {
-        const err = new Error(result.error || '공사 재개에 실패했습니다.');
+        const err = new Error(result.error || '공사 재개에 실패했어요.');
         if (result.error_id) err.error_id = result.error_id;
         throw err;
       }
@@ -3610,7 +3610,7 @@ export default class ProjectRowAccordion {
         resumeBtn.innerHTML = originalBtnHTML;
       }
 
-      this.showMessage(error.message || '공사 재개 중 오류가 발생했습니다.', 'error');
+      this.showMessage(error.message || '공사 재개 중 오류가 발생했어요.', 'error');
     }
   }
 
@@ -3876,7 +3876,7 @@ export default class ProjectRowAccordion {
         if (win) {
           win.opener = null;
         } else {
-          this.showMessage('팝업이 막혀 폴더를 열지 못했습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.', 'warning');
+          this.showMessage('팝업이 막혀 폴더를 열지 못했어요. 브라우저에서 이 사이트의 팝업을 허용해 주세요.', 'warning');
         }
         return;
       }
@@ -3884,17 +3884,17 @@ export default class ProjectRowAccordion {
       if (data.folder_type === 'local_path' && data.folder_path) {
         try {
           await navigator.clipboard.writeText(data.folder_path);
-          this.showMessage('PC 폴더 경로라 웹에서 바로 열 수 없습니다. 경로를 복사했으니 탐색기 주소창에 붙여 넣으세요.', 'info');
+          this.showMessage('PC 폴더 경로라 웹에서 바로 열 수 없어요. 경로를 복사했으니 탐색기 주소창에 붙여 넣으세요.', 'info');
         } catch (_) {
-          this.showMessage('PC 폴더 경로라 웹에서 바로 열 수 없습니다. 경로를 복사해 탐색기 주소창에 붙여 넣으세요.', 'info');
+          this.showMessage('PC 폴더 경로라 웹에서 바로 열 수 없어요. 경로를 복사해 탐색기 주소창에 붙여 넣으세요.', 'info');
         }
         return;
       }
 
-      this.showMessage(data.error || '폴더를 열 수 없습니다.', 'error');
+      this.showMessage(data.error || '폴더를 열 수 없어요.', 'error');
     } catch (error) {
       logger.error('[폴더 열기 오류]', error);
-      this.showMessage('폴더를 여는 중 오류가 났습니다.', 'error');
+      this.showMessage('폴더를 여는 중 오류가 났어요.', 'error');
     }
   }
 
@@ -4320,7 +4320,7 @@ export default class ProjectRowAccordion {
       text = `${payerTitle(p)} · 부담 ${p.amount.toLocaleString()}원`;
       if (val > p.amount + 1) { text += ` — ${(val - p.amount).toLocaleString()}원 더 많음`; warn = true; }
     } else if (Object.keys(payers).length && val > 0) {
-      text = '이 칸엔 부담자가 없습니다. 낸 사람의 칸에 적어 주세요.';
+      text = '이 칸엔 부담자가 없어요. 낸 사람의 칸에 적어 주세요.';
       warn = true;
     }
     if (text) input.title = text; else input.removeAttribute('title');
@@ -4361,14 +4361,14 @@ export default class ProjectRowAccordion {
     // 지금 총액 2 — 나눠 내는 공사의 '현금 · 부가세 없음' 몫은 부가세 없이 (2026-10-21)
     const total2Now = calcTotal2(total1, true, vatFreeAmount({ ...proj, 부가세: true }));
     const totalLine = total1 > 0
-      ? `\n부가세를 해제하면 총액이 ${won(total2Now)} → ${won(total1)}로 바뀝니다.`
+      ? `\n부가세를 해제하면 총액이 ${won(total2Now)} → ${won(total1)}로 바뀌어요.`
       : '';
     // 나눠 내는 공사: 사람별 부담액은 부가세 포함 금액이라 저절로 안 바뀜
     const payerLineMsg = Object.keys(stagePayers(proj)).length
-      ? '\n나눠 내는 공사입니다. 사람별 부담액은 그대로 남으니 [부담자 설정]에서 함께 고쳐 주세요.\n'
+      ? '\n나눠 내는 공사예요. 사람별 부담액은 그대로 남으니 [부담자 설정]에서 함께 고쳐 주세요.\n'
       : '';
     return confirm(
-      `⚠️ 이미 입금된 프로젝트입니다.\n${lines.join('\n')}\n${totalLine}\n${payerLineMsg}` +
+      `⚠️ 이미 입금된 프로젝트예요.\n${lines.join('\n')}\n${totalLine}\n${payerLineMsg}` +
       `받은 금액과 세금계산서 발행 여부를 확인한 뒤 진행하세요.\n\n` +
       `• 확인: 부가세 해제\n• 취소: 부가세 별도 유지`
     );
@@ -4755,7 +4755,7 @@ export default class ProjectRowAccordion {
     // 필수 필드 검증 (레거시 동일)
     const requiredFields = ['사업자', '발주처 담당자', '공사 구분'];
     if (requiredFields.includes(fieldName) && (!value || value.trim() === '')) {
-      return { isValid: false, message: '필수 입력 항목입니다' };
+      return { isValid: false, message: '필수 입력 항목이에요' };
     }
 
     // 이메일 검증 (레거시 동일)
@@ -4772,7 +4772,7 @@ export default class ProjectRowAccordion {
         // 숫자와 하이픈만 허용
         const phoneRegex = /^[0-9-]+$/;
         if (!phoneRegex.test(value)) {
-          return { isValid: false, message: '숫자와 하이픈만 입력 가능합니다' };
+          return { isValid: false, message: '숫자와 하이픈만 입력 가능해요' };
         }
         // 휴대폰 형식 확인
         const mobileRegex = /^01[0-9]-\d{4}-\d{4}$/;
@@ -4790,14 +4790,14 @@ export default class ProjectRowAccordion {
       if (value && value.trim()) {
         const numericValue = value.replace(/[^0-9]/g, '');
         if (isNaN(parseInt(numericValue)) || numericValue === '') {
-          return { isValid: false, message: '숫자만 입력 가능합니다' };
+          return { isValid: false, message: '숫자만 입력 가능해요' };
         }
         const amount = parseInt(numericValue);
         if (amount < 0) {
-          return { isValid: false, message: '음수는 입력할 수 없습니다' };
+          return { isValid: false, message: '음수는 입력할 수 없어요' };
         }
         if (amount > 999999999999) { // 1조 원 제한
-          return { isValid: false, message: '입력 가능한 최대 금액을 초과했습니다' };
+          return { isValid: false, message: '입력 가능한 최대 금액을 초과했어요' };
         }
       }
     }
@@ -4811,14 +4811,14 @@ export default class ProjectRowAccordion {
         // 날짜 유효성 검사
         const date = new Date(value);
         if (isNaN(date.getTime())) {
-          return { isValid: false, message: '존재하지 않는 날짜입니다' };
+          return { isValid: false, message: '존재하지 않는 날짜예요' };
         }
         // 미래 날짜 제한 (공사 시작/종료일 제외)
         if (!fieldName.includes('시작') && !fieldName.includes('종료')) {
           const today = new Date();
           today.setHours(23, 59, 59, 999);
           if (date > today) {
-            return { isValid: false, message: '미래 날짜는 입력할 수 없습니다' };
+            return { isValid: false, message: '미래 날짜는 입력할 수 없어요' };
           }
         }
       }
@@ -4896,7 +4896,7 @@ export default class ProjectRowAccordion {
   _confirmDiscardEdits(whenText) {
     if (!this._hasUnsavedEdits()) return true;
     // whenText 예: '펼침을 닫으면', '편집을 취소하면'
-    return confirm(`저장하지 않은 변경이 있습니다.\n${whenText} 고친 내용이 사라집니다. 계속할까요?`);
+    return confirm(`저장하지 않은 변경이 있어요.\n${whenText} 고친 내용이 사라져요. 계속할까요?`);
   }
 
   /**
@@ -4992,7 +4992,7 @@ export default class ProjectRowAccordion {
             title="<strong>[WARN] 데이터 불일치</strong><br/>
                    계산값: <span class='text-warning'>${this.formatValue(calculatedValue, field.type)}</span><br/>
                    원본값: <span class='text-info'>${this.formatValue(originalValue, field.type)}</span><br/>
-                   <small class='text-muted'>데이터 동기화가 필요할 수 있습니다</small>"
+                   <small class='text-muted'>데이터 동기화가 필요할 수 있어요</small>"
             class="help-icon">
         <i class="fas fa-exclamation-circle text-warning help-icon"></i>
       </span>
@@ -5197,7 +5197,7 @@ export default class ProjectRowAccordion {
     const fieldName = '견적서 및 계약서 폴더 경로';
 
     // UI 업데이트
-    valueDisplay.textContent = newPath || '폴더 경로가 설정되지 않았습니다.';
+    valueDisplay.textContent = newPath || '폴더 경로가 설정되지 않았어요.';
     valueDisplay.title = newPath;
 
     // 카드 스타일 업데이트
@@ -5368,7 +5368,7 @@ export default class ProjectRowAccordion {
     const fieldName = '수금 관련 특이사항';
 
     // UI 업데이트
-    valueDisplay.textContent = newNotes || '특이사항이 없습니다.';
+    valueDisplay.textContent = newNotes || '특이사항이 없어요.';
     valueDisplay.title = newNotes;
 
     // 카드 스타일 업데이트
@@ -5440,7 +5440,7 @@ export default class ProjectRowAccordion {
     const userRole = window.userRole || 'viewer';
 
     if (userRole === 'viewer') {
-      this.showMessage('편집 권한이 없습니다.', 'error');
+      this.showMessage('편집 권한이 없어요.', 'error');
       return;
     }
 
@@ -5454,7 +5454,7 @@ export default class ProjectRowAccordion {
         const ageMin = (Date.now() - draftAt.getTime()) / 60000;
         // 30분 이내 draft만 복구 제안 (오래된 것은 stale 위험)
         if (ageMin < 30 && confirm(
-          `저장하지 않은 편집 내용이 있습니다(${Math.max(1, Math.round(ageMin))}분 전).\n` +
+          `저장하지 않은 편집 내용이 있어요(${Math.max(1, Math.round(ageMin))}분 전).\n` +
           `이어서 고칠까요?\n\n` +
           `[확인] 불러와서 이어서 편집\n[취소] 버리고 새로 편집`
         )) {
@@ -5499,7 +5499,7 @@ export default class ProjectRowAccordion {
       this.startLockHeartbeat(projectCode);
     } catch (error) {
       logger.error('❌ [잠금] 잠금 획득 중 오류:', error);
-      this.showMessage('편집 모드 진입 중 오류가 발생했습니다.', 'error');
+      this.showMessage('편집 모드 진입 중 오류가 발생했어요.', 'error');
       return;
     }
 
@@ -5511,7 +5511,7 @@ export default class ProjectRowAccordion {
     // A안: EditState 초기화 검증 (실패 시 편집 모드 진입 차단)
     if (!this.editState || !this.editState.isActive) {
       logger.error('[EditState] ❌ 초기화 실패 - 편집 모드를 시작할 수 없습니다.');
-      this.showMessage('편집 시스템 오류가 발생했습니다. 페이지를 새로고침한 후 다시 시도해주세요.', 'error');
+      this.showMessage('편집 시스템 오류가 발생했어요. 페이지를 새로고침한 후 다시 시도해주세요.', 'error');
 
       // 획득한 락 즉시 해제
       await this.releaseProjectLock(projectCode);
@@ -5642,7 +5642,7 @@ export default class ProjectRowAccordion {
       // 🆕 ModeManager를 통한 편집 모드 활성화
       const modeChangeSuccess = this.modeManager.setAccordionMode(ACCORDION_MODE.EDIT);
       if (!modeChangeSuccess) {
-        throw new Error('편집 모드 전환에 실패했습니다.');
+        throw new Error('편집 모드 전환에 실패했어요.');
       }
 
       // 🔥 Tom Select 멀티셀렉트 초기화 전에 기존 드롭다운 인스턴스 정리
@@ -5722,7 +5722,7 @@ export default class ProjectRowAccordion {
         logger.error('❌ [롤백] 잠금 해제 실패:', releaseError);
       }
 
-      this.showMessage('편집 모드 UI 로드 중 오류가 발생했습니다. 페이지를 새로고침 해주세요.', 'error');
+      this.showMessage('편집 모드 UI 로드 중 오류가 발생했어요. 페이지를 새로고침 해주세요.', 'error');
       return;
     }
 
@@ -5790,7 +5790,7 @@ export default class ProjectRowAccordion {
 
     // 🆕 메시지는 호출하는 쪽(try-catch)에서 표시하도록 함 (중복 방지)
     // 편집 차단 (저장 불가)
-    throw new Error('EditState가 비활성화되어 저장할 수 없습니다.');
+    throw new Error('EditState가 비활성화되어 저장할 수 없어요.');
   }
 
   /**
@@ -5867,7 +5867,7 @@ export default class ProjectRowAccordion {
       allChanges = this.collectAllChanges(projectCode);
     } catch (error) {
       logger.error('[collectAllChanges] ❌ 변경사항 수집 중 오류:', error);
-      this.showMessage('편집 시스템 오류가 발생했습니다. 편집 모드를 종료합니다.', 'error');
+      this.showMessage('편집 시스템 오류가 발생했어요. 편집 모드를 종료해요.', 'error');
 
       // 🆕 자동으로 편집 모드 종료 (사용자가 직접 취소하지 않아도 됨)
       this.disableUnifiedEditMode(projectCode);
@@ -5910,7 +5910,7 @@ export default class ProjectRowAccordion {
 
     if (!saveBtn || !cancelBtn) {
       logger.error('❌ [통합 저장] 버튼을 찾을 수 없습니다.');
-      throw new Error('저장 버튼을 찾을 수 없습니다.');
+      throw new Error('저장 버튼을 찾을 수 없어요.');
     }
 
     // 공사 → 캘린더 확인 창(자동 일정 A안, 11-29) — 날짜가 바뀌면 연결 일정을 옮길지·지울지, 첫 날짜면 작업량을 묻는다.
@@ -6008,9 +6008,9 @@ export default class ProjectRowAccordion {
           //   재초기화하므로 사용자가 이번 편집 세션에 입력했던 내용은 사라진다.
           //   기존 문구는 "계속 편집" 이 자기 편집을 유지하는 것처럼 오인될 수 있었음.
           const userChoice = confirm(
-            '⚠️ 다른 사용자가 이 프로젝트를 먼저 수정했습니다.\n\n' +
-            '화면이 최신 버전으로 업데이트되었습니다.\n' +
-            '(주의: 이번에 편집한 내용은 초기화됩니다.)\n\n' +
+            '⚠️ 다른 사용자가 이 프로젝트를 먼저 수정했어요.\n\n' +
+            '화면이 최신 버전으로 업데이트됐어요.\n' +
+            '(주의: 이번에 편집한 내용은 초기화돼요.)\n\n' +
             '[확인] 최신 데이터로 편집 재시작\n' +
             '[취소] 편집 모드 종료'
           );
@@ -6028,7 +6028,7 @@ export default class ProjectRowAccordion {
             this.pendingMemoChanges = {};
 
             this.showMessage(
-              '최신 버전으로 업데이트되었습니다. 다시 편집해주세요.',
+              '최신 버전으로 업데이트됐어요. 다시 편집해주세요.',
               'info',
               3000
             );
@@ -6037,7 +6037,7 @@ export default class ProjectRowAccordion {
             // 편집 종료: 편집 모드 해제
             this.disableUnifiedEditMode(projectCode);
             this.showMessage(
-              '편집 모드가 종료되었습니다.',
+              '편집 모드가 종료됐어요.',
               'info',
               3000
             );
@@ -6063,7 +6063,7 @@ export default class ProjectRowAccordion {
         result = await _readEditJson(response);
 
         if (!result.success) {
-          const err = new Error(result.message || result.error || '저장에 실패했습니다.');
+          const err = new Error(result.message || result.error || '저장에 실패했어요.');
           if (result.error_id) err.error_id = result.error_id;
           throw err;
         }
@@ -6187,7 +6187,7 @@ export default class ProjectRowAccordion {
         //   (부담액은 자동으로 안 바뀜 — 2026-10-26 308호·309호). 저장 완료 표시 뒤에 띄움.
         if (result.payer_warning) {
           setTimeout(() => this.showMessage(
-            `⚠️ 부담자 금액도 고쳐 주세요\n\n나눠 내는 공사인데, 바뀐 공사 금액과 사람별 부담액 합계가 맞지 않습니다.\n`
+            `⚠️ 부담자 금액도 고쳐 주세요\n\n나눠 내는 공사인데, 바뀐 공사 금액과 사람별 부담액 합계가 맞지 않아요.\n`
             + `• ${result.payer_warning}\n\n💡 이 화면의 [부담자 설정]에서 사람별 부담액을 새 공사 금액에 맞춰 주세요.`,
             'warning'), 600);
         }
@@ -6387,7 +6387,7 @@ export default class ProjectRowAccordion {
         // this.showMessage('변경사항이 저장되었습니다.', 'success');
 
       } else {
-        throw new Error(result.message || '저장에 실패했습니다.');
+        throw new Error(result.message || '저장에 실패했어요.');
       }
 
     } catch (error) {
@@ -6509,7 +6509,7 @@ export default class ProjectRowAccordion {
       const editableField = collectionCard.querySelector('.editable-value');
       if (editableField) {
         const originalValue = editableField.dataset.originalValue || '';
-        editableField.innerHTML = originalValue ? escHtml(originalValue) : '특이사항이 없습니다.';   // 이스케이프 (2026-11-13)
+        editableField.innerHTML = originalValue ? escHtml(originalValue) : '특이사항이 없어요.';   // 이스케이프 (2026-11-13)
       }
       collectionCard.classList.remove('editing');
     }
@@ -6859,7 +6859,7 @@ export default class ProjectRowAccordion {
         const displayValue = skipDataRestore
           ? (this.currentProject?.['수금 관련 특이사항'] || '').trim()
           : (editableField.dataset.originalValue || '');
-        editableField.innerHTML = displayValue || '특이사항이 없습니다.';
+        editableField.innerHTML = displayValue || '특이사항이 없어요.';
         editableField.dataset.originalValue = displayValue;
       }
       collectionCard.classList.remove('editing');
@@ -6959,7 +6959,7 @@ export default class ProjectRowAccordion {
         const lockedByName = lockInfo.user_name;
         editBtn.disabled = true;
         editBtn.innerHTML = `<i class="fas fa-lock me-1"></i>${escHtml(lockedByName)}님이 편집 중...`;
-        editBtn.title = `${lockedByName}님이 현재 이 프로젝트를 편집하고 있습니다`;
+        editBtn.title = `${lockedByName}님이 현재 이 프로젝트를 편집하고 있어요`;
       } else {
         // 잠금 없음 - 편집 가능
         editBtn.disabled = false;
@@ -8020,8 +8020,8 @@ export default class ProjectRowAccordion {
             try { backupDraft = sessionStorage.getItem(`itg_draft_${projectCode}`); } catch (_) {}
           }
           this.showMessage(hadEdits
-            ? '다른 사람이 이 공사를 편집하고 있어 편집을 닫았습니다. 고치던 내용은 다음에 [편집]을 누르면 불러올 수 있습니다.'
-            : '다른 사람이 이 공사를 편집하고 있어 편집을 닫았습니다.', 'warning');
+            ? '다른 사람이 이 공사를 편집하고 있어 편집을 닫았어요. 고치던 내용은 다음에 [편집]을 누르면 불러올 수 있어요.'
+            : '다른 사람이 이 공사를 편집하고 있어 편집을 닫았어요.', 'warning');
           // 편집 모드 강제 종료
           this.disableUnifiedEditMode(projectCode);
           if (backupDraft) {
@@ -8038,8 +8038,8 @@ export default class ProjectRowAccordion {
         // 3회 연속 실패 시 경고
         if (this.heartbeatFailureCount === 3) {
           // 네트워크 상태 = 시스템 알림 → 사이트 최상단 헤더
-          if (window.showSystemAlert) window.showSystemAlert('⚠️ 네트워크가 불안정합니다. 편집 내용을 저장하세요.', 'warning');
-          else this.showToast('⚠️ 네트워크가 불안정합니다. 편집 내용을 저장하세요.', 'warning');
+          if (window.showSystemAlert) window.showSystemAlert('⚠️ 네트워크가 불안정해요. 편집 내용을 저장하세요.', 'warning');
+          else this.showToast('⚠️ 네트워크가 불안정해요. 편집 내용을 저장하세요.', 'warning');
           logger.warn('⚠️ [Heartbeat] 3회 연속 실패 - 사용자에게 경고');
         }
 
@@ -8054,11 +8054,11 @@ export default class ProjectRowAccordion {
             try { return !!sessionStorage.getItem(`itg_draft_${projectCode}`); }
             catch (_) { return false; }
           })();
-          let msg = '네트워크 연결이 불안정하여 편집 모드가 종료됩니다.';
+          let msg = '네트워크 연결이 불안정하여 편집 모드가 종료돼요.';
           if (dirtyCount > 0 && hasDraft) {
-            msg += `\n\n⚠️ 저장하지 않은 변경 ${dirtyCount}개가 있습니다.\n이 프로젝트를 다시 편집하시면 복구 안내가 표시됩니다.`;
+            msg += `\n\n⚠️ 저장하지 않은 변경 ${dirtyCount}개가 있어요.\n이 프로젝트를 다시 편집하시면 복구 안내가 표시돼요.`;
           } else if (dirtyCount > 0) {
-            msg += `\n\n⚠️ 저장하지 않은 변경 ${dirtyCount}개가 있습니다. 네트워크 복구 후 다시 시도해 주세요.`;
+            msg += `\n\n⚠️ 저장하지 않은 변경 ${dirtyCount}개가 있어요. 네트워크 복구 후 다시 시도해 주세요.`;
           } else {
             msg += '\n작업 내용을 확인해 주세요.';
           }

@@ -124,7 +124,7 @@ export default class UserModal {
         }[newPermission] || newPermission;
 
         // 확인 다이얼로그
-        if (confirm(`${userName} 님 권한을 '${permissionText}'(으)로 바꿀까요?\n바꾸면 ${userName} 님은 다시 로그인해야 합니다.`)) {
+        if (confirm(`${userName} 님 권한을 '${permissionText}'(으)로 바꿀까요?\n바꾸면 ${userName} 님은 다시 로그인해야 해요.`)) {
           if (!selectElement.disabled) {
             // 원본 값 저장 (취소 시 되돌리기 위해)
             selectElement.dataset.originalValue = newPermission;
@@ -225,7 +225,7 @@ export default class UserModal {
       await this.loadUsers(1); // 첫 페이지부터 시작
     } catch (error) {
       logger.error('사용자 모달 열기 실패:', error);
-      this.showAlert('모달을 여는 중 오류가 발생했습니다.', 'error');
+      this.showAlert('모달을 여는 중 오류가 발생했어요.', 'error');
     }
   }
 
@@ -306,7 +306,7 @@ export default class UserModal {
       tbody.innerHTML = `
         <tr>
           <td colspan="7" class="text-center text-danger">
-            <i class="fas fa-exclamation-triangle me-2"></i>사용자 목록을 불러올 수 없습니다.
+            <i class="fas fa-exclamation-triangle me-2"></i>사용자 목록을 불러올 수 없어요.
           </td>
         </tr>
       `;
@@ -355,7 +355,7 @@ export default class UserModal {
       tbody.innerHTML = `
         <tr>
           <td colspan="7" class="text-center text-muted">
-            등록된 사용자가 없습니다.
+            등록된 사용자가 없어요.
           </td>
         </tr>
       `;
@@ -384,8 +384,8 @@ export default class UserModal {
       const isSuper = user.permission_level === 'super_admin';
       const isAdmin = user.permission_level === 'admin' || isSuper;
       const currentPermission = isSuper ? 'super_admin' : (isAdmin ? 'admin' : user.permission_level);
-      const lockReason = isSuper ? '최고 관리자 권한은 여기서 바꿀 수 없습니다'
-        : (isCurrentUser ? '본인 권한은 여기서 바꿀 수 없습니다' : '');
+      const lockReason = isSuper ? '최고 관리자 권한은 여기서 바꿀 수 없어요'
+        : (isCurrentUser ? '본인 권한은 여기서 바꿀 수 없어요' : '');
       const safeName = escHtml(user.name || user.email);
       html += `
         <select class="form-select form-select-sm user-permission-select"
@@ -478,7 +478,7 @@ export default class UserModal {
                 data-user-email="${userEmailEscaped}"
                 data-original-value="${currentStatus}"
                 aria-label="${safeName} 상태"
-                ${isCurrentUser ? 'disabled title="본인 상태는 여기서 바꿀 수 없습니다"' : ''}>
+                ${isCurrentUser ? 'disabled title="본인 상태는 여기서 바꿀 수 없어요"' : ''}>
           <option value="active" ${user.is_active && !user.is_resigned ? 'selected' : ''}>활성</option>
           <option value="inactive" ${!user.is_active && !user.is_resigned ? 'selected' : ''}>비활성</option>
           <option value="resigned" ${user.is_resigned ? 'selected' : ''}>퇴사</option>
@@ -560,11 +560,11 @@ export default class UserModal {
       if (response.ok) {
         const result = await response.json();
         if (result && result.success === false) {
-          throw new Error(result.message || '권한을 바꾸지 못했습니다.');
+          throw new Error(result.message || '권한을 바꾸지 못했어요.');
         }
         const permissionText = permission === 'admin' ? '관리자' :
                                permission === 'editor' ? '편집' : '보기';
-        this.showAlert(`${userName} 님 권한을 '${permissionText}'(으)로 바꿨습니다.`, 'success');
+        this.showAlert(`${userName} 님 권한을 '${permissionText}'(으)로 바꿨어요.`, 'success');
       } else {
         const error = await response.json();
         logger.error('권한 업데이트 실패 (응답):', error);
@@ -572,7 +572,7 @@ export default class UserModal {
       }
     } catch (error) {
       logger.error('권한 업데이트 실패 (예외):', error);
-      this.showAlert(`권한을 바꾸지 못했습니다.${error?.message && !/Failed|fetch|JSON/i.test(error.message) ? ` (${error.message})` : ''}`, 'error');
+      this.showAlert(`권한을 바꾸지 못했어요.${error?.message && !/Failed|fetch|JSON/i.test(error.message) ? ` (${error.message})` : ''}`, 'error');
       this.loadUsers(); // 실패 시 원래 상태로 복원
     }
   }
@@ -601,9 +601,9 @@ export default class UserModal {
       if (response.ok) {
         const result = await response.json();
         if (result && result.success === false) {
-          throw new Error(result.message || '상태를 바꾸지 못했습니다.');
+          throw new Error(result.message || '상태를 바꾸지 못했어요.');
         }
-        this.showAlert(result.message || `${userName} 님 상태를 바꿨습니다.`, 'success');
+        this.showAlert(result.message || `${userName} 님 상태를 바꿨어요.`, 'success');
 
         // 상태 변경 후 사용자 목록 새로고침 (모달은 유지)
         setTimeout(() => {
@@ -620,7 +620,7 @@ export default class UserModal {
       }
     } catch (error) {
       logger.error('상태 업데이트 실패 (예외):', error);
-      this.showAlert(`상태를 바꾸지 못했습니다.${error?.message && !/Failed|fetch|JSON/i.test(error.message) ? ` (${error.message})` : ''}`, 'error');
+      this.showAlert(`상태를 바꾸지 못했어요.${error?.message && !/Failed|fetch|JSON/i.test(error.message) ? ` (${error.message})` : ''}`, 'error');
       this.loadUsers(); // 실패 시 원래 상태로 복원
     }
   }
@@ -644,7 +644,7 @@ export default class UserModal {
       const result = await response.json();
 
       if (response.ok && result.success) {
-        this.showToast(result.message || '프로젝트 코드 접미사가 업데이트되었습니다.', 'success');
+        this.showToast(result.message || '프로젝트 코드 접미사가 업데이트됐어요.', 'success');
         // 성공 시에만 originalValue 업데이트
         inputElement.dataset.originalValue = suffix;
         // placeholder 업데이트
@@ -655,13 +655,13 @@ export default class UserModal {
         }
       } else {
         logger.error('프로젝트 코드 접미사 업데이트 실패 (응답):', result);
-        this.showToast(result.message || '프로젝트 코드 접미사 업데이트에 실패했습니다.', 'error');
+        this.showToast(result.message || '프로젝트 코드 접미사 업데이트에 실패했어요.', 'error');
         // 실패 시 이전 값으로 되돌림
         inputElement.value = oldSuffix;
       }
     } catch (error) {
       logger.error('프로젝트 코드 접미사 업데이트 실패 (예외):', error);
-      this.showToast('프로젝트 코드 접미사 업데이트 중 오류가 발생했습니다.', 'error');
+      this.showToast('프로젝트 코드 접미사 업데이트 중 오류가 발생했어요.', 'error');
       // 실패 시 이전 값으로 되돌림
       inputElement.value = oldSuffix;
     }
@@ -743,21 +743,21 @@ export default class UserModal {
 
     // 클라이언트 측 유효성 검사
     if (newSuffix && (newSuffix.length < 1 || newSuffix.length > 3)) {
-      this.showToast('접미사는 1~3자 사이여야 합니다.', 'error');
+      this.showToast('접미사는 1~3자 사이여야 해요.', 'error');
       editInput.value = oldSuffix;
       return;
     }
 
     if (newSuffix && !/^[A-Z]+$/.test(newSuffix)) {
-      this.showToast('접미사는 영문자만 입력 가능합니다.', 'error');
+      this.showToast('접미사는 영문자만 입력 가능해요.', 'error');
       editInput.value = oldSuffix;
       return;
     }
 
     // 확인 다이얼로그
     const confirmMessage = newSuffix
-      ? `"${newSuffix}"로 프로젝트 코드 접미사를 저장하시겠습니까?`
-      : '프로젝트 코드 접미사를 삭제하시겠습니까?';
+      ? `"${newSuffix}"로 프로젝트 코드 접미사를 저장할까요?`
+      : '프로젝트 코드 접미사를 삭제할까요?';
 
     if (!confirm(confirmMessage)) {
       return;
@@ -778,7 +778,7 @@ export default class UserModal {
       const result = await response.json();
 
       if (response.ok && result.success) {
-        this.showToast(result.message || '프로젝트 코드 접미사가 업데이트되었습니다.', 'success');
+        this.showToast(result.message || '프로젝트 코드 접미사가 업데이트됐어요.', 'success');
 
         // 성공 시 originalValue와 displayInput 업데이트
         editInput.dataset.originalValue = newSuffix;
@@ -789,11 +789,11 @@ export default class UserModal {
         this.cancelEditMode(userEmail);
       } else {
         logger.error('프로젝트 코드 접미사 업데이트 실패 (응답):', result);
-        this.showToast(result.message || '프로젝트 코드 접미사 업데이트에 실패했습니다.', 'error');
+        this.showToast(result.message || '프로젝트 코드 접미사 업데이트에 실패했어요.', 'error');
       }
     } catch (error) {
       logger.error('프로젝트 코드 접미사 업데이트 실패 (예외):', error);
-      this.showToast('프로젝트 코드 접미사 업데이트 중 오류가 발생했습니다.', 'error');
+      this.showToast('프로젝트 코드 접미사 업데이트 중 오류가 발생했어요.', 'error');
     }
   }
 
@@ -821,7 +821,7 @@ export default class UserModal {
       if (response.ok) {
         const result = await response.json();
         const statusText = targetStatus ? '활성화' : '비활성화';
-        this.showAlert(`"${userName}"님이 ${statusText}되었습니다.`, 'success');
+        this.showAlert(`"${userName}"님이 ${statusText}됐어요.`, 'success');
 
         // 상태 변경 후 사용자 목록 새로고침
         setTimeout(() => {
@@ -834,7 +834,7 @@ export default class UserModal {
       }
     } catch (error) {
       logger.error('상태 업데이트 실패 (예외):', error);
-      this.showAlert(`상태를 바꾸지 못했습니다.${error?.message && !/Failed|fetch|JSON/i.test(error.message) ? ` (${error.message})` : ''}`, 'error');
+      this.showAlert(`상태를 바꾸지 못했어요.${error?.message && !/Failed|fetch|JSON/i.test(error.message) ? ` (${error.message})` : ''}`, 'error');
       this.loadUsers(); // 실패 시 원래 상태로 복원
     }
   }

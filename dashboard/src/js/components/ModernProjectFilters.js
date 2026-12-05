@@ -133,7 +133,7 @@ export default class ModernProjectFilters {
     const active = this.getActiveFilters();
     const receivablesOn = !!document.getElementById('receivablesToggle')?.checked;
     if (active.length === 0) {
-      const msg = '저장할 활성 필터가 없습니다. 담당자·상태 등 필터를 먼저 설정하세요.';
+      const msg = '저장할 활성 필터가 없어요. 담당자·상태 등 필터를 먼저 설정하세요.';
       if (window.showSystemAlert) window.showSystemAlert(msg, 'info');
       else alert(msg);
       return;
@@ -151,7 +151,7 @@ export default class ModernProjectFilters {
       created_at: new Date().toISOString(),
     };
     if (existing >= 0) {
-      if (!confirm(`'${name}' 이름으로 저장한 필터가 이미 있습니다. 덮어쓸까요?`)) return;
+      if (!confirm(`'${name}' 이름으로 저장한 필터가 이미 있어요. 덮어쓸까요?`)) return;
       presets[existing] = entry;
     } else {
       presets.push(entry);
@@ -159,7 +159,7 @@ export default class ModernProjectFilters {
     this._savePresets(presets);
     this.renderPresetChips();
     if (window.showSystemAlert) {
-      window.showSystemAlert(`필터를 저장했습니다: ${name}`, 'success');
+      window.showSystemAlert(`필터를 저장했어요: ${name}`, 'success');
     }
   }
 
@@ -189,7 +189,7 @@ export default class ModernProjectFilters {
       this.applyFilters(null, true);
     }
     if (window.showSystemAlert) {
-      window.showSystemAlert(`저장한 필터를 적용했습니다: ${name}`, 'info');
+      window.showSystemAlert(`저장한 필터를 적용했어요: ${name}`, 'info');
     }
   }
 

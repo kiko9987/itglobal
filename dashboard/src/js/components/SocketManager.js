@@ -108,7 +108,7 @@ export default class SocketManager {
 
           this.setupSocketEvents(resolve, reject);
         } else {
-          throw new Error('Socket.IO 라이브러리가 로드되지 않았습니다.');
+          throw new Error('Socket.IO 라이브러리가 로드되지 않았어요.');
         }
       } catch (error) {
         this.isConnecting = false;

@@ -45,7 +45,7 @@ export default class ProjectCodeGenerator {
 
         if (!projectData || !Array.isArray(projectData) || projectData.length === 0) {
           console.error('[DEBUG] 프로젝트 데이터를 찾을 수 없음');
-          callback(null, '프로젝트 데이터를 불러올 수 없습니다');
+          callback(null, '프로젝트 데이터를 불러올 수 없어요');
           return;
         }
 

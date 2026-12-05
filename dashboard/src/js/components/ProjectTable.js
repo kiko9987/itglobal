@@ -406,7 +406,7 @@ export default class ProjectTable {
       if (url) {
         window.open(url, '_blank', 'noopener');
       } else {
-        const msg = '이 발행 건은 슬랙 링크 저장 전에 발행되어 바로가기가 없습니다.\n#계산서_관리 채널에서 확인해주세요.';
+        const msg = '이 발행 건은 슬랙 링크 저장 전에 발행되어 바로가기가 없어요.\n#계산서_관리 채널에서 확인해주세요.';
         if (window.showSystemAlert) window.showSystemAlert(msg, 'info');
         else alert(msg);
       }
@@ -653,8 +653,8 @@ export default class ProjectTable {
           next: "다음",
           previous: "이전"
         },
-        emptyTable: "보여 줄 공사가 없습니다.",
-        zeroRecords: "조건에 맞는 공사가 없습니다. 필터나 검색어를 바꿔 보세요.",
+        emptyTable: "보여 줄 공사가 없어요.",
+        zeroRecords: "조건에 맞는 공사가 없어요. 필터나 검색어를 바꿔 보세요.",
         aria: {   // 머리글 정렬 단추 낭독 문구(기본은 영어 ': Activate to sort')
           orderable: ': 눌러서 정렬',
           orderableReverse: ': 눌러서 반대로 정렬',
@@ -736,7 +736,7 @@ export default class ProjectTable {
               // 주소는 슬랙 /공사확정·편집자 입력 글 — 화면 HTML 로 넣기 전에 이스케이프 (2026-11-13 보안 점검)
               return type === 'display' ? `${escHtml(data)}${codeCopyButtonHtml(data, '주소 복사')}` : data;
             } else {
-              return '<i class="fas fa-exclamation-circle text-danger me-2" title="데이터가 비어 있습니다. 현장 주소를 입력해주세요."></i><span class="text-muted">주소 정보 없음</span>';
+              return '<i class="fas fa-exclamation-circle text-danger me-2" title="데이터가 비어 있어요. 현장 주소를 입력해주세요."></i><span class="text-muted">주소 정보 없음</span>';
             }
           }
         },
@@ -749,7 +749,7 @@ export default class ProjectTable {
             if (data) {
               return formatDate(data);
             } else {
-              return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있습니다. 공사 시작일을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
+              return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있어요. 공사 시작일을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
             }
           }
         },
@@ -761,7 +761,7 @@ export default class ProjectTable {
             if (data) {
               return formatDate(data);
             } else {
-              return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있습니다. 공사 종료일을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
+              return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있어요. 공사 종료일을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
             }
           }
         },
@@ -776,7 +776,7 @@ export default class ProjectTable {
             if (numValue > 0) {
               return `<span>${numValue.toLocaleString()}원</span>`;
             } else {
-              return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있습니다. 총액을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
+              return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있어요. 총액을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
             }
           }
         },
@@ -793,7 +793,7 @@ export default class ProjectTable {
             if (outstandingAmount >= 0) {
               // 총액이 없는데 미수금이 0원인 경우 - 경고 아이콘 표시
               if (totalAmount === 0 && outstandingAmount === 0) {
-                return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있습니다. 총액을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
+                return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있어요. 총액을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
               }
 
               // 공사 완료된 경우 (미수금 0원) - 일반 모드에서는 '-' 표시
@@ -839,7 +839,7 @@ export default class ProjectTable {
             const completeness = this.checkDataCompleteness(row);
 
             if (completeness.missingCount === 0) {
-              return '<i class="fas fa-check-circle" title="모든 필수 데이터가 입력되었습니다" style="font-size: 1.2rem; color: #23923c;"></i>';
+              return '<i class="fas fa-check-circle" title="모든 필수 데이터가 입력됐어요" style="font-size: 1.2rem; color: #23923c;"></i>';
             } else {
               const missingList = completeness.missingFields.join(', ');
               return `<i class="fas fa-exclamation-triangle" title="누락된 필드: ${missingList}" style="font-size: 1.2rem; color: #f39c12;"></i>`;
@@ -887,7 +887,7 @@ export default class ProjectTable {
             if (outstandingAmount >= 0) {
               // 총액이 없는데 미수금이 0원인 경우 - 경고 아이콘 표시
               if (totalAmount === 0 && outstandingAmount === 0) {
-                return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있습니다. 총액을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
+                return '<i class="fas fa-exclamation-triangle" title="데이터가 비어 있어요. 총액을 입력해주세요." style="font-size: 1.2rem; color: #f39c12;"></i>';
               }
 
               // 공사 완료된 경우 (미수금 0원) - 부모 테이블에서는 '-' 표시
@@ -1915,7 +1915,7 @@ export default class ProjectTable {
           }
           // 🆕 사용자에게 알림
           if (this.accordion && this.accordion.showMessage) {
-            this.accordion.showMessage('편집 모드가 비정상적으로 종료되었습니다. 모드 전환을 진행합니다.', 'warning');
+            this.accordion.showMessage('편집 모드가 비정상적으로 종료됐어요. 모드 전환을 진행해요.', 'warning');
           }
           // 오류 발생 시 변경사항 없는 것으로 간주하고 모드 전환 진행
           allChanges = {};
@@ -1926,8 +1926,8 @@ export default class ProjectTable {
           // 변경사항이 있으면 확인 다이얼로그 표시
           const currentProjectName = this.accordion.currentProject?.['프로젝트명'] || '현재 프로젝트';
           const confirmed = confirm(
-            `"${currentProjectName}"에 저장하지 않은 변경사항이 있습니다.\n\n` +
-            `모드를 전환하시겠습니까?\n\n` +
+            `"${currentProjectName}"에 저장하지 않은 변경사항이 있어요.\n\n` +
+            `모드를 전환할까요?\n\n` +
             `• 확인: 변경사항을 버리고 모드 전환\n` +
             `• 취소: 현재 프로젝트 계속 편집`
           );
@@ -1951,7 +1951,7 @@ export default class ProjectTable {
       if (!modeChangeSuccess) {
         // 모드 변경 실패 시 토글 상태 복원 (일관성 위해 showSystemAlert 사용)
         e.target.checked = this.modeManager.isReceivablesMode();
-        const failMsg = '모드 전환에 실패했습니다. 편집 모드를 종료한 후 다시 시도해주세요.';
+        const failMsg = '모드 전환에 실패했어요. 편집 모드를 종료한 후 다시 시도해주세요.';
         if (window.showSystemAlert) window.showSystemAlert(failMsg, 'warning');
         else alert(failMsg);
         return;

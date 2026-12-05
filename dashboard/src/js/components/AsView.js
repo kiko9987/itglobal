@@ -220,7 +220,7 @@ export default class AsView {
       const message = (isObj ? e.message : e) || json.message || (ok ? '' : `요청 실패 (HTTP ${resp.status})`);
       return { ok, code: (isObj ? e.code : '') || '', message, details: (isObj ? e.details : null) || null };
     } catch (_) {
-      return { ok: false, code: 'NETWORK', message: '네트워크 오류로 실패했습니다.', details: null };
+      return { ok: false, code: 'NETWORK', message: '네트워크 오류로 실패했어요.', details: null };
     }
   }
 
@@ -253,12 +253,12 @@ export default class AsView {
         <div class="col mb-2"><label class="form-label" for="asVisitEnd">종료일 <span class="text-muted small">(선택·범위)</span></label>
         <input id="asVisitEnd" type="date" class="form-control" onclick="try{this.showPicker()}catch(e){}"></div></div>
       <div class="mb-1"><label class="form-label" for="asAcceptMemo">접수 메모 <span class="text-muted small">(선택)</span></label>
-        <textarea id="asAcceptMemo" class="form-control" rows="2" placeholder="접수번호·특이사항 등 — 메모/이력에 시간·이니셜과 함께 기록됩니다"></textarea></div>
+        <textarea id="asAcceptMemo" class="form-control" rows="2" placeholder="접수번호·특이사항 등 — 메모/이력에 시간·이니셜과 함께 기록돼요"></textarea></div>
     `, async (el) => {
       const visitor_type = el.querySelector('#asVisitorType').value;
       if (!visitor_type) return '방문자 유형을 선택해주세요.';
       const visitor_name = el.querySelector('#asVisitorName').value.trim();
-      if ((visitor_type === '내부' || visitor_type === '외주') && !visitor_name) return '내부/외주는 방문자 이름이 필수입니다.';
+      if ((visitor_type === '내부' || visitor_type === '외주') && !visitor_name) return '내부/외주는 방문자 이름이 필수예요.';
       if (!el.querySelector('#asVisitStart').value) return '방문 예정일을 선택해주세요.';
       return this._post(`/api/as/accept/${encodeURIComponent(asNo)}`, {
         visitor_type,
@@ -298,7 +298,7 @@ export default class AsView {
   /** 요청 취소 — 잘못 올린 요청을 닫음(요청됨·접수 완료에서만). 사유는 메모/이력에 남고 슬랙 카드도 회색으로. */
   openCancel(asNo) {
     this._showModal(`A/S 요청 취소 — ${asNo}`, `
-      <div class="mb-2 small text-muted">취소하면 다시 되돌릴 수 없습니다. 같은 현장 A/S가 다시 필요하면 새로 요청해 주세요.</div>
+      <div class="mb-2 small text-muted">취소하면 다시 되돌릴 수 없어요. 같은 현장 A/S가 다시 필요하면 새로 요청해 주세요.</div>
       <div class="mb-2"><label class="form-label" for="asCancelReason">취소 사유 <span class="text-danger" aria-hidden="true">*</span></label>
         <textarea id="asCancelReason" class="form-control" rows="3" placeholder="예) 중복 요청 / 고객이 요청 철회 / 다른 현장에 잘못 등록"></textarea></div>
     `, async (el) => {
@@ -321,8 +321,8 @@ export default class AsView {
     `, async (el) => {
       const address = el.querySelector('#asmAddress').value.trim();
       const request_content = el.querySelector('#asmContent').value.trim();
-      if (!address) return '현장 주소는 필수입니다.';
-      if (!request_content) return '요청 내용은 필수입니다.';
+      if (!address) return '현장 주소는 필수예요.';
+      if (!request_content) return '요청 내용은 필수예요.';
       return this._post('/api/as/request', {
         request_content,
         manual: { address, work_content: el.querySelector('#asmWork').value.trim(), manager_name: el.querySelector('#asmManager').value.trim() },
@@ -395,7 +395,7 @@ export default class AsView {
     const st = cur ? String(cur['진행 상태'] || '').trim() : '';
     if (st === '요청됨' || st === '접수 완료') {
       this._showAlert('A/S 요청 불가',
-        `이미 진행 중인 A/S 가 있습니다 (${cur['No']} · ${st}).\n기존 A/S 를 완료한 뒤 다시 요청해주세요.`,
+        `이미 진행 중인 A/S 가 있어요 (${cur['No']} · ${st}).\n기존 A/S 를 완료한 뒤 다시 요청해주세요.`,
         { icon: 'fa-triangle-exclamation', iconColor: '#e0a800' });
       return;
     }
@@ -410,7 +410,7 @@ export default class AsView {
         <textarea id="aspContent" class="form-control" rows="3" placeholder="예) 실외기 소음 발생 / 냉방 약함 / 누수 등 A/S 요청 사유를 적어주세요"></textarea></div>
     `, async (el) => {
       const request_content = el.querySelector('#aspContent').value.trim();
-      if (!request_content) return '요청 내용은 필수입니다.';
+      if (!request_content) return '요청 내용은 필수예요.';
       const err = await this._post('/api/as/request', { project_code: projectCode, request_content });
       if (!err && window.showPageAlert) window.showPageAlert(`A/S 요청 등록 완료 (${projectCode})`, 'success');
       return err;  // AS_ALREADY_OPEN(레이스) 시 서버 메시지 그대로 표시

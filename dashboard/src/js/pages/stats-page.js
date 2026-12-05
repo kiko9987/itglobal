@@ -59,7 +59,7 @@ class StatsManager {
             } else if (result.error) {
                 throw new Error(result.error);
             } else {
-                throw new Error('올바르지 않은 API 응답 형태입니다');
+                throw new Error('올바르지 않은 API 응답 형태예요');
             }
 
             this.generateStatistics();
@@ -68,7 +68,7 @@ class StatsManager {
         } catch (error) {
             logger.error('통계 데이터 로드 오류:', error);
             const why = error && error.message && !/token|JSON|fetch|API 응답/i.test(error.message) ? ` (${error.message})` : '';
-            alert(`통계를 불러오지 못했습니다${why}. 잠시 뒤 새로고침해 주세요.`);
+            alert(`통계를 불러오지 못했어요${why}. 잠시 뒤 새로고침해 주세요.`);
         } finally {
             this.showLoading(false);
         }

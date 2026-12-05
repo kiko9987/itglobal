@@ -26,7 +26,7 @@ export function validateAndNormalizeDate(dateStr) {
     if (isValidDate(year, month, day)) {
       return { valid: true, normalized, error: null };
     } else {
-      return { valid: false, normalized: null, error: '유효하지 않은 날짜입니다' };
+      return { valid: false, normalized: null, error: '유효하지 않은 날짜예요' };
     }
   }
 
@@ -40,7 +40,7 @@ export function validateAndNormalizeDate(dateStr) {
     if (isValidDate(year, month, day)) {
       return { valid: true, normalized, error: null };
     } else {
-      return { valid: false, normalized: null, error: '유효하지 않은 날짜입니다' };
+      return { valid: false, normalized: null, error: '유효하지 않은 날짜예요' };
     }
   }
 
@@ -54,7 +54,7 @@ export function validateAndNormalizeDate(dateStr) {
     if (isValidDate(year, month, day)) {
       return { valid: true, normalized, error: null };
     } else {
-      return { valid: false, normalized: null, error: '유효하지 않은 날짜입니다' };
+      return { valid: false, normalized: null, error: '유효하지 않은 날짜예요' };
     }
   }
 
@@ -68,7 +68,7 @@ export function validateAndNormalizeDate(dateStr) {
     if (isValidDate(year, month, day)) {
       return { valid: true, normalized, error: null };
     } else {
-      return { valid: false, normalized: null, error: '유효하지 않은 날짜입니다' };
+      return { valid: false, normalized: null, error: '유효하지 않은 날짜예요' };
     }
   }
 
@@ -76,7 +76,7 @@ export function validateAndNormalizeDate(dateStr) {
   return {
     valid: false,
     normalized: null,
-    error: '날짜 형식이 올바르지 않습니다 (YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD 형식만 지원)'
+    error: '날짜 형식이 올바르지 않아요 (YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD 형식만 지원)'
   };
 }
 
@@ -133,7 +133,7 @@ export function validateDateRange(startDate, endDate) {
   if (start > end) {
     return {
       valid: false,
-      error: '시작 날짜가 종료 날짜보다 늦을 수 없습니다'
+      error: '시작 날짜가 종료 날짜보다 늦을 수 없어요'
     };
   }
 

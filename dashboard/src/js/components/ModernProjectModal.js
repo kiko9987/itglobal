@@ -63,13 +63,13 @@ export default class ModernProjectModal {
         // 잠깐 안내 (연속 시도 방지 위해 debounce)
         if (!this._closePreventNotified) {
           this._closePreventNotified = true;
-          this.showAlert('등록이 진행 중입니다. 완료 후 자동으로 닫힙니다.', 'info');
+          this.showAlert('등록이 진행 중이에요. 완료 후 자동으로 닫혀요.', 'info');
           setTimeout(() => { this._closePreventNotified = false; }, 3000);
         }
         return;
       }
       // 입력하던 내용이 있는데 바깥 클릭·Esc·✕·[취소]로 닫으면 다 지워졌음 → 먼저 묻는다(PC 점검 2차 11-16)
-      if (this._userTouched && !confirm('입력한 내용이 있습니다.\n창을 닫으면 모두 지워집니다. 닫을까요?')) {
+      if (this._userTouched && !confirm('입력한 내용이 있어요.\n창을 닫으면 모두 지워져요. 닫을까요?')) {
         ev.preventDefault();
       }
     });
@@ -125,7 +125,7 @@ export default class ModernProjectModal {
       if (QUICK_LABELS[amt]) {
         btn.textContent = QUICK_LABELS[amt];
         btn.setAttribute('aria-label', `총액1에 ${QUICK_LABELS[amt].slice(1)}원 더하기`);
-        btn.title = `총액1에 ${QUICK_LABELS[amt].slice(1)}원을 더합니다`;
+        btn.title = `총액1에 ${QUICK_LABELS[amt].slice(1)}원을 더해요`;
       }
       btn.addEventListener('click', (e) => {
         const amount = parseInt(e.currentTarget.dataset.amount, 10);
@@ -472,7 +472,7 @@ export default class ModernProjectModal {
       }
 
       if (!this.modal) {
-        throw new Error('모달 초기화에 실패했습니다.');
+        throw new Error('모달 초기화에 실패했어요.');
       }
 
       // 시공자 체크박스 영역 동적 렌더링 (DB 캐시 기반 - 시공자 관리 변경 자동 반영)
@@ -506,7 +506,7 @@ export default class ModernProjectModal {
 
     } catch (error) {
       logger.error('[ModernProjectModal] 모달 열기 오류:', error);
-      this.showAlert('등록 창을 열지 못했습니다. 새로고침한 뒤 다시 눌러 주세요.', 'danger');
+      this.showAlert('등록 창을 열지 못했어요. 새로고침한 뒤 다시 눌러 주세요.', 'danger');
     }
   }
 
@@ -762,7 +762,7 @@ export default class ModernProjectModal {
       </div>`).join('');
     box.innerHTML = `
       <div style="font-weight: 600; margin-bottom: 0.2rem;">🔗 이미 방문한 현장일 수 있어요</div>
-      <div style="margin-bottom: 0.3rem;">같은 현장이면 리드로 연결해 주세요. 리드 번호가 함께 저장돼 나중에 찾기 쉽습니다.</div>
+      <div style="margin-bottom: 0.3rem;">같은 현장이면 리드로 연결해 주세요. 리드 번호가 함께 저장돼 나중에 찾기 쉬워요.</div>
       ${rows}
       <div style="text-align: right; margin-top: 0.4rem;">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-lead-match-dismiss="1" style="font-size: 0.78rem;">다른 현장입니다</button>
@@ -858,8 +858,8 @@ export default class ModernProjectModal {
     if (inflow !== '거래처') {
       this._partnerLeadHint = '';
       // 이 경우 등록 창에선 사업자명을 못 넣음('-' 고정·미수령) → 등록증이 들어올 때 바뀐다는 것만 (2026-10-28)
-      lock('등록하면 자동으로 채웁니다',
-        `등록증이 첨부돼 사업자명이 채워지면 그 상호로 자동으로 바뀝니다. 그 전에는 '${inflowGroup(inflow)}'으로 표시됩니다.`);
+      lock('등록하면 자동으로 채워요',
+        `등록증이 첨부돼 사업자명이 채워지면 그 상호로 자동으로 바뀌어요. 그 전에는 '${inflowGroup(inflow)}'으로 표시돼요.`);
       return;
     }
     input.readOnly = false;
@@ -874,7 +874,7 @@ export default class ModernProjectModal {
   }
 
   /** 거래처명 칸 기본 안내 (거래처 유입) */
-  static PARTNER_HINT = '공사를 맡긴 업체명을 입력해주세요. 결제는 고객이 해도 업체명으로 적습니다.';
+  static PARTNER_HINT = '공사를 맡긴 업체명을 입력해주세요. 결제는 고객이 해도 업체명으로 적어요.';
 
   /** 거래처명을 손으로 고치면 '불러온 현장' 안내는 맞지 않으니 기본 안내로 */
   onPartnerTyped(e) {
@@ -904,7 +904,7 @@ export default class ModernProjectModal {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       this._partnerLeadHint = '불러온 현장의 거래처명으로 자동 입력. 다른 경우 직접 입력해주세요.';
     } else if (name && name !== '-') {
-      this._partnerLeadHint = `불러온 현장 이름(${name})이 거래처 목록에 없습니다. 일을 맡긴 업체를 고르거나 입력하세요.`;
+      this._partnerLeadHint = `불러온 현장 이름(${name})이 거래처 목록에 없어요. 일을 맡긴 업체를 고르거나 입력하세요.`;
     } else {
       return;                                   // 이름·연락처 모두 단서 없음 → 기본 안내 그대로
     }
@@ -1205,13 +1205,13 @@ export default class ModernProjectModal {
         // 거래처 현장이 글로벌그룹에 등록되는 허점이 생김. 현장 연결 자체를 해제한다.
         clearLinkedLead();
         this.showAlert(
-          `${company}에는 이 현장(유입구분: ${dropped})을 지정할 수 없어 현장 연결을 해제했습니다. 사업자를 확인하세요.`,
+          `${company}에는 이 현장(유입구분: ${dropped})을 지정할 수 없어 현장 연결을 해제했어요. 사업자를 확인하세요.`,
           'warning',
         );
       } else {
         // 리드 없이 수동으로 고른 유입구분이면 그 값만 초기화.
         this.showAlert(
-          `선택한 사업자(${company})에서는 유입구분 '${dropped}'을(를) 쓸 수 없어 초기화했습니다. 유입구분을 다시 선택하세요.`,
+          `선택한 사업자(${company})에서는 유입구분 '${dropped}'을(를) 쓸 수 없어 초기화했어요. 유입구분을 다시 선택하세요.`,
           'warning',
         );
       }
@@ -1731,7 +1731,7 @@ export default class ModernProjectModal {
         if (r.regionChanged) {
           // 입력 대비 시/구가 바뀜 → 여러 도시 공유 도로명 오매칭 위험 (silent override 금지)
           note.className = 'form-text text-danger';
-          note.innerHTML = '<i class="fas fa-triangle-exclamation me-1"></i>⚠️ 시·구가 바뀌었습니다 — 오매칭 의심, 주소를 꼭 확인하세요';
+          note.innerHTML = '<i class="fas fa-triangle-exclamation me-1"></i>⚠️ 시·구가 바뀌었어요 — 오매칭 의심, 주소를 꼭 확인하세요';
         } else if (r.kind === 'normalized') {
           note.className = 'form-text text-success';
           note.innerHTML = '<i class="fas fa-check-circle me-1"></i>파싱 규칙 적용됨 (이 값으로 저장)';
@@ -1838,7 +1838,7 @@ export default class ModernProjectModal {
     const localPathPattern = /^[C-I]:[\\\/]/i;
     if (localPathPattern.test(value)) {
       this.showFolderPathError(
-        '로컬 경로는 사용할 수 없습니다. 탐색기에서 폴더 우클릭 → "추가 옵션 표시" → "링크를 클립보드로 복사"를 사용해주세요.',
+        '로컬 경로는 사용할 수 없어요. 탐색기에서 폴더 우클릭 → "추가 옵션 표시" → "링크를 클립보드로 복사"를 사용해주세요.',
         input
       );
       return;
@@ -1864,7 +1864,7 @@ export default class ModernProjectModal {
     if (folderId) {
       // 폴더 ID로 자동 변경
       input.value = folderId;
-      this.showFolderPathSuccess('폴더 ID가 자동으로 추출되었습니다.', input);
+      this.showFolderPathSuccess('폴더 ID가 자동으로 추출됐어요.', input);
       return;
     }
 
@@ -1872,7 +1872,7 @@ export default class ModernProjectModal {
     const folderIdPattern = /^[a-zA-Z0-9_-]{20,}$/;
     if (folderIdPattern.test(value)) {
       input.style.borderColor = '#28a745';
-      this.showFolderPathSuccess('올바른 폴더 ID 형식입니다.', input);
+      this.showFolderPathSuccess('올바른 폴더 ID 형식이에요.', input);
       return;
     }
 
@@ -1934,12 +1934,12 @@ export default class ModernProjectModal {
 
     // 구글 시트 연동 오류
     if (errorMessage.includes('Google Sheets') || errorMessage.includes('GOOGLE_SHEET_ID')) {
-      return '구글 시트 연동에 일시적인 문제가 있습니다. 잠시 후 다시 시도하거나 관리자에게 문의하세요.';
+      return '구글 시트 연동에 일시적인 문제가 있어요. 잠시 후 다시 시도하거나 관리자에게 문의하세요.';
     }
 
     // 네트워크 오류
     if (errorMessage.includes('Failed to fetch') || errorMessage.includes('NetworkError') || errorMessage.includes('네트워크')) {
-      return '네트워크 연결에 문제가 있습니다. 인터넷 연결을 확인해주세요.';
+      return '네트워크 연결에 문제가 있어요. 인터넷 연결을 확인해주세요.';
     }
 
     // HTTP 상태 코드별 처리
@@ -1962,27 +1962,27 @@ export default class ModernProjectModal {
       if (errorMessage && errorMessage.length < 200 && /[가-힣]/.test(errorMessage)) {
         return `입력 오류: ${errorMessage}`;
       }
-      return '입력하신 정보에 문제가 있습니다. 모든 필드를 다시 확인해주세요.';
+      return '입력하신 정보에 문제가 있어요. 모든 필드를 다시 확인해주세요.';
     }
     if (statusCode === 401 || statusCode === 403) {
-      return '로그인이 필요하거나 권한이 없습니다.';
+      return '로그인이 필요하거나 권한이 없어요.';
     }
     if (statusCode === 404) {
-      return '요청하신 정보를 찾을 수 없습니다. 페이지를 새로고침해주세요.';
+      return '요청하신 정보를 찾을 수 없어요. 페이지를 새로고침해주세요.';
     }
     if (statusCode === 409) {
-      return '이미 존재하는 프로젝트입니다. 프로젝트 코드를 확인해주세요.';
+      return '이미 존재하는 프로젝트예요. 프로젝트 코드를 확인해주세요.';
     }
     if (statusCode === 500) {
-      return '서버에서 일시적인 문제가 발생했습니다. 잠시 후 다시 시도해주세요.';
+      return '서버에서 일시적인 문제가 발생했어요. 잠시 후 다시 시도해주세요.';
     }
     if (statusCode === 502 || statusCode === 503 || statusCode === 504) {
-      return '서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도해주세요.';
+      return '서버가 일시적으로 응답하지 않아요. 잠시 후 다시 시도해주세요.';
     }
 
     // 기타 오류
     if (errorMessage.includes('timeout') || errorMessage.includes('시간 초과')) {
-      return '요청 시간이 초과되었습니다. 네트워크 상태를 확인하고 다시 시도해주세요.';
+      return '요청 시간이 초과됐어요. 네트워크 상태를 확인하고 다시 시도해주세요.';
     }
 
     // 기본 메시지 (원본 메시지가 사용자에게 이해 가능한 경우)
@@ -1991,7 +1991,7 @@ export default class ModernProjectModal {
     }
 
     // 최종 폴백
-    return '프로젝트 등록 중 문제가 발생했습니다. 잠시 후 다시 시도하거나 관리자에게 문의하세요.';
+    return '프로젝트 등록 중 문제가 발생했어요. 잠시 후 다시 시도하거나 관리자에게 문의하세요.';
   }
 
   /**
@@ -2004,7 +2004,7 @@ export default class ModernProjectModal {
     const codeElement = document.getElementById('modern-generated-code');
     const code = codeElement?.textContent.trim();
     if (!code || code === '사업자와 담당자를 선택하세요' || code.includes('코드 생성 중') || code.includes('선택하세요')) {
-      errors.push('프로젝트 코드가 생성되지 않았습니다. 사업자와 담당자를 선택해주세요.');
+      errors.push('프로젝트 코드가 생성되지 않았어요. 사업자와 담당자를 선택해주세요.');
     }
 
     // 2. 필수 필드 확인
@@ -2016,7 +2016,7 @@ export default class ModernProjectModal {
     if (!company) errors.push('사업자를 선택해주세요.');
     if (!owner) errors.push('담당자를 선택해주세요.');
     // 칸 이름이 '유입 구분'인데 '거래처'라고 안내해 엉뚱한 칸을 찾게 했음(PC 점검 2차 11-16)
-    if (!client || !client.trim()) errors.push('유입 구분을 골라 주세요. 방문 현장을 불러오거나 [수동 입력하기]를 체크하면 고를 수 있습니다.');
+    if (!client || !client.trim()) errors.push('유입 구분을 골라 주세요. 방문 현장을 불러오거나 [수동 입력하기]를 체크하면 고를 수 있어요.');
     if (!address || !address.trim()) errors.push('현장 주소를 입력해주세요.');
 
     // 2-1. 거래처 유입은 사업자명(사업자등록증 상호) 필수 — '미수령' 체크 시에만 예외 허용.
@@ -2025,12 +2025,12 @@ export default class ModernProjectModal {
       const bizName = (document.getElementById('modern-business-name')?.value || '').trim();
       const bizPending = document.getElementById('modern-business-name-pending')?.checked;
       if (!bizPending && (!bizName || bizName === '-')) {
-        errors.push('거래처 유입은 사업자명(사업자등록증 상호)이 필수입니다. 아직 못 받았다면 "사업자등록증 미수령"을 체크하세요.');
+        errors.push('거래처 유입은 사업자명(사업자등록증 상호)이 필수예요. 아직 못 받았다면 "사업자등록증 미수령"을 체크하세요.');
       }
       // 2-2. 거래처 유입은 거래처명(일을 맡긴 업체)도 필수 (2026-10-22)
       const partnerName = (document.getElementById('modern-partner-name')?.value || '').trim();
       if (!isPartnerName(partnerName)) {
-        errors.push('거래처 유입은 거래처명이 필요합니다. 일을 맡긴 업체를 목록에서 고르거나 입력하세요.');
+        errors.push('거래처 유입은 거래처명이 필요해요. 일을 맡긴 업체를 목록에서 고르거나 입력하세요.');
       }
     }
 
@@ -2297,9 +2297,9 @@ export default class ModernProjectModal {
 
       // 6. 진행 상황 표시 (모달 내부)
       if (retryCount === 0) {
-        this.showProgressBanner('서버에 저장 중입니다...');
+        this.showProgressBanner('서버에 저장 중이에요...');
       } else {
-        this.showProgressBanner(`재시도 중입니다... (${retryCount}/${maxRetries})`);
+        this.showProgressBanner(`재시도 중이에요... (${retryCount}/${maxRetries})`);
       }
 
       // 7. 서버 전송 — Idempotency-Key 헤더 + 120초 타임아웃 (Google Sheets 재시도 버짓 대비)
@@ -2390,7 +2390,7 @@ export default class ModernProjectModal {
             // 동기화 실패 시 사용자에게 새로고침 유도
             if (window.showPageAlert) {
               window.showPageAlert(
-                '프로젝트가 저장됐지만 화면 갱신에 실패했어요. 잠시 후 새로고침됩니다.',
+                '프로젝트가 저장됐지만 화면 갱신에 실패했어요. 잠시 후 새로고침돼요.',
                 'warning'
               );
             }
@@ -2400,8 +2400,8 @@ export default class ModernProjectModal {
 
         // 13. 성공 메시지 — 프로젝트 코드 포함 (사용자 확인용)
         const successMsg = result.deduped
-          ? `동일 프로젝트가 이미 등록되어 있어 기존 코드로 연결했습니다: ${projectCode}`
-          : `새 프로젝트가 등록되었습니다: ${projectCode}`;
+          ? `동일 프로젝트가 이미 등록되어 있어 기존 코드로 연결했어요: ${projectCode}`
+          : `새 프로젝트가 등록됐어요: ${projectCode}`;
         if (window.showPageAlert) {
           window.showPageAlert(successMsg, 'success');
         } else {
@@ -2415,7 +2415,7 @@ export default class ModernProjectModal {
             document.getElementById('outstandingFilter')?.value === 'outstanding';
           if (isReceivablesMode && receivable <= 0) {
             // 새 프로젝트 결과 안내 → 페이지 헤더
-            const msg = '완납 상태로 등록되어 수금관리 모드에서는 숨겨집니다. 상단 토글을 끄시면 확인할 수 있어요.';
+            const msg = '완납 상태로 등록되어 수금관리 모드에서는 숨겨져요. 상단 토글을 끄시면 확인할 수 있어요.';
             if (window.showPageAlert) {
               window.showPageAlert(msg, 'info');
             } else {
@@ -2437,7 +2437,7 @@ export default class ModernProjectModal {
         localStorage.removeItem('newProjectCreated');
 
       } else {
-        throw new Error(result.message || result.error || '등록에 실패했습니다.');
+        throw new Error(result.message || result.error || '등록에 실패했어요.');
       }
 
     } catch (error) {
@@ -2446,7 +2446,7 @@ export default class ModernProjectModal {
       // 인증 오류 특별 처리 (리다이렉트)
       if (error.message === 'AUTH_REQUIRED') {
         this.hideProgressBanner();
-        this.showAlert('로그인이 필요합니다. 로그인 페이지로 이동합니다.', 'warning');
+        this.showAlert('로그인이 필요해요. 로그인 페이지로 이동해요.', 'warning');
         setTimeout(() => window.location.href = '/login', 2000);
         return;
       }
@@ -2478,7 +2478,7 @@ export default class ModernProjectModal {
 
         // 재시도 카운트다운 메시지 표시 (모달 내부 배너)
         const retryDelay = retryCount + 1;
-        this.showProgressBanner(`네트워크 오류. ${retryDelay}초 후 자동으로 재시도합니다... (${retryCount + 1}/${maxRetries})`);
+        this.showProgressBanner(`네트워크 오류. ${retryDelay}초 후 자동으로 재시도해요... (${retryCount + 1}/${maxRetries})`);
 
         // 지수 백오프: 1초, 2초
         setTimeout(() => {

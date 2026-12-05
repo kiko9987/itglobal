@@ -227,7 +227,7 @@ export default class ModeManager {
     if (this.#accordionMode === ACCORDION_MODE.EDIT) {
       return {
         valid: false,
-        reason: '편집 모드가 활성화되어 있습니다. 편집을 종료한 후 테이블 모드를 변경해주세요.'
+        reason: '편집 모드가 활성화되어 있어요. 편집을 종료한 후 테이블 모드를 변경해주세요.'
       };
     }
 

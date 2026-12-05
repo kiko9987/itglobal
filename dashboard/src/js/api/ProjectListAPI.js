@@ -82,7 +82,7 @@ export function exposeGlobalAPI(app) {
           result = text ? JSON.parse(text) : {};
         } catch (parseErr) {
           throw new Error(response.ok
-            ? '서버 응답 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.'
+            ? '서버 응답 처리 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.'
             : `서버 오류 (HTTP ${response.status})`);
         }
 
@@ -126,7 +126,7 @@ export function exposeGlobalAPI(app) {
           if (btn) buttonStateManager.setError(btn, '실패', '새로고침');
           if (app.showSystemAlert) {
             app.showSystemAlert(
-              '목록을 다시 불러오지 못했습니다. 잠시 뒤 [새로고침]을 다시 누르거나 F5를 눌러 주세요.',
+              '목록을 다시 불러오지 못했어요. 잠시 뒤 [새로고침]을 다시 누르거나 F5를 눌러 주세요.',
               'error',
             );
           }
@@ -251,7 +251,7 @@ export function exposeGlobalAPI(app) {
         }
 
         if (!data.success) {
-          throw new Error(data.error || '동기화에 실패했습니다.');
+          throw new Error(data.error || '동기화에 실패했어요.');
         }
 
         logger.info('[ProjectListAPI] 캘린더 동기화 성공');
@@ -280,7 +280,7 @@ export function exposeGlobalAPI(app) {
         }
         try {
           const { default: Toast } = await import('../components/Toast.js');
-          new Toast().show(error?.message || '캘린더 동기화에 실패했습니다.', 'warning', 7000);
+          new Toast().show(error?.message || '캘린더 동기화에 실패했어요.', 'warning', 7000);
         } catch (_) { /* 알림 실패는 무시 */ }
       }
     }

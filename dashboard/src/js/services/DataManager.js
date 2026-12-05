@@ -39,7 +39,7 @@ export default class DataManager {
         return { data: freshData, fromCache: false };
       }
 
-      throw new Error('데이터를 불러올 수 없습니다');
+      throw new Error('데이터를 불러올 수 없어요');
     } catch (error) {
       logger.error('[DataManager] 데이터 로딩 실패:', error);
       throw error;
@@ -126,7 +126,7 @@ export default class DataManager {
 
   validateCacheData(data) {
     if (!Array.isArray(data)) {
-      throw new Error('캐시 데이터는 배열이어야 합니다');
+      throw new Error('캐시 데이터는 배열이어야 해요');
     }
 
     if (data.length > 0) {

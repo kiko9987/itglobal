@@ -126,7 +126,7 @@ class ProjectListApp {
 
     } catch (error) {
       logger.error('[ProjectListApp] 초기화 실패:', error);
-      this.showErrorMessage('화면을 불러오지 못했습니다. 새로고침(F5) 해 주세요.');
+      this.showErrorMessage('화면을 불러오지 못했어요. 새로고침(F5) 해 주세요.');
       this.isInitialized = false; // 실패 시 플래그 재설정
     }
   }
@@ -320,12 +320,12 @@ class ProjectListApp {
               let msg;
               if (action === 'cancel_construction') {
                 msg = receivablesOn
-                  ? `${projectCode} 공사를 취소했습니다. 수금 관리 모드에서는 취소된 공사가 보이지 않습니다. 다시 보려면 위의 '수금 관리 모드'를 끄세요.`
-                  : `${projectCode} 공사를 취소했습니다. 취소된 공사는 목록에서 숨겨집니다. 다시 보려면 '취소된 공사 제외하기'를 끄세요.`;
+                  ? `${projectCode} 공사를 취소했어요. 수금 관리 모드에서는 취소된 공사가 보이지 않아요. 다시 보려면 위의 '수금 관리 모드'를 끄세요.`
+                  : `${projectCode} 공사를 취소했어요. 취소된 공사는 목록에서 숨겨져요. 다시 보려면 '취소된 공사 제외하기'를 끄세요.`;
               } else if (action === 'resume_construction') {
-                msg = `${projectCode} 공사를 재개했습니다. 지금 걸린 필터 조건에 맞지 않아 목록에서 빠졌습니다.`;
+                msg = `${projectCode} 공사를 재개했어요. 지금 걸린 필터 조건에 맞지 않아 목록에서 빠졌어요.`;
               } else {
-                msg = `${projectCode} 저장했습니다. 지금 걸린 필터 조건에 맞지 않아 목록에서 빠졌습니다.`;
+                msg = `${projectCode} 저장했어요. 지금 걸린 필터 조건에 맞지 않아 목록에서 빠졌어요.`;
               }
               // 저장 처리 쪽이 이 알림을 보낸 뒤에도 마무리(편집 끝내기 등)를 이어서 하므로, 그게 끝난 다음에 닫는다
               setTimeout(() => {
@@ -469,13 +469,13 @@ class ProjectListApp {
           this.hideLoadingOverlay();
         }
       } else {
-        this.showErrorMessage('공사 목록을 불러오지 못했습니다. [새로고침]을 눌러 다시 해 주세요.');
+        this.showErrorMessage('공사 목록을 불러오지 못했어요. [새로고침]을 눌러 다시 해 주세요.');
         this.hideLoadingOverlay();
       }
 
     } catch (error) {
       logger.error('[ProjectListApp] 데이터 로딩 실패:', error);
-      this.showErrorMessage('공사 목록을 불러오지 못했습니다. [새로고침]을 눌러 다시 해 주세요.');
+      this.showErrorMessage('공사 목록을 불러오지 못했어요. [새로고침]을 눌러 다시 해 주세요.');
       // 에러 발생 시에도 로딩 오버레이 숨김
       this.hideLoadingOverlay();
     }
@@ -526,7 +526,7 @@ class ProjectListApp {
     if (!accordion?.modeManager?.isEditMode?.()) return true;
     const ok = typeof accordion._confirmDiscardEdits === 'function'
       ? accordion._confirmDiscardEdits('새로고침하면')
-      : confirm('저장하지 않은 변경이 있습니다.\n새로고침하면 고친 내용이 사라집니다. 계속할까요?');
+      : confirm('저장하지 않은 변경이 있어요.\n새로고침하면 고친 내용이 사라져요. 계속할까요?');
     if (!ok) {
       logger.debug('[ProjectListApp] 사용자가 편집 중 새로고침을 취소했습니다.');
       return false;
@@ -614,7 +614,7 @@ class ProjectListApp {
 
         if (showMessage && refreshBtn) {
           buttonStateManager.setSuccess(refreshBtn, '새로고침');
-          this.showSuccessMessage('데이터가 성공적으로 업데이트되었습니다.');
+          this.showSuccessMessage('데이터가 성공적으로 업데이트됐어요.');
 
           // 2초 후 버튼을 원래 상태로 복원
           setTimeout(() => {
@@ -656,7 +656,7 @@ class ProjectListApp {
       // 실패를 삼키지 않는다 — 단추가 없어도(Ctrl+R) 직원이 누른 새로고침이면 알림 (PC 점검 11-16)
       if (showMessage) {
         if (refreshBtn) buttonStateManager.setError(refreshBtn, '실패');
-        this.showErrorMessage('목록을 다시 불러오지 못했습니다. 잠시 뒤 다시 새로고침해 주세요.');
+        this.showErrorMessage('목록을 다시 불러오지 못했어요. 잠시 뒤 다시 새로고침해 주세요.');
       }
       // 에러 시에도 로딩 오버레이 숨김
       if (forceRefresh) {
@@ -753,7 +753,7 @@ class ProjectListApp {
       // [ROCKET] 새 프로젝트 추가 이벤트 처리
       socket.on('new_project_added', (data) => {
         this.refreshData(true, false); // 오버레이 없이 새로고침 (스켈레톤 행 유지)
-        this.showSuccessMessage('새 프로젝트가 추가되었습니다.');
+        this.showSuccessMessage('새 프로젝트가 추가됐어요.');
       });
 
       // 공사 취소 이벤트 처리 — 자기 자신이 발생시킨 이벤트는 무시
@@ -770,7 +770,7 @@ class ProjectListApp {
         if (this.stateManager && data.updated_project) {
           this.stateManager.updateSingleProject(data.project_code, data.updated_project);
         }
-        this.showSuccessMessage(`프로젝트 ${data.project_code}이(가) 취소되었습니다.`);
+        this.showSuccessMessage(`프로젝트 ${data.project_code}이(가) 취소됐어요.`);
       });
 
       // 공사 재개 이벤트 처리 — 취소와 동일한 self-echo skip 규칙
@@ -783,7 +783,7 @@ class ProjectListApp {
         if (this.stateManager && data.updated_project) {
           this.stateManager.updateSingleProject(data.project_code, data.updated_project);
         }
-        this.showSuccessMessage(`프로젝트 ${data.project_code}이(가) 재개되었습니다.`);
+        this.showSuccessMessage(`프로젝트 ${data.project_code}이(가) 재개됐어요.`);
       });
 
       socket.on('connect', () => {
@@ -1149,7 +1149,7 @@ if (window.__projectListAppModuleLoaded) {
           logger.debug('ℹ️ [수금 모드] 자동 갱신 완료 (토스트 생략)');
         } else {
           // 일반 모드에서는 토스트 표시
-          app.showToast('최신 데이터로 갱신되었습니다', 'info');
+          app.showToast('최신 데이터로 갱신됐어요', 'info');
         }
       });
     }
