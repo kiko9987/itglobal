@@ -365,10 +365,20 @@ _NOTE_RECHECK_SEC = 45
 
 def note_sum_mismatches(rows, f2l=None):
     """rows: [(행, 코드, {단계: (값, 메모)})] → [(key, 코드, 문구)]."""
-    from dashboard.services.payment_note_sum import cell_note_mismatch, cell_unreadable
+    from dashboard.services.payment_note_sum import (
+        SharedDepositIndex, cell_note_problem, cell_unreadable, shared_text)
     if f2l is None:
         from dashboard.utils.google_sheets import main_field_to_letter
         f2l = main_field_to_letter()
+    rows = list(rows or [])
+    # 한 번 입금이 여러 공사 몫(같은 입금 문자가 여러 칸에) — 이미 읽은 행으로 색인(시트 추가 읽기 없음, 12-05).
+    #   색인을 못 만들면 예전처럼 칸 하나씩만 본다(풀어 주지 않음 → 경고가 더 뜰 뿐 숨기지 않는다)
+    try:
+        index = SharedDepositIndex((code, stage, *cells.get(stage, ('', '')))
+                                   for _row, code, cells in rows for stage in _NOTE_STAGES)
+    except Exception as exc:
+        logger.warning(f'[INVARIANT] 같은 입금 색인 실패 — 칸 하나씩만 비교: {exc}', exc_info=True)
+        index = None
     out = []
     for row, code, cells in rows:
         for stage in _NOTE_STAGES:
@@ -376,15 +386,17 @@ def note_sum_mismatches(rows, f2l=None):
             if cell_unreadable(v, note):      # 칸이 금액 꼴이 아님 — 비교 못 한 것을 '같음'처럼 넘기지 않게 남김(12-04)
                 logger.warning(f'[INVARIANT] 수금 칸 금액을 읽지 못해 메모 합과 비교하지 못함: {code} {stage} {v!r}')
                 continue
-            m = cell_note_mismatch(v, note)
-            if m is None:
+            prob = cell_note_problem(code, stage, v, note, index)
+            if prob is None:
                 continue
+            m = prob['note_total']
+            also = f" · 같은 입금: {shared_text(prob['shared_with'])}" if prob['shared_with'] else ''
             try:
                 vi = int(float(str(v).replace(',', '') or 0))
             except ValueError:
                 vi = 0
             out.append((f'notesum:{code}:{stage}:{vi}:{m}', code,
-                        f"{stage}({f2l.get(stage, '?')}{row}) 칸 {vi:,}원 ≠ 메모 합 {m:,}원"))
+                        f"{stage}({f2l.get(stage, '?')}{row}) 칸 {vi:,}원 ≠ 메모 합 {m:,}원{also}"))
     return out
 
 
