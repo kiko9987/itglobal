@@ -220,6 +220,11 @@ button { font: inherit; cursor: pointer; }
   .gw-sc-legends .gw-sc-legend { margin: 0; }
   .mk-drawers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* 1150 아래(1080 세로 모니터 등)는 담당자 목록이 판 높이를 정함 — 왼쪽을 두 칸으로 넓히면 오른쪽이 좁아져 오히려 높아져서 왼쪽은 한 칸 300px */
+@media (min-width: 768px) and (max-width: 1149.98px) {
+  .gw-sc-side { grid-template-columns: 300px minmax(0, 1fr); gap: 0 24px; }
+  .gw-sc-side > .gw-sc-group .gw-sc-layers { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 767.98px) {
   .mk-head, .mk-sec { padding-left: 12px; padding-right: 12px; }
   .mk-pair, .mk-drawers { grid-template-columns: minmax(0, 1fr); }
@@ -431,7 +436,7 @@ button { font: inherit; cursor: pointer; }
   function diff(a, b) { return Math.round((parse(b) - parse(a)) / 864e5); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var ME = 'HG';
-  var NAMES = { HG: '홍길동', JW: '박가짜', YG: '이가짜', SJ: '정가짜', MJ: '최가짜', TH: '권가짜', MS: '윤가짜' };
+  var NAMES = { HG: '홍길동', JW: '박가짜', YG: '이가짜', SJ: '정가짜', MJ: '최가짜', TH: '권가짜', MS: '윤가짜', SD: '서가짜', SH: '송가짜', JK: '조가짜', MW: '문가짜', YM: '양가짜', JSH: '장가짜' };
 
   // ── 가짜 자료 ──
   var FIELD = [
@@ -619,7 +624,7 @@ button { font: inherit; cursor: pointer; }
       sec('현장 일정', list.filter(function (it) { return it.g < 3; })) + sec('방문', cs, n + '곳') + sec('입찰', list.filter(function (it) { return it.g === 4; }));
   }
   function owners(el) {
-    var rows = [['HG', 14], ['JW', 22], ['YG', 25], ['SJ', 19], ['MJ', 12], ['MS', 9], ['TH', 8], ['', 6]];
+    var rows = [['HG', 14], ['JW', 22], ['YG', 25], ['SJ', 19], ['MJ', 12], ['MS', 9], ['TH', 8], ['SD', 7], ['SH', 6], ['JK', 5], ['MW', 4], ['YM', 3], ['JSH', 2], ['', 6]];   // 실제와 같은 13명 + 담당 모름(12-05 인사카드 기술영업 재직자 수)
     el.innerHTML = rows.map(function (r) {
       return '<label class="gw-sc-owner"><input type="checkbox" checked><span class="gw-sc-code' + (r[0] === ME ? ' mine' : '') + '">' + (r[0] || '기타') + '</span>' + (r[0] ? NAMES[r[0]] : '담당 모름') + (r[0] === ME ? '<span class="gw-sc-me">나</span>' : '') + '<span class="gw-sc-n">' + r[1] + '</span></label>';
     }).join('');
