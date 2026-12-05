@@ -195,7 +195,7 @@ def test_api(db, monkeypatch):
         r = cl.get('/api/schedule/visits?start=2026-12-09&end=2026-12-09')
         assert r.status_code == 503 and '리드 시트를 읽지 못해' in r.get_json()['message']
         assert cl.get('/api/schedule/visits?start=2026-12-09&end=2027-03-01').status_code == 400
-        assert cl.get('/schedule/bids').get_data(as_text=True) == 'gw/dev_preview.html'      # 입찰 일정은 그대로 개발 중
+        assert cl.get('/schedule/bids').get_data(as_text=True) == 'gw/bid_schedule.html'     # 입찰 일정(12-05 2단계)
         with cl.session_transaction() as s:
             s['user'] = {'email': 'crew@example.com', 'permission_level': 'user'}
         assert cl.get('/api/schedule/visits?start=2026-12-09&end=2026-12-09').status_code == 403

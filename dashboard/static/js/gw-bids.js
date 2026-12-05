@@ -67,6 +67,18 @@
   } catch (e) { /* 저장값이 깨졌으면 기본값(모두 켬) */ }
   function savePref() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ off: state.off })); } catch (e) { /* 저장 못 해도 이번엔 동작 */ } }
   function offQs() { return 'off=' + encodeURIComponent(state.off.join(',')); }
+  // 입찰 일정 [입찰 공고에서 열기](12-05) — ?no=공고번호(&tab=blocked·&closed=1). 첫 불러오기 뒤 그 줄을 펼치고 주소에서는 뺀다
+  var deep = (function () {
+    try {
+      var u = new URL(location.href), no = (u.searchParams.get('no') || '').slice(0, 40);
+      if (!no) return '';
+      if (u.searchParams.get('tab') === 'blocked') state.tab = 'blocked';
+      if (u.searchParams.get('closed') === '1') state.closed = true;
+      ['no', 'tab', 'closed'].forEach(function (k) { u.searchParams.delete(k); });
+      if (history.replaceState) history.replaceState({}, '', u);
+      return no;
+    } catch (e) { return ''; }
+  })();
   function ruleOf(it, code) { return (it.rules || []).filter(function (x) { return x.code === code; })[0]; }
 
   // ── 마감일 묶음(11-20 부장님: 쭉 나열되면 보기 힘듦) ──
@@ -525,10 +537,30 @@
       render();
       $('bdFoot').textContent = j.last_collect ? '마지막으로 모은 때: ' + j.last_collect + ' (하루 세 번 07:20·12:20·16:20)' : '';
       showWarn(state.status);
+      if (deep) openDeep();
     }).catch(function (e) {
       if (my !== state.seq) return;
       $('bdRows').innerHTML = '<tr><td colspan="6" class="gw-empty">' + esc(e.message) + '</td></tr>';
     });
+  }
+
+  function openDeep() {
+    var no = deep;
+    deep = '';
+    var tr = $('bdRows').querySelector('tr.gw-bd-row[data-no="' + CSS.escape(no) + '"]');
+    if (!tr) {   // 표시가 바뀌었거나 조건에 따라 다른 탭으로 옮겨짐 — 조용히 목록만 보이지 않게 한 줄
+      var el = warnBox();
+      if (el) {
+        el.textContent = (el.textContent ? el.textContent + ' ' : '') + '입찰 일정에서 연 공고(' + no + ')를 이 목록에서 찾지 못했어요. ' +
+          '표시가 바뀌었거나 다른 탭으로 옮겨졌을 수 있어요.' +
+          (state.closed ? ' 마감 지난 공고가 많아 목록 뒤쪽이 잘렸을 수도 있어요. 공고명으로 찾아 주세요.' : '');
+        el.hidden = false;
+      }
+      return;
+    }
+    openDetail(tr, false);
+    tr.scrollIntoView({ block: 'center' });
+    try { tr.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
   }
 
   $('bdTabs').addEventListener('click', function (ev) {
@@ -690,5 +722,14 @@
     });
   })();
 
+  if (state.tab !== 'eligible' || state.closed) {   // 입찰 일정에서 열 때 고른 탭·'마감 지난 공고도 보기'를 화면에도
+    Array.prototype.forEach.call($('bdTabs').querySelectorAll('button[data-tab]'), function (x) {
+      var on = x.getAttribute('data-tab') === state.tab;
+      x.classList.toggle('active', on);
+      x.setAttribute('aria-selected', on ? 'true' : 'false');
+      x.tabIndex = on ? 0 : -1;
+    });
+    $('bdClosed').checked = state.closed;
+  }
   load();
 })();

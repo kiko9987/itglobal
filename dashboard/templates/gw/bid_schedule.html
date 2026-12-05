@@ -1,0 +1,80 @@
+{% extends "modern_base.html" %}
+
+{% block title %}입찰 일정 - 아이티글로벌그룹{% endblock %}
+
+{% block additional_css %}
+<link rel="stylesheet" href="{{ gw_asset('css/gw-pages.css') }}">
+<link rel="stylesheet" href="{{ gw_asset('css/gw-schedule.css') }}">
+<link rel="stylesheet" href="{{ gw_asset('css/gw-bid-schedule.css') }}">
+{% endblock %}
+
+{% block content %}
+{# 입찰 일정(12-05 2단계 — 공사·방문·입찰은 따로 보는 캘린더). 틀·모양은 공사·방문 일정과 같은 부품·같은 id(gw-schedule.css 그대로),
+   그리기는 gw-bid-schedule.js. 보기만 — 표시(검토 중·참여)는 입찰 공고 화면에서만 바꿔요. 막대 하나 = 공고 하나(마감일) #}
+<div class="gw-page gw-sc gw-bs" id="scPage">
+  <div class="gw-sc-bar">
+    <h1 class="gw-page-title gw-sc-h1">입찰 일정</h1>
+    <span class="gw-sc-br" aria-hidden="true"></span>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="scToday" title="오늘로 (T)">오늘</button>
+    <div class="gw-sc-arrows">
+      <button type="button" class="btn btn-sm gw-sc-icon" id="scPrev" aria-label="이전 달" title="이전 (←)"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-sm gw-sc-icon" id="scNext" aria-label="다음 달" title="다음 (→)"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+    </div>
+    <h2 class="gw-sc-title" id="scTitle" aria-live="polite"></h2>
+    <div class="gw-sc-bar-end">
+      <div class="gw-sc-find">
+        <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+        <label class="visually-hidden" for="scSearch">공고 찾기</label>
+        <input type="search" class="form-control form-control-sm" id="scSearch" placeholder="공고명·기관 찾기" title="공고명·발주기관·수요기관·공고 번호에서 찾아요. 보고 있는 달(주) 안에서만 찾아요." autocomplete="off" spellcheck="false" aria-describedby="scFound">
+        <span class="gw-sc-found" id="scFound" role="status" hidden></span>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary gw-sc-filter-btn" id="scFilterBtn" aria-expanded="false" aria-controls="scSide">
+        <i class="fas fa-sliders-h me-1" aria-hidden="true"></i>필터<span class="gw-sc-filter-n" id="scFilterN" hidden></span>
+      </button>
+      <div class="gw-seg" role="group" aria-label="보기">
+        <button type="button" class="gw-seg-btn" data-view="month" aria-pressed="true" title="달 보기 (M)">월</button>
+        <button type="button" class="gw-seg-btn" data-view="week" aria-pressed="false" title="주 보기 (W)">주</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="gw-callout gw-callout-warn gw-sc-alert" id="scAlert" role="status" hidden></div>
+  {# 표시했지만 달력에 없는 공고(입찰 불가능으로 옮겨짐·마감 일시 없음)와 풀어 둔 조건 — 없으면 숨김 #}
+  <section class="gw-bs-info" id="bsInfo" hidden></section>
+
+  <div class="gw-sc-body">
+    <aside class="gw-sc-side" id="scSide" aria-label="보기 고르기">
+      <div class="gw-sc-mini" id="scMini"></div>
+      <fieldset class="gw-sc-group">
+        <legend>달력에 표시</legend>
+        <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="join" checked><span class="gw-sc-sw bidjoin" aria-hidden="true"></span>참여<span class="gw-sc-n" data-n="join"></span></label>
+        <label class="gw-sc-check"><input type="checkbox" class="form-check-input" data-layer="review" checked><span class="gw-sc-sw bid" aria-hidden="true"></span>검토 중<span class="gw-sc-n" data-n="review"></span></label>
+      </fieldset>
+      <div class="gw-sc-legends">
+        <p class="gw-sc-legend">입찰 공고 화면에서 '검토 중'이나 '참여'로 표시한 공고가 마감일에 보여요.</p>
+        <p class="gw-sc-legend">표시는 <a href="/bids">입찰 공고</a> 화면에서 바꿔요.</p>
+      </div>
+    </aside>
+
+    <section class="gw-sc-main" aria-labelledby="scTitle">
+      <div class="gw-sc-cal" id="scCal"><div class="gw-empty">불러오는 중…</div></div>
+    </section>
+  </div>
+</div>
+
+{# 공고·그날 목록 — 오른쪽에서 열리는 창(공사 일정과 같은 부품) #}
+<div class="gw-drawer gw-sc-drawer" id="scDrawer" hidden>
+  <div class="gw-drawer-backdrop" data-close></div>
+  <aside class="gw-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="scDrawerTitle">
+    <div class="gw-drawer-head">
+      <h2 id="scDrawerTitle" tabindex="-1">입찰</h2>
+      <button type="button" class="btn-close" data-close aria-label="닫기"></button>
+    </div>
+    <div class="gw-drawer-body" id="scDrawerBody"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ gw_asset('js/gw-bid-schedule.js') }}" defer></script>
+{% endblock %}

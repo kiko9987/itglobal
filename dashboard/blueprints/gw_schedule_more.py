@@ -1,7 +1,8 @@
 """그룹웨어 일정 > 방문 일정·입찰 일정(11-30 부장님 — 일정을 공사·방문·입찰 셋으로).
 셋은 따로 보는 캘린더(12-05 부장님 '셋 다 별도의 캘린더로'). 공사 일정은 /schedule(gw_schedule.py).
 방문 일정(12-05 1단계) — 보기만(services/gw_visit_schedule.py). 보는 사람은 영업 > 방문 배정과 같게(시공·미화 빼고).
-입찰 일정은 아직 개발 중 — 서버가 처음부터 '개발 중' 안내만 바로 보낸다.
+입찰 일정(12-05 2단계) — 보기만(services/gw_bid_schedule.py). 보는 사람은 입찰 공고 화면(/bids)과 같게
+(사무실 직원 누구나 — 현장 세션은 groupware 문지기가 막음, _FIELD_PAGES·_FIELD_API 에 없음).
 """
 from datetime import date
 
@@ -13,11 +14,6 @@ from dashboard.utils.logging_config import get_logger
 logger = get_logger(__name__)
 
 gw_schedule_more_bp = Blueprint('gw_schedule_more', __name__)
-
-_DEV = {
-    'bids': '입찰 일정',
-}
-
 
 def _can_view_visits():
     """방문 일정 보기 — 영업 > 방문 배정과 같은 사람(현장 세션·시공·미화 부서 빼고, 관리자는 늘).
@@ -108,14 +104,41 @@ def api_visit_arrivals():
     return jsonify({'success': True, **data})
 
 
-@gw_schedule_more_bp.route('/schedule/<kind>')
+@gw_schedule_more_bp.route('/schedule/bids')
 @gw_page
-def schedule_dev(kind):
-    name = _DEV.get(kind)
-    if not name:
-        return redirect('/schedule')
+def page_bid_schedule():
     if _is_field():
         return redirect('/leave')
-    return render_template('gw/dev_preview.html', dev_title=f'{name}은 아직 개발 중이에요',
-                           dev_text='다 만들면 이 메뉴에서 바로 열어 드릴게요. 지금은 공사 일정을 써 주세요.',
-                           dev_back=('/schedule', '공사 일정으로'), dev_page_title=name)
+    return render_template('gw/bid_schedule.html')
+
+
+@gw_schedule_more_bp.route('/api/schedule/bids', methods=['GET'])
+@gw_page
+def api_bid_schedule():
+    """표시(검토 중·참여)한 공고를 마감일에. off = 입찰 공고 화면에서 끈 제외 규칙(그 화면과 같은 뜻 — 같은 함수로 읽음)."""
+    if _is_field():
+        return jsonify({'success': False, 'message': '볼 수 없는 화면이에요.'}), 403
+    from dashboard.blueprints.gw_bids import _hide_arg
+    from dashboard.blueprints.gw_schedule import _day
+    from dashboard.services import gw_bid_schedule as bs
+    today = date.today()
+    try:
+        start = _day(request.args.get('start'), today.replace(day=1))
+        end = _day(request.args.get('end'), start)
+    except ValueError:
+        return jsonify({'success': False, 'message': '날짜를 읽지 못했어요.'}), 400
+    if abs((end - start).days) > bs.MAX_DAYS:
+        return jsonify({'success': False, 'message': f'한 번에 {bs.MAX_DAYS}일까지만 볼 수 있어요.'}), 400
+    try:
+        data = bs.range_view(start, end, _hide_arg())
+    except Exception as e:
+        logger.error(f'[입찰 일정] 화면 자료 실패: {type(e).__name__}: {e}', exc_info=True)
+        return jsonify({'success': False, 'message': '입찰 일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'}), 500
+    return jsonify({'success': True, **data})
+
+
+@gw_schedule_more_bp.route('/schedule/<kind>')
+@gw_page
+def schedule_other(kind):
+    """없는 일정 메뉴 주소 — 공사 일정으로."""
+    return redirect('/leave' if _is_field() else '/schedule')
