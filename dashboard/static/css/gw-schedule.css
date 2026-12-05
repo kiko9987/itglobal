@@ -638,13 +638,14 @@
 @media (min-width: 768px) and (max-width: 1399.98px) {
   #scCrews { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 8px; }   /* 170→190(12-05 3안): 오른쪽이 넓어져 1200 에서 4칸이 되면 '대한냉열설비'+대기 표시가 잘림 — 1080·1200 은 3칸, 1399 는 4칸 */
   .gw-sc-who-tabs { max-width: 240px; }
-  /* 3안(12-05 부장님) — 지금 틀 유지: 왼쪽 묶음 300px(숫자가 이름 가까이), 거르기('발주 완료 안 된 일정만') 앞 구분선,
-     색 설명은 오른쪽 아래 빈 곳으로. 판 높이를 왼쪽 색 설명이 정하던 것(351px)을 줄여 달력이 위로(1080·1200 세로 모니터) */
-  .gw-page.gw-sc.side-open .gw-sc-side { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 32px; padding: 14px 16px; }
-  .gw-page.gw-sc.side-open .gw-sc-side > .gw-sc-group { grid-column: 1; grid-row: 1 / span 2; }
+  /* 3안(12-05 부장님) — 지금 틀 유지: 왼쪽 묶음 300px(숫자가 이름 가까이), 거르기('발주 완료 안 된 일정만') 앞 구분선.
+     색 설명은 판 맨 아래 두 칸 공용 줄(12-05 재손질, 부장님 "설명만 아래 왼쪽 오른쪽 공용으로") — 오른쪽 칸에만 있으면
+     담당자가 많을 때 왼쪽이 비어서. 폭이 되면 한 줄, 넘치면 두 줄(항목 하나는 끊지 않음) */
+  .gw-page.gw-sc.side-open .gw-sc-side { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto auto; gap: 0 32px; padding: 14px 16px; }
+  .gw-page.gw-sc.side-open .gw-sc-side > .gw-sc-group { grid-column: 1; grid-row: 1; }
   .gw-page.gw-sc.side-open .gw-sc-who { grid-column: 2; grid-row: 1; }
-  .gw-page.gw-sc.side-open .gw-sc-legends { grid-column: 2; grid-row: 2; align-self: end; display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 12px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--sc-line); }
-  .gw-page.gw-sc.side-open .gw-sc-legends .gw-sc-legend { margin: 0; }
+  .gw-page.gw-sc.side-open .gw-sc-legends { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 12px 0 0; padding: 10px 4px 0; border-top: 1px solid var(--sc-line); }
+  .gw-page.gw-sc.side-open .gw-sc-legends .gw-sc-legend { margin: 0; white-space: nowrap; }
   #scOrderRow { margin-top: 9px; position: relative; }
   #scOrderRow::before { content: ''; position: absolute; top: -5px; left: 4px; right: 4px; border-top: 1px solid var(--sc-line); }
 }
