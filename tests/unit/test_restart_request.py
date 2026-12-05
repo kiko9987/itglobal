@@ -80,7 +80,7 @@ def test_only_admin_can_approve(env):
     c = FakeClient()
     req = rr.request_restart('이유', c, path=env, now=1000)
     msg = rr.decide(req['id'], 'U_OTHER', True, c, path=env, now=1010)
-    assert '대표님만' in msg and rr.load_request(env)['status'] == 'pending'
+    assert '승인 담당자만' in msg and rr.load_request(env)['status'] == 'pending'
 
 
 def test_approve_marks_approved_and_removes_buttons(env):
@@ -154,7 +154,7 @@ def test_main_bot_buttons_wired(env, monkeypatch):
     assert rr.APPROVE_ACTION in app.actions and rr.CANCEL_ACTION in app.actions
 
     calls = []
-    monkeypatch.setattr(rr, 'decide', lambda rid, uid, approve, client: calls.append((rid, uid, approve)) or '')
+    monkeypatch.setattr(rr, 'decide', lambda rid, uid, approve, client, card=None: calls.append((rid, uid, approve)) or '')
     body = {'user': {'id': ADMIN}, 'actions': [{'value': 'req1'}], 'channel': {'id': 'D_ADMIN'}}
     app.actions[rr.APPROVE_ACTION](ack=lambda: None, body=body, client=FakeClient())
     app.actions[rr.CANCEL_ACTION](ack=lambda: None, body=body, client=FakeClient())

@@ -596,6 +596,11 @@ def start_scheduler():
     _scheduler.add_job(_safe_standby_replay, 'interval', seconds=15, next_run_time=_dt2.now() + _td2(seconds=10),
                        id='slack_standby_replay', replace_existing=True)
     jobs.append('재시작 중 누른 버튼 이어서 처리 15초')
+    # 2026-12-05 재시작 의뢰함 — 사용자 계정(Claude 셸)이 남긴 쪽지를 서버가 받아 요청 기록 저장 + 승인 카드 발송.
+    #   쪽지는 카드만 띄울 수 있고, 승인은 승인자 버튼·재시작은 SYSTEM 워치독만 한다.
+    _scheduler.add_job(_safe_restart_inbox, 'interval', seconds=15, next_run_time=_dt2.now() + _td2(seconds=20),
+                       id='restart_request_inbox', replace_existing=True)
+    jobs.append('재시작 의뢰 쪽지 받기 15초')
     # 2026-11-05 휴가 — 입사일 기준 연차 자동 발생(입사 한 달마다·기념일). 휴가 봇이 있을 때만,
     #   실제로 넣는 건 LEAVE_ENABLED 뒤(run_accrual) — 플렉스를 쓰는 동안 장부·DM 이 따로 놀지 않게
     if os.getenv('SLACK_LEAVE_BOT_TOKEN', '').strip():
@@ -1276,6 +1281,23 @@ def _safe_standby_replay():
         replay_inbox()
     except Exception as exc:
         logger.error(f'[SCHED] 재시작 중 누른 버튼 이어서 처리 실패: {exc}', exc_info=True)
+
+
+def _safe_restart_inbox():
+    """재시작 의뢰 쪽지(instance/restart_inbox) → 요청 기록 + 승인자 DM 카드(12-05). 카드 버튼은 메인봇이 받으므로 메인봇으로."""
+    try:
+        from dashboard.services.restart_request import process_inbox
+
+        def _client():
+            from slack_sdk import WebClient
+            token = os.getenv('SLACK_BOT_TOKEN', '').strip()
+            if not token:
+                raise RuntimeError('SLACK_BOT_TOKEN 미설정')
+            return WebClient(token=token)
+
+        process_inbox(_client)
+    except Exception as exc:
+        logger.error(f'[SCHED] 재시작 의뢰 쪽지 처리 실패: {exc}', exc_info=True)
 
 
 def _eap_test_mode_weekday_alert(today=None) -> bool:
