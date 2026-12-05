@@ -3783,7 +3783,7 @@ def _register_visit_handlers(app):
                     "private_metadata": metadata,
                     "blocks": [
                         {"type": "section", "text": {"type": "mrkdwn",
-                            "text": f"*{lead_no}* 의 방문 예정일을 변경합니다."}},
+                            "text": f"*{lead_no}* 의 방문 예정일을 변경해요."}},
                         {
                             "type": "input", "block_id": "visit_date",
                             "label": {"type": "plain_text", "text": "새 방문 예정일 (시작)"},
@@ -3843,7 +3843,7 @@ def _register_visit_handlers(app):
         _new_phone = (_v(state, 'phone') or '').strip()
         if _new_platform in ('거래처', '소개') and not _new_phone:
             ack(response_action='errors', errors={
-                'phone': '거래처/소개는 연락처가 필수입니다.',
+                'phone': '거래처/소개는 연락처가 필수예요.',
             })
             return
 
@@ -4019,7 +4019,7 @@ def _register_visit_handlers(app):
             logger.warning(f"[일정cmd] 권한 조회 실패 ({user_id}): {exc}")
             email = ''
         if email not in _VISIT_CMD_ALLOWED_EMAILS:
-            return (':lock: 이 명령은 박정우·박용구·고광일만 실행할 수 있습니다.')
+            return (':lock: 이 명령은 박정우·박용구·고광일만 실행할 수 있어요.')
         return None
 
     @app.command("/일정확정")
@@ -4130,7 +4130,7 @@ def _format_assignment_result(result: dict, committed: bool) -> dict:
         lines.append('_방문 캔버스 rebuild 백그라운드 진행 중_')
         if (result.get('dm') or {}).get('visit_mgr_sent'):
             lines.append(
-                ':warning: _재실행 시 담당자에게 중복 DM 발송됩니다. '
+                ':warning: _재실행 시 담당자에게 중복 DM 발송돼요. '
                 '캔버스 수정 후에만 다시 실행하세요._'
             )
         return {'response_type': 'ephemeral', 'text': '\n'.join(lines)}
@@ -4870,8 +4870,8 @@ def _register_handlers(app):
                                 user=user_id,
                                 thread_ts=thread_ts,
                                 text=(
-                                    ':information_source: *이메일 주소가 감지되어 전각 골뱅이(＠) 로 자동 치환해 전송했습니다.*\n'
-                                    '_채널톡이 이메일 형식을 자동 차단하는 경우가 있어 우회한 것입니다._\n'
+                                    ':information_source: *이메일 주소가 감지되어 전각 골뱅이(＠) 로 자동 치환해 전송했어요.*\n'
+                                    '_채널톡이 이메일 형식을 자동 차단하는 경우가 있어 우회한 거예요._\n'
                                     '_고객 화면에는 정상적인 이메일로 보이니 안심하세요._'
                                 ),
                             )
@@ -4921,8 +4921,8 @@ def _register_handlers(app):
                                 user=user_id,
                                 thread_ts=thread_ts,
                                 text=(
-                                    ':warning: *답변이 고객에게 전송되지 않았습니다.*\n'
-                                    '채널톡 API 오류로 실패했습니다. 잠시 후 답글에 같은 내용을 다시 입력해 주세요.\n'
+                                    ':warning: *답변이 고객에게 전송되지 않았어요.*\n'
+                                    '채널톡 API 오류로 실패했어요. 잠시 후 답글에 같은 내용을 다시 입력해 주세요.\n'
                                     '_반복 실패 시 관리자에게 문의하세요._'
                                 ),
                             )
@@ -5020,7 +5020,7 @@ def _register_handlers(app):
                         try:
                             client.chat_postEphemeral(
                                 channel=channel, user=user_id,
-                                text=f":warning: `{target_lead_no}` 시트에 없는 lead 입니다. 다시 시도해주세요.",
+                                text=f":warning: `{target_lead_no}` 시트에 없는 lead예요. 다시 시도해주세요.",
                             )
                         except Exception:
                             pass
@@ -8729,7 +8729,7 @@ def _open_inquiry_modal(client, body, action: str):
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [
                     {"type": "section", "text": {"type": "mrkdwn",
-                                                  "text": f":x: `{lead_no}` 리드를 메인 시트에서 찾을 수 없습니다.\n시트가 갱신되었는지 확인하세요."}},
+                                                  "text": f":x: `{lead_no}` 리드를 메인 시트에서 찾을 수 없어요.\n시트가 갱신되었는지 확인하세요."}},
                 ],
             })
         except Exception as exc:
@@ -9124,7 +9124,7 @@ def _try_auto_thread_status(client, event: dict) -> bool:
             client.chat_postEphemeral(
                 channel=channel, user=user_id, thread_ts=thread_ts,
                 text=(
-                    f':information_source: `{lead_no}` 은(는) 이미 `{cur_status}` 상태입니다.\n'
+                    f':information_source: `{lead_no}` 은(는) 이미 `{cur_status}` 상태예요.\n'
                     '재상담이 필요하면 [✏️ 재상담] 버튼을 눌러주세요.'
                 ),
             )
@@ -9417,7 +9417,7 @@ def _link_chat_to_existing_lead(client, chat_id: str, target_lead_no: str,
         if existing_linked:
             existing_linked = str(existing_linked).strip()
             if existing_linked == target_lead_no:
-                msg = f":information_source: 이 채팅은 이미 `{target_lead_no}` 로 통합돼있어요. 재처리는 스킵합니다."
+                msg = f":information_source: 이 채팅은 이미 `{target_lead_no}` 로 통합돼있어요. 재처리는 스킵해요."
             else:
                 msg = (
                     f":warning: 이 채팅은 이미 `{existing_linked}` 로 통합돼있어요. "
@@ -9448,7 +9448,7 @@ def _link_chat_to_existing_lead(client, chat_id: str, target_lead_no: str,
                     try:
                         client.chat_postEphemeral(
                             channel=channel, user=slack_user_id,
-                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 를 시트에서 읽지 못해 통합하지 않았습니다. "
+                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 를 시트에서 읽지 못해 통합하지 않았어요. "
                                   f"잠시 뒤 [🔗 기존 lead 연결]을 다시 눌러 주세요."))
                     except Exception:
                         pass
@@ -9494,7 +9494,7 @@ def _link_chat_to_existing_lead(client, chat_id: str, target_lead_no: str,
                     try:
                         client.chat_postEphemeral(
                             channel=channel, user=slack_user_id,
-                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 시트 저장에 실패해 통합하지 않았습니다. "
+                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 시트 저장에 실패해 통합하지 않았어요. "
                                   f"잠시 뒤 [🔗 기존 lead 연결]을 다시 눌러 주세요."))
                     except Exception:
                         pass
@@ -9783,7 +9783,7 @@ def _build_consult_info_blocks(lead: dict | None, lead_no: str) -> list:
     if lead_no:
         return [
             {"type": "section", "text": {"type": "mrkdwn",
-                                          "text": f":warning: `{_slack_esc_txt(lead_no)}` 리드를 시트에서 찾지 못했습니다."}},
+                                          "text": f":warning: `{_slack_esc_txt(lead_no)}` 리드를 시트에서 찾지 못했어요."}},
             {"type": "divider"},
         ]
     return []
@@ -9987,13 +9987,13 @@ def _consult_block_reason(lead: dict, lead_no: str, new_status: str, today: Opti
     lead = lead or {}
     st = str(lead.get('상태') or '').strip()
     if st == '공사 확정':
-        return '공사가 확정된 리드라 재상담으로 바꿀 수 없습니다. 추가 방문은 새 문의로 등록해 주세요.'
+        return '공사가 확정된 리드라 재상담으로 바꿀 수 없어요. 추가 방문은 새 문의로 등록해 주세요.'
     if new_status == '방문 예약' and st in ('방문 예약', '방문 대기'):
         from dashboard.services.visit_assignment_sync import _parse_visit_date_end
         end = _parse_visit_date_end(lead.get('방문 예정일'))
         if end and end >= (today or date.today()) \
                 and not _visit_is_completed(lead_no, str(lead.get('상담 내용') or '')):
-            return (f'아직 방문 전인 일정({end.month}/{end.day})이 있습니다. '
+            return (f'아직 방문 전인 일정({end.month}/{end.day})이 있어요. '
                     '#방문_일정 카드의 [✏️ 정보 수정]에서 날짜를 바꿔 주세요.')
     return ''
 
@@ -10027,11 +10027,11 @@ def _build_consult_identity_confirm_view(metadata: dict, state: dict, idc: dict)
     if idc.get('contact'):
         diff_lines.append(f"• 연락처: `{idc['contact'][0] or '-'}` → `{idc['contact'][1] or '-'}`")
     warn = (
-        f":warning: *이 재상담이 기존 리드 `{lead_no}` 의 고객 정보를 덮어씁니다.*\n"
+        f":warning: *이 재상담이 기존 리드 `{lead_no}` 의 고객 정보를 덮어써요.*\n"
         + "\n".join(diff_lines) + "\n\n"
         ":point_right: *같은 고객* 이면 그대로 아래 [등록] 을 다시 눌러 진행하세요.\n"
         ":point_right: *다른 고객* 이면 이 창을 닫고 [전화 문의 등록하기] 로 새로 "
-        "등록하세요. (그대로 진행하면 기존 리드 정보가 사라집니다)"
+        "등록하세요. (그대로 진행하면 기존 리드 정보가 사라져요)"
     )
     info_blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": warn}},
@@ -10102,7 +10102,7 @@ def _process_consult_submission(client, body, view):
                     try:
                         client.chat_postEphemeral(
                             channel=channel, user=user_id,
-                            text=":hourglass_flowing_sand: 이 채팅을 등록하는 중이라 이번 제출은 반영하지 않았습니다. "
+                            text=":hourglass_flowing_sand: 이 채팅을 등록하는 중이라 이번 제출은 반영하지 않았어요. "
                                  "잠시 뒤 카드를 확인하고 다시 해 주세요.")
                     except Exception:
                         pass
@@ -10138,11 +10138,11 @@ def _process_consult_submission(client, body, view):
                                      '견적 제출', '문의 드랍', '부재중', '방문 취소'}
                         if _st in _done_sts:
                             _msg = (f":information_source: `{lead_no}` 는 이미 {_who_txt} "
-                                    f"처리 완료했습니다 (상태: {_st}). 이번 제출은 무시됐습니다.\n"
+                                    f"처리 완료했어요 (상태: {_st}). 이번 제출은 무시됐어요.\n"
                                     f"내용을 추가·수정하려면 카드의 [✏️ 재상담] 을 이용해 주세요.")
                         else:
                             _msg = (f":hourglass_flowing_sand: {_who_txt} `{lead_no}` 를 "
-                                    f"처리 중이라 이번 제출은 무시됐습니다. 잠시 후 카드 상태를 확인해 주세요.")
+                                    f"처리 중이라 이번 제출은 무시됐어요. 잠시 후 카드 상태를 확인해 주세요.")
                         _kw = {'channel': channel, 'user': user_id, 'text': _msg}
                         if message_ts:
                             _kw['thread_ts'] = message_ts
@@ -10281,7 +10281,7 @@ def _process_consult_submission(client, body, view):
                 if channel and user_id:
                     client.chat_postEphemeral(
                         channel=channel, user=user_id,
-                        text=(f":warning: `{lead_no}` 상담 내용을 시트에 저장하지 못해 카드는 그대로 두었습니다. "
+                        text=(f":warning: `{lead_no}` 상담 내용을 시트에 저장하지 못해 카드는 그대로 두었어요. "
                               "잠시 후 다시 제출해 주세요."))
             except Exception:
                 pass
@@ -10868,7 +10868,7 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
         _head = (
             f":rotating_light: 방금 등록한 `{lead_no}` 방문 주소가 "
             f"카카오 API 로 정정되며 *시/구가 바뀌었어요*. 오방문 위험이 있어 "
-            f"확인 부탁드립니다.\n\n"
+            f"확인 부탁드려요.\n\n"
             if _region_warn else
             f":mag: 방금 등록한 `{lead_no}` 방문 주소가 "
             f"카카오 API 로 자동 정정됐어요.\n\n"
@@ -10877,22 +10877,22 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
             f"{_head}"
             f"  원본: {_orig}\n"
             f"  정정: {_norm}\n\n"
-            "정정된 주소가 맞는지 위 카드에서 확인 부탁드립니다.\n"
+            "정정된 주소가 맞는지 위 카드에서 확인 부탁드려요.\n"
             "잘못 매핑됐다면 [✏️ 정보 수정] 으로 다시 입력해주세요."
         )
         # 주소에 특이사항이 함께 있어 상담으로 옮긴 경우 안내 + 습관 유도
         #   (2026-08-06: 정정+노트 동시 케이스도 note_only 와 동일 안내, 사용자 요청)
         if _moved:
             text += (
-                f"\n\n:memo: 주소에 함께 있던 특이사항은 상담 내용으로 옮겼습니다.\n"
+                f"\n\n:memo: 주소에 함께 있던 특이사항은 상담 내용으로 옮겼어요.\n"
                 f"  옮긴 내용: {_moved}\n"
                 "*다음부터는 방문 주소 필드에는 주소만* 넣어주세요 — "
-                "특이사항은 상담 내용 필드에 넣어주시면 정확합니다."
+                "특이사항은 상담 내용 필드에 넣어주시면 정확해요."
             )
     elif _kind == 'failed':
         text = (
             f":warning: 방금 등록한 `{lead_no}` 방문 주소를 "
-            f"카카오 API 가 인식하지 못했습니다.\n"
+            f"카카오 API 가 인식하지 못했어요.\n"
             "위 카드에서 [✏️ 정보 수정] 으로 정확한 주소를 다시 입력해주세요.\n\n"
             f"  입력값: {_orig}"
         )
@@ -10902,24 +10902,24 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
             f"카카오 API 로 도로명 주소로 변환했어요 (*[추정]* — 근처 상호 기반).\n\n"
             f"  원본: {_orig}\n"
             f"  변환: {_norm}\n\n"
-            "변환된 도로명이 맞는지 위 카드에서 확인 부탁드립니다.\n"
+            "변환된 도로명이 맞는지 위 카드에서 확인 부탁드려요.\n"
             "다르면 [✏️ 정보 수정] 으로 다시 입력해주세요."
         )
     else:  # note_only
         text = (
             f":memo: 방금 등록한 `{lead_no}` 방문 주소에 특이사항이 함께 있어 "
-            f"자동으로 상담 내용으로 옮겼습니다.\n\n"
+            f"자동으로 상담 내용으로 옮겼어요.\n\n"
             f"  옮긴 내용: {_moved}\n\n"
             "*다음부터는 방문 주소 필드에는 주소만*, "
             "특이사항(방문 전 연락 요망 등) 은 상담 내용 필드에 넣어주세요.\n"
-            "카카오 주소 정규화가 어긋날 수 있어 원문에 넣어주시는 게 정확합니다."
+            "카카오 주소 정규화가 어긋날 수 있어 원문에 넣어주시는 게 정확해요."
         )
 
     # 정규화·실패 알림 발송 시 특이사항 이동도 있으면 뒷부분에 안내 append
     if _kind in ('normalized', 'failed', 'estimated') and _moved:
         text += (
             f"\n\n:memo: 참고 — 방문 주소에 함께 있던 특이사항 "
-            f"`{_moved}` 은 상담 내용으로 옮겨두었습니다.\n"
+            f"`{_moved}` 은 상담 내용으로 옮겨두었어요.\n"
             "*다음부터는 특이사항은 상담 내용 필드에 넣어주세요.*"
         )
     try:
@@ -11156,7 +11156,7 @@ def _build_visit_notice_blocks(lead_no: str, category_display: str, initial: str
                     "confirm": {
                         "title": {"type": "plain_text", "text": "방문 완료 처리"},
                         "text": {"type": "plain_text",
-                                 "text": "이 방문을 완료 처리하시겠습니까?\n(슬랙 리스트에서 삭제됩니다)"},
+                                 "text": "이 방문을 완료 처리할까요?\n(슬랙 리스트에서 삭제돼요)"},
                         "confirm": {"type": "plain_text", "text": "완료 확정"},
                         "deny": {"type": "plain_text", "text": "취소"},
                     },
@@ -11409,7 +11409,7 @@ def _open_visit_edit_modal(client, lead_no: str, channel: str,
                 "title": {"type": "plain_text", "text": "정보 수정"},
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                           "text": (f":warning: `{lead_no}` 리드 정보를 불러오지 못했습니다.\n"
+                           "text": (f":warning: `{lead_no}` 리드 정보를 불러오지 못했어요.\n"
                                     "잠시 뒤 [정보 수정]을 다시 눌러 주세요.")}}],
             })
         except Exception as exc:
@@ -11595,22 +11595,22 @@ def _build_visit_edit_confirm_view(metadata: dict, state: dict) -> dict:
         'consultation': (_v(state, 'consultation') or '').strip(),
     }
 
-    body_text = f":warning: *{lead_no}* 방문 유형을 변경합니다.\n\n"
+    body_text = f":warning: *{lead_no}* 방문 유형을 변경해요.\n\n"
     body_text += f"• 기존: `{original_platform}`\n"
     body_text += f"• 변경: `{new_platform}`\n\n"
 
     if original_platform == '기타' and new_platform in ('거래처', '소개'):
         body_text += (
-            "임시 번호(`ETC-...`) → 정식 리드 번호(`L-XXXXX`) 로 *승격* 됩니다.\n"
+            "임시 번호(`ETC-...`) → 정식 리드 번호(`L-XXXXX`) 로 *승격* 돼요.\n"
             "온라인 리드 시트에 등록되고 대시보드에서 조회 가능."
         )
     elif original_platform in ('거래처', '소개') and new_platform == '기타':
         body_text += (
-            "정식 리드 번호(`L-...`) → 임시 번호(`ETC-XXXXX`) 로 *강등* 됩니다.\n"
-            "시트에서 삭제되고 대시보드 조회 대상에서 빠집니다."
+            "정식 리드 번호(`L-...`) → 임시 번호(`ETC-XXXXX`) 로 *강등* 돼요.\n"
+            "시트에서 삭제되고 대시보드 조회 대상에서 빠져요."
         )
     else:
-        body_text += "방문 유형만 update 됩니다 (리드 번호 형식 불변)."
+        body_text += "방문 유형만 update 돼요 (리드 번호 형식 불변)."
 
     return {
         "type": "modal",
@@ -11639,7 +11639,7 @@ def _process_visit_edit_confirmed(client, body, view) -> None:
     if edit_rc is None:
         _notify_edit_failure(
             client, channel, user_id, lead_no,
-            '다른 편집이 진행 중입니다. 30초 후 다시 시도해 주세요.',
+            '다른 편집이 진행 중이에요. 30초 후 다시 시도해 주세요.',
         )
         logger.warning(
             f"[VISIT/EDIT] 락 충돌 skip: {lead_no} (editor={user_id})"
@@ -12093,7 +12093,7 @@ def _process_visit_edit(client, body, view) -> None:
     if edit_rc is None:
         _notify_edit_failure(
             client, channel, user_id, lead_no,
-            '다른 편집이 진행 중입니다. 30초 후 다시 시도해 주세요.',
+            '다른 편집이 진행 중이에요. 30초 후 다시 시도해 주세요.',
         )
         logger.warning(f"[VISIT/EDIT] 락 충돌 skip: {lead_no} (editor={user_id})")
         return
@@ -12173,7 +12173,7 @@ def _process_visit_edit_same_platform(client, body, lead_no, channel, message_ts
         # 못 읽은 채 쓰면 상담 이력(K열)이 편집한 마지막 회차 하나로 덮어써진다 (2026-11-16)
         logger.error(f"[SLACK/방문수정] {lead_no} 리드 조회 실패 — 상담 이력 보존을 위해 저장 중단")
         _notify_edit_failure(client, channel, (body.get('user') or {}).get('id', ''), lead_no,
-                             '리드를 시트에서 읽지 못해 아무것도 저장하지 않았습니다')
+                             '리드를 시트에서 읽지 못해 아무것도 저장하지 않았어요')
         return
     old_visit_date = str(old_lead.get('방문 예정일') or '').strip().lstrip("'")
 
@@ -12224,7 +12224,7 @@ def _process_visit_edit_same_platform(client, body, lead_no, channel, message_ts
         logger.error(f"[SLACK/방문수정] update 실패 ({lead_no}): {exc}",
                      exc_info=True)
         _notify_edit_failure(client, channel, (body.get('user') or {}).get('id', ''), lead_no,
-                             '시트에 저장하지 못해 카드도 바꾸지 않았습니다')
+                             '시트에 저장하지 못해 카드도 바꾸지 않았어요')
         return
 
     # List update webhook
@@ -12525,7 +12525,7 @@ def _open_visit_cancel_reason_modal(client, lead_no: str, channel: str,
                 "text": {
                     "type": "mrkdwn",
                     "text": (
-                        f":warning: *{lead_no}* 방문을 취소합니다.\n"
+                        f":warning: *{lead_no}* 방문을 취소해요.\n"
                         "_(일주일 이내 미루기는 [정보 수정] 사용)_"
                     ),
                 },
@@ -12609,7 +12609,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
             try:
                 client.chat_postEphemeral(
                     channel=channel, user=user_id,
-                    text=(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 방문 취소를 처리하지 않았습니다. "
+                    text=(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 방문 취소를 처리하지 않았어요. "
                           f"잠시 뒤 [🗑️ 방문 취소]를 다시 눌러 주세요."))
             except Exception:
                 pass
@@ -12644,7 +12644,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
             try:
                 client.chat_postEphemeral(
                     channel=channel, user=user_id,
-                    text=(f":warning: `{lead_no}` 시트에 저장하지 못해 방문 취소를 처리하지 않았습니다. "
+                    text=(f":warning: `{lead_no}` 시트에 저장하지 못해 방문 취소를 처리하지 않았어요. "
                           f"잠시 뒤 [🗑️ 방문 취소]를 다시 눌러 주세요."))
             except Exception:
                 pass
@@ -12729,7 +12729,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
                             "title": {"type": "plain_text",
                                       "text": "취소 되돌리기"},
                             "text": {"type": "plain_text",
-                                     "text": "이 방문 취소를 되돌리시겠습니까?"},
+                                     "text": "이 방문 취소를 되돌릴까요?"},
                             "confirm": {"type": "plain_text",
                                         "text": "되돌리기"},
                             "deny": {"type": "plain_text", "text": "닫기"},
@@ -12833,7 +12833,7 @@ def _process_visit_cancel(client, body) -> None:
                         "confirm": {
                             "title": {"type": "plain_text", "text": "취소 되돌리기"},
                             "text": {"type": "plain_text",
-                                     "text": "이 방문 취소를 되돌리시겠습니까?"},
+                                     "text": "이 방문 취소를 되돌릴까요?"},
                             "confirm": {"type": "plain_text", "text": "되돌리기"},
                             "deny": {"type": "plain_text", "text": "닫기"},
                         },
@@ -12882,11 +12882,11 @@ def _visit_folder_location_lines(folder_name: str, folder_id: str) -> str:
 def _visit_folder_created_text(folder_name: str, folder_id: str) -> str:
     """[방문 완료] 버튼으로 폴더를 미리 만들었을 때 스레드 안내 문구."""
     return (
-        f":file_folder: 방문 폴더를 만들었습니다.\n"
+        f":file_folder: 방문 폴더를 만들었어요.\n"
         f"📁 {folder_name}"
         f"{_visit_folder_location_lines(folder_name, folder_id)}\n"
-        f">사무실에 돌아와 이 스레드에 사진을 올리면 위 폴더의 `현장사진`에 저장됩니다.\n"
-        f">폴더 이름은 드라이브에서 바꿔도 됩니다. 폴더 ID로 연결돼 있습니다."
+        f">사무실에 돌아와 이 스레드에 사진을 올리면 위 폴더의 `현장사진`에 저장돼요.\n"
+        f">폴더 이름은 드라이브에서 바꿔도 돼요. 폴더 ID로 연결돼 있어요."
     )
 
 
@@ -13146,8 +13146,8 @@ def _retry_visit_photos_later(client, event, lead_no) -> int:
             try:
                 client.chat_postMessage(
                     channel=channel, thread_ts=thread_ts,
-                    text=(":hourglass_flowing_sand: 구글 드라이브가 잠시 요청을 막아 사진 저장이 늦어지고 있습니다. "
-                          "몇 분 안에 자동으로 다시 저장합니다."))
+                    text=(":hourglass_flowing_sand: 구글 드라이브가 잠시 요청을 막아 사진 저장이 늦어지고 있어요. "
+                          "몇 분 안에 자동으로 다시 저장해요."))
             except Exception:
                 pass
         t = threading.Timer(_PHOTO_RETRY_DELAYS[n - 1], _process_visit_thread_files, args=(client, event))
@@ -13158,7 +13158,7 @@ def _retry_visit_photos_later(client, event, lead_no) -> int:
         try:
             client.chat_postMessage(
                 channel=channel, thread_ts=thread_ts,
-                text=(":warning: 사진을 드라이브에 저장하지 못했습니다. "
+                text=(":warning: 사진을 드라이브에 저장하지 못했어요. "
                       "같은 사진을 이 스레드에 다시 올려 주세요."))
         except Exception:
             pass
@@ -13267,7 +13267,7 @@ def _process_visit_thread_files(client, event) -> None:
             try:  # 조용히 넘어가면 사진이 저장 안 된 줄 모름
                 client.chat_postMessage(
                     channel=channel, thread_ts=thread_ts,
-                    text=(":warning: 리드 정보를 불러오지 못해 사진을 드라이브에 저장하지 못했습니다. "
+                    text=(":warning: 리드 정보를 불러오지 못해 사진을 드라이브에 저장하지 못했어요. "
                           "잠시 뒤 같은 사진을 이 스레드에 다시 올려 주세요."),
                 )
             except Exception:
@@ -13513,7 +13513,7 @@ def _process_visit_thread_files(client, event) -> None:
             _reason_bits.append(f"크기 초과 스킵 {skipped_oversize}장")
         _reason = ' / '.join(_reason_bits) or '알 수 없는 원인'
         _err_text = (
-            f":x: 사진 저장 실패 — 모두 처리되지 않았습니다 ({_reason}).\n"
+            f":x: 사진 저장 실패 — 모두 처리되지 않았어요 ({_reason}).\n"
             f"잠시 후 다시 시도해 주세요."
         )
         try:
@@ -13703,13 +13703,13 @@ def _visit_photo_reply_text(count, folder_name, lead_folder_id, location='', par
     """방문 사진 저장 최종 답글 — 저장 루프·재시작 복구(_finish_photo_batch) 공용."""
     location_suffix = f" → 현장사진/{location}" if location else ''
     return (
-        f":file_folder: 사진 {count}장을 드라이브에 저장했습니다{location_suffix}.\n"
+        f":file_folder: 사진 {count}장을 드라이브에 저장했어요{location_suffix}.\n"
         f"📁 {folder_name}"
         f"{partial_line}"
         f"{_visit_folder_location_lines(folder_name, lead_folder_id)}\n"
         f">*상호명 추가* : 답글에 \"상호 OOO\" 입력\n"
         f">*위치 분류* : 사진 첨부시 댓글에 \"1층\" 등 함께 입력\n"
-        f">*추가 사진* : 슬랙 UI 상 10장씩 나눠 올려야 하며, 같은 폴더에 이어서 저장됩니다"
+        f">*추가 사진* : 슬랙 UI 상 10장씩 나눠 올려야 하며, 같은 폴더에 이어서 저장돼요"
     )
 
 
@@ -14005,7 +14005,7 @@ def _process_visit_shop_name_update(client, event) -> None:
         client.chat_postMessage(
             channel=channel, thread_ts=thread_ts,
             text=(
-                f":pencil2: 폴더명에 상호명이 추가되었습니다.\n"
+                f":pencil2: 폴더명에 상호명이 추가됐어요.\n"
                 f":file_folder: {new_folder_name}"
             ),
             unfurl_links=False,
@@ -14034,7 +14034,7 @@ def _process_visit_uncancel(client, body) -> None:
         _cur = _find_lead_by_no(lead_no, strict=True)
     except LeadReadError:
         logger.error(f"[SLACK/방문복원] {lead_no} 리드 조회 실패 — 되돌리기 중단")
-        _tell(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 되돌리지 않았습니다. 잠시 뒤 다시 눌러 주세요.")
+        _tell(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 되돌리지 않았어요. 잠시 뒤 다시 눌러 주세요.")
         return
     _cur_status = str((_cur or {}).get('상태') or '').strip()
 
@@ -14045,7 +14045,7 @@ def _process_visit_uncancel(client, body) -> None:
         except Exception as exc:
             logger.error(f"[SLACK/방문복원] 시트 update 실패 — 되돌리기 중단 ({lead_no}): {exc}",
                          exc_info=True)
-            _tell(f":warning: `{lead_no}` 시트에 저장하지 못해 되돌리지 않았습니다. 잠시 뒤 다시 눌러 주세요.")
+            _tell(f":warning: `{lead_no}` 시트에 저장하지 못해 되돌리지 않았어요. 잠시 뒤 다시 눌러 주세요.")
             return
 
     # 0) 취소 멱등성 마커 해제 — 되돌린 뒤 재취소가 정상 통과하도록
@@ -14642,7 +14642,7 @@ def _process_visit_submission(client, body, view):
 
     # 원본 메시지에 답글 (raw 날짜 — 슬랙 표시 깔끔)
     _addr_warn = (
-        ">:warning: *주소 확인 필요* — 도로명·번지가 확인되지 않았습니다. 재확인 요망\n"
+        ">:warning: *주소 확인 필요* — 도로명·번지가 확인되지 않았어요. 재확인 요망\n"
         if _visit_addr_note else ""
     )
     reply_text = (
@@ -19219,7 +19219,7 @@ def _recover_stuck_visit_photo_uploads():
                     if recovered else '')
             client.chat_update(
                 channel=channel, ts=stuck_ts,
-                text=f':white_check_mark: 사진 {len(files)}장을 드라이브에 저장했습니다.{_sfx}')
+                text=f':white_check_mark: 사진 {len(files)}장을 드라이브에 저장했어요.{_sfx}')
         except Exception:
             pass
         if recovered:
@@ -19312,10 +19312,10 @@ def _finish_photo_batch(b: dict, rc, token: str, recovered: int = 0) -> None:
         if b.get('folder_name') and b.get('lead_folder_id'):
             text = _visit_photo_reply_text(count, b['folder_name'], b['lead_folder_id'], b.get('location') or '')
         else:
-            text = f':file_folder: 사진 {count}장을 드라이브에 저장했습니다.'
+            text = f':file_folder: 사진 {count}장을 드라이브에 저장했어요.'
         if recovered:
             first, _, rest = text.partition('\n')
-            text = f'{first}\n_(서버 재시작으로 끊겼던 {recovered}장은 자동으로 이어서 저장했습니다)_' + (f'\n{rest}' if rest else '')
+            text = f'{first}\n_(서버 재시작으로 끊겼던 {recovered}장은 자동으로 이어서 저장했어요)_' + (f'\n{rest}' if rest else '')
         ts = prev.get('ts') or b.get('reply_ts') or ''
         try:
             if ts:
@@ -19464,7 +19464,7 @@ def _recover_photo_batches():
                     client.chat_update(
                         channel=b.get('channel'), ts=reply_ts,
                         text=(f':white_check_mark: 사진 {len(bfiles)}장을 드라이브에 '
-                              f'저장했습니다. (중단됐던 {len(rec)}장 자동 복구)'))
+                              f'저장했어요. (중단됐던 {len(rec)}장 자동 복구)'))
                 except Exception:
                     pass
     logger.info(f'[SLACK/방문사진복구] 점검 {checked}배치 · 복구 {rec_total}장')

@@ -13,7 +13,7 @@ def test_created_text_uses_explorer_path_and_folder_id(monkeypatch):
     base = r'G:\공유 드라이브\견적서 모음'
     monkeypatch.setenv('GOOGLE_DRIVE_WINDOWS_BASE_PATH', base)
     t = sb._visit_folder_created_text(NAME, FID)
-    assert '방문 폴더를 만들었습니다' in t
+    assert '방문 폴더를 만들었어요' in t
     assert '```' + base + '\\' + NAME + '```' in t
     assert f'```{FID}```' in t
     assert 'drive.google.com' not in t and '<http' not in t

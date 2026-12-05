@@ -8,7 +8,7 @@ lead 중 다음 조건 대상을 온라인 문의 채널에 요약 카드로 발
 
 카드 구성 (v7):
   ⠀
-  :bell: *어제 미처리 문의 (N건) — 오늘 다시 연락 부탁드립니다*
+  :bell: *어제 미처리 문의 (N건) — 오늘 다시 연락 부탁드려요*
   ─── SEP ───
   :speech_balloon: *미완료 (X건)*        # A 케이스
   • `lead_no` [플랫폼] 고객명 · 어제 HH:MM  |  <확인하기>
@@ -21,7 +21,7 @@ lead 중 다음 조건 대상을 온라인 문의 채널에 요약 카드로 발
   ...
   ─── SEP ───
   :information_source: 부재중 2번 이상일 시 문의 드랍 처리 해주세요.
-  :information_source: 견적 요청은 견적 제출·방문 예약·드랍 처리 전까지 매일 표시됩니다.
+  :information_source: 견적 요청은 견적 제출·방문 예약·드랍 처리 전까지 매일 표시돼요.
   ⠀
 """
 from __future__ import annotations
@@ -401,7 +401,7 @@ def build_remind_text(unassigned: List[Dict], retry: Dict[str, List[Dict]],
         return f'• `{lno}` [{plat}] {name} · {slack_esc(l.get("고객 연락처", ""))}{_esc}{link}'
 
     # 헤더 — 미완료·부재중이 최근 N영업일 창이라 '어제' 고정 대신 '최근' (각 라인에 접수일 표기).
-    _hdr = f':bell: *최근 미처리 문의 ({total}건) — 오늘 다시 연락 부탁드립니다*'
+    _hdr = f':bell: *최근 미처리 문의 ({total}건) — 오늘 다시 연락 부탁드려요*'
 
     lines = [_BLANK]
     lines.append(_hdr)
@@ -443,7 +443,7 @@ def build_remind_text(unassigned: List[Dict], retry: Dict[str, List[Dict]],
     lines.append(_SEP)
     lines.append(':information_source: 부재중 2번 이상일 시 문의 드랍 처리 해주세요.')
     if quote_pending:
-        lines.append(':information_source: 견적 요청은 견적 제출·방문 예약·드랍 처리 전까지 매일 표시됩니다.')
+        lines.append(':information_source: 견적 요청은 견적 제출·방문 예약·드랍 처리 전까지 매일 표시돼요.')
     lines.append(_BLANK)
     return '\n'.join(lines), total
 

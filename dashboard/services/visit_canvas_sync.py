@@ -318,8 +318,8 @@ def build_canvas_markdown() -> str:
     lines: List[str] = []
     lines.append('# 방문 일정')
     lines.append('')
-    lines.append('> 봇이 자동 관리 — 시트의 방문 예약 lead 를 실시간 반영합니다.')
-    lines.append('> 방문 완료 처리되면 자동으로 목록에서 제거됩니다.')
+    lines.append('> 봇이 자동 관리 — 시트의 방문 예약 lead 를 실시간 반영해요.')
+    lines.append('> 방문 완료 처리되면 자동으로 목록에서 제거돼요.')
     lines.append('')
     lines.append('**작성 요령**: `(이니셜) 날짜 / 연락처 / 주소 상호 / 내용`')
     lines.append('')

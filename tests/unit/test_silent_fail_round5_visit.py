@@ -426,11 +426,11 @@ def test_deassign_text_moved_vs_dropped(monkeypatch):
     """빠진 매니저 안내 — 다른 매니저에게 간 현장만 '재배정', 아무에게도 안 준 현장은 '일정에서 빠졌습니다'."""
     now = [{'lead': _lead('L-1'), 'assign': ['YM'], 'memo': ''}]
     t = _deassign_text(monkeypatch, ['L-1'], now)                     # L-1 은 YM 에게 감
-    assert '1건이 다른 매니저에게 재배정되었습니다' in t and '일정에서 빠' not in t
+    assert '1건이 다른 매니저에게 재배정됐어요' in t and '일정에서 빠' not in t
     t = _deassign_text(monkeypatch, ['L-9'], now)                     # L-9 는 아무 코스에도 없음
-    assert '1건이 일정에서 빠졌습니다' in t and '재배정' not in t
+    assert '1건이 일정에서 빠졌어요' in t and '재배정' not in t
     t = _deassign_text(monkeypatch, ['L-1', 'L-9'], now)
-    assert '2건이 바뀌었습니다(다른 매니저에게 재배정 1건 · 일정에서 빠짐 1건)' in t
+    assert '2건이 바뀌었어요(다른 매니저에게 재배정 1건 · 일정에서 빠짐 1건)' in t
     assert 'L-1 · -* — 다른 매니저에게 재배정' in t and 'L-9 · -* — 일정에서 빠짐' in t
 
 

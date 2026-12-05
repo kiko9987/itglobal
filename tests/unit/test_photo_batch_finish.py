@@ -120,7 +120,7 @@ def test_interrupted_batch_is_finished(env):
     r = run(_batch(), reply_hash={'ts': '2.2'})          # 사진은 다 있음, 답글은 '저장 중 (5/10)'
     kind, args = _Client.log[0]
     assert kind == 'update' and args['ts'] == '2.2'
-    assert args['text'].startswith(':file_folder: 사진 10장을 드라이브에 저장했습니다.')
+    assert args['text'].startswith(':file_folder: 사진 10장을 드라이브에 저장했어요.')
     assert '(MJ) 성남 크란츠테크노 26.10.22' in args['text']
     assert r.hashes['visit_photo_reply:C1:1.1']['count'] == '10'
     assert r.hashes['visit_thread:C1:1.1']['lead_folder_id'] == 'LF'
@@ -134,7 +134,7 @@ def test_recovered_count_shown(env):
     run(_batch())
     assert len(st['uploads']) == 4
     text = _Client.log[0][1]['text']
-    assert '서버 재시작으로 끊겼던 4장은 자동으로 이어서 저장했습니다' in text
+    assert '서버 재시작으로 끊겼던 4장은 자동으로 이어서 저장했어요' in text
     assert st['completed'] == [('L-04307', 'U_MJ')]
 
 
@@ -158,7 +158,7 @@ def test_old_batch_reads_lead_from_card(env):
         b.pop(k)
     run(b)
     assert st['completed'] == [('L-04307', '')]
-    assert _Client.log[0][1]['text'] == ':file_folder: 사진 10장을 드라이브에 저장했습니다.'
+    assert _Client.log[0][1]['text'] == ':file_folder: 사진 10장을 드라이브에 저장했어요.'
 
 
 def test_capture_only_batch_not_completed(env):

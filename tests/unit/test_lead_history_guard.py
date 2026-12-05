@@ -104,7 +104,7 @@ def test_visit_cancel_stops_when_lead_unreadable(monkeypatch, rc):
     monkeypatch.setattr(sb, '_trigger_visit_list_webhook', _must_not('List 웹훅'))
     c = _Client()
     sb._process_visit_cancel_confirmed(c, {'user': {'id': 'U_JW'}}, _cancel_view())
-    assert len(c.ephemeral) == 1 and '방문 취소를 처리하지 않았습니다' in c.ephemeral[0]
+    assert len(c.ephemeral) == 1 and '방문 취소를 처리하지 않았어요' in c.ephemeral[0]
     assert c.updates == []                                              # 카드 그대로(버튼 유지)
     assert 'visit_cancelled:L-04300' not in rc.d                        # 다시 누를 수 있게 마커 해제
 
@@ -134,7 +134,7 @@ def test_visit_edit_stops_when_lead_unreadable(monkeypatch):
     sb._process_visit_edit_same_platform(
         _Client(), {'user': {'id': 'U_JW'}}, 'L-04300', 'C_VISIT', '1.2',
         '2026-11-20', '', '홍길동', '010-1234-5678', '', '수정한 상담')
-    assert told == ['리드를 시트에서 읽지 못해 아무것도 저장하지 않았습니다']
+    assert told == ['리드를 시트에서 읽지 못해 아무것도 저장하지 않았어요']
 
 
 # ── [기존 lead 연결] ──
@@ -164,7 +164,7 @@ def test_link_stops_when_chat_lead_unreadable(monkeypatch, rc, link):
     monkeypatch.setattr(sb, '_find_lead_by_no', boom)
     monkeypatch.setattr(ls, 'update_lead', _must_not('시트 쓰기'))
     c, greyed = link()
-    assert '읽지 못해 통합하지 않았습니다' in c.ephemeral[0]
+    assert '읽지 못해 통합하지 않았어요' in c.ephemeral[0]
     assert greyed == [] and 'linked_chat:chat1' not in rc.d            # 카드·재시도 마커 그대로
 
 
@@ -173,7 +173,7 @@ def test_link_stops_when_marking_save_fails(monkeypatch, rc, link):
     monkeypatch.setattr(sb, '_find_lead_by_no', lambda *a, **k: {'상담 내용': '채팅 상담 이력'})
     monkeypatch.setattr(ls, 'update_lead', lambda no, upd: {'success': False, 'message': '시트 502'})
     c, greyed = link()
-    assert '시트 저장에 실패해 통합하지 않았습니다' in c.ephemeral[0]
+    assert '시트 저장에 실패해 통합하지 않았어요' in c.ephemeral[0]
     assert greyed == [] and 'linked_chat:chat1' not in rc.d
 
 
