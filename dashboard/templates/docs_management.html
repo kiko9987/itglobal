@@ -242,7 +242,7 @@
                             <div class="card-body" id="files-container">
                                 <div class="text-center text-muted">
                                     <i class="fas fa-folder-open fa-3x"></i>
-                                    <p class="mt-2">생성된 문서 파일이 없습니다</p>
+                                    <p class="mt-2">생성된 문서 파일이 없어요</p>
                                     <p>문서 생성 버튼을 클릭하여 문서를 생성하세요</p>
                                 </div>
                             </div>
@@ -259,7 +259,7 @@
                             </div>
                             <div class="card-body">
                                 <div class="log-container" id="log-container">
-                                    <div class="text-muted">로그가 여기에 표시됩니다...</div>
+                                    <div class="text-muted">로그가 여기에 표시돼요...</div>
                                 </div>
                                 <div class="mt-2">
                                     <button class="btn btn-sm btn-outline-secondary" onclick="clearLog()">
@@ -378,7 +378,7 @@
                     updateRecommendations(data.data.recommendations || []);
                 } else {
                     document.getElementById('analytics-content').innerHTML =
-                        '<div class="text-danger">분석 정보를 불러올 수 없습니다</div>';
+                        '<div class="text-danger">분석 정보를 불러올 수 없어요</div>';
                 }
             } catch (error) {
                 document.getElementById('analytics-content').innerHTML =
@@ -462,7 +462,7 @@
                 container.innerHTML = `
                     <div class="text-center text-success">
                         <i class="fas fa-check-circle fa-2x"></i>
-                        <p class="mt-2">모든 검사를 통과했습니다!</p>
+                        <p class="mt-2">모든 검사를 통과했어요!</p>
                     </div>
                 `;
                 return;
@@ -494,7 +494,7 @@
                 container.innerHTML = `
                     <div class="text-center text-muted">
                         <i class="fas fa-folder-open fa-3x"></i>
-                        <p class="mt-2">생성된 문서 파일이 없습니다</p>
+                        <p class="mt-2">생성된 문서 파일이 없어요</p>
                         <p>문서 생성 버튼을 클릭하여 문서를 생성하세요</p>
                     </div>
                 `;
@@ -603,14 +603,14 @@
                     await refreshStatus();
 
                     // 성공 알림
-                    showNotification('문서가 성공적으로 생성되었습니다!', 'success');
+                    showNotification('문서가 성공적으로 생성됐어요!', 'success');
                 } else {
                     throw new Error(data.error.message);
                 }
 
             } catch (error) {
                 logMessage(`문서 생성 실패: ${error.message}`, 'error');
-                showNotification('문서 생성 중 오류가 발생했습니다', 'error');
+                showNotification('문서 생성 중 오류가 발생했어요', 'error');
 
                 progressBar.style.width = '0%';
                 progressStatus.textContent = '생성 실패';
@@ -656,7 +656,7 @@
                 }
             } catch (error) {
                 logMessage(`미리보기 로딩 실패: ${error.message}`, 'error');
-                showNotification('파일 미리보기를 불러올 수 없습니다', 'error');
+                showNotification('파일 미리보기를 불러올 수 없어요', 'error');
             }
         }
 
@@ -694,7 +694,7 @@
                 }
             } catch (error) {
                 logMessage(`검증 실패: ${error.message}`, 'error');
-                showNotification('문서 검증 중 오류가 발생했습니다', 'error');
+                showNotification('문서 검증 중 오류가 발생했어요', 'error');
             }
         }
 
@@ -765,7 +765,7 @@
         // 로그 지우기
         function clearLog() {
             document.getElementById('log-container').innerHTML =
-                '<div class="text-muted">로그가 여기에 표시됩니다...</div>';
+                '<div class="text-muted">로그가 여기에 표시돼요...</div>';
         }
 
         // 알림 표시

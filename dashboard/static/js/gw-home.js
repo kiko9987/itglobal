@@ -30,7 +30,7 @@
   function api(url) {
     return fetch(url, { credentials: 'same-origin' }).then(function (r) {
       return jsonOrEnd(r).then(function (j) {
-        if (!r.ok || j.success === false) throw new Error(j.message || ('불러오지 못했습니다 (' + r.status + ')'));
+        if (!r.ok || j.success === false) throw new Error(j.message || ('불러오지 못했어요 (' + r.status + ')'));
         return j;
       });
     });
@@ -101,7 +101,7 @@
   function renderApprovals(A) {
     var box = el('homeApprovals');
     if (!box) return;
-    if (!A) { fail('homeApprovals', '결재를 불러오지 못했습니다.'); return; }
+    if (!A) { fail('homeApprovals', '결재를 불러오지 못했어요.'); return; }
     if (!A.linked) {
       box.innerHTML = '<div class="gw-empty">' + (A.unavailable
         ? '슬랙 확인이 잠시 안 돼요. 잠시 뒤 새로 고쳐 주세요.'
@@ -152,7 +152,7 @@
   function renderOff(O) {
     var box = el('homeOff');
     if (!box) return;
-    if (!O) { fail('homeOff', '휴가자를 불러오지 못했습니다.'); return; }
+    if (!O) { fail('homeOff', '휴가자를 불러오지 못했어요.'); return; }
     function chips(rows, withDate) {
       return rows.map(function (x) {
         return '<span class="gw-home-chip">' + esc(x.name) +
@@ -313,7 +313,7 @@
     var pw = W - L - R, ph = H - T - B, slot = pw / n, bw = Math.max(2, slot - 2);
     function y(v) { return T + ph - (v / maxV) * ph; }
     // tabindex: 키보드로 그래프에 와서 ←→ 로 날짜별 값을 봄(마우스를 올려야만 보이던 것)
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" tabindex="0" aria-label="최근 ' + n + '일 날짜별 ' + m.label + ' 막대 그래프. 좌우 화살표로 날짜별 값을 봅니다.">';
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" tabindex="0" aria-label="최근 ' + n + '일 날짜별 ' + m.label + ' 막대 그래프. 좌우 화살표로 날짜별 값을 봐요.">';
     [0, Math.round(maxV / 2), maxV].forEach(function (t) {
       svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t) + '" y2="' + y(t) + '" stroke="#eef0f3" stroke-width="1"/>' +
         '<text x="' + (L - 6) + '" y="' + (y(t) + 4) + '" text-anchor="end" font-size="11" fill="#868b94" class="ax">' + t + '</text>';

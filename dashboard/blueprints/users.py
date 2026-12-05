@@ -71,21 +71,21 @@ def get_users():
         except (ValueError, TypeError):
             return jsonify({
                 'success': False,
-                'message': '유효하지 않은 파라미터입니다.'
+                'message': '유효하지 않은 파라미터예요.'
             }), 400
 
         # per_page: 1~200으로 제한
         if per_page < 1 or per_page > 200:
             return jsonify({
                 'success': False,
-                'message': '페이지당 항목 수는 1~200 사이여야 합니다.'
+                'message': '페이지당 항목 수는 1~200 사이여야 해요.'
             }), 400
 
         # page: 최소 1
         if page < 1:
             return jsonify({
                 'success': False,
-                'message': '페이지 번호는 1 이상이어야 합니다.'
+                'message': '페이지 번호는 1 이상이어야 해요.'
             }), 400
 
         user_db = get_user_database()
@@ -146,7 +146,7 @@ def get_users():
         logger.error(f"[{error_id}] 사용자 목록 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '사용자 목록을 불러올 수 없습니다.',
+            'message': '사용자 목록을 불러올 수 없어요.',
             'error_id': error_id
         }), 500
 
@@ -165,7 +165,7 @@ def get_resigned_managers():
         logger.error(f"[{error_id}] 퇴사자 목록 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '퇴사자 목록을 불러올 수 없습니다.',
+            'message': '퇴사자 목록을 불러올 수 없어요.',
             'resigned_managers': [],
             'error_id': error_id
         }), 500
@@ -187,7 +187,7 @@ def get_inactive_managers():
         logger.error(f"[{error_id}] 비활성/퇴사 담당자 목록 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '비활성/퇴사 담당자 목록을 불러올 수 없습니다.',
+            'message': '비활성/퇴사 담당자 목록을 불러올 수 없어요.',
             'inactive_managers': [],
             'error_id': error_id
         }), 500
@@ -203,7 +203,7 @@ def update_user_permission():
         permission = data.get('permission')
 
         if not email or not permission:
-            return jsonify({'success': False, 'message': '이메일과 권한이 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '이메일과 권한이 필요해요.'}), 400
 
         user_db = get_user_database()
 
@@ -230,13 +230,13 @@ def update_user_permission():
             except Exception as log_error:
                 logger.warning(f"감사 로그 기록 실패: {log_error}")
 
-            return jsonify({'success': True, 'message': '권한이 성공적으로 업데이트되었습니다.'})
+            return jsonify({'success': True, 'message': '권한이 성공적으로 업데이트됐어요.'})
         else:
-            return jsonify({'success': False, 'message': '권한 업데이트에 실패했습니다.'})
+            return jsonify({'success': False, 'message': '권한 업데이트에 실패했어요.'})
 
     except Exception as e:
         logger.error(f"권한 업데이트 오류: {str(e)}")
-        return jsonify({'success': False, 'message': '권한 업데이트에 실패했습니다.'}), 500
+        return jsonify({'success': False, 'message': '권한 업데이트에 실패했어요.'}), 500
 
 @users_bp.route('/users/status', methods=['POST'])
 @admin_required
@@ -304,7 +304,7 @@ def toggle_user_status():
         # 기존 형식: is_active 불리언 (하위 호환성)
         is_active = data.get('is_active')
         if email is None or is_active is None:
-            return jsonify({'success': False, 'message': '이메일과 상태가 필요합니다.'}), 400
+            return jsonify({'success': False, 'message': '이메일과 상태가 필요해요.'}), 400
 
         user_db = get_user_database()
         status = '활성' if is_active else '비활성'
@@ -328,13 +328,13 @@ def toggle_user_status():
             except Exception as log_error:
                 logger.warning(f"감사 로그 기록 실패: {log_error}")
 
-            return jsonify({'success': True, 'message': f'사용자 상태가 성공적으로 변경되었습니다.'})
+            return jsonify({'success': True, 'message': f'사용자 상태가 성공적으로 변경됐어요.'})
         else:
-            return jsonify({'success': False, 'message': '사용자 상태 변경에 실패했습니다.'})
+            return jsonify({'success': False, 'message': '사용자 상태 변경에 실패했어요.'})
 
     except Exception as e:
         logger.error(f"사용자 상태 변경 오류: {str(e)}")
-        return jsonify({'success': False, 'message': '사용자 상태 변경에 실패했습니다.'}), 500
+        return jsonify({'success': False, 'message': '사용자 상태 변경에 실패했어요.'}), 500
 
 # Google OAuth 전용 시스템: 비밀번호 기반 사용자 생성 엔드포인트 제거됨
 # 사용자는 Google OAuth를 통해 자동 등록됩니다.
@@ -346,7 +346,7 @@ def delete_user(email):
     try:
         # 본인 계정 삭제 방지
         if session['user']['email'] == email:
-            return jsonify({'success': False, 'message': '본인 계정은 삭제할 수 없습니다.'}), 400
+            return jsonify({'success': False, 'message': '본인 계정은 삭제할 수 없어요.'}), 400
 
         # 삭제하려는 사용자 정보 조회 (로그를 위해)
         user_db = get_user_database()
@@ -372,13 +372,13 @@ def delete_user(email):
             except Exception as log_error:
                 logger.warning(f"감사 로그 기록 실패: {log_error}")
 
-            return jsonify({'success': True, 'message': '사용자가 성공적으로 삭제되었습니다.'})
+            return jsonify({'success': True, 'message': '사용자가 성공적으로 삭제됐어요.'})
         else:
-            return jsonify({'success': False, 'message': '사용자 삭제에 실패했습니다.'})
+            return jsonify({'success': False, 'message': '사용자 삭제에 실패했어요.'})
 
     except Exception as e:
         logger.error(f"사용자 삭제 오류: {str(e)}")
-        return jsonify({'success': False, 'message': '사용자 삭제에 실패했습니다.'}), 500
+        return jsonify({'success': False, 'message': '사용자 삭제에 실패했어요.'}), 500
 
 @users_bp.route('/users/<email>/project-code-suffix', methods=['GET'])
 @login_required
@@ -428,7 +428,7 @@ def get_project_code_suffix(email):
         logger.error(f"[{error_id}] 프로젝트 코드 접미사 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '프로젝트 코드 접미사 조회 중 오류가 발생했습니다.',
+            'message': '프로젝트 코드 접미사 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -444,13 +444,13 @@ def update_project_code_suffix(email):
         if suffix and (len(suffix) < 1 or len(suffix) > 3):
             return jsonify({
                 'success': False,
-                'message': '접미사는 1~3자 사이여야 합니다.'
+                'message': '접미사는 1~3자 사이여야 해요.'
             }), 400
 
         if suffix and not suffix.isalpha():
             return jsonify({
                 'success': False,
-                'message': '접미사는 영문자만 입력 가능합니다.'
+                'message': '접미사는 영문자만 입력 가능해요.'
             }), 400
 
         from dashboard.utils.redis_client import get_redis_client
@@ -488,7 +488,7 @@ def update_project_code_suffix(email):
 
         return jsonify({
             'success': True,
-            'message': '프로젝트 코드 접미사가 성공적으로 업데이트되었습니다.',
+            'message': '프로젝트 코드 접미사가 성공적으로 업데이트됐어요.',
             'suffix': suffix or None
         })
 
@@ -497,7 +497,7 @@ def update_project_code_suffix(email):
         logger.error(f"[{error_id}] 프로젝트 코드 접미사 업데이트 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '프로젝트 코드 접미사 업데이트 중 오류가 발생했습니다.',
+            'message': '프로젝트 코드 접미사 업데이트 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -530,7 +530,7 @@ def release_all_user_locks():
                     logger.warning(f"[SECURITY] 권한 없는 잠금 해제 시도: {current_user_email}이(가) {requested_user_email}의 락 해제 시도")
                     return jsonify({
                         'success': False,
-                        'message': '다른 사용자의 잠금을 해제할 권한이 없습니다.'
+                        'message': '다른 사용자의 잠금을 해제할 권한이 없어요.'
                     }), 403
 
                 # 관리자는 다른 사용자 락 해제 가능
@@ -572,7 +572,7 @@ def release_all_user_locks():
             # 성공 응답
             return jsonify({
                 'success': True,
-                'message': f'{released_count}개의 잠금이 해제되었습니다.',
+                'message': f'{released_count}개의 잠금이 해제됐어요.',
                 'released_count': released_count,
                 'released_locks': [lock.get('project_code') for lock in user_locks]
             })
@@ -582,7 +582,7 @@ def release_all_user_locks():
             logger.warning("project_lock_manager를 찾을 수 없습니다. 기본 응답을 반환합니다.")
             return jsonify({
                 'success': True,
-                'message': '잠금 해제 요청이 처리되었습니다.',
+                'message': '잠금 해제 요청이 처리됐어요.',
                 'released_count': 0
             })
 
@@ -591,6 +591,6 @@ def release_all_user_locks():
         logger.error(f"[{error_id}] 사용자 잠금 해제 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '잠금 해제 중 오류가 발생했습니다.',
+            'message': '잠금 해제 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500

@@ -89,8 +89,8 @@ export default class LeadTable {
         infoEmpty: '0개',
         infoFiltered: '',
         paginate: { first: '처음', last: '마지막', next: '다음', previous: '이전' },
-        emptyTable: '데이터가 없습니다',
-        zeroRecords: '조건에 맞는 리드가 없습니다',
+        emptyTable: '데이터가 없어요',
+        zeroRecords: '조건에 맞는 리드가 없어요',
         aria: {   // 머리글 정렬 단추 낭독 문구(기본은 영어 ': Activate to sort')
           orderable: ': 눌러서 정렬',
           orderableReverse: ': 눌러서 반대로 정렬',
@@ -236,7 +236,7 @@ export default class LeadTable {
     my.addEventListener('change', (e) => this.filters?.setToggle('myLeadsOnly', e.target.checked));
     if (!(window.userDisplayName || '').trim()) {
       my.disabled = true;
-      my.title = '로그인 사용자 이름을 확인할 수 없습니다';
+      my.title = '로그인 사용자 이름을 확인할 수 없어요';
     }
 
     const etc = check('includeEtc', '기타 포함', '사후관리·A/S 등 기타(ETC) 방문도 표시', t.includeEtc);

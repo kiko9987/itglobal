@@ -95,4 +95,4 @@ def test_open_drive_url_returns_canonical_url(client):
 def test_open_missing_project_and_empty_path(client):
     with patch('dashboard.services.project_service.load_data', return_value=_rows('-')):
         assert client.get('/api/folder/open/T-1').get_json()['success'] is False
-        assert client.get('/api/folder/open/NOPE').get_json()['error'] == '프로젝트를 찾을 수 없습니다'
+        assert client.get('/api/folder/open/NOPE').get_json()['error'] == '프로젝트를 찾을 수 없어요'

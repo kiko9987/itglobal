@@ -316,7 +316,7 @@ def build_blocks(items: List[dict], amount_reqs: Optional[List[dict]] = None) ->
     blocks += [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': (
             f':ledger: *이카운트 매출전표 — 넣을 것 {len(items)}건*\n'
-            '매출전표 I 에 넣은 뒤 [넣음]을 눌러 주세요. 누른 건은 다음 알림에서 빠집니다.')}},
+            '매출전표 I 에 넣은 뒤 [넣음]을 눌러 주세요. 누른 건은 다음 알림에서 빠져요.')}},
         {'type': 'divider'},
     ]
     for e in shown:
@@ -330,7 +330,7 @@ def build_blocks(items: List[dict], amount_reqs: Optional[List[dict]] = None) ->
         })
     if len(items) > len(shown):
         blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
-                       f'나머지 {len(items) - len(shown)}건은 위 건을 처리하면 다음 알림에 나옵니다.'}]})
+                       f'나머지 {len(items) - len(shown)}건은 위 건을 처리하면 다음 알림에 나와요.'}]})
     return blocks
 
 

@@ -56,7 +56,7 @@ export default class FieldMemoButton {
           <span class="text-muted me-1">차수 넣기</span>
           ${INSTALLMENTS.map((i) => `<button type="button" class="btn btn-link btn-sm p-0 me-2 memo-inst-btn" data-inst="${i}">${i}</button>`).join('')}
         </div>
-        <div class="memo-apply-hint small text-muted mt-1" style="display:none;">위 [저장]을 눌러야 시트에 반영됩니다.</div>
+        <div class="memo-apply-hint small text-muted mt-1" style="display:none;">위 [저장]을 눌러야 시트에 반영돼요.</div>
       </div>
       <div class="memo-popover-footer">
         <button type="button" class="btn btn-sm btn-outline-danger memo-delete-btn" style="display:none;">
@@ -442,7 +442,7 @@ export default class FieldMemoButton {
         this.currentMemo = latest;
         const ta = this.popoverElement.querySelector('.memo-textarea');
         if (ta) ta.value = this.currentPayerLine ? stripPayerLine(latest) : latest;
-        alert(conflict.message || '그 사이 메모가 바뀌어 저장하지 않았습니다. 새 메모를 확인하고 다시 입력해 주세요.');
+        alert(conflict.message || '그 사이 메모가 바뀌어 저장하지 않았어요. 새 메모를 확인하고 다시 입력해 주세요.');
         return;
       }
 
@@ -590,7 +590,7 @@ export default class FieldMemoButton {
 
     } catch (error) {
       logger.error('[ERROR] 메모 저장 오류:', error);
-      const failMsg = '메모를 저장하지 못했습니다. 잠시 뒤 다시 저장해 주세요.';
+      const failMsg = '메모를 저장하지 못했어요. 잠시 뒤 다시 저장해 주세요.';
       if (typeof window.showSystemAlert === 'function') {
         window.showSystemAlert(failMsg, 'error');
       } else {
@@ -604,7 +604,7 @@ export default class FieldMemoButton {
    */
   async deleteMemo() {
     const label = this.currentFieldName === '계산서' ? '계산서 메모' : `${this.currentFieldName || ''} 입금 메모`.trim();
-    if (!confirm(`${label}를 지웁니다.\n위 [저장]을 눌러야 시트에 반영됩니다. 지울까요?`)) {
+    if (!confirm(`${label}를 지워요.\n위 [저장]을 눌러야 시트에 반영돼요. 지울까요?`)) {
       return;
     }
 

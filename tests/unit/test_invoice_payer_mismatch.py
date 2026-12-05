@@ -102,9 +102,9 @@ def test_old_full_amount_card_is_not_recorded(env):
     assert env['calls'] == []                     # 카드 완료·시트 기록·계산서 읽기 모두 안 함
     assert len(c.posts) == 1 and c.posts[0]['thread_ts'] == '111.222'
     text = c.posts[0]['text']
-    assert text.startswith('시트에 자동으로 기록하지 않았습니다.')
-    assert '요청 금액(합계) 10,000,000원이 잔금 칸 부담자(다라상사) 몫 4,000,000원과 맞지 않습니다.' in text
-    assert '요청 카드도 완료로 바꾸지 않았습니다.' in text and '부담자를 골라 계산서 요청을 다시 보내고' in text
+    assert text.startswith('시트에 자동으로 기록하지 않았어요.')
+    assert '요청 금액(합계) 10,000,000원이 잔금 칸 부담자(다라상사) 몫 4,000,000원과 맞지 않아요.' in text
+    assert '요청 카드도 완료로 바꾸지 않았어요.' in text and '부담자를 골라 계산서 요청을 다시 보내고' in text
     assert ':warning:' not in text and '*' not in text     # 과한 경고·굵은 글씨 없음
 
 
@@ -122,14 +122,14 @@ def test_over_remaining_share_after_partial_issue(env):
     c = _Client()
     _run(c, _meta(amt='3500000', vat='incl'))
     assert env['calls'] == []
-    assert '이미 1,000,000원을 발행해 남은 몫은 3,000,000원입니다.' in c.posts[0]['text']
+    assert '이미 1,000,000원을 발행해 남은 몫은 3,000,000원이에요.' in c.posts[0]['text']
 
 
 def test_stage_without_payer_on_split_project(env):
     c = _Client()
     _run(c, _meta(stages='중도금', amt='1000000', vat='incl'))
     assert env['calls'] == []
-    assert '나눠 내는 공사인데 중도금 칸에는 부담자가 없습니다(요청 금액(합계) 1,000,000원).' in c.posts[0]['text']
+    assert '나눠 내는 공사인데 중도금 칸에는 부담자가 없어요(요청 금액(합계) 1,000,000원).' in c.posts[0]['text']
 
 
 # ── 통과(예전과 같음) ─────────────────────────────────────────────────────────
@@ -302,7 +302,7 @@ def test_row_missing_alerts_and_comments_once(env, monkeypatch, caplog):
     assert env['calls'].count('complete') == 2
     assert len(c.posts) == 1
     assert c.posts[0]['text'] == ('카드는 발행 완료로 바꿨지만 시트에서 이 공사(G9001-XX)를 찾지 못해 계산서 칸에 '
-                                  '기록하지 못했습니다. 프로젝트 코드를 확인해 주세요.')
+                                  '기록하지 못했어요. 프로젝트 코드를 확인해 주세요.')
     assert any('공사 행을 못 찾음' in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
 
 

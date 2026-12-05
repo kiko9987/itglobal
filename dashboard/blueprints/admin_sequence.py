@@ -73,7 +73,7 @@ def get_sequence_status():
         logger.error(f"[{error_id}] 시퀀스 상태 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '시퀀스 상태 조회 중 오류가 발생했습니다',
+            'error': '시퀀스 상태 조회 중 오류가 발생했어요',
             'error_id': error_id
         }), 500
 
@@ -131,7 +131,7 @@ def get_calendar_mapping_status():
         logger.error(f"[{error_id}] 캘린더 매핑 상태 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캘린더 매핑 상태 조회 중 오류가 발생했습니다',
+            'error': '캘린더 매핑 상태 조회 중 오류가 발생했어요',
             'error_id': error_id
         }), 500
 
@@ -160,7 +160,7 @@ def cleanup_calendar_mappings():
         if not data or not data.get('confirm'):
             return jsonify({
                 'success': False,
-                'error': '확인(confirm)이 필요합니다'
+                'error': '확인(confirm)이 필요해요'
             }), 400
 
         from dashboard.utils.user_database import get_calendar_event_repository
@@ -197,7 +197,7 @@ def cleanup_calendar_mappings():
             'success': True,
             'deleted_count': len(deleted),
             'deleted_codes': deleted,
-            'message': f'{len(deleted)}개의 고아 매핑을 정리했습니다'
+            'message': f'{len(deleted)}개의 고아 매핑을 정리했어요'
         })
 
     except Exception as e:
@@ -205,7 +205,7 @@ def cleanup_calendar_mappings():
         logger.error(f"[{error_id}] 캘린더 매핑 정리 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캘린더 매핑 정리 중 오류가 발생했습니다',
+            'error': '캘린더 매핑 정리 중 오류가 발생했어요',
             'error_id': error_id
         }), 500
 
@@ -235,7 +235,7 @@ def reset_sequence():
         if not data or not data.get('confirm'):
             return jsonify({
                 'success': False,
-                'error': '확인(confirm)이 필요합니다'
+                'error': '확인(confirm)이 필요해요'
             }), 400
 
         db = get_user_database()
@@ -264,6 +264,6 @@ def reset_sequence():
         logger.error(f"[{error_id}] 시퀀스 리셋 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '시퀀스 리셋 중 오류가 발생했습니다',
+            'error': '시퀀스 리셋 중 오류가 발생했어요',
             'error_id': error_id
         }), 500

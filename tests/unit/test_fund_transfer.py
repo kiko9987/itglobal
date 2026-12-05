@@ -126,7 +126,7 @@ def test_intake_card_buttons():
     assert acts[0]['action_id'] == 'payment_intake_transfer_0' and acts[0]['style'] == 'primary'
     assert json.loads(acts[0]['value']) == {'iid': 'iid', 'code': 'G4125-YM', 'stage': '잔금'}
     txt = ' '.join(b['text']['text'] for b in sug if b['type'] == 'section')
-    assert '법인 간 이체로 보입니다' in txt and '출금 문자 확인됨' in txt
+    assert '법인 간 이체로 보여요' in txt and '출금 문자 확인됨' in txt
     pick = si._build_intake_blocks('iid', GIUP_IN, pv, transfer={'cands': [], 'evidence': False})
     assert pick[-1]['elements'][-1]['action_id'] == 'payment_intake_transfer_pick'
 
@@ -281,7 +281,7 @@ def test_no_move_button_records_once(monkeypatch):
     c = _SlackC()
     v = {'code': 'G4125-YM', 'stage': '잔금', 'amount': 3014000, 'from': 'R', 'thread_ts': '1.0', 'reason': '그룹으로 발행'}
     sb._do_fund_move_no_move(c, 'U', 'CH', v)
-    assert applied == [('G4125-YM', '그룹으로 발행', 'SB')] and '이동 없이 처리로 기록했습니다' in c.posted[0]
+    assert applied == [('G4125-YM', '그룹으로 발행', 'SB')] and '이동 없이 처리로 기록했어요' in c.posted[0]
     sb._do_fund_move_no_move(c, 'U', 'CH', v)                    # 두 번 눌러도 한 번만
     assert len(applied) == 1 and len(c.posted) == 1
 

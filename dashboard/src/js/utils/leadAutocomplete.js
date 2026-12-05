@@ -212,7 +212,7 @@ function showNoResultsMessage() {
     const dropdown = document.getElementById('lead-autocomplete-dropdown');
     dropdown.innerHTML = `
         <div class="list-group-item text-center text-muted" style="padding: 1rem;">
-            <i class="fas fa-search me-2"></i>검색 결과가 없습니다
+            <i class="fas fa-search me-2"></i>검색 결과가 없어요
         </div>
     `;
     dropdown.style.display = 'block';

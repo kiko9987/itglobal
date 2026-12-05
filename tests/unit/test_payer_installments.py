@@ -34,7 +34,7 @@ def test_resolve_new_designation_payer_column():
 def test_resolve_new_designation_rejects_non_payer_column():
     payers = ps.stage_payers(_rec())
     r = ps.resolve_deposit_column(payers, '중도금', '아무개', 1000000, installment='중도금')
-    assert r['stage'] == '' and '부담자가 없습니다' in r['error']
+    assert r['stage'] == '' and '부담자가 없어요' in r['error']
 
 
 def test_resolve_legacy_designation_moves_to_named_payer():

@@ -158,10 +158,10 @@ def test_image_uploaded_with_caption():
 def test_media_only_text_without_files_says_check_kakao():
     r, s = FakeRedis(), FakeSlack()
     kb.ingest_message(r, _msg(text='사진 5장을 보냈습니다.'), now=NOW, client=s)
-    assert '봇 폰이 사진·파일을 꺼내지 못했습니다 — 카톡 방에서 확인' in s.posts[0]['text']
+    assert '봇 폰이 사진·파일을 꺼내지 못했어요 — 카톡 방에서 확인' in s.posts[0]['text']
     kb.ingest_message(r, _msg(text='파일: 견적서.pdf', media_note='파일이 커서(12MB) 옮기지 못함', sent_at=2),
                       now=NOW, client=s)
-    assert '꺼내지 못했습니다(파일이 커서(12MB) 옮기지 못함) — 카톡 방에서 확인' in s.posts[1]['text']
+    assert '꺼내지 못했어요(파일이 커서(12MB) 옮기지 못함) — 카톡 방에서 확인' in s.posts[1]['text']
     kb.ingest_message(r, _msg(text='이모티콘을 보냈습니다.', sent_at=3), now=NOW, client=s)
     assert '⚠️' not in s.posts[2]['text']
     # 사람이 직접 친 글은 알림 글자가 아니다 — 경고 없음

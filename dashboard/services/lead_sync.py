@@ -1147,7 +1147,7 @@ def _notify_clean_lead_channel(client, lead: dict, lead_no: str,
             #   중복 제거. 상단 ⠀ = 온라인 카드와 동일한 한 줄 여백.
             msg = (
                 "⠀\n"
-                f":soap: *신규 세척 문의가 접수되었습니다.* — `{lead_no}`\n\n"   # 한 줄 띄움(2026-10-27 사장님)
+                f":soap: *신규 세척 문의가 접수됐어요.* — `{lead_no}`\n\n"   # 한 줄 띄움(2026-10-27 사장님)
                 f":point_down: <{permalink}|아래 카드를 눌러 확인하세요>"
             )
         else:
@@ -1155,7 +1155,7 @@ def _notify_clean_lead_channel(client, lead: dict, lead_no: str,
             device = slack_esc((lead.get('_meta_device') or '').strip() or '-')
             msg = (
                 "⠀\n"
-                f":soap: *신규 세척 문의가 접수되었습니다.* — `{lead_no}`  {name} / {phone}\n"
+                f":soap: *신규 세척 문의가 접수됐어요.* — `{lead_no}`  {name} / {phone}\n"
                 f"세척 희망 장소: {place} / 세척 희망 기기: {device}\n"
                 f"_(온라인 채널 카드에서 상세 확인)_"
             )
@@ -1192,7 +1192,7 @@ def _post_addr_conflict_alert(new_lead_no: str, conflict: dict) -> bool:
     text = (
         f":warning: *같은 번호 · 다른 주소 — 별도 리드로 등록* `{new_lead_no}`\n"
         f"기존 리드 `{existing_no}` 와 연락처(`{phone}`)가 같지만 방문 주소가 달라 "
-        f"*병합하지 않고 신규 등록*했습니다.\n"
+        f"*병합하지 않고 신규 등록*했어요.\n"
         f"• 기존 : {old_addr}  (`{existing_no}`)\n"
         f"• 신규 : {new_addr}  (`{new_lead_no}`)\n"
         f"번호 오입력이면 확인 후 정리해 주세요."
@@ -1410,7 +1410,7 @@ def _notify_merged_phone_quote(lead_no: str, existing_row, wf_row) -> bool:
             from dashboard.blueprints.slack_helpers import safe_slack_call
             body = lead.get('상담 내용') or lead.get('문의 내용') or '-'
             resp = safe_slack_call(WebClient(token=token).chat_postMessage, channel=ch, thread_ts=ts, text=(
-                f':telephone_receiver: *전화로 견적 요청이 다시 들어왔습니다* `{lead_no}`\n'
+                f':telephone_receiver: *전화로 견적 요청이 다시 들어왔어요* `{lead_no}`\n'
                 f"• 내용: {body[:300]}\n• 담당: {lead.get('영업 담당자') or lead.get('온라인 상담자') or '-'}"))
             if resp and resp.get('ok'):
                 logger.info(f'[SYNC/전화WF/DEDUP] 합쳐진 견적 요청 → 기존 카드 스레드 안내 ({lead_no})')

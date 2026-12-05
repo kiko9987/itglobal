@@ -127,7 +127,7 @@ def test_commit_stops_when_note_unreadable(monkeypatch):
 def test_commit_stops_when_note_write_fails(monkeypatch):
     mgr = _Mgr(write_result=False, write_really=False)
     ok, old, new, err = _commit(monkeypatch, mgr)
-    assert not ok and '금액도 기록하지 않았습니다' in err
+    assert not ok and '금액도 기록하지 않았어요' in err
     assert mgr.cells['U4164'] == 200000 and mgr.notes['U4164'] == DEP
 
 

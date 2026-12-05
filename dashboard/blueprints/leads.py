@@ -131,7 +131,7 @@ def api_list_leads():
     except Exception as exc:
         logger.error(f"[API] 리드 목록 조회 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='리드 목록 조회 중 오류가 발생했습니다',
+            message='리드 목록 조회 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )
@@ -175,7 +175,7 @@ def api_create_lead():
 
         if not data:
             return APIResponse.error(
-                message='요청 데이터가 없습니다',
+                message='요청 데이터가 없어요',
                 error_code=APIErrorCode.BAD_REQUEST,
                 status_code=400
             )
@@ -198,7 +198,7 @@ def api_create_lead():
     except Exception as exc:
         logger.error(f"[API] 리드 생성 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='리드 생성 중 오류가 발생했습니다',
+            message='리드 생성 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )
@@ -315,7 +315,7 @@ def api_update_lead(lead_no):
 
         if not data:
             return APIResponse.error(
-                message='업데이트할 데이터가 없습니다',
+                message='업데이트할 데이터가 없어요',
                 error_code=APIErrorCode.BAD_REQUEST,
                 status_code=400
             )
@@ -342,7 +342,7 @@ def api_update_lead(lead_no):
     except Exception as exc:
         logger.error(f"[API] 리드 업데이트 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='리드 업데이트 중 오류가 발생했습니다',
+            message='리드 업데이트 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )
@@ -373,7 +373,7 @@ def api_update_lead_status(lead_no):
 
         if not data or 'status' not in data:
             return APIResponse.error(
-                message='상태 값이 필요합니다',
+                message='상태 값이 필요해요',
                 error_code=APIErrorCode.MISSING_PARAMETER,
                 status_code=400
             )
@@ -389,7 +389,7 @@ def api_update_lead_status(lead_no):
         ]
         if new_status not in valid_statuses:
             return APIResponse.error(
-                message=f'유효하지 않은 상태값입니다: {new_status}',
+                message=f'유효하지 않은 상태값이에요: {new_status}',
                 error_code=APIErrorCode.INVALID_PARAMETER,
                 status_code=400
             )
@@ -412,7 +412,7 @@ def api_update_lead_status(lead_no):
     except Exception as exc:
         logger.error(f"[API] 리드 상태 업데이트 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='상태 업데이트 중 오류가 발생했습니다',
+            message='상태 업데이트 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )
@@ -440,7 +440,7 @@ def api_search_leads():
 
         if not customer_name:
             return APIResponse.error(
-                message='고객명이 필요합니다',
+                message='고객명이 필요해요',
                 error_code=APIErrorCode.MISSING_PARAMETER,
                 status_code=400
             )
@@ -460,7 +460,7 @@ def api_search_leads():
     except Exception as exc:
         logger.error(f"[API] 리드 검색 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='리드 검색 중 오류가 발생했습니다',
+            message='리드 검색 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )
@@ -681,7 +681,7 @@ def api_search_leads_for_project():
     except Exception as exc:
         logger.error(f"[API] 프로젝트용 리드 검색 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='리드 검색 중 오류가 발생했습니다',
+            message='리드 검색 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )
@@ -778,7 +778,7 @@ def api_match_leads_for_project():
         return APIResponse.success(data={'leads': result, 'count': len(result)})
     except Exception as exc:
         logger.error(f"[API] 수동 입력 리드 대조 실패: {exc}", exc_info=True)
-        return APIResponse.error(message='리드 대조 중 오류가 발생했습니다',
+        return APIResponse.error(message='리드 대조 중 오류가 발생했어요',
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
 
 
@@ -788,7 +788,7 @@ def api_match_leads_dismiss():
     data = request.get_json(silent=True) or {}
     lead_nos = [str(x).strip() for x in (data.get('lead_nos') or []) if str(x).strip()][:10]
     if not lead_nos:
-        return APIResponse.error(message='리드 번호가 없습니다',
+        return APIResponse.error(message='리드 번호가 없어요',
                                  error_code=APIErrorCode.MISSING_PARAMETER, status_code=400)
     user_email = (session.get('user') or {}).get('email', 'unknown')
     detail = (f"새 프로젝트 수동 입력 중 대조된 리드 {', '.join(lead_nos)}를 '다른 현장'으로 표시 "
@@ -889,7 +889,7 @@ def api_get_lead(lead_no):
     except Exception as exc:
         logger.error(f"[API] 리드 조회 실패: {exc}", exc_info=True)
         return APIResponse.error(
-            message='리드 조회 중 오류가 발생했습니다',
+            message='리드 조회 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR,
             status_code=500
         )

@@ -1358,7 +1358,7 @@ def _grey_out_payment_card(slack, channel: str, code: str, stage: str, ts: str) 
     body = re.sub(r':(?:moneybag|white_check_mark): \*([^*]+)\*',
                   r'↩️ ~*\1*~  *(정정·취소됨)*', orig, count=1)
     body = body.rstrip('⠀ \n')
-    body += f"\n_↩️ 시트에서 {stage} 입금이 삭제되어 정정 처리했습니다. ({now})_"
+    body += f"\n_↩️ 시트에서 {stage} 입금이 삭제되어 정정 처리했어요. ({now})_"
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': body}},
         {'type': 'actions', 'elements': [{
@@ -2288,8 +2288,8 @@ def _correct_payment_card(slack, channel: str, corr: Dict,
         now = datetime.now().strftime('%m/%d %H:%M')
         _snap = (
             f'🔄 *수금 카드 갱신* ({now})\n'
-            f'입금 내역이 변경되어 원본 메세지를 최신 내용으로 업데이트했습니다.\n'
-            f'아래는 갱신 전 옛 카드입니다 (기록 보존용).\n'
+            f'입금 내역이 변경되어 원본 메세지를 최신 내용으로 업데이트했어요.\n'
+            f'아래는 갱신 전 옛 카드예요 (기록 보존용).\n'
             f'최신 금액·입금자·내용은 원본 메세지를 확인해 주세요.\n'
             f'{_SEP}\n{old.strip()}'
         )
@@ -3456,7 +3456,7 @@ def _sync_payments_locked(result, sheet_id, sheet_name, channel, bot_token):
                             _sheet_val = int(stage_vals.get(stage, 0))
                             if _sheet_val > 0 and _note_sum >= _sheet_val * 1.5:
                                 text += (
-                                    '\n\n:warning: *_총액은 시트 개별 배분값입니다._*\n'
+                                    '\n\n:warning: *_총액은 시트 개별 배분값이에요._*\n'
                                     f'_메모 입금 합 {_note_sum:,}원 vs 시트 값 {_sheet_val:,}원._\n'
                                     '_같은 사업자의 다른 프로젝트가 통합 입금 대상일 수 있어요._'
                                 )

@@ -71,7 +71,7 @@ def convert_to_markdown(data: bytes, ext: str) -> str:
     node = _node_path()
     if not node or not _KORDOC_CLI.exists():
         logger.error(f'[DOCVIEW] kordoc 런타임 없음 node={node} cli={_KORDOC_CLI.exists()}')
-        raise DocConvertError('변환 도구가 서버에 설치되어 있지 않습니다. 관리자에게 알려 주세요.')
+        raise DocConvertError('변환 도구가 서버에 설치되어 있지 않아요. 관리자에게 알려 주세요.')
 
     with _convert_slots, tempfile.TemporaryDirectory(prefix='docview_') as tmp:
         src = Path(tmp) / f'input.{ext}'
@@ -85,13 +85,13 @@ def convert_to_markdown(data: bytes, ext: str) -> str:
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             )
         except subprocess.TimeoutExpired:
-            raise DocConvertError(f'변환이 {_CONVERT_TIMEOUT}초 안에 끝나지 않았습니다. 파일이 너무 크거나 복잡합니다.')
+            raise DocConvertError(f'변환이 {_CONVERT_TIMEOUT}초 안에 끝나지 않았어요. 파일이 너무 크거나 복잡해요.')
 
         if proc.returncode != 0 or not out.exists():
             reason = _kordoc_error(proc.stdout.decode('utf-8', 'replace'))
             logger.warning(f'[DOCVIEW] kordoc 실패 rc={proc.returncode} reason={reason!r} '
                            f'stderr={proc.stderr.decode("utf-8", "replace")[-300:]!r}')
-            raise DocConvertError(reason or '문서를 읽지 못했습니다.')
+            raise DocConvertError(reason or '문서를 읽지 못했어요.')
         return out.read_text(encoding='utf-8')
 
 
@@ -203,10 +203,10 @@ def _download(url: str, token: str) -> bytes:
     with urllib.request.urlopen(req, timeout=45) as r:
         data = r.read(_MAX_BYTES + 1)
     if len(data) > _MAX_BYTES:
-        raise DocConvertError(f'파일이 {_MAX_BYTES // 1024 // 1024}MB 보다 커서 변환하지 않았습니다.')
+        raise DocConvertError(f'파일이 {_MAX_BYTES // 1024 // 1024}MB 보다 커서 변환하지 않았어요.')
     # 슬랙이 권한 없는 요청에 로그인 HTML 을 200 으로 돌려주는 경우 방어
     if data[:15].lower().startswith((b'<!doctype html', b'<html')):
-        raise DocConvertError('슬랙에서 파일을 받지 못했습니다(권한 문제). 관리자에게 알려 주세요.')
+        raise DocConvertError('슬랙에서 파일을 받지 못했어요(권한 문제). 관리자에게 알려 주세요.')
     return data
 
 
@@ -259,7 +259,7 @@ def doc_view_mode(event: dict) -> Optional[str]:
 
 DM_GUIDE = (
     ':page_facing_up: HWP·PDF·워드·엑셀·PPT 파일을 여기로 보내 주시면 내용을 글로 바꿔 답해 드려요.\n'
-    '리드·방문 카드 스레드에 올린 HWP 파일은 따로 보내지 않아도 자동으로 바꿔 드립니다.'
+    '리드·방문 카드 스레드에 올린 HWP 파일은 따로 보내지 않아도 자동으로 바꿔 드려요.'
 )
 
 
@@ -299,7 +299,7 @@ def handle_doc_view(event: dict, client, token: str, mode: str = 'all') -> None:
         names = ', '.join(f.get('name') or '?' for f in files)
         client.chat_postMessage(
             channel=channel, thread_ts=reply_ts,
-            text=f':information_source: {names} — 글로 바꿀 수 있는 파일은 HWP·HWPX·PDF·워드·엑셀·PPT 입니다.',
+            text=f':information_source: {names} — 글로 바꿀 수 있는 파일은 HWP·HWPX·PDF·워드·엑셀·PPT예요.',
         )
         return
 
@@ -312,11 +312,11 @@ def handle_doc_view(event: dict, client, token: str, mode: str = 'all') -> None:
         try:
             url = f.get('url_private_download') or f.get('url_private')
             if not url:
-                raise DocConvertError('파일 주소를 받지 못했습니다.')
+                raise DocConvertError('파일 주소를 받지 못했어요.')
             md = convert_to_markdown(_download(url, token), file_ext(name))
             body = markdown_to_slack(md)
             if not body:
-                raise DocConvertError('글자를 찾지 못했습니다. 스캔본(사진으로 된 PDF)은 아직 읽지 못합니다.')
+                raise DocConvertError('글자를 찾지 못했어요. 스캔본(사진으로 된 PDF)은 아직 읽지 못해요.')
             _post_result(client, channel, reply_ts, name, body)
             _react(client, channel, ts, add='white_check_mark', remove='hourglass_flowing_sand')
             logger.info(f'[DOCVIEW] 완료 {name} chars={len(body)}')
@@ -327,7 +327,7 @@ def handle_doc_view(event: dict, client, token: str, mode: str = 'all') -> None:
             logger.error(f'[DOCVIEW] 예외 {name}: {exc}', exc_info=True)
             client.chat_postMessage(
                 channel=channel, thread_ts=reply_ts,
-                text=f':x: *{name}* — 변환 중 오류가 났습니다. 관리자에게 알려 주세요.',
+                text=f':x: *{name}* — 변환 중 오류가 났어요. 관리자에게 알려 주세요.',
             )
             _react(client, channel, ts, add='x', remove='hourglass_flowing_sand')
 

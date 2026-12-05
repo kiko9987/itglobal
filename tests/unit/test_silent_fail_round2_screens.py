@@ -68,10 +68,10 @@ def test_bug_errors_are_500_and_logged(monkeypatch, mod_name, fn_name):
             assert 'days' not in resp.get_json()['message']                  # 키 이름이 문구로 나가지 않음
         assert len(log.errors) == len(bugs) and all(exc for _, exc in log.errors)
         # 업무 오류는 그대로: 없음 404 · 입력 400 · 권한 403
-        assert fn(LookupError('없는 구성원입니다.'))[1] == 404
+        assert fn(LookupError('없는 구성원이에요.'))[1] == 404
         assert fn(ValueError('날짜를 다시 골라 주세요.'))[1] == 400
         assert fn(PermissionError('권한 없음'))[1] == 403
-        assert fn(LookupError('없는 구성원입니다.'))[0].get_json()['message'] == '없는 구성원입니다.'
+        assert fn(LookupError('없는 구성원이에요.'))[0].get_json()['message'] == '없는 구성원이에요.'
     assert len(log.errors) == len(bugs)                                     # 업무 오류는 ERROR 로그 없음
 
 
@@ -89,9 +89,9 @@ def test_hr_route_keyerror_goes_500(client, monkeypatch):
     _login(client)
     r = client.delete('/api/hr/documents/1')
     assert r.status_code == 500 and 'person_id' not in r.get_json()['message']
-    monkeypatch.setattr(hr, 'document_file', lambda doc_id: (_ for _ in ()).throw(LookupError('없는 서류입니다.')))
+    monkeypatch.setattr(hr, 'document_file', lambda doc_id: (_ for _ in ()).throw(LookupError('없는 서류예요.')))
     r = client.delete('/api/hr/documents/1')
-    assert r.status_code == 404 and r.get_json()['message'] == '없는 서류입니다.'
+    assert r.status_code == 404 and r.get_json()['message'] == '없는 서류예요.'
 
 
 # ── 19 ─────────────────────────────────────────────────────────────────
@@ -229,5 +229,5 @@ def test_sales_api_500_on_source_failure(client, monkeypatch):
     _sales_sources(monkeypatch, [], _DF)
     _login(client)
     r = client.get('/api/home/sales')
-    assert r.status_code == 500 and r.get_json()['message'] == '영업 숫자를 불러오지 못했습니다.'
+    assert r.status_code == 500 and r.get_json()['message'] == '영업 숫자를 불러오지 못했어요.'
     assert not gw_home._sales_cache

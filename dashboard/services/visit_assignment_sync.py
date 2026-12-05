@@ -581,7 +581,7 @@ def _guarded(fn) -> Dict:
         if not _guard_rc.set(_COMMIT_GUARD_KEY, str(_time.time()),
                              nx=True, ex=_COMMIT_INFLIGHT_TTL):
             return {'ok': False,
-                    'reason': '⏳ 일정 확정이 방금 실행됐거나 처리 중입니다. '
+                    'reason': '⏳ 일정 확정이 방금 실행됐거나 처리 중이에요. '
                               '잠시 후(약 20초) 다시 눌러주세요.'}
     except Exception as _exc:
         _guard_rc = None  # Redis 문제 시 가드 우회 (가용성 우선)
@@ -639,7 +639,7 @@ def _apply_assignments(parsed_full: Dict, target_date=None, send_dm: bool = True
     phone_map = _match_leads_by_phone(_need_match) if _need_match else {}
     if not phone_map and any(p.get('phone_digits') for p in _need_match):
         # 리드 시트를 못 읽었는데 '0건 완료'로 끝나던 것 (2026-10-28 5차)
-        return {'ok': False, 'reason': '리드 시트를 읽지 못했습니다. 잠시 후 다시 실행해 주세요.'}
+        return {'ok': False, 'reason': '리드 시트를 읽지 못했어요. 잠시 후 다시 실행해 주세요.'}
     addr_candidates = _load_addr_candidates() if _need_match else []
 
     # 1. 시트 update
@@ -1490,11 +1490,11 @@ def _send_dms_for_next_visit(assignments: List[Dict],
             _moved = {lno for lno in dea_lead_nos if lead_to_mgrs.get(lno)}
             _n_drop = len(dea_lead_nos) - len(_moved)
             if not _n_drop:
-                _head = f'방문 {len(dea_lead_nos)}건이 다른 매니저에게 재배정되었습니다.'
+                _head = f'방문 {len(dea_lead_nos)}건이 다른 매니저에게 재배정됐어요.'
             elif not _moved:
-                _head = f'방문 {len(dea_lead_nos)}건이 일정에서 빠졌습니다.'
+                _head = f'방문 {len(dea_lead_nos)}건이 일정에서 빠졌어요.'
             else:
-                _head = (f'방문 {len(dea_lead_nos)}건이 바뀌었습니다'
+                _head = (f'방문 {len(dea_lead_nos)}건이 바뀌었어요'
                          f'(다른 매니저에게 재배정 {len(_moved)}건 · 일정에서 빠짐 {_n_drop}건).')
             lines = [_BLANK]
             lines.append(
@@ -1520,7 +1520,7 @@ def _send_dms_for_next_visit(assignments: List[Dict],
                 lines.append(f'>{e} *{lno} · {_cust_name or "-"}*{_why}')
             if _v9_deleted:
                 lines.append(
-                    '>:information_source: 기존 배정 안내 DM 은 삭제되었습니다.'
+                    '>:information_source: 기존 배정 안내 DM 은 삭제됐어요.'
                 )
             lines.append(f'>{_SEP}')
             lines.append(_BLANK)
@@ -1612,16 +1612,16 @@ def _send_dms_for_next_visit(assignments: List[Dict],
                 f'>:arrows_counterclockwise: *일정 업데이트 '
                 f'({_prev_n}건 → {_cur_n}건)*'
             )
-            lines.append('>이전 안내 DM 은 삭제되었습니다.')
+            lines.append('>이전 안내 DM 은 삭제됐어요.')
             lines.append('>')
         elif car_changed:       # 방문은 그대로, 차만 바뀜(11-25)
             lines.append('>:arrows_counterclockwise: *차량 배정 변경*')
-            lines.append('>이전 안내 DM 은 삭제되었습니다.')
+            lines.append('>이전 안내 DM 은 삭제됐어요.')
             lines.append('>')
 
         lines.append(
             f'>:wave: *{mgr_name}님*, {target_date_iso} '
-            f'배정된 방문 일정 {len(current_leads)}건 입니다.'
+            f'배정된 방문 일정 {len(current_leads)}건이에요.'
         )
         if common:
             lines.append(f'>:busts_in_silhouette: 동행 : {"+".join(common)}')
@@ -1663,8 +1663,8 @@ def _send_dms_for_next_visit(assignments: List[Dict],
         if not online_duty:
             if online_shared:
                 lines.append(
-                    f'>:headphones: *{target_date_iso} 온라인 상담은 전인원 공용입니다.* '
-                    '방문 외 시간에 다 같이 나눠서 문의 응대 부탁드립니다.'
+                    f'>:headphones: *{target_date_iso} 온라인 상담은 전인원 공용이에요.* '
+                    '방문 외 시간에 다 같이 나눠서 문의 응대 부탁드려요.'
                 )
             else:
                 lines.append(
@@ -1769,16 +1769,16 @@ def _send_dms_for_next_visit(assignments: List[Dict],
                 continue
             # 시간대 표기 (오전/오후 등) — 있으면 header 에 부착 (2026-07-21)
             _my_shift = _shifts.get(duty_ini, '')
-            _shift_tag = f' ({_my_shift} 담당)' if _my_shift else ''
+            _shift_tag = f'({_my_shift} 담당)' if _my_shift else ''
             lines = [_BLANK]
             lines.append(
-                f'>:wave: *{duty_name}님*, {target_date.isoformat()} 온라인 상담 당번{_shift_tag} 입니다.'
+                f'>:wave: *{duty_name}님*, {target_date.isoformat()} 온라인 상담 당번{_shift_tag}이에요.'
             )
             lines.append(f'>{_SEP}')
             if _shift_summary and len(online_duty) >= 2:
                 lines.append(f'>:calendar: *시간대 배정* : {_shift_summary}')
                 lines.append('>')
-            lines.append('>:headphones: 사무실에서 문의 응대 부탁드립니다.')
+            lines.append('>:headphones: 사무실에서 문의 응대 부탁드려요.')
             # 방문 겸업 안내 (2026-07-23): 온라인 당번이 방문도 겸업하는 경우
             # v9 방문 DM 과 시맨틱 연결. 본인 겸업 vs 다른 당번 겸업 구분.
             _dual_leads_self = []  # 본인이 겸업하는 lead: (name_or_shop, lead_no)
@@ -1798,11 +1798,11 @@ def _send_dms_for_next_visit(assignments: List[Dict],
             if _dual_leads_self:
                 lines.append('>')
                 for _shop, _lno in _dual_leads_self:
-                    lines.append(f'>:car: {_shop} 건 방문 후 온라인 상담 부탁드립니다.  `{_lno}`')
+                    lines.append(f'>:car: {_shop} 건 방문 후 온라인 상담 부탁드려요.  `{_lno}`')
             if _dual_leads_others:
                 lines.append('>')
                 for _names, _shop, _lno in _dual_leads_others:
-                    lines.append(f'>:car: {_names} 님은 {_shop} 건 방문 후 합류 예정입니다.  `{_lno}`')
+                    lines.append(f'>:car: {_names} 님은 {_shop} 건 방문 후 합류 예정이에요.  `{_lno}`')
             lines.append('>')
             lines.append(f'>:car: *{target_date.isoformat()} 방문 담당자 참고*')
             for cl in combo_lines:
@@ -1972,7 +1972,7 @@ def send_visit_cancel_notification(lead_no: str, canceller_initial: str,
     lines.append(f'>:x: *방문 취소 알림*')
     lines.append(f'>{_SEP}')
     lines.append(f'>*{lead_no} · {lead_name}*')
-    lines.append(f'>{visit_date} 방문이 취소되었습니다.')
+    lines.append(f'>{visit_date} 방문이 취소됐어요.')
     if reason:
         lines.append(f'>:memo: {reason[:200]}')
     lines.append(f'>:information_source: 취소자 : {canceller_initial}')
@@ -2051,7 +2051,7 @@ def send_visit_change_notification(lead_no: str, old_visit_date: str,
     lines.append(f'>~{old_visit_date}~ → *{new_visit_date}*')
     if note:
         lines.append(f'>:memo: {note[:200]}')
-    lines.append('>:information_source: 변경된 날짜 전날 다시 안내 드릴 예정입니다')
+    lines.append('>:information_source: 변경된 날짜 전날 다시 안내 드릴 예정이에요')
     lines.append(f'>{_SEP}')
     lines.append(_BLANK)
     text = '\n'.join(lines)

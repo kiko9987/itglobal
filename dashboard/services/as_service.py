@@ -86,7 +86,7 @@ def get_next_as_no() -> str:
     except Exception as exc:
         # 예전엔 'AS-0001'을 돌려줘 옛 번호와 겹쳤음(7/9 실제 2회) — 번호를 못 정하면 등록을 멈춘다 (2026-10-28 5차)
         logger.error(f'[AS] A열 조회 실패: {exc}', exc_info=True)
-        raise RuntimeError('A/S 번호를 정하지 못했습니다(시트 읽기 실패). 잠시 후 다시 시도해 주세요.')
+        raise RuntimeError('A/S 번호를 정하지 못했어요(시트 읽기 실패). 잠시 후 다시 시도해 주세요.')
     max_n = 0
     for row in values[1:]:  # header skip
         if not row:
@@ -344,15 +344,15 @@ def transition(as_no: str, allowed_from, to: str, updates: Optional[Dict[str, An
                 break
             _t.sleep(0.25)
         if not got:
-            return False, '다른 처리가 진행 중입니다. 잠시 후 다시 시도해 주세요.'
+            return False, '다른 처리가 진행 중이에요. 잠시 후 다시 시도해 주세요.'
     try:
         cur = current_status(as_no)
         if cur is None:
-            return False, 'A/S 정보를 읽지 못했습니다. 잠시 후 다시 시도해 주세요.'
+            return False, 'A/S 정보를 읽지 못했어요. 잠시 후 다시 시도해 주세요.'
         if cur not in allowed:
             return False, cur
         if not update_as_row(as_no, {**(updates or {}), COL_STATUS: to}):
-            return False, '시트에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+            return False, '시트에 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
         if rc is not None:
             try:
                 rc.set(_PENDING_STATUS + as_no, to, ex=_PENDING_TTL)

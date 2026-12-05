@@ -93,7 +93,7 @@
     return fetch(url, init).then(function (r) {
       return jsonOrEnd(r).then(function (j) {
         if (!r.ok || j.success === false) {
-          throw new Error(j.message || ('요청을 처리하지 못했습니다 (' + r.status + ')'));
+          throw new Error(j.message || ('요청을 처리하지 못했어요 (' + r.status + ')'));
         }
         return j;
       });
@@ -1124,7 +1124,7 @@
       if (!body.name.trim()) { fieldErr(formEl.elements.name, '이름을 입력하세요.'); return; }
       var ssn = formEl.elements.ssn.value.trim();
       if (ssn) {
-        if (ssn.replace(/\D/g, '').length !== 13) { fieldErr(formEl.elements.ssn, '주민등록번호는 숫자 13자리여야 합니다.'); return; }
+        if (ssn.replace(/\D/g, '').length !== 13) { fieldErr(formEl.elements.ssn, '주민등록번호는 숫자 13자리여야 해요.'); return; }
         body.ssn = ssn;
       }
       var saveBtn = document.getElementById('hrEditSave');

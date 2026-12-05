@@ -222,7 +222,7 @@ def refresh_session():
 
         return jsonify({
             'success': True,
-            'message': '세션이 연장되었습니다',
+            'message': '세션이 연장됐어요',
             'session_timeout_minutes': session_timeout_minutes
         })
     except Exception as e:
@@ -230,7 +230,7 @@ def refresh_session():
         logger.error(f"[{error_id}] 세션 연장 실패: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '세션을 연장할 수 없습니다',
+            'error': '세션을 연장할 수 없어요',
             'error_id': error_id
         }), 500
 

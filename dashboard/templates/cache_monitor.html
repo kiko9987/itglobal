@@ -221,7 +221,7 @@
                                 </div>
                                 <div class="alert alert-info small mb-3">
                                     매니저가 시트에서 프로젝트를 수동 삭제하면 DB 시퀀스가 시트 max 보다
-                                    커져 다음 신규 등록에 gap 이 생깁니다. gap 이 있으면 아래 버튼으로
+                                    커져 다음 신규 등록에 gap 이 생겨요. gap 이 있으면 아래 버튼으로
                                     시트 max 로 리셋하세요. (자동 조정은 gap 을 의도한 케이스도 있어
                                     안전상 수동만 허용)
                                 </div>
@@ -265,7 +265,7 @@
     }
 
     async function resetSequenceToSheetMax() {
-      if (!confirm('DB 시퀀스를 시트 max 로 리셋합니다. 진행할까요?\n\n이 작업은 하향 조정만 허용되며, 이후 등록되는 프로젝트 코드는 시트 max+1 부터 발급됩니다.')) return;
+      if (!confirm('DB 시퀀스를 시트 max 로 리셋해요. 진행할까요?\n\n이 작업은 하향 조정만 허용되며, 이후 등록되는 프로젝트 코드는 시트 max+1 부터 발급돼요.')) return;
       const btn = document.getElementById('btnSequenceReset');
       btn.disabled = true;
       btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>리셋 중...';
@@ -321,7 +321,7 @@
 
             } catch (error) {
                 console.error('캐시 통계 로드 실패:', error);
-                showError('캐시 통계를 불러오는데 실패했습니다: ' + error.message);
+                showError('캐시 통계를 불러오는데 실패했어요: ' + error.message);
             } finally {
                 showLoading(false);
             }
@@ -423,7 +423,7 @@
             const container = document.getElementById('strategyDistribution');
 
             if (Object.keys(distribution).length === 0) {
-                container.innerHTML = '<p class="text-muted text-center">전략별 데이터가 없습니다.</p>';
+                container.innerHTML = '<p class="text-muted text-center">전략별 데이터가 없어요.</p>';
                 return;
             }
 
@@ -485,7 +485,7 @@
 
         // 전체 캐시 삭제
         async function clearAllCache() {
-            if (!confirm('정말로 전체 캐시를 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.')) {
+            if (!confirm('정말로 전체 캐시를 삭제하시겠어요?\n이 작업은 되돌릴 수 없어요.')) {
                 return;
             }
 
@@ -504,16 +504,16 @@
                 const result = await response.json();
 
                 if (result.success) {
-                    alert('전체 캐시가 성공적으로 삭제되었습니다.');
+                    alert('전체 캐시가 성공적으로 삭제됐어요.');
                     // 즉시 새로운 통계 로드
                     setTimeout(loadCacheStats, 500);
                 } else {
-                    throw new Error(result.error || '캐시 삭제에 실패했습니다.');
+                    throw new Error(result.error || '캐시 삭제에 실패했어요.');
                 }
 
             } catch (error) {
                 console.error('캐시 삭제 실패:', error);
-                alert('캐시 삭제에 실패했습니다: ' + error.message);
+                alert('캐시 삭제에 실패했어요: ' + error.message);
             }
         }
 

@@ -98,7 +98,7 @@ def test_gross_basis_message_and_supply_basis_message():
     rec = _rec(9_090_909, {})
     payers = [_p(6_000_000), _p(3_000_000)]           # 100만 모자람
     m_gross = ps.share_check(payers, rec, 'gross')
-    assert m_gross == '부담액 합계(VAT 포함) 9,000,000원이 공사 총액(총액2: 10,000,000원)과 +1,000,000원 다릅니다.'
+    assert m_gross == '부담액 합계(VAT 포함) 9,000,000원이 공사 총액(총액2: 10,000,000원)과 +1,000,000원 달라요.'
     m_supply = ps.share_check(payers, rec)
     assert m_supply.startswith('부담액 합계(VAT 별도) 8,181,818원') and '총액1' in m_supply
     assert bool(m_gross) == bool(m_supply)

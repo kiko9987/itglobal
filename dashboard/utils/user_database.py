@@ -460,7 +460,7 @@ class UserDatabase:
             # 중복 확인
             cursor = conn.execute('SELECT COUNT(*) as count FROM users WHERE email = ?', (email.lower(),))
             if cursor.fetchone()['count'] > 0:
-                return False, "이미 존재하는 사용자입니다."
+                return False, "이미 존재하는 사용자예요."
 
             # 사용자 생성
             password_hash = self._hash_password(password)
@@ -471,7 +471,7 @@ class UserDatabase:
             ''', (email.lower(), name, password_hash, permission_level))
             conn.commit()
 
-            return True, "사용자가 생성되었습니다."
+            return True, "사용자가 생성됐어요."
 
     def update_user_permission(self, email: str, permission_level: str) -> Tuple[bool, str]:
         """사용자 권한 업데이트 (모든 세션 무효화)"""
@@ -485,10 +485,10 @@ class UserDatabase:
             ''', (permission_level, email.lower()))
 
             if cursor.rowcount == 0:
-                return False, "사용자를 찾을 수 없습니다."
+                return False, "사용자를 찾을 수 없어요."
 
             conn.commit()
-            return True, "권한이 업데이트되었습니다."
+            return True, "권한이 업데이트됐어요."
 
     def toggle_user_status(self, email: str, is_active: bool) -> Tuple[bool, str]:
         """사용자 활성화/비활성화"""
@@ -500,11 +500,11 @@ class UserDatabase:
             ''', (is_active, email.lower()))
 
             if cursor.rowcount == 0:
-                return False, "사용자를 찾을 수 없습니다."
+                return False, "사용자를 찾을 수 없어요."
 
             conn.commit()
             status = "활성화" if is_active else "비활성화"
-            return True, f"사용자가 {status}되었습니다."
+            return True, f"사용자가 {status}됐어요."
 
     def update_user_status(self, email: str, status: str) -> Tuple[bool, str]:
         """사용자 상태 업데이트 (활성/비활성/퇴사) - 모든 세션 무효화"""
@@ -518,7 +518,7 @@ class UserDatabase:
         }
 
         if status not in status_map:
-            return False, f"유효하지 않은 상태입니다: {status}"
+            return False, f"유효하지 않은 상태예요: {status}"
 
         is_active, is_resigned = status_map[status]
 
@@ -532,7 +532,7 @@ class UserDatabase:
             ''', (is_active, is_resigned, email.lower()))
 
             if cursor.rowcount == 0:
-                return False, "사용자를 찾을 수 없습니다."
+                return False, "사용자를 찾을 수 없어요."
 
             conn.commit()
             status_text = {
@@ -541,7 +541,7 @@ class UserDatabase:
                 (False, True): "퇴사 처리"
             }.get((is_active, is_resigned), "상태 변경")
 
-            return True, f"사용자가 {status_text}되었습니다."
+            return True, f"사용자가 {status_text}됐어요."
 
     def delete_user(self, email: str) -> Tuple[bool, str]:
         """사용자 삭제"""
@@ -549,10 +549,10 @@ class UserDatabase:
             cursor = conn.execute('DELETE FROM users WHERE email = ?', (email.lower(),))
 
             if cursor.rowcount == 0:
-                return False, "사용자를 찾을 수 없습니다."
+                return False, "사용자를 찾을 수 없어요."
 
             conn.commit()
-            return True, "사용자가 삭제되었습니다."
+            return True, "사용자가 삭제됐어요."
 
     def _user_to_dict(self, user_row) -> Dict:
         """SQLite Row를 딕셔너리로 변환 (기존 인터페이스 호환)"""
@@ -818,7 +818,7 @@ class UserDatabase:
                     conn.rollback()
                     return {
                         'success': False,
-                        'message': f'시퀀스({old_value})가 Sheet max({sheet_max})보다 작거나 같습니다. 리셋이 필요하지 않습니다.',
+                        'message': f'시퀀스({old_value})가 Sheet max({sheet_max})보다 작거나 같아요. 리셋이 필요하지 않아요.',
                         'old_value': old_value,
                         'new_value': old_value
                     }
@@ -843,7 +843,7 @@ class UserDatabase:
 
                 return {
                     'success': True,
-                    'message': f'시퀀스가 {old_value}에서 {sheet_max}로 리셋되었습니다.',
+                    'message': f'시퀀스가 {old_value}에서 {sheet_max}로 리셋됐어요.',
                     'old_value': old_value,
                     'new_value': sheet_max
                 }
@@ -1104,7 +1104,7 @@ class ConstructorRepository:
         """시공자 추가"""
         name = (name or '').strip()
         if not name:
-            return False, "이름이 비어있습니다.", None
+            return False, "이름이 비어있어요.", None
         if category not in self.VALID_CATEGORIES:
             return False, f"잘못된 카테고리: {category} (허용: {', '.join(self.VALID_CATEGORIES)})", None
 
@@ -1115,7 +1115,7 @@ class ConstructorRepository:
                 (name, category)
             )
             if cursor.fetchone()['count'] > 0:
-                return False, f"'{category}' 카테고리에 이미 '{name}'이(가) 존재합니다.", None
+                return False, f"'{category}' 카테고리에 이미 '{name}'이(가) 존재해요.", None
 
             # display_order 자동 계산 (해당 카테고리 내 최대값 + 1)
             if display_order is None:
@@ -1135,7 +1135,7 @@ class ConstructorRepository:
             cursor = conn.execute('SELECT * FROM constructors WHERE id = ?', (new_id,))
             row = cursor.fetchone()
             logger.info(f"[CONSTRUCTOR] 추가됨: id={new_id}, name={name}, category={category}")
-            return True, "추가되었습니다.", self._row_to_dict(row)
+            return True, "추가됐어요.", self._row_to_dict(row)
 
     def update(self, constructor_id: int, name: Optional[str] = None,
                category: Optional[str] = None, is_active: Optional[bool] = None,
@@ -1145,7 +1145,7 @@ class ConstructorRepository:
             cursor = conn.execute('SELECT * FROM constructors WHERE id = ?', (constructor_id,))
             existing = cursor.fetchone()
             if not existing:
-                return False, "시공자를 찾을 수 없습니다.", None
+                return False, "시공자를 찾을 수 없어요.", None
 
             new_name = (name.strip() if name is not None else existing['name'])
             new_category = category if category is not None else existing['category']
@@ -1153,7 +1153,7 @@ class ConstructorRepository:
             new_display_order = display_order if display_order is not None else existing['display_order']
 
             if not new_name:
-                return False, "이름이 비어있습니다.", None
+                return False, "이름이 비어있어요.", None
             if new_category not in self.VALID_CATEGORIES:
                 return False, f"잘못된 카테고리: {new_category}", None
 
@@ -1163,7 +1163,7 @@ class ConstructorRepository:
                 (new_name, new_category, constructor_id)
             )
             if cursor.fetchone()['count'] > 0:
-                return False, f"'{new_category}' 카테고리에 이미 '{new_name}'이(가) 존재합니다.", None
+                return False, f"'{new_category}' 카테고리에 이미 '{new_name}'이(가) 존재해요.", None
 
             conn.execute('''
                 UPDATE constructors
@@ -1176,17 +1176,17 @@ class ConstructorRepository:
             cursor = conn.execute('SELECT * FROM constructors WHERE id = ?', (constructor_id,))
             row = cursor.fetchone()
             logger.info(f"[CONSTRUCTOR] 수정됨: id={constructor_id}, name={new_name}, active={new_is_active}")
-            return True, "수정되었습니다.", self._row_to_dict(row)
+            return True, "수정됐어요.", self._row_to_dict(row)
 
     def delete(self, constructor_id: int) -> Tuple[bool, str]:
         """시공자 영구 삭제 (사용 주의 — 보통 is_active=False 권장)"""
         with self.user_db._get_connection() as conn:
             cursor = conn.execute('DELETE FROM constructors WHERE id = ?', (constructor_id,))
             if cursor.rowcount == 0:
-                return False, "시공자를 찾을 수 없습니다."
+                return False, "시공자를 찾을 수 없어요."
             conn.commit()
             logger.info(f"[CONSTRUCTOR] 삭제됨: id={constructor_id}")
-            return True, "삭제되었습니다."
+            return True, "삭제됐어요."
 
     def seed_initial_data(self) -> int:
         """초기 시드 데이터 삽입 (이미 있으면 건너뜀). 삽입된 개수 반환."""

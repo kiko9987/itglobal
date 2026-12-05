@@ -288,12 +288,12 @@ def format_text(sender, text, sent_at_ms, now: float, has_image=False, reply_to=
     if body and not (has_image and _MEDIA_ONLY_RE.match(body)):
         lines.append(mention_staff(_esc(body)))
     if not has_image and (_NEEDS_FILE_RE.match(body) if body else bool(media_note)):
-        why = '봇 폰이 사진·파일을 꺼내지 못했습니다' + (f'({media_note})' if media_note else '')
+        why = '봇 폰이 사진·파일을 꺼내지 못했어요' + (f'({media_note})' if media_note else '')
         lines.append(f'_⚠️ {_esc(why)} — 카톡 방에서 확인해 주세요._')
     elif has_image and media_note:
         lines.append(f'_⚠️ {_esc(media_note)} — 나머지는 카톡 방에서 확인해 주세요._')
     if has_image and low_res:
-        lines.append('_⚠️ 원본을 꺼내지 못해 흐린 사진으로 올렸습니다 — 글자가 안 보이면 카톡 방에서 확인해 주세요._')
+        lines.append('_⚠️ 원본을 꺼내지 못해 흐린 사진으로 올렸어요 — 글자가 안 보이면 카톡 방에서 확인해 주세요._')
     return '\n'.join(lines)
 
 
@@ -414,8 +414,8 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
 
     if not room and not sender:
         return keep('방·보낸 사람 없음', 'kakao_no_room',
-                    ':warning: 카톡 봇 폰이 방 이름도 보낸 사람도 없는 글을 보냈습니다 — 카톡 업데이트로 알림 모양이 '
-                    '바뀌었을 수 있습니다. 글은 서버에 보관했습니다.')
+                    ':warning: 카톡 봇 폰이 방 이름도 보낸 사람도 없는 글을 보냈어요 — 카톡 업데이트로 알림 모양이 '
+                    '바뀌었을 수 있어요. 글은 서버에 보관했어요.')
     # 나눠 보낸 뒤 조각이 파일 없이 까닭(media_note)만 와도 빈 글이 아니다 — 슬랙에 '카톡 방에서 확인'이 떠야 함
     if not text.strip() and not image and not image_problem and not files and not media_note:
         return keep('빈 글', 'kakao_empty', None, level='warning')
@@ -433,8 +433,8 @@ def ingest_message(r, payload: dict, *, now: Optional[float] = None, client=None
             label = room or sender
             where = f"'{label}' 방" if is_group else f"'{sender}' 1:1 대화"
             res = keep('연결된 채널 없음', f'kakao_unmatched_{label}',
-                       f':warning: 카톡 {where}에서 글이 왔는데 연결된 슬랙 채널이 없습니다. '
-                       f'방 이름이 바뀌었거나 새 방이면 알려 주세요 — 글은 서버에 14일 보관합니다.\n'
+                       f':warning: 카톡 {where}에서 글이 왔는데 연결된 슬랙 채널이 없어요. '
+                       f'방 이름이 바뀌었거나 새 방이면 알려 주세요 — 글은 서버에 14일 보관해요.\n'
                        f'> {_esc(sender)}: {_esc(text[:200])}', level='warning')   # DM 으로 알리니 에러 알림은 겹치지 않게
             r.set(dkey, 'done', ex=DEDUP_TTL)
             return res
@@ -778,8 +778,8 @@ def _post(r, channel, sender, text, sent_at_ms, now, image, image_problem, paylo
             logger.error(f'[KAKAO] 슬랙 영구 오류 {code} — 보관만 (채널={channel})')
             if notify:
                 notify(f'kakao_slack_{code}',
-                       f':rotating_light: 카톡 글을 슬랙 채널 <#{channel}>에 올리지 못했습니다(`{code}`). '
-                       '봇이 채널에 초대돼 있는지·토큰이 살아 있는지 확인해 주세요. 글은 서버에 보관했습니다.')
+                       f':rotating_light: 카톡 글을 슬랙 채널 <#{channel}>에 올리지 못했어요(`{code}`). '
+                       '봇이 채널에 초대돼 있는지·토큰이 살아 있는지 확인해 주세요. 글은 서버에 보관했어요.')
             return {'status': 'kept', 'reason': f'slack:{code}'}
         raise PostError(f'슬랙 올리기 실패: {code or exc}') from exc
 
@@ -828,7 +828,7 @@ def heartbeat_alerts(r, *, now: Optional[float] = None) -> list:
         # 토큰이 설정돼 있으면 폰이 신호를 보내야 정상 — 한 번도 못 받았으면(토큰 틀림·Redis 비워짐·폰 꺼짐) 알린다
         if os.getenv('KAKAO_BRIDGE_TOKENS', '').strip():
             return [('kakao_hb_never',
-                     ':warning: 카톡 봇 폰 신호를 아직 한 번도 받지 못했습니다 — 앱이 켜져 있는지, '
+                     ':warning: 카톡 봇 폰 신호를 아직 한 번도 받지 못했어요 — 앱이 켜져 있는지, '
                      '앱의 비밀값이 서버와 같은지 확인해 주세요.')]
         return []
     out = []
@@ -838,22 +838,22 @@ def heartbeat_alerts(r, *, now: Optional[float] = None) -> list:
         age = 0
     if age > HEARTBEAT_STALE_SEC:
         out.append(('kakao_hb_stale',
-                    f':rotating_light: 카톡 봇 폰 신호가 {int(age // 60)}분째 없습니다 — '
-                    '폰이 꺼졌거나 앱이 멈췄는지 확인해 주세요. 그동안 거래처 카톡이 슬랙에 안 올라옵니다.'))
+                    f':rotating_light: 카톡 봇 폰 신호가 {int(age // 60)}분째 없어요 — '
+                    '폰이 꺼졌거나 앱이 멈췄는지 확인해 주세요. 그동안 거래처 카톡이 슬랙에 안 올라와요.'))
         return out          # 오래된 신호의 나머지 값은 믿을 수 없다
     if hb.get('listener') == 'false':
         out.append(('kakao_hb_listener',
-                    ':warning: 카톡 봇 폰의 알림 읽기 권한이 꺼졌습니다 — 설정 → 알림 → 기기 및 앱 알림에서 다시 켜 주세요.'))
+                    ':warning: 카톡 봇 폰의 알림 읽기 권한이 꺼졌어요 — 설정 → 알림 → 기기 및 앱 알림에서 다시 켜 주세요.'))
     # 보내기(접근성) 권한 — 0.4 부터 신호에 실림. 칸이 없는 옛 앱은 건너뜀
     if hb.get('clicker') == 'false':
         out.append(('kakao_hb_clicker',
-                    ':warning: 카톡 봇 폰의 보내기 권한(접근성)이 꺼져 있어 슬랙에서 카톡으로 보낼 수 없습니다 — '
+                    ':warning: 카톡 봇 폰의 보내기 권한(접근성)이 꺼져 있어 슬랙에서 카톡으로 보낼 수 없어요 — '
                     "'카톡 연결' 앱의 [보내기 권한(접근성) 설정 열기]에서 다시 켜 주세요."))
     # 데이터 전환은 바뀔 때 한 번만(30분마다 되풀이하면 소음) — 와이파이로 돌아오면 표시를 지운다
     if hb.get('network') == 'cellular':
         if r.set(K_CELL_ALERTED, '1', nx=True, ex=6 * 3600):   # 6시간 넘게 데이터면 한 번 더
             out.append(('kakao_hb_cellular',
-                        ':information_source: 카톡 봇 폰이 와이파이 대신 데이터로 동작 중입니다 — 사무실 와이파이를 확인해 주세요.'))
+                        ':information_source: 카톡 봇 폰이 와이파이 대신 데이터로 동작 중이에요 — 사무실 와이파이를 확인해 주세요.'))
     elif hb.get('network') == 'wifi':
         r.delete(K_CELL_ALERTED)
     try:
@@ -862,13 +862,13 @@ def heartbeat_alerts(r, *, now: Optional[float] = None) -> list:
         batt = 100
     if batt <= 20 and hb.get('charging') == 'false':
         out.append(('kakao_hb_battery',
-                    f':battery: 카톡 봇 폰 배터리가 {batt}%이고 충전 중이 아닙니다 — 충전기를 확인해 주세요.'))
+                    f':battery: 카톡 봇 폰 배터리가 {batt}%이고 충전 중이 아니에요 — 충전기를 확인해 주세요.'))
     try:
         oldest = int(float(hb.get('oldest_queued') or 0))
     except ValueError:
         oldest = 0
     if oldest and now - oldest / 1000 > 10 * 60:
         out.append(('kakao_hb_queue',
-                    f':warning: 카톡 봇 폰에 서버로 못 보낸 글이 {hb.get("queue", "?")}건 쌓여 있습니다'
+                    f':warning: 카톡 봇 폰에 서버로 못 보낸 글이 {hb.get("queue", "?")}건 쌓여 있어요'
                     f'({int((now - oldest / 1000) // 60)}분째) — 서버 또는 슬랙 연결을 확인해 주세요.'))
     return out

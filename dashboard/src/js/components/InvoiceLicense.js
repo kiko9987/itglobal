@@ -215,7 +215,7 @@ export default class InvoiceLicense {
     // 서버 업로드 상한(프로덕션 MAX_CONTENT_LENGTH 8MB) — 클라이언트 사전 차단.
     const MAX = 8 * 1024 * 1024;
     if (file.size > MAX) {
-      this._toast(`파일이 너무 큽니다 (${(file.size / 1024 / 1024).toFixed(1)}MB) — 8MB 이하로 올려주세요.`, 'error');
+      this._toast(`파일이 너무 커요 (${(file.size / 1024 / 1024).toFixed(1)}MB) — 8MB 이하로 올려주세요.`, 'error');
       return;
     }
     this._upload(code, file, false);
@@ -249,7 +249,7 @@ export default class InvoiceLicense {
       }
     } catch (e) {
       logger.debug('[InvoiceLicense] 업로드 오류:', e);
-      this._toast('네트워크 오류로 업로드에 실패했습니다.', 'error');
+      this._toast('네트워크 오류로 업로드에 실패했어요.', 'error');
       await this.refreshStatus(c);
       return;
     }
@@ -262,7 +262,7 @@ export default class InvoiceLicense {
       else { await this.refreshStatus(c); }
       return;
     }
-    this._toast('사업자등록증을 저장했습니다.', 'success');
+    this._toast('사업자등록증을 저장했어요.', 'success');
     await this.refreshStatus(c);
   }
 
@@ -271,8 +271,8 @@ export default class InvoiceLicense {
     if (!c) return;
     if (!window.confirm('사업자등록증을 삭제할까요?\n(Drive 휴지통으로 이동 — 필요 시 복구 가능)')) return;
     const r = await this._postRaw('/api/invoice/license/delete', { code: c });
-    if (!r.ok) { this._toast(r.message || '삭제에 실패했습니다.', 'error'); return; }
-    this._toast('사업자등록증을 삭제했습니다 (휴지통).', 'success');
+    if (!r.ok) { this._toast(r.message || '삭제에 실패했어요.', 'error'); return; }
+    this._toast('사업자등록증을 삭제했어요 (휴지통).', 'success');
     await this.refreshStatus(c);
   }
 

@@ -180,7 +180,7 @@ class CalendarSyncScheduler:
         limit = _max_deletes_per_run()
         if len(gone) > limit:
             logger.error(f"[CALENDAR_SYNC] 캘린더에서 사라진 이벤트 {len(gone)}건 — 한 번에 {limit}건이 넘어 시트 날짜 "
-                         f"비우기를 보류했습니다(예: {', '.join(gone[:5])}). 캘린더 연결·권한을 확인하고, 정말 지운 것이면 "
+                         f"비우기를 보류했어요(예: {', '.join(gone[:5])}). 캘린더 연결·권한을 확인하고, 정말 지운 것이면 "
                          f"CALENDAR_SYNC_MAX_DELETES 를 잠시 올려 주세요.", extra={'force_alert': True})
             gone = []
         for project_code in gone:

@@ -107,7 +107,7 @@ export default class AuditLogModal {
       await this.loadAuditLogs(1); // 첫 페이지부터 시작
     } catch (error) {
       logger.error('감사 로그 모달 열기 실패:', error);
-      this.showAlert('모달을 여는 중 오류가 발생했습니다.', 'error');
+      this.showAlert('모달을 여는 중 오류가 발생했어요.', 'error');
     }
   }
 
@@ -155,11 +155,11 @@ export default class AuditLogModal {
         // 페이지네이션 UI 업데이트
         this.updatePaginationUI(pagination);
       } else {
-        this.showAlert(data.message || '작업 로그를 불러오지 못했습니다.', 'error');
+        this.showAlert(data.message || '작업 로그를 불러오지 못했어요.', 'error');
         tableBody.innerHTML = `
           <tr>
             <td colspan="8" class="text-center text-danger">
-              <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> 작업 로그를 불러오지 못했습니다.
+              <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> 작업 로그를 불러오지 못했어요.
             </td>
           </tr>
         `;
@@ -168,11 +168,11 @@ export default class AuditLogModal {
     } catch (error) {
       logger.error('감사 로그 로딩 오류:', error);
       // 로그인이 끝났거나 서버 오류여도 '네트워크 오류'라고 안내했음 → 원인을 단정하지 않는 문구로(PC 점검 2차 11-16)
-      this.showAlert('작업 로그를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.', 'error');
+      this.showAlert('작업 로그를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.', 'error');
       tableBody.innerHTML = `
         <tr>
           <td colspan="8" class="text-center text-danger">
-            <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> 작업 로그를 불러오지 못했습니다.
+            <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> 작업 로그를 불러오지 못했어요.
           </td>
         </tr>
       `;
@@ -190,7 +190,7 @@ export default class AuditLogModal {
       tableBody.innerHTML = `
         <tr>
           <td colspan="8" class="text-center text-muted">
-            <i class="fas fa-info-circle"></i> 표시할 로그가 없습니다.
+            <i class="fas fa-info-circle"></i> 표시할 로그가 없어요.
           </td>
         </tr>
       `;

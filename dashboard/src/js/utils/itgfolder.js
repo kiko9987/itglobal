@@ -52,13 +52,13 @@ export function bindItgfolderProtocolHandler() {
       }
       const proceed = confirm(
         '폴더가 열리지 않았나요?\n\n' +
-        '이 PC 에 폴더 열기가 설치되지 않았을 수 있습니다.\n' +
+        '이 PC 에 폴더 열기가 설치되지 않았을 수 있어요.\n' +
         '설치하는 법:\n' +
         '  1) 회사에서 받은 install-itg-folder.bat 파일을 실행\n' +
         '  2) 브라우저를 완전히 닫았다가 다시 열기\n' +
         '  3) 폴더 링크를 다시 누르기\n\n' +
         '설치가 어려우면 관리자(kiko@itg-aircon.com)에게 문의하세요.\n\n' +
-        '[확인]을 누르면 폴더 번호를 복사합니다(구글 드라이브에서 직접 찾을 때 씁니다).'
+        '[확인]을 누르면 폴더 번호를 복사해요(구글 드라이브에서 직접 찾을 때 써요).'
       );
       if (proceed && navigator.clipboard) {
         navigator.clipboard.writeText(folderId).catch(() => {});

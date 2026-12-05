@@ -59,7 +59,7 @@ def test_open_modal_prefills_project_stage_and_notice():
         view = sb._build_payment_intake_view('i1', 'C1', '1.0', sms, selected_project=opt,
                                              project_details=details, stage_value=stage, guessed=guessed)
     txt = json.dumps(view, ensure_ascii=False)
-    assert '미리 골랐습니다' in txt and '누가 낸 돈인가요' in txt
+    assert '미리 골랐어요' in txt and '누가 낸 돈인가요' in txt
     stage_block = next(b for b in view['blocks'] if b.get('block_id') == 'stage')
     assert stage_block['element']['initial_option']['value'] == '계약금'
     assert view['blocks'][2]['element']['initial_option']['value'] == 'G4144-JW'

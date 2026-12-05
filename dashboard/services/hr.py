@@ -183,7 +183,7 @@ class SsnKeyMissing(RuntimeError):
 def _fernet():
     key = os.getenv('GW_HR_KEY', '').strip()
     if not key:
-        raise SsnKeyMissing('GW_HR_KEY 가 없어 주민등록번호를 저장·조회할 수 없습니다.')
+        raise SsnKeyMissing('GW_HR_KEY 가 없어 주민등록번호를 저장·조회할 수 없어요.')
     from cryptography.fernet import Fernet
     return Fernet(key.encode())
 
@@ -192,7 +192,7 @@ def normalize_ssn(raw: str) -> str:
     """숫자 13자리 → 'YYMMDD-NNNNNNN'. 형식이 아니면 ValueError."""
     digits = re.sub(r'\D', '', raw or '')
     if len(digits) != 13:
-        raise ValueError('주민등록번호는 숫자 13자리여야 합니다.')
+        raise ValueError('주민등록번호는 숫자 13자리여야 해요.')
     return f'{digits[:6]}-{digits[6:]}'
 
 
@@ -345,7 +345,7 @@ def _after_person_change(before: dict, after: dict, changed: Dict, by: str) -> N
         lists = privileged_lists_with(sid)
         if lists:
             logger.error(f"[HR] 퇴사 처리한 {after.get('name')}이 아직 {'·'.join(lists)} 명단에 있어요 — "
-                         f"명단(코드·.env)을 고쳐야 권한이 빠집니다 (처리 {by})", extra={'force_alert': True})
+                         f"명단(코드·.env)을 고쳐야 권한이 빠져요 (처리 {by})", extra={'force_alert': True})
 
 
 def find_by_slack(slack_id: str) -> Optional[dict]:
@@ -403,10 +403,10 @@ def card(person_id: int, viewer_email: str) -> Optional[dict]:
 def reveal_ssn(person_id: int, viewer_email: str) -> str:
     """HR 관리자만. 열람 기록은 남기지 않는다(내부 그룹웨어 — 11-10 KiKO 결정)."""
     if not is_hr_admin(viewer_email):
-        raise PermissionError('주민등록번호 전체 보기는 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('주민등록번호 전체 보기는 경영지원·대표만 할 수 있어요.')
     p = get_person(person_id)
     if not p or not p.get('ssn_enc'):
-        raise LookupError('저장된 주민등록번호가 없습니다.')
+        raise LookupError('저장된 주민등록번호가 없어요.')
     return decrypt_ssn(p['ssn_enc'])
 
 
@@ -442,17 +442,17 @@ def _clean(values: Dict) -> Dict:
             try:
                 v = date.fromisoformat(v[:10]).isoformat()
             except ValueError:
-                raise ValueError(f'{dict(FIELDS)[k]} 날짜 형식이 아닙니다: {v}')
+                raise ValueError(f'{dict(FIELDS)[k]} 날짜 형식이 아니에요: {v}')
         if k == 'status' and v not in STATUSES:
-            raise ValueError(f'상태는 {"·".join(STATUSES)} 중 하나여야 합니다.')
+            raise ValueError(f'상태는 {"·".join(STATUSES)} 중 하나여야 해요.')
         if k == 'access' and v not in (ACCESS_STAFF, ACCESS_FIELD):
-            raise ValueError('로그인 방식 값이 올바르지 않습니다.')
+            raise ValueError('로그인 방식 값이 올바르지 않아요.')
         if k in ('work_email', 'personal_email', 'login_email'):
             v = v.lower()
             if v and '@' not in v:
-                raise ValueError(f'{dict(FIELDS)[k]} 형식이 아닙니다.')
+                raise ValueError(f'{dict(FIELDS)[k]} 형식이 아니에요.')
         if k == 'name' and not v:
-            raise ValueError('이름은 비울 수 없습니다.')
+            raise ValueError('이름은 비울 수 없어요.')
         if k in ('name', 'status', 'access'):
             out[k] = v
         else:
@@ -463,10 +463,10 @@ def _clean(values: Dict) -> Dict:
 def update_person(person_id: int, values: Dict, by: str) -> dict:
     """HR 관리자 수정. 바뀐 칸만 쓰고, 무엇을 바꿨는지 접근 기록에 남긴다(값은 남기지 않음)."""
     if not is_hr_admin(by):
-        raise PermissionError('인사카드 수정은 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('인사카드 수정은 경영지원·대표만 할 수 있어요.')
     cur = get_person(person_id)
     if not cur:
-        raise LookupError('없는 구성원입니다.')
+        raise LookupError('없는 구성원이에요.')
     clean = _clean(values)
     changed = {k: v for k, v in clean.items() if (cur.get(k) or None) != (v or None)}
     ssn_raw = (values.get('ssn') or '').strip()
@@ -486,10 +486,10 @@ def update_person(person_id: int, values: Dict, by: str) -> dict:
 
 def create_person(values: Dict, by: str) -> dict:
     if not is_hr_admin(by):
-        raise PermissionError('구성원 추가는 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('구성원 추가는 경영지원·대표만 할 수 있어요.')
     clean = _clean({'status': STATUS_ACTIVE, 'access': ACCESS_STAFF, **values})
     if not clean.get('name'):
-        raise ValueError('이름은 비울 수 없습니다.')
+        raise ValueError('이름은 비울 수 없어요.')
     ssn_raw = (values.get('ssn') or '').strip()
     if ssn_raw:
         clean['ssn_enc'] = encrypt_ssn(ssn_raw)
@@ -706,15 +706,15 @@ def save_document(person_id: int, doc_type: str, file_name: str, data: bytes, by
     trusted=True 는 부르는 쪽이 이미 권한을 확인한 경우(연말정산 본인 업로드 — by 에 본인 표시)."""
     _ensure_doc_tag()
     if not trusted and by != 'flex-import' and not is_hr_admin(by):
-        raise PermissionError('서류 업로드는 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('서류 업로드는 경영지원·대표만 할 수 있어요.')
     if not get_person(person_id):
-        raise LookupError('없는 구성원입니다.')
+        raise LookupError('없는 구성원이에요.')
     if not data:
-        raise ValueError('빈 파일입니다.')
+        raise ValueError('빈 파일이에요.')
     if len(data) > DOC_MAX_BYTES:
-        raise ValueError('파일이 너무 큽니다(8MB까지 업로드할 수 있습니다).')
+        raise ValueError('파일이 너무 커요(8MB까지 업로드할 수 있어요).')
     if not (file_name or '').lower().endswith(DOC_EXT):
-        raise ValueError('업로드할 수 없는 파일 형식입니다.')
+        raise ValueError('업로드할 수 없는 파일 형식이에요.')
     doc_type = doc_type if doc_type in DOC_TYPES else '기타'
     folder = os.path.join(docs_dir(), str(person_id))
     os.makedirs(folder, exist_ok=True)
@@ -740,10 +740,10 @@ def save_document(person_id: int, doc_type: str, file_name: str, data: bytes, by
 def delete_document(doc_id: int, by: str, trusted: bool = False) -> None:
     """trusted=True 는 부르는 쪽이 이미 권한을 확인한 경우(연말정산 본인 자료 — 제출 전)."""
     if not trusted and not is_hr_admin(by):
-        raise PermissionError('서류 삭제는 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('서류 삭제는 경영지원·대표만 할 수 있어요.')
     d = document_file(doc_id)
     if not d:
-        raise LookupError('없는 서류입니다.')
+        raise LookupError('없는 서류예요.')
     with _conn() as conn:
         conn.execute('DELETE FROM hr_documents WHERE id = ?', (doc_id,))
     err = _remove_file(d['path'])
@@ -828,11 +828,11 @@ def retry_undeleted_files(alert: bool = True) -> dict:
 
 def reveal_family_ssn(family_id: int, viewer_email: str) -> str:
     if not is_hr_admin(viewer_email):
-        raise PermissionError('주민등록번호 전체 보기는 경영지원·대표만 할 수 있습니다.')
+        raise PermissionError('주민등록번호 전체 보기는 경영지원·대표만 할 수 있어요.')
     with _conn() as conn:
         r = conn.execute('SELECT person_id, name, ssn_enc FROM hr_families WHERE id = ?', (family_id,)).fetchone()
     if not r or not r[2]:
-        raise LookupError('저장된 주민등록번호가 없습니다.')
+        raise LookupError('저장된 주민등록번호가 없어요.')
     return decrypt_ssn(r[2])
 
 

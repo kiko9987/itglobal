@@ -98,7 +98,7 @@ export default class CasePhotos {
     if (!body) return;
     if (!card.dataset.cpBound) this._bindDrop(card, code);
     const job = this._jobs[code];
-    if (job === undefined) { body.innerHTML = '<span style="color:#adb5bd;">불러오지 못했습니다</span>'; return; }
+    if (job === undefined) { body.innerHTML = '<span style="color:#adb5bd;">불러오지 못했어요</span>'; return; }
     if (progress) { body.innerHTML = `<span style="color:#1c7ed6;font-size:.85rem;">${esc(progress)}</span>`; return; }
 
     const files = (job && job.files) || [];
@@ -121,7 +121,7 @@ export default class CasePhotos {
     }
     const statusPill = !job || job.status === 'uploading' ? ''
       : pill(esc(job.status_label), STATUS_STYLE[job.status] || '',
-        job.status === 'queued' ? '다음 평일 아침 7시 반쯤 초안이 만들어집니다' : '');
+        job.status === 'queued' ? '다음 평일 아침 7시 반쯤 초안이 만들어져요' : '');
     const warn = job && (job.drive_errors || []).length
       ? `<i class="fas fa-exclamation-triangle" style="color:#e8590c;" title="드라이브 백업: ${esc(job.drive_errors.join(' / '))}"></i>` : '';
 
@@ -189,7 +189,7 @@ export default class CasePhotos {
           <button type="button" class="btn btn-sm btn-light" data-cp-close aria-label="닫기">✕</button>
         </div>
         <div style="font-size:.85rem;color:#868e96;margin-bottom:6px;">
-          카톡 단체방의 작업지시 글을 길게 눌러(PC는 드래그) 복사한 뒤 붙여 넣으세요. 전화번호·호수는 글에 쓰이지 않습니다.
+          카톡 단체방의 작업지시 글을 길게 눌러(PC는 드래그) 복사한 뒤 붙여 넣으세요. 전화번호·호수는 글에 쓰이지 않아요.
         </div>
         <textarea data-cp-order-text rows="12" style="width:100%;border:1px solid #ced4da;border-radius:6px;padding:8px;font-size:.9rem;line-height:1.5;"
                   placeholder="예)
@@ -202,7 +202,7 @@ export default class CasePhotos {
           <button type="button" class="btn btn-sm btn-light" data-cp-close>닫기</button>
           <button type="button" class="btn btn-sm btn-primary" data-cp-order-save ${editable ? '' : 'disabled'}>저장</button>
         </div>
-        ${editable ? '' : '<div style="font-size:.8rem;color:#c2410c;margin-top:6px;">초안이 이미 나온 건이라 바꿀 수 없습니다.</div>'}
+        ${editable ? '' : '<div style="font-size:.8rem;color:#c2410c;margin-top:6px;">초안이 이미 나온 건이라 바꿀 수 없어요.</div>'}
       </div>`;
     document.body.appendChild(ov);
     const ta = ov.querySelector('[data-cp-order-text]');
@@ -216,7 +216,7 @@ export default class CasePhotos {
       if (opener && document.contains(opener) && opener.focus) opener.focus();
     };
     const requestClose = () => {
-      if (editable && ta.value !== initial && !confirm('붙여 넣은 작업지시를 저장하지 않았습니다. 닫을까요?')) return;
+      if (editable && ta.value !== initial && !confirm('붙여 넣은 작업지시를 저장하지 않았어요. 닫을까요?')) return;
       close();
     };
     const onKey = (e) => {
@@ -234,7 +234,7 @@ export default class CasePhotos {
         const fd = new FormData(); fd.append('text', ta.value);
         await api(`/jobs/${encodeURIComponent(jobId)}/order-text`, { method: 'POST', body: fd });
         close();
-        this._toast('작업지시를 저장했습니다', 'success');
+        this._toast('작업지시를 저장했어요', 'success');
         await this.refresh(code);
       } catch (err) {
         saveBtn.disabled = false;
@@ -260,14 +260,14 @@ export default class CasePhotos {
         for (let attempt = 0; attempt < 3 && !ok; attempt++) {
           try {
             const s = await shrink(file);
-            if (s.blob.size > 7.5 * 1024 * 1024) throw new Error('파일이 너무 큽니다(7.5MB 초과)');
+            if (s.blob.size > 7.5 * 1024 * 1024) throw new Error('파일이 너무 커요(7.5MB 초과)');
             const fd = new FormData(); fd.append('kind', kind); fd.append('file', s.blob, s.name);
             const r = await api(`/jobs/${encodeURIComponent(jobId)}/files`, { method: 'POST', body: fd });
             if (r.drive_error) driveErrs.add(r.drive_error);
             ok = true;
           } catch (err) {
             lastErr = err.message;
-            if (/너무 큽니다|올릴 수 없습니다|더할 수 없습니다/.test(lastErr)) break;
+            if (/너무 (큽니다|커요)|올릴 수 없(습니다|어요)|더할 수 없(습니다|어요)/.test(lastErr)) break;
           }
         }
         if (!ok) failed.push(`${file.name}: ${lastErr}`);
@@ -279,7 +279,7 @@ export default class CasePhotos {
     }
     await this.refresh(code);
     if (failed.length) this._toast(`못 올린 파일 ${failed.length}개 — ${failed[0]}`, 'error');
-    else this._toast(`${items.length}개 올렸습니다`, 'success');
+    else this._toast(`${items.length}개 올렸어요`, 'success');
     if (driveErrs.size) logger.warn('[CASE_PHOTOS] 드라이브 백업:', [...driveErrs]);
   }
 
@@ -288,11 +288,11 @@ export default class CasePhotos {
     if (!job) return;
     // 확인 창이 두 번 연달아 뜨던 것을 한 번으로(PC 점검 2차 11-16)
     const noOrder = !(job.has_order_text || job.order_text) && !(job.files || []).some(f => f.kind === 'order');
-    if (!confirm('이 현장을 시공사례 글로 만들까요?\n다음 평일 아침에 홈페이지·블로그 초안이 만들어집니다.'
-        + (noOrder ? '\n\n작업지시가 없어 사진만으로 쓰면 빈칸(○○)이 많아집니다.' : ''))) return;
+    if (!confirm('이 현장을 시공사례 글로 만들까요?\n다음 평일 아침에 홈페이지·블로그 초안이 만들어져요.'
+        + (noOrder ? '\n\n작업지시가 없어 사진만으로 쓰면 빈칸(○○)이 많아져요.' : ''))) return;
     try {
       await api(`/jobs/${encodeURIComponent(job.id)}/submit`, { method: 'POST' });
-      this._toast('시공사례 글 요청을 접수했습니다', 'success');
+      this._toast('시공사례 글 요청을 접수했어요', 'success');
     } catch (err) {
       this._toast(err.message, 'error');
     }

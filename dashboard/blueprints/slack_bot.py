@@ -529,7 +529,7 @@ def _register_payment_handlers(app):
             try:
                 client.chat_postEphemeral(
                     channel=channel, user=user,
-                    text=':lock: 정산 카드 삭제는 경영지원만 가능합니다.',
+                    text=':lock: 정산 카드 삭제는 경영지원만 가능해요.',
                 )
             except Exception:
                 pass
@@ -637,10 +637,10 @@ def _register_payment_handlers(app):
                 if _sp:
                     from dashboard.services.payer_split import INSTALLMENTS
                     if "installment" not in state:
-                        errors["stage"] = ("나눠 내는 공사입니다 — 프로젝트를 다시 골라 '누가 낸 돈'과 "
+                        errors["stage"] = ("나눠 내는 공사예요 — 프로젝트를 다시 골라 '누가 낸 돈'과 "
                                            "'차수'를 지정해 주세요.")
                     elif stage not in _sp:
-                        errors["stage"] = "누가 낸 돈인지 골라 주세요(부담자가 있는 칸만 기록됩니다)."
+                        errors["stage"] = "누가 낸 돈인지 골라 주세요(부담자가 있는 칸만 기록돼요)."
                     elif installment not in INSTALLMENTS:
                         errors["installment"] = "차수를 골라 주세요."
                 else:
@@ -680,7 +680,7 @@ def _register_payment_handlers(app):
                 if dup:
                     errs["stage"] = (
                         f"⚠️ 이미 같은 {stage} {amt0:,}원({date0 or '날짜미상'} · "
-                        f"{dup.get('partner', '') or '거래처미상'})이 기록돼 있습니다 — 중복 의심. "
+                        f"{dup.get('partner', '') or '거래처미상'})이 기록돼 있어요 — 중복 의심. "
                         f"진짜 추가 입금이면 [지정]을 한 번 더 눌러주세요.")
                 for w in warns0:
                     errs.setdefault(w["field"], w["modal"])
@@ -712,7 +712,7 @@ def _register_payment_handlers(app):
                 # 제출된 레이스). 유효 인입은 항상 text 를 가지므로 없으면 처리 완료 → 무시.
                 if not d.get("text"):
                     _intake_ephemeral(client, channel, user_id,
-                                      ":information_source: 이미 확인·기록된 입금입니다 — 지정을 반영하지 않았습니다.")
+                                      ":information_source: 이미 확인·기록된 입금이에요 — 지정을 반영하지 않았어요.")
                     return
                 preview = d.get("preview") or {}
                 amount = int(preview.get("amount") or 0)
@@ -776,7 +776,7 @@ def _register_payment_handlers(app):
         # 시트 기록 확인은 경영지원(황샛별)만 — 정산 ✅·금액 게이트와 동일 사상.
         if user not in _SETTLEMENT_CHECKER_IDS:
             _intake_ephemeral(client, channel, user,
-                              ":lock: 시트 기록 확인은 경영지원만 가능합니다.")
+                              ":lock: 시트 기록 확인은 경영지원만 가능해요.")
             return
 
         def _bg():
@@ -912,11 +912,11 @@ def _register_payment_handlers(app):
                 memo = des.get("memo") or (d.get("text") or "")
                 if not project_code or stage not in ("계약금", "중도금", "잔금"):
                     _intake_ephemeral(client, channel, user,
-                                      ":warning: 지정 정보가 없습니다. [✏️ 재지정] 후 다시 확인해주세요.")
+                                      ":warning: 지정 정보가 없어요. [✏️ 재지정] 후 다시 확인해주세요.")
                     return
                 if amount <= 0:
                     _intake_ephemeral(client, channel, user,
-                                      ":warning: 금액이 자동 인식되지 않았습니다. 스레드에서 확인 후 수동 처리해주세요.")
+                                      ":warning: 금액이 자동 인식되지 않았어요. 스레드에서 확인 후 수동 처리해주세요.")
                     return
                 # 지정 뒤 공사 금액이 바뀌었으면 금액 경고를 지금 값으로 (2026-11-23 R4272-YM)
                 _des_warns, _des_notes = _refresh_amount_warns(
@@ -951,11 +951,11 @@ def _register_payment_handlers(app):
                 _st = _intake_acquire(rc, intake_id, project_code, stage)
                 if _st == 'done':
                     _intake_ephemeral(client, channel, user,
-                                      ":information_source: 이미 기록된 입금입니다 (중복 확인 무시).")
+                                      ":information_source: 이미 기록된 입금이에요 (중복 확인 무시).")
                     return
                 if _st == 'busy':
                     _intake_ephemeral(client, channel, user,
-                                      ":hourglass_flowing_sand: 다른 확인이 처리 중입니다. 잠시 후 다시 시도해주세요.")
+                                      ":hourglass_flowing_sand: 다른 확인이 처리 중이에요. 잠시 후 다시 시도해주세요.")
                     return
                 # 락 획득 성공 → 즉시 카드를 '처리 중'으로 (버튼 제거 = 재클릭 원천 차단).
                 # ack() 이후 백그라운드라 3초 규칙 무관.
@@ -1057,7 +1057,7 @@ def _register_payment_handlers(app):
                         "title": {"type": "plain_text", "text": "분할 지정"},
                         "close": {"type": "plain_text", "text": "닫기"},
                         "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                                    "text": ":information_source: 이미 확인·기록된 입금입니다."}}],
+                                    "text": ":information_source: 이미 확인·기록된 입금이에요."}}],
                     })
                     return
                 total = int((d.get("preview") or {}).get("amount") or 0)
@@ -1158,7 +1158,7 @@ def _register_payment_handlers(app):
                     _sp = _sp_cache[r["project_code"]]
                     if _sp:
                         if not r.get("has_inst"):
-                            errors[f"split_row_{i}_project"] = ("나눠 내는 공사입니다 — 프로젝트를 다시 골라 "
+                            errors[f"split_row_{i}_project"] = ("나눠 내는 공사예요 — 프로젝트를 다시 골라 "
                                                                 "'누가 낸 돈'과 '차수'를 지정해 주세요.")
                         elif r["stage"] in ("계약금", "중도금", "잔금") and r["stage"] not in _sp:
                             errors[f"split_row_{i}_stage"] = "누가 낸 돈인지 골라 주세요."
@@ -1192,7 +1192,7 @@ def _register_payment_handlers(app):
             _keys = [(s["project_code"], s["stage"]) for s in splits]
             if len(set(_keys)) != len(_keys):
                 ack(response_action="errors", errors={"split_row_0_project":
-                    "같은 프로젝트·단계가 중복됐습니다."})
+                    "같은 프로젝트·단계가 중복됐어요."})
                 return
             # 이상 징후(계좌·사업자 불일치·과입금) — 행별 경고, 같은 분할로 [지정] 재클릭 = 확인
             # (단일 지정과 동일 흐름, 2026-10-02 SB 건의). 캐시 조회라 하드 타임아웃 내에서만.
@@ -1269,7 +1269,7 @@ def _register_payment_handlers(app):
         ack()
         user, channel, ts = _transfer_ctx(body)
         if user not in _SETTLEMENT_CHECKER_IDS:
-            _intake_ephemeral(client, channel, user, "🔒 법인 간 이체 처리는 경영지원만 할 수 있습니다.")
+            _intake_ephemeral(client, channel, user, "🔒 법인 간 이체 처리는 경영지원만 할 수 있어요.")
             return
         try:
             v = json.loads(((body.get("actions") or [{}])[0]).get("value") or "{}")
@@ -1284,7 +1284,7 @@ def _register_payment_handlers(app):
         ack()
         user, channel, _ts = _transfer_ctx(body)
         if user not in _SETTLEMENT_CHECKER_IDS:
-            _intake_ephemeral(client, channel, user, "🔒 자금 이동 요청 정리는 경영지원만 할 수 있습니다.")
+            _intake_ephemeral(client, channel, user, "🔒 자금 이동 요청 정리는 경영지원만 할 수 있어요.")
             return
         try:
             v = json.loads(((body.get("actions") or [{}])[0]).get("value") or "{}")
@@ -1299,7 +1299,7 @@ def _register_payment_handlers(app):
         ack()
         user, channel, ts = _transfer_ctx(body)
         if user not in _SETTLEMENT_CHECKER_IDS:
-            _intake_ephemeral(client, channel, user, "🔒 반환 기록은 경영지원만 할 수 있습니다.")
+            _intake_ephemeral(client, channel, user, "🔒 반환 기록은 경영지원만 할 수 있어요.")
             return
         oid = ((body.get("actions") or [{}])[0]).get("value") or ""
         threading.Thread(target=_do_refund_record, daemon=True,
@@ -1310,7 +1310,7 @@ def _register_payment_handlers(app):
         ack()
         user, channel, ts = _transfer_ctx(body)
         if user not in _SETTLEMENT_CHECKER_IDS:
-            _intake_ephemeral(client, channel, user, "🔒 반환 후보 정리는 경영지원만 할 수 있습니다.")
+            _intake_ephemeral(client, channel, user, "🔒 반환 후보 정리는 경영지원만 할 수 있어요.")
             return
         oid = ((body.get("actions") or [{}])[0]).get("value") or ""
         threading.Thread(target=_do_refund_dismiss, daemon=True,
@@ -1321,7 +1321,7 @@ def _register_payment_handlers(app):
         ack()
         user, channel, ts = _transfer_ctx(body)
         if user not in _SETTLEMENT_CHECKER_IDS:
-            _intake_ephemeral(client, channel, user, "🔒 법인 간 이체 처리는 경영지원만 할 수 있습니다.")
+            _intake_ephemeral(client, channel, user, "🔒 법인 간 이체 처리는 경영지원만 할 수 있어요.")
             return
         iid = ((body.get("actions") or [{}])[0]).get("value") or ""
         # placeholder-first — 대기 요청 스캔(시트 메모 전체, ~2초)이 trigger_id 3초를 넘길 수 있음
@@ -1651,7 +1651,7 @@ def _open_payment_intake_modal(client, body, intake_id, channel, message_ts):
             "title": {"type": "plain_text", "text": "수금 지정"},
             "close": {"type": "plain_text", "text": "닫기"},
             "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                        "text": ":information_source: 이미 처리된 입금입니다."}}],
+                        "text": ":information_source: 이미 처리된 입금이에요."}}],
         })
         return
     # [재지정] — 이전 지정값(프로젝트+단계) 미리 채움. 최초 [지정]은 designation 없음 → 빈 모달.
@@ -1717,7 +1717,7 @@ def _build_payment_intake_view(intake_id, channel, message_ts, text,
     """
     from dashboard.services.sms_intake import active_display
     # 원문이 비면 슬랙이 창 전체를 거부함 — 창을 연 사이 다른 사람이 처리해 원문이 지워진 경우 (2026-10-30)
-    shown = active_display(text) or ":information_source: 입금 문자 원문이 없습니다 — 이미 처리된 입금일 수 있습니다."
+    shown = active_display(text) or ":information_source: 입금 문자 원문이 없어요 — 이미 처리된 입금일 수 있어요."
     blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": shown}},
         {"type": "divider"},
@@ -1737,7 +1737,7 @@ def _build_payment_intake_view(intake_id, channel, message_ts, text,
     })
     if guessed:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": (
-            ":mag: 입금자명으로 프로젝트와 낸 사람을 미리 골랐습니다. 다르면 바꿔 주세요.")}]})
+            ":mag: 입금자명으로 프로젝트와 낸 사람을 미리 골랐어요. 다르면 바꿔 주세요.")}]})
     if project_details:
         dd = project_details
         info = (
@@ -1824,7 +1824,7 @@ def _build_payment_intake_view(intake_id, channel, message_ts, text,
                        "label": {"type": "plain_text", "text": "차수"}, "element": inst_el})
         from dashboard.services.payer_split import payer_line
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": (
-            ":busts_in_silhouette: 나눠 내는 공사입니다. 낸 사람의 칸에 쌓이고, 차수는 입금 메모에 남습니다.\n"
+            ":busts_in_silhouette: 나눠 내는 공사예요. 낸 사람의 칸에 쌓이고, 차수는 입금 메모에 남아요.\n"
             + "\n".join(f"{s} 칸 = {payer_line(payers[s])}" for s in ASSIGN_ORDER if s in payers))}]})
     # 카드 정산 입금 — 실결제(수수료 빼기 전) 칸 (2026-11-25 G4160-JW). 남은 돈을 다 내는 결제면 비워도
     #   기록 때 자동으로 맞추고, 중간 결제면 [지정] 때 꼭 적게 한다(_card_gross_check).
@@ -1847,13 +1847,13 @@ def _build_payment_intake_view(intake_id, channel, message_ts, text,
             "label": {"type": "plain_text", "text": "💳 카드 실결제 금액"},
             "element": gross_el,
             "hint": {"type": "plain_text", "text": (
-                "고객 카드로 결제한 금액(수수료 빼기 전)입니다. 이번 결제로 남은 돈을 다 받았으면 비워도 "
-                "자동으로 맞춥니다.")},
+                "고객 카드로 결제한 금액(수수료 빼기 전)이에요. 이번 결제로 남은 돈을 다 받았으면 비워도 "
+                "자동으로 맞춰요.")},
         })
         if _gross_note:
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f":credit_card: {_gross_note}"}]})
     blocks.append({"type": "context", "elements": [
-        {"type": "mrkdwn", "text": ":lock: 실제 시트 기록은 경영지원 확인 후 반영됩니다."}
+        {"type": "mrkdwn", "text": ":lock: 실제 시트 기록은 경영지원 확인 후 반영돼요."}
     ]})
     return {
         "type": "modal",
@@ -2004,10 +2004,10 @@ def _build_split_modal_view(intake_id, channel, message_ts, total, memo, rows, p
              "action_id": "payment_intake_split_add"}]})
     if _is_card:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": (
-            ":credit_card: 카드 결제 입금입니다. '금액'에는 통장에 들어온 돈을, '카드 실결제'에는 고객 카드로 "
-            "결제한 금액(수수료 빼기 전)을 적어 주세요. 그 결제로 남은 돈을 다 받은 행은 비워도 자동으로 맞춥니다.")}]})
+            ":credit_card: 카드 결제 입금이에요. '금액'에는 통장에 들어온 돈을, '카드 실결제'에는 고객 카드로 "
+            "결제한 금액(수수료 빼기 전)을 적어 주세요. 그 결제로 남은 돈을 다 받은 행은 비워도 자동으로 맞춰요.")}]})
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn",
-        "text": ":lock: 시트 기록은 경영지원 확인 후. 분할 금액 합이 통합액과 같아야 지정됩니다."}]})
+        "text": ":lock: 시트 기록은 경영지원 확인 후. 분할 금액 합이 통합액과 같아야 지정돼요."}]})
     return {"type": "modal", "callback_id": "submit_payment_intake_split",
             "private_metadata": json.dumps({"intake_id": intake_id, "channel": channel,
                                             "message_ts": message_ts, "rows": rows,
@@ -2106,7 +2106,7 @@ def _move_desc(r) -> str:
 def _build_fund_move_prompt(reqs, reason, thread_ts):
     """경영지원에게만 보이는 [이동 없이 처리] 버튼 — 댓글 문구와 상관없이 (2026-10-26 G3982)."""
     lines = [":information_source: 이 카드에 자금 이동 요청이 남아 있어요."] + [f"• {_move_desc(r)}" for r in reqs]
-    lines.append("이체 없이 마무리된 건이면 눌러 주세요. 법인 간 이체를 했다면 이체 입금 문자 카드에서 처리됩니다.")
+    lines.append("이체 없이 마무리된 건이면 눌러 주세요. 법인 간 이체를 했다면 이체 입금 문자 카드에서 처리돼요.")
     btns = []
     for i, r in enumerate(reqs[:5]):
         v = {'code': r['code'], 'stage': r['stage'], 'amount': int(r['amount']), 'from': r['from'],
@@ -2160,21 +2160,21 @@ def _do_fund_move_no_move(client, user, channel, v, response_url=''):
                   if x['code'] == v.get('code') and x['stage'] == v.get('stage')
                   and int(x['amount']) == int(v.get('amount') or 0) and x['from'] == v.get('from')), None)
         if not r:
-            msg = f":information_source: `{v.get('code')}` {v.get('stage')} 자금 이동 요청은 이미 처리됐습니다."
+            msg = f":information_source: `{v.get('code')}` {v.get('stage')} 자금 이동 요청은 이미 처리됐어요."
         else:
             checker = _resolve_manager_initial(user) or '-'
             with _INTAKE_SHEET_LOCK:
                 ft.apply_no_move(r, v.get('reason') or '이체 없이 처리', checker)
-            msg = f":white_check_mark: 이동 없이 처리로 기록했습니다 — {_move_desc(r)} (확인 {checker})"
+            msg = f":white_check_mark: 이동 없이 처리로 기록했어요 — {_move_desc(r)} (확인 {checker})"
             if v.get('thread_ts'):
                 client.chat_postMessage(channel=channel, thread_ts=v['thread_ts'], unfurl_links=False,
-                                        unfurl_media=False, text=f"{msg}. 정산 알림의 '자금 이동 대기'에서 빠집니다.")
+                                        unfurl_media=False, text=f"{msg}. 정산 알림의 '자금 이동 대기'에서 빠져요.")
         if response_url:
             import requests as _rq
             _rq.post(response_url, json={'replace_original': True, 'text': msg}, timeout=10)
     except Exception as exc:
         logger.error(f"[SLACK/수금봇] 이동 없이 처리 실패 ({v}): {exc}", exc_info=True)
-        _intake_ephemeral(client, channel, user, f":x: 기록하지 못했습니다: {exc}")
+        _intake_ephemeral(client, channel, user, f":x: 기록하지 못했어요: {exc}")
 
 
 def _build_transfer_pick_view(intake_id, channel, ts):
@@ -2189,10 +2189,10 @@ def _build_transfer_pick_view(intake_id, channel, ts):
             "private_metadata": json.dumps({"iid": intake_id, "channel": channel, "ts": ts})}
     if not d.get("text"):
         return {**base, "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                "text": ":information_source: 이미 처리된 입금입니다."}}]}
+                "text": ":information_source: 이미 처리된 입금이에요."}}]}
     if not reqs:
         return {**base, "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                "text": f":information_source: {ft.ENTITY.get(to, to)} 계좌로 옮길 대기 중인 자금 이동 요청이 없습니다."}}]}
+                "text": f":information_source: {ft.ENTITY.get(to, to)} 계좌로 옮길 대기 중인 자금 이동 요청이 없어요."}}]}
     amt = abs(int((d.get("preview") or {}).get("amount") or 0))
     opts = [{"text": {"type": "plain_text", "text": (
                 f"{r['code']} {r['stage']} · {int(r['amount']):,}원 · {r.get('partner', '')} "
@@ -2202,7 +2202,7 @@ def _build_transfer_pick_view(intake_id, channel, ts):
     return {**base, "submit": {"type": "plain_text", "text": "이체로 처리"}, "blocks": [
         {"type": "section", "text": {"type": "mrkdwn", "text": (
             f"이 입금(*{amt:,}원*)이 어느 입금을 옮긴 것인지 고르세요.\n"
-            f"원 입금 메모에 매출이동 줄이 기록되고, 이 카드는 시트 기록 없이 닫힙니다.")}},
+            f"원 입금 메모에 매출이동 줄이 기록되고, 이 카드는 시트 기록 없이 닫혀요.")}},
         {"type": "input", "block_id": "req", "label": {"type": "plain_text", "text": "자금 이동 요청"},
          "element": {"type": "static_select", "action_id": "transfer_req", "options": opts,
                      "placeholder": {"type": "plain_text", "text": "옮긴 입금 선택"}}},
@@ -2239,14 +2239,14 @@ def _do_intake_transfer(client, user, channel, ts, intake_id, code, stage):
         from dashboard.utils.redis_client import get_redis_client
         rc = get_redis_client().redis
         if not rc.set(lock, user or '1', nx=True, ex=120):
-            _intake_ephemeral(client, channel, user, ":hourglass_flowing_sand: 이미 처리 중입니다.")
+            _intake_ephemeral(client, channel, user, ":hourglass_flowing_sand: 이미 처리 중이에요.")
             return
     except Exception:
         rc = None
     try:
         d = _load_intake(intake_id)
         if not d.get("text"):
-            _intake_ephemeral(client, channel, user, ":information_source: 이미 처리된 입금입니다.")
+            _intake_ephemeral(client, channel, user, ":information_source: 이미 처리된 입금이에요.")
             return
         pv = d.get("preview") or {}
         amt = abs(int(pv.get("amount") or 0))
@@ -2254,8 +2254,8 @@ def _do_intake_transfer(client, user, channel, ts, intake_id, code, stage):
                  if r.get("code") == code and r.get("stage") == stage]
         if not cands:
             _intake_ephemeral(client, channel, user,
-                              f":warning: {code} {stage} 대기 중인 자금 이동 요청을 찾지 못했습니다 "
-                              f"(이미 처리됐거나 메모가 바뀌었습니다).")
+                              f":warning: {code} {stage} 대기 중인 자금 이동 요청을 찾지 못했어요 "
+                              f"(이미 처리됐거나 메모가 바뀌었어요).")
             return
         req = next((r for r in cands if int(r.get("amount") or 0) == amt), cands[0])
         with _INTAKE_SHEET_LOCK:
@@ -2303,7 +2303,7 @@ def _do_refund_record(client, user, channel, ts, oid):
     rc = get_redis_client().redis
     lock = f"refund_match:lock:{oid}"
     if not rc.set(lock, user or '1', nx=True, ex=180):
-        _intake_ephemeral(client, channel, user, ":hourglass_flowing_sand: 이미 처리 중입니다.")
+        _intake_ephemeral(client, channel, user, ":hourglass_flowing_sand: 이미 처리 중이에요.")
         return
     got_mutex = False
     done = None
@@ -2311,11 +2311,11 @@ def _do_refund_record(client, user, channel, ts, oid):
     o = c0 = None
     try:
         if rc.exists(rm._DONE + oid):
-            _intake_ephemeral(client, channel, user, ":information_source: 이미 반환 기록된 건입니다.")
+            _intake_ephemeral(client, channel, user, ":information_source: 이미 반환 기록된 건이에요.")
             return
         data = rm.load_candidate(oid)
         if not data:
-            _intake_ephemeral(client, channel, user, ":warning: 반환 후보 정보가 만료됐습니다. 시트에 직접 기록해주세요.")
+            _intake_ephemeral(client, channel, user, ":warning: 반환 후보 정보가 만료됐어요. 시트에 직접 기록해주세요.")
             return
         o, c0 = data['outflow'], data['cand']
         c0['code'] = _cur_code(c0.get('code'))
@@ -2338,7 +2338,7 @@ def _do_refund_record(client, user, channel, ts, oid):
                  if x['code'] == c0['code'] and x['stage'] == c0['stage']]
         if not fresh:
             _intake_ephemeral(client, channel, user,
-                              f":warning: `{c0['code']}` 조건이 바뀌어 기록하지 않았습니다 "
+                              f":warning: `{c0['code']}` 조건이 바뀌어 기록하지 않았어요 "
                               f"(받은 돈·총액이 출금액과 맞지 않거나 이미 반환 기록됨). 시트를 확인해주세요.")
             return
         c = fresh[0]
@@ -2348,8 +2348,8 @@ def _do_refund_record(client, user, channel, ts, oid):
                         f"{c['code']} {c['stage']} — {c['transfer_like']})")
             _intake_ephemeral(client, channel, user,
                               f":warning: `{c['code']}` {c['stage']}에 자금 이동 요청이 걸린 입금"
-                              f"({c['transfer_like']})이 있고, 이 출금과 계좌·금액·이름이 같습니다. "
-                              f"고객에게 돌려준 돈이 아니라 법인 간 이체로 보여 기록하지 않았습니다.\n"
+                              f"({c['transfer_like']})이 있고, 이 출금과 계좌·금액·이름이 같아요. "
+                              f"고객에게 돌려준 돈이 아니라 법인 간 이체로 보여 기록하지 않았어요.\n"
                               f"• 이체라면: 받은 쪽 입금 카드에서 [🔁 법인 간 이체로 처리]를 누르고, "
                               f"이 카드는 [반환 아님]으로 닫아 주세요.\n"
                               f"• 정말 고객에게 돌려준 돈이라면: 시트에 직접 기록해 주세요.")
@@ -2400,7 +2400,7 @@ def _do_refund_record(client, user, channel, ts, oid):
     _annotate_refunded_intake_card(client, channel, c, o, checker)
     note = ''
     if new == 0 and _bill_norm_token(c.get('stage_invoice', '')) == '발행':
-        note = f"\n:warning: {c['stage']} 계산서가 *발행*돼 있어 그대로 두었습니다 — 취소·수정발행이 필요한지 확인해주세요."
+        note = f"\n:warning: {c['stage']} 계산서가 *발행*돼 있어 그대로 두었어요 — 취소·수정발행이 필요한지 확인해주세요."
     _intake_ephemeral(client, channel, user,
                       f":white_check_mark: `{c['code']}` {c['stage']} 반환 기록 완료 "
                       f"({old:,}원 → {new:,}원) · #수금_관리에 반환 카드 발송{note}")
@@ -2700,7 +2700,7 @@ def _intake_warnings(project_code, amount, preview, memo, records=None, stage=No
         warns.append({
             'kind': 'account', 'field': 'project',
             # [지정] 재클릭 = 경영지원에 자금 이동(법인 간 이체) 요청 (2026-10-02 사용자 문구)
-            'modal': (f"⚠️ 입금 계좌와 프로젝트의 사업자 코드가 다릅니다 (입금: {acct_label} / 프로젝트: {ent}). "
+            'modal': (f"⚠️ 입금 계좌와 프로젝트의 사업자 코드가 달라요 (입금: {acct_label} / 프로젝트: {ent}). "
                       f"자금 이동을 요청하려면 [지정]을 한 번 더 눌러주세요."),
             'line': f"계좌·사업자 불일치 — 입금: {acct_label} / 프로젝트: {ent}",
             # 시트 메모 이력 — '⚠' 시작 줄은 수금 파서가 통째로 건너뜀(payment_sync)
@@ -2726,7 +2726,7 @@ def _intake_warnings(project_code, amount, preview, memo, records=None, stage=No
                               f"미수금 {int(unpaid):,}")
                     warns.append({
                         'kind': 'overpay', 'field': 'stage',
-                        'modal': (f"⚠️ 미수금보다 {_excess:,}원 더 들어온 입금입니다 ({_basis} · "
+                        'modal': (f"⚠️ 미수금보다 {_excess:,}원 더 들어온 입금이에요 ({_basis} · "
                                   f"이번 입금 {amount:,}). 맞으면 [지정]을 한 번 더 눌러주세요(경영지원에 알림)."),
                         # '>' 는 슬랙 인용 기호라 쓰지 않음(카드 줄이 '>' 인용 구조)
                         'line': f"과입금 의심 — 미수금보다 {_excess:,}원 더 들어옴 ({_basis})",
@@ -2745,7 +2745,7 @@ def _intake_warnings(project_code, amount, preview, memo, records=None, stage=No
                     if left > 1 and not _card_fee:
                         warns.append({
                             'kind': 'short_final', 'field': 'stage',
-                            'modal': (f"⚠️ 잔금으로 지정하면 입금 후에도 미수금 {left:,}원이 남습니다. "
+                            'modal': (f"⚠️ 잔금으로 지정하면 입금 후에도 미수금 {left:,}원이 남아요. "
                                       f"더 받을 돈이면 '중도금'으로, 금액이 줄었거나 나눠 받는 잔금이면 "
                                       f"[지정]을 한 번 더 눌러주세요(경영지원에 알림)."),
                             'line': f"잔금 후 미수금 남음 — 입금 후에도 {left:,}원 남음",
@@ -2766,7 +2766,7 @@ def _intake_warnings(project_code, amount, preview, memo, records=None, stage=No
                         _who = payer_title(_p)
                         warns.append({
                             'kind': 'payer_over', 'field': 'stage',
-                            'modal': (f"⚠️ {_who}의 남은 돈({_left:,}원)보다 {_ex:,}원 더 들어온 입금입니다 "
+                            'modal': (f"⚠️ {_who}의 남은 돈({_left:,}원)보다 {_ex:,}원 더 들어온 입금이에요 "
                                       f"(부담 {_p['amount']:,} · 받은 돈 {_p['received']:,}). "
                                       f"맞으면 [지정]을 한 번 더 눌러주세요(경영지원에 알림)."),
                             'line': f"부담자 과입금 의심 — {_who} 남은 돈보다 {_ex:,}원 더 들어옴",
@@ -2779,7 +2779,7 @@ def _intake_warnings(project_code, amount, preview, memo, records=None, stage=No
                         _o = _named[0]
                         warns.append({
                             'kind': 'payer_mismatch', 'field': 'stage',
-                            'modal': (f"⚠️ 입금자({_partner})는 {payer_title(_o)}({_o['stage']} 칸)으로 보입니다. "
+                            'modal': (f"⚠️ 입금자({_partner})는 {payer_title(_o)}({_o['stage']} 칸)으로 보여요. "
                                       f"{payer_title(_p)}의 돈이 맞으면 [지정]을 한 번 더 눌러주세요."),
                             # line 은 카드·DM mrkdwn — 문자 속 이름이라 이스케이프(2026-11-13 보안 점검 2차)
                             'line': f"부담자 확인 — 입금자 {slack_esc(_partner)} / 지정 {payer_title(_p)}",
@@ -2972,8 +2972,8 @@ def _build_intake_warn_dm(items, by_user, acked, deposit=None, link=''):
         asks.append('고객 확인 후 반환 여부를 판단해 주세요')
     if 'short_final' in kinds:
         asks.append('총액을 고쳐야 하는지(할인 등), 남은 돈을 더 받는지 확인해 주세요')
-    lead = (f"{who} 님이 경고를 확인하고 입금을 지정했습니다." if acked
-            else f"{who} 님이 입금을 지정했지만, 시트 조회 지연으로 지정 화면에 경고가 표시되지 않았습니다.")
+    lead = (f"{who} 님이 경고를 확인하고 입금을 지정했어요." if acked
+            else f"{who} 님이 입금을 지정했지만, 시트 조회 지연으로 지정 화면에 경고가 표시되지 않았어요.")
     dep = deposit or {}
     # 입금자 이름은 문자에서 읽은 글 — DM mrkdwn 에 넣기 전 이스케이프 (2026-11-13 보안 점검 2차)
     dep_bits = ' · '.join(b for b in (slack_esc((dep.get('partner') or '').strip()), (dep.get('date_md') or '').strip()) if b)
@@ -3210,9 +3210,9 @@ def _card_gross_check(project_code, stage, deposit, gross_raw, memo_text):
     if digits:
         gross = int(digits)
         if gross < deposit:
-            return None, f"실결제는 통장에 들어온 {deposit:,}원보다 작을 수 없습니다(수수료를 빼기 전 금액)."
+            return None, f"실결제는 통장에 들어온 {deposit:,}원보다 작을 수 없어요(수수료를 빼기 전 금액)."
         if gross > deposit * CARD_GROSS_MAX_RATIO:
-            return None, (f"통장 입금 {deposit:,}원보다 {gross - deposit:,}원 많습니다. "
+            return None, (f"통장 입금 {deposit:,}원보다 {gross - deposit:,}원 많아요. "
                           "카드 수수료보다 큰 차이라 금액을 다시 확인해 주세요.")
         return gross, None
     if not deposit or not _is_card_settlement_memo(memo_text):
@@ -3241,7 +3241,7 @@ def _card_gross_check(project_code, stage, deposit, gross_raw, memo_text):
     except Exception as exc:
         logger.warning(f"[SLACK/수금봇] 카드 실결제 확인 실패(무시): {exc}")
         return None, None
-    return None, ("카드 결제 입금입니다. 이번 결제로 남은 돈이 다 끝나지 않아 수수료를 자동으로 맞출 수 없습니다. "
+    return None, ("카드 결제 입금이에요. 이번 결제로 남은 돈이 다 끝나지 않아 수수료를 자동으로 맞출 수 없어요. "
                   "카드로 결제한 금액(수수료 빼기 전)을 적어 주세요.")
 
 
@@ -3266,7 +3266,7 @@ def _cardpay_gross_hint(project_code, deposit):
     names = ', '.join(f"#{r['id']} {int(r['amount']):,}원" for r in reqs[:4])
     amounts = {int(r['amount']) for r in reqs}
     if len(amounts) == 1:
-        return amounts.pop(), f"전자결재 카드결제 요청({names}) 금액으로 미리 채웠습니다. 다르면 고쳐 주세요."
+        return amounts.pop(), f"전자결재 카드결제 요청({names}) 금액으로 미리 채웠어요. 다르면 고쳐 주세요."
     return None, f"전자결재 카드결제 요청: {names} — 이 입금에 맞는 금액을 적어 주세요."
 
 
@@ -3407,7 +3407,7 @@ def _commit_intake_to_sheet(project_code, stage, amount, memo_text, slack_user_i
             old_note = read_note_for_append(manager, sheet_id, sheet_name, cell).rstrip()
         except NoteReadError as exc:
             logger.error(f"[SLACK/수금봇] 셀 메모를 읽지 못해 기록 중단: {project_code} {stage} {cell} — {exc}")
-            return False, old_num, old_num, "시트 메모를 읽지 못해 아무것도 기록하지 않았습니다. 잠시 뒤 다시 눌러 주세요."
+            return False, old_num, old_num, "시트 메모를 읽지 못해 아무것도 기록하지 않았어요. 잠시 뒤 다시 눌러 주세요."
         new_note = f"{old_note}\n\n{memo_sheet.strip()}" if old_note else memo_sheet.strip()
         if not manager.update_cell_note(sheet_id, sheet_name, cell, new_note):
             # 응답만 실패하고 실제로는 써졌을 수 있다 — 다시 읽어 이번 블록이 있으면 이어서 진행
@@ -3417,7 +3417,7 @@ def _commit_intake_to_sheet(project_code, stage, amount, memo_text, slack_user_i
                 _back = ''
             if memo_sheet.strip() not in _back:
                 logger.error(f"[SLACK/수금봇] 셀 메모 기록 실패 — 값도 기록 안 함: {project_code} {stage} {cell}")
-                return False, old_num, old_num, "시트 메모 기록에 실패해 금액도 기록하지 않았습니다. 잠시 뒤 다시 눌러 주세요."
+                return False, old_num, old_num, "시트 메모 기록에 실패해 금액도 기록하지 않았어요. 잠시 뒤 다시 눌러 주세요."
             logger.warning(f"[SLACK/수금봇] 셀 메모 쓰기 응답은 실패였지만 기록 확인됨: {cell}")
 
         # 2) 금액 값 나중 — 기존 값에 합산 (트리거 조건: 값 > 0). 노트 확정 뒤 마지막에 기록.
@@ -3783,7 +3783,7 @@ def _register_visit_handlers(app):
                     "private_metadata": metadata,
                     "blocks": [
                         {"type": "section", "text": {"type": "mrkdwn",
-                            "text": f"*{lead_no}* 의 방문 예정일을 변경합니다."}},
+                            "text": f"*{lead_no}* 의 방문 예정일을 변경해요."}},
                         {
                             "type": "input", "block_id": "visit_date",
                             "label": {"type": "plain_text", "text": "새 방문 예정일 (시작)"},
@@ -3843,7 +3843,7 @@ def _register_visit_handlers(app):
         _new_phone = (_v(state, 'phone') or '').strip()
         if _new_platform in ('거래처', '소개') and not _new_phone:
             ack(response_action='errors', errors={
-                'phone': '거래처/소개는 연락처가 필수입니다.',
+                'phone': '거래처/소개는 연락처가 필수예요.',
             })
             return
 
@@ -4019,7 +4019,7 @@ def _register_visit_handlers(app):
             logger.warning(f"[일정cmd] 권한 조회 실패 ({user_id}): {exc}")
             email = ''
         if email not in _VISIT_CMD_ALLOWED_EMAILS:
-            return (':lock: 이 명령은 박정우·박용구·고광일만 실행할 수 있습니다.')
+            return (':lock: 이 명령은 박정우·박용구·고광일만 실행할 수 있어요.')
         return None
 
     @app.command("/일정확정")
@@ -4130,7 +4130,7 @@ def _format_assignment_result(result: dict, committed: bool) -> dict:
         lines.append('_방문 캔버스 rebuild 백그라운드 진행 중_')
         if (result.get('dm') or {}).get('visit_mgr_sent'):
             lines.append(
-                ':warning: _재실행 시 담당자에게 중복 DM 발송됩니다. '
+                ':warning: _재실행 시 담당자에게 중복 DM 발송돼요. '
                 '캔버스 수정 후에만 다시 실행하세요._'
             )
         return {'response_type': 'ephemeral', 'text': '\n'.join(lines)}
@@ -4219,7 +4219,7 @@ def _register_project_handlers(app):
         end_date = _v(state, "end_date") or ''
         if start_date and end_date and end_date < start_date:
             ack(response_action="errors", errors={
-                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 합니다.",
+                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 해요.",
             })
             return
         _amt_err = _project_amount_input_error(_v(state, "amount"))
@@ -4229,7 +4229,7 @@ def _register_project_handlers(app):
         # 거래처 유입은 일을 맡긴 업체(거래처명)가 있어야 함 — 고객이 돈을 내도 거래처는 인테리어 (2026-10-22)
         if (_v(state, "source") or '') == '거래처' and not (_v(state, "partner_name") or '').strip():
             ack(response_action="errors", errors={
-                "partner_name": "거래처 유입은 거래처명이 필요합니다. 일을 맡긴 업체를 고르세요.",
+                "partner_name": "거래처 유입은 거래처명이 필요해요. 일을 맡긴 업체를 고르세요.",
             })
             return
         ack()
@@ -4479,13 +4479,13 @@ def _register_project_handlers(app):
                 #   등록증인지 안내 (2026-10-22 G4159 임대인 등록증에 '시트값과 달라요' 오안내).
                 if _payer_label:
                     lines.append(
-                        f":memo: 나눠 내는 공사 — *{_payer_label}* 부담자의 등록증으로 확인했습니다. "
-                        f"이 부담자의 계산서를 요청하면 자동으로 붙습니다."
+                        f":memo: 나눠 내는 공사 — *{_payer_label}* 부담자의 등록증으로 확인했어요. "
+                        f"이 부담자의 계산서를 요청하면 자동으로 붙어요."
                     )
                 elif _biz and _biz_status == 'split':
                     # 나눠 내는 공사인데 부담자 칸 어느 사람과도 상호가 안 맞음 (2026-10-28)
                     lines.append(
-                        f":memo: 나눠 내는 공사입니다. 등록증 상호 *{_biz}*가 부담자 칸에 없습니다. "
+                        f":memo: 나눠 내는 공사예요. 등록증 상호 *{_biz}*가 부담자 칸에 없어요. "
                         f"이 등록증 주인이 부담자라면 PM [부담자 설정]에서 상호를 고쳐 주세요."
                     )
                 elif _biz and _biz_status == 'mismatch':
@@ -4495,8 +4495,8 @@ def _register_project_handlers(app):
                         f":memo: 등록증 상호와 시트 사업자명이 달라요. 어느 쪽이 맞는지 확인해 주세요.\n"
                         f"  • 시트 사업자명: *{_biz_existing}*\n"
                         f"  • 등록증 상호: *{_biz}*\n"
-                        f"  ※ 사업자명에는 계산서를 받는 곳의 등록증 상호를 씁니다. 이 등록증이 맞다면 "
-                        f"PM에서 사업자명을 등록증 상호로 고쳐 주세요. 일을 맡긴 인테리어 업체는 거래처명에 그대로 둡니다."
+                        f"  ※ 사업자명에는 계산서를 받는 곳의 등록증 상호를 써요. 이 등록증이 맞다면 "
+                        f"PM에서 사업자명을 등록증 상호로 고쳐 주세요. 일을 맡긴 인테리어 업체는 거래처명에 그대로 둬요."
                     )
                 elif _biz and _biz_status == 'error':
                     lines.append(
@@ -4508,9 +4508,9 @@ def _register_project_handlers(app):
                 #   명백한 정산문서·카드는 handler 에서 조용히 걸러져 여기 안 옴.
                 if ambiguous and not saved:
                     lines.append(
-                        ":grey_question: 첨부를 *사업자등록증/고유번호증으로 자동 인식하지 못했습니다*. "
+                        ":grey_question: 첨부를 *사업자등록증/고유번호증으로 자동 인식하지 못했어요*. "
                         "등록증이 맞다면 또렷한 사진/PDF로 다시 올려주세요. "
-                        "_(정산문서·카드 등이면 무시하셔도 됩니다.)_"
+                        "_(정산문서·카드 등이면 무시하셔도 돼요.)_"
                     )
                 if skipped:
                     lines.append(":warning: 저장 안 됨:")
@@ -4554,14 +4554,14 @@ def _register_project_handlers(app):
         except Exception:
             reason = ''
         if not reason.strip():
-            ack(response_action="errors", errors={"reason": "수정 사유를 반드시 입력해야 합니다."})
+            ack(response_action="errors", errors={"reason": "수정 사유를 반드시 입력해야 해요."})
             return
         # 날짜 순서 검증 (2026-07-10)
         start_date = _v(values, "start_date") or ''
         end_date = _v(values, "end_date") or ''
         if start_date and end_date and end_date < start_date:
             ack(response_action="errors", errors={
-                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 합니다.",
+                "end_date": f"공사 종료일({end_date})은 시작일({start_date})보다 이후여야 해요.",
             })
             return
         _amt_err = _project_amount_input_error(_v(values, "amount"))
@@ -4594,7 +4594,7 @@ def _register_project_handlers(app):
         except Exception:
             reason = ''
         if not reason.strip():
-            ack(response_action="errors", errors={"reason": "취소 사유를 반드시 입력해야 합니다."})
+            ack(response_action="errors", errors={"reason": "취소 사유를 반드시 입력해야 해요."})
             return
         ack()
         def _bg():
@@ -4762,7 +4762,7 @@ def _register_handlers(app):
             notice = decide(request_id, user_id, approve, client)
         except Exception as exc:
             logger.error(f"[RESTART] 승인 처리 실패: {exc}", exc_info=True)
-            notice = '처리 중 오류가 났습니다. 로그를 확인해 주세요.'
+            notice = '처리 중 오류가 났어요. 로그를 확인해 주세요.'
         logger.info(f"[RESTART] {'승인' if approve else '취소'} 버튼 user={user_id} req={request_id} → {notice or 'OK'}")
         if notice:
             try:
@@ -4870,8 +4870,8 @@ def _register_handlers(app):
                                 user=user_id,
                                 thread_ts=thread_ts,
                                 text=(
-                                    ':information_source: *이메일 주소가 감지되어 전각 골뱅이(＠) 로 자동 치환해 전송했습니다.*\n'
-                                    '_채널톡이 이메일 형식을 자동 차단하는 경우가 있어 우회한 것입니다._\n'
+                                    ':information_source: *이메일 주소가 감지되어 전각 골뱅이(＠) 로 자동 치환해 전송했어요.*\n'
+                                    '_채널톡이 이메일 형식을 자동 차단하는 경우가 있어 우회한 거예요._\n'
                                     '_고객 화면에는 정상적인 이메일로 보이니 안심하세요._'
                                 ),
                             )
@@ -4921,8 +4921,8 @@ def _register_handlers(app):
                                 user=user_id,
                                 thread_ts=thread_ts,
                                 text=(
-                                    ':warning: *답변이 고객에게 전송되지 않았습니다.*\n'
-                                    '채널톡 API 오류로 실패했습니다. 잠시 후 답글에 같은 내용을 다시 입력해 주세요.\n'
+                                    ':warning: *답변이 고객에게 전송되지 않았어요.*\n'
+                                    '채널톡 API 오류로 실패했어요. 잠시 후 답글에 같은 내용을 다시 입력해 주세요.\n'
                                     '_반복 실패 시 관리자에게 문의하세요._'
                                 ),
                             )
@@ -5020,7 +5020,7 @@ def _register_handlers(app):
                         try:
                             client.chat_postEphemeral(
                                 channel=channel, user=user_id,
-                                text=f":warning: `{target_lead_no}` 시트에 없는 lead 입니다. 다시 시도해주세요.",
+                                text=f":warning: `{target_lead_no}` 시트에 없는 lead예요. 다시 시도해주세요.",
                             )
                         except Exception:
                             pass
@@ -5951,7 +5951,7 @@ def _register_invoice_handlers(app):
                         client.chat_postMessage(
                             channel=channel, thread_ts=prev_thread_ts,
                             text=(':warning: 세금계산서 첨부 파일이 삭제됐어요. '
-                                  '확인이 필요하면 재첨부 부탁드립니다.'),
+                                  '확인이 필요하면 재첨부 부탁드려요.'),
                         )
                         logger.info(f"[SLACK/계산서] 파일 삭제 알림 발송: thread={prev_thread_ts}")
                 except Exception as del_exc:
@@ -6229,7 +6229,7 @@ def _register_as_handlers(app):
                 _process_as_request_submission(client, body, view)
             except Exception as exc:
                 logger.error(f"[SLACK/AS] submit_as_request 실패: {exc}", exc_info=True)
-                _as_tell_requester(client, body, ':x: A/S 요청 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
+                _as_tell_requester(client, body, ':x: A/S 요청 접수 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.')
         threading.Thread(target=_bg, daemon=True).start()
 
     @app.action("as_accept_open")
@@ -6276,7 +6276,7 @@ def _register_as_handlers(app):
             pass
         if visitor_type in ('내부', '외주') and not visitor_name.strip():
             ack(response_action="errors", errors={
-                "visitor_name": "내부/외주 방문 시 방문 예정자 이름을 입력해야 합니다.",
+                "visitor_name": "내부/외주 방문 시 방문 예정자 이름을 입력해야 해요.",
             })
             return
         ack()
@@ -6985,7 +6985,7 @@ def _send_as_manager_dm(client, as_no: str, project_code: str, card_data: dict,
 
     lines = [
         '⠀',
-        f'🔔 *담당하신 현장에 A/S 요청이 접수되었습니다*  `{as_no}`',
+        f'🔔 *담당하신 현장에 A/S 요청이 접수됐어요*  `{as_no}`',
         '--------------------------------------------',
     ]
     if project_code:
@@ -7007,7 +7007,7 @@ def _send_as_manager_dm(client, as_no: str, project_code: str, card_data: dict,
     lines.append('--------------------------------------------')
     if permalink:
         lines.append(f'🔗 <{permalink}|사후 관리 채널에서 상세 보기>')
-    lines.append('_접수는 사후 관리 채널에서 진행됩니다._')
+    lines.append('_접수는 사후 관리 채널에서 진행돼요._')
     lines.append('⠀')
     dm_text = '\n'.join(lines)
 
@@ -7093,7 +7093,7 @@ def _process_as_request_submission(client, body, view) -> None:
         work_content = _pt("as_manual_work")
         if not address:
             logger.warning('[SLACK/AS] 수동 등록 현장 주소 누락')
-            _as_tell_requester(client, body, ':x: 현장 주소가 비어 있어 A/S 요청을 접수하지 않았습니다. 다시 /as 로 요청해 주세요.')
+            _as_tell_requester(client, body, ':x: 현장 주소가 비어 있어 A/S 요청을 접수하지 않았어요. 다시 /as 로 요청해 주세요.')
             return
         # 담당자: static_select(value=email) 또는 fallback plain_text(이름)
         mgr_name, mgr_email = '', ''
@@ -7137,11 +7137,11 @@ def _process_as_request_submission(client, body, view) -> None:
             if _open:
                 _as_tell_requester(client, body, (
                     f":information_source: `{project_code}` 에 이미 진행 중인 A/S *{_open.get('No')}* "
-                    f"({_open.get('진행 상태')})가 있어 새로 만들지 않았습니다. 그 카드에서 이어서 처리해 주세요."))
+                    f"({_open.get('진행 상태')})가 있어 새로 만들지 않았어요. 그 카드에서 이어서 처리해 주세요."))
                 return
         if not project_code:
             logger.warning('[SLACK/AS] 프로젝트 코드 누락')
-            _as_tell_requester(client, body, ':x: 공사를 고르지 않아 A/S 요청을 접수하지 않았습니다. 다시 /as 로 요청해 주세요.')
+            _as_tell_requester(client, body, ':x: 공사를 고르지 않아 A/S 요청을 접수하지 않았어요. 다시 /as 로 요청해 주세요.')
             return
         details = get_project_details(project_code) or {}
         address = details.get('address', '')
@@ -7158,13 +7158,13 @@ def _process_as_request_submission(client, body, view) -> None:
 
     if not row_num:
         # 시트에 못 씀(또는 번호를 못 정함) — 카드·DM 없이 중단 (2026-10-28 5차: 예전엔 슬랙에만 있는 A/S 가 생겼음)
-        _as_tell_requester(client, body, ':x: A/S 요청을 시트에 저장하지 못했습니다. 잠시 후 다시 /as 로 요청해 주세요.')
+        _as_tell_requester(client, body, ':x: A/S 요청을 시트에 저장하지 못했어요. 잠시 후 다시 /as 로 요청해 주세요.')
         return
 
     channel = os.getenv('SLACK_AS_CHANNEL', '').strip()
     if not channel:
         logger.warning('[SLACK/AS] SLACK_AS_CHANNEL 미설정 — 카드 발송 skip')
-        _as_tell_requester(client, body, f':warning: A/S 요청 {as_no} 은 등록했지만 A/S 채널 설정이 없어 카드를 올리지 못했습니다. 관리자에게 알려 주세요.')
+        _as_tell_requester(client, body, f':warning: A/S 요청 {as_no} 은 등록했지만 A/S 채널 설정이 없어 카드를 올리지 못했어요. 관리자에게 알려 주세요.')
         return
 
     card_data = {
@@ -7199,7 +7199,7 @@ def _process_as_request_submission(client, body, view) -> None:
         except Exception:
             pass
         _as_tell_requester(client, body, (
-            f':white_check_mark: A/S 요청 *{as_no}* 접수됐습니다 ({project_code or "코드 없는 공사"}).'
+            f':white_check_mark: A/S 요청 *{as_no}* 접수됐어요 ({project_code or "코드 없는 공사"}).'
             + (f' <{_link}|카드 보기>' if _link else '')))
         # 담당자(영업)에게 알림 DM — "담당 현장에 A/S 접수" (버튼 없는 안내)
         try:
@@ -7294,7 +7294,7 @@ def _as_accept_view(as_no, channel, message_ts, contractor='', contract_type='',
     blocks.append({
         "type": "input", "block_id": "memo", "optional": True,
         "label": {"type": "plain_text", "text": "접수 메모 (선택)"},
-        "hint": {"type": "plain_text", "text": "접수번호·특이사항 등. 메모/이력에 시간·이니셜과 함께 기록됩니다."},
+        "hint": {"type": "plain_text", "text": "접수번호·특이사항 등. 메모/이력에 시간·이니셜과 함께 기록돼요."},
         "element": me,
     })
 
@@ -7405,7 +7405,7 @@ def _process_as_accept_submission(client, body, view) -> None:
     # 상태 가드 — 요청됨 에서만 접수 (동시편집/중복 방지). 이미 처리됐으면 카드 정정 + 안내.
     _cur = get_as_data(as_no)
     if _cur is None:   # 못 읽으면 통과시키지 않음 (2026-10-28 5차)
-        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 접수하지 않았습니다. 잠시 후 다시 눌러 주세요.')
+        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 접수하지 않았어요. 잠시 후 다시 눌러 주세요.')
         return
     cur_status = str(_cur.get('진행 상태', '')).strip() or STATUS_REQUESTED   # 빈 칸 = 요청됨(11-16)
     if cur_status != STATUS_REQUESTED:
@@ -7415,7 +7415,7 @@ def _process_as_accept_submission(client, body, view) -> None:
             if channel and uid:
                 client.chat_postEphemeral(
                     channel=channel, user=uid,
-                    text=f'이미 처리된 A/S 입니다 (현재: {cur_status}). 카드를 새로고침했습니다.')
+                    text=f'이미 처리된 A/S예요 (현재: {cur_status}). 카드를 새로고침했어요.')
         except Exception as exc:
             logger.warning(f'[SLACK/AS] 접수 상태 가드 알림 실패 ({as_no}): {exc}')
         return
@@ -7466,9 +7466,9 @@ def _process_as_accept_submission(client, body, view) -> None:
                 as_refresh_card(as_no)
             except Exception:
                 pass
-            _as_tell_actor(client, body, channel, f'이미 처리된 A/S 입니다 (현재: {why}). 카드를 새로고침했습니다.')
+            _as_tell_actor(client, body, channel, f'이미 처리된 A/S예요 (현재: {why}). 카드를 새로고침했어요.')
         else:
-            _as_tell_actor(client, body, channel, f':x: `{as_no}` 접수하지 않았습니다 — {why} 카드는 그대로 두었습니다.')
+            _as_tell_actor(client, body, channel, f':x: `{as_no}` 접수하지 않았어요 — {why} 카드는 그대로 두었어요.')
         return
 
     # 카드 chat.update — 시트 재조회로 완전한 데이터 사용
@@ -7538,7 +7538,7 @@ def _open_as_cancel_modal(client, body) -> None:
         "close": {"type": "plain_text", "text": "닫기"},
         "blocks": [
             {"type": "section", "text": {"type": "mrkdwn",
-                                         "text": f"`{as_no}` 요청을 취소합니다. 같은 공사에 새 A/S 를 올릴 수 있게 됩니다."}},
+                                         "text": f"`{as_no}` 요청을 취소해요. 같은 공사에 새 A/S 를 올릴 수 있게 돼요."}},
             {"type": "input", "block_id": "reason", "label": {"type": "plain_text", "text": "취소 사유"},
              "element": {"type": "plain_text_input", "action_id": "value",
                          "placeholder": {"type": "plain_text", "text": "예: 잘못 등록함 · 고객이 자체 해결"}}},
@@ -7568,9 +7568,9 @@ def _process_as_cancel_submission(client, body, view) -> None:
                 as_refresh_card(as_no)
             except Exception:
                 pass
-            _as_tell_actor(client, body, channel, f'취소할 수 없는 상태입니다 (현재: {why}). 카드를 새로고침했습니다.')
+            _as_tell_actor(client, body, channel, f'취소할 수 없는 상태예요 (현재: {why}). 카드를 새로고침했어요.')
         else:
-            _as_tell_actor(client, body, channel, f':x: `{as_no}` 요청 취소하지 않았습니다 — {why}')
+            _as_tell_actor(client, body, channel, f':x: `{as_no}` 요청 취소하지 않았어요 — {why}')
         return
     new_log = append_as_log(as_no, f'요청 취소 — {reason}', who)
     override = {'진행 상태': STATUS_CANCELLED}
@@ -7607,7 +7607,7 @@ def _process_as_complete_submission(client, body, view) -> None:
     # 상태 가드 — 접수 완료 에서만 조치완료 (동시편집/중복 방지). 이미 처리됐으면 카드 정정 + 안내.
     _cur = get_as_data(as_no)
     if _cur is None:
-        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 조치완료하지 않았습니다. 잠시 후 다시 눌러 주세요.')
+        _as_tell_actor(client, body, channel, f':x: `{as_no}` 정보를 읽지 못해 조치완료하지 않았어요. 잠시 후 다시 눌러 주세요.')
         return
     cur_status = str(_cur.get('진행 상태', '')).strip() or STATUS_REQUESTED   # 빈 칸 = 요청됨 → 접수부터(11-16)
     if cur_status != STATUS_ACCEPTED:
@@ -7617,7 +7617,7 @@ def _process_as_complete_submission(client, body, view) -> None:
             if channel and uid:
                 client.chat_postEphemeral(
                     channel=channel, user=uid,
-                    text=f'조치완료할 수 없는 상태입니다 (현재: {cur_status}). 카드를 새로고침했습니다.')
+                    text=f'조치완료할 수 없는 상태예요 (현재: {cur_status}). 카드를 새로고침했어요.')
         except Exception as exc:
             logger.warning(f'[SLACK/AS] 완료 상태 가드 알림 실패 ({as_no}): {exc}')
         return
@@ -7632,9 +7632,9 @@ def _process_as_complete_submission(client, body, view) -> None:
                 as_refresh_card(as_no)
             except Exception:
                 pass
-            _as_tell_actor(client, body, channel, f'조치완료할 수 없는 상태입니다 (현재: {why}). 카드를 새로고침했습니다.')
+            _as_tell_actor(client, body, channel, f'조치완료할 수 없는 상태예요 (현재: {why}). 카드를 새로고침했어요.')
         else:
-            _as_tell_actor(client, body, channel, f':x: `{as_no}` 조치완료하지 않았습니다 — {why} 카드는 그대로 두었습니다.')
+            _as_tell_actor(client, body, channel, f':x: `{as_no}` 조치완료하지 않았어요 — {why} 카드는 그대로 두었어요.')
         return
     # 조치 내용도 M열(메모/이력)에 누적 (덮어쓰지 않음). 카드엔 방금 값 직접 반영(지연 우회).
     new_log = append_as_log(as_no, resolution, completer)
@@ -7757,7 +7757,7 @@ def _open_project_modal(client, trigger_id: str, channel: str, user_id: str):
                 "label": {"type": "plain_text", "text": "거래처명 (일을 맡긴 업체)"},
                 "hint": {
                     "type": "plain_text",
-                    "text": "유입 구분이 거래처면 꼭 고르세요. 그 밖은 비워 두면 자동으로 채웁니다.",
+                    "text": "유입 구분이 거래처면 꼭 고르세요. 그 밖은 비워 두면 자동으로 채워요.",
                 },
                 "element": {
                     "type": "external_select",
@@ -7860,9 +7860,9 @@ def _project_amount_input_error(raw) -> str:
     if not s:
         return ''
     if not (s.isdigit() or _AMOUNT_COMMA_RE.match(s)):
-        return '금액 형식이 맞지 않습니다. 기존 금액을 지우고 새 금액만 숫자로 입력해 주세요. (예: 3,700,000)'
+        return '금액 형식이 맞지 않아요. 기존 금액을 지우고 새 금액만 숫자로 입력해 주세요. (예: 3,700,000)'
     if int(s.replace(',', '')) > _PROJECT_AMOUNT_MAX:
-        return '10억 원이 넘는 금액입니다. 기존 금액 뒤에 이어 쓰지 않았는지 확인해 주세요.'
+        return '10억 원이 넘는 금액이에요. 기존 금액 뒤에 이어 쓰지 않았는지 확인해 주세요.'
     return ''
 
 
@@ -7935,7 +7935,7 @@ def _process_project_submission(client, body, view):
         logger.error(f"[SLACK/공사확정] 등록 실패: {exc}", exc_info=True)
         client.chat_postEphemeral(
             channel=channel or user_id, user=user_id,
-            text=(":x: 공사 등록에 실패했습니다. 잠시 후 다시 시도하거나 관리자에게 알려 주세요." f" (사유: {_reason_ko(str(exc))})"),
+            text=(":x: 공사 등록에 실패했어요. 잠시 후 다시 시도하거나 관리자에게 알려 주세요." f" (사유: {_reason_ko(str(exc))})"),
         )
 
 
@@ -8013,11 +8013,11 @@ _MODAL_FAIL_NOTIFIED: dict = {}   # trigger_id → 시각 (같은 클릭에 안�
 
 
 _REASON_KO = {
-    'row_not_found': '시트에서 이 공사를 찾지 못했습니다',
-    'already_active': '취소된 공사가 아닙니다(이미 진행 중)',
-    'already_cancelled': '이미 취소된 공사입니다',
-    'no_changes': '바뀐 내용이 없습니다',
-    'not_found': '공사를 찾지 못했습니다',
+    'row_not_found': '시트에서 이 공사를 찾지 못했어요',
+    'already_active': '취소된 공사가 아니에요(이미 진행 중)',
+    'already_cancelled': '이미 취소된 공사예요',
+    'no_changes': '바뀐 내용이 없어요',
+    'not_found': '공사를 찾지 못했어요',
 }
 
 
@@ -8029,7 +8029,7 @@ def _reason_ko(reason) -> str:
         return _REASON_KO[s]
     if re.search(r'[가-힣]', s):
         return s[:120]
-    return '처리 중 오류가 발생했습니다'
+    return '처리 중 오류가 발생했어요'
 
 
 def _modal_closed_by_user(exc) -> bool:
@@ -8064,7 +8064,7 @@ def _notify_modal_open_failed(client, body) -> None:
             _MODAL_FAIL_NOTIFIED[tid] = now
             for k in [k for k, t in _MODAL_FAIL_NOTIFIED.items() if now - t > 600]:
                 _MODAL_FAIL_NOTIFIED.pop(k, None)
-        text = ':warning: 창을 여는 데 실패했습니다. 잠시 후 버튼(또는 명령)을 한 번 더 눌러 주세요.'
+        text = ':warning: 창을 여는 데 실패했어요. 잠시 후 버튼(또는 명령)을 한 번 더 눌러 주세요.'
         if channel:
             try:
                 client.chat_postEphemeral(channel=channel, user=user, text=text)
@@ -8112,7 +8112,7 @@ def _run_bg_with_notify(client, body, action_label: str, work_fn) -> None:
                     except Exception:
                         channel = ''
                 text = (
-                    f':x: *{action_label}* 처리 중 오류가 발생했습니다.\n'
+                    f':x: *{action_label}* 처리 중 오류가 발생했어요.\n'
                     f'잠시 후 다시 시도해 주세요.\n'
                     f'오류 ID: `{error_id}` (관리자 문의 시 전달)'
                 )
@@ -8729,7 +8729,7 @@ def _open_inquiry_modal(client, body, action: str):
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [
                     {"type": "section", "text": {"type": "mrkdwn",
-                                                  "text": f":x: `{lead_no}` 리드를 메인 시트에서 찾을 수 없습니다.\n시트가 갱신되었는지 확인하세요."}},
+                                                  "text": f":x: `{lead_no}` 리드를 메인 시트에서 찾을 수 없어요.\n시트가 갱신되었는지 확인하세요."}},
                 ],
             })
         except Exception as exc:
@@ -9124,7 +9124,7 @@ def _try_auto_thread_status(client, event: dict) -> bool:
             client.chat_postEphemeral(
                 channel=channel, user=user_id, thread_ts=thread_ts,
                 text=(
-                    f':information_source: `{lead_no}` 은(는) 이미 `{cur_status}` 상태입니다.\n'
+                    f':information_source: `{lead_no}` 은(는) 이미 `{cur_status}` 상태예요.\n'
                     '재상담이 필요하면 [✏️ 재상담] 버튼을 눌러주세요.'
                 ),
             )
@@ -9417,7 +9417,7 @@ def _link_chat_to_existing_lead(client, chat_id: str, target_lead_no: str,
         if existing_linked:
             existing_linked = str(existing_linked).strip()
             if existing_linked == target_lead_no:
-                msg = f":information_source: 이 채팅은 이미 `{target_lead_no}` 로 통합돼있어요. 재처리는 스킵합니다."
+                msg = f":information_source: 이 채팅은 이미 `{target_lead_no}` 로 통합돼있어요. 재처리는 스킵해요."
             else:
                 msg = (
                     f":warning: 이 채팅은 이미 `{existing_linked}` 로 통합돼있어요. "
@@ -9448,7 +9448,7 @@ def _link_chat_to_existing_lead(client, chat_id: str, target_lead_no: str,
                     try:
                         client.chat_postEphemeral(
                             channel=channel, user=slack_user_id,
-                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 를 시트에서 읽지 못해 통합하지 않았습니다. "
+                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 를 시트에서 읽지 못해 통합하지 않았어요. "
                                   f"잠시 뒤 [🔗 기존 lead 연결]을 다시 눌러 주세요."))
                     except Exception:
                         pass
@@ -9494,7 +9494,7 @@ def _link_chat_to_existing_lead(client, chat_id: str, target_lead_no: str,
                     try:
                         client.chat_postEphemeral(
                             channel=channel, user=slack_user_id,
-                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 시트 저장에 실패해 통합하지 않았습니다. "
+                            text=(f":warning: 채팅 리드 `{chat_lead_no}` 시트 저장에 실패해 통합하지 않았어요. "
                                   f"잠시 뒤 [🔗 기존 lead 연결]을 다시 눌러 주세요."))
                     except Exception:
                         pass
@@ -9783,7 +9783,7 @@ def _build_consult_info_blocks(lead: dict | None, lead_no: str) -> list:
     if lead_no:
         return [
             {"type": "section", "text": {"type": "mrkdwn",
-                                          "text": f":warning: `{_slack_esc_txt(lead_no)}` 리드를 시트에서 찾지 못했습니다."}},
+                                          "text": f":warning: `{_slack_esc_txt(lead_no)}` 리드를 시트에서 찾지 못했어요."}},
             {"type": "divider"},
         ]
     return []
@@ -9987,13 +9987,13 @@ def _consult_block_reason(lead: dict, lead_no: str, new_status: str, today: Opti
     lead = lead or {}
     st = str(lead.get('상태') or '').strip()
     if st == '공사 확정':
-        return '공사가 확정된 리드라 재상담으로 바꿀 수 없습니다. 추가 방문은 새 문의로 등록해 주세요.'
+        return '공사가 확정된 리드라 재상담으로 바꿀 수 없어요. 추가 방문은 새 문의로 등록해 주세요.'
     if new_status == '방문 예약' and st in ('방문 예약', '방문 대기'):
         from dashboard.services.visit_assignment_sync import _parse_visit_date_end
         end = _parse_visit_date_end(lead.get('방문 예정일'))
         if end and end >= (today or date.today()) \
                 and not _visit_is_completed(lead_no, str(lead.get('상담 내용') or '')):
-            return (f'아직 방문 전인 일정({end.month}/{end.day})이 있습니다. '
+            return (f'아직 방문 전인 일정({end.month}/{end.day})이 있어요. '
                     '#방문_일정 카드의 [✏️ 정보 수정]에서 날짜를 바꿔 주세요.')
     return ''
 
@@ -10027,11 +10027,11 @@ def _build_consult_identity_confirm_view(metadata: dict, state: dict, idc: dict)
     if idc.get('contact'):
         diff_lines.append(f"• 연락처: `{idc['contact'][0] or '-'}` → `{idc['contact'][1] or '-'}`")
     warn = (
-        f":warning: *이 재상담이 기존 리드 `{lead_no}` 의 고객 정보를 덮어씁니다.*\n"
+        f":warning: *이 재상담이 기존 리드 `{lead_no}` 의 고객 정보를 덮어써요.*\n"
         + "\n".join(diff_lines) + "\n\n"
         ":point_right: *같은 고객* 이면 그대로 아래 [등록] 을 다시 눌러 진행하세요.\n"
         ":point_right: *다른 고객* 이면 이 창을 닫고 [전화 문의 등록하기] 로 새로 "
-        "등록하세요. (그대로 진행하면 기존 리드 정보가 사라집니다)"
+        "등록하세요. (그대로 진행하면 기존 리드 정보가 사라져요)"
     )
     info_blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": warn}},
@@ -10102,7 +10102,7 @@ def _process_consult_submission(client, body, view):
                     try:
                         client.chat_postEphemeral(
                             channel=channel, user=user_id,
-                            text=":hourglass_flowing_sand: 이 채팅을 등록하는 중이라 이번 제출은 반영하지 않았습니다. "
+                            text=":hourglass_flowing_sand: 이 채팅을 등록하는 중이라 이번 제출은 반영하지 않았어요. "
                                  "잠시 뒤 카드를 확인하고 다시 해 주세요.")
                     except Exception:
                         pass
@@ -10138,11 +10138,11 @@ def _process_consult_submission(client, body, view):
                                      '견적 제출', '문의 드랍', '부재중', '방문 취소'}
                         if _st in _done_sts:
                             _msg = (f":information_source: `{lead_no}` 는 이미 {_who_txt} "
-                                    f"처리 완료했습니다 (상태: {_st}). 이번 제출은 무시됐습니다.\n"
+                                    f"처리 완료했어요 (상태: {_st}). 이번 제출은 무시됐어요.\n"
                                     f"내용을 추가·수정하려면 카드의 [✏️ 재상담] 을 이용해 주세요.")
                         else:
                             _msg = (f":hourglass_flowing_sand: {_who_txt} `{lead_no}` 를 "
-                                    f"처리 중이라 이번 제출은 무시됐습니다. 잠시 후 카드 상태를 확인해 주세요.")
+                                    f"처리 중이라 이번 제출은 무시됐어요. 잠시 후 카드 상태를 확인해 주세요.")
                         _kw = {'channel': channel, 'user': user_id, 'text': _msg}
                         if message_ts:
                             _kw['thread_ts'] = message_ts
@@ -10281,7 +10281,7 @@ def _process_consult_submission(client, body, view):
                 if channel and user_id:
                     client.chat_postEphemeral(
                         channel=channel, user=user_id,
-                        text=(f":warning: `{lead_no}` 상담 내용을 시트에 저장하지 못해 카드는 그대로 두었습니다. "
+                        text=(f":warning: `{lead_no}` 상담 내용을 시트에 저장하지 못해 카드는 그대로 두었어요. "
                               "잠시 후 다시 제출해 주세요."))
             except Exception:
                 pass
@@ -10868,7 +10868,7 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
         _head = (
             f":rotating_light: 방금 등록한 `{lead_no}` 방문 주소가 "
             f"카카오 API 로 정정되며 *시/구가 바뀌었어요*. 오방문 위험이 있어 "
-            f"확인 부탁드립니다.\n\n"
+            f"확인 부탁드려요.\n\n"
             if _region_warn else
             f":mag: 방금 등록한 `{lead_no}` 방문 주소가 "
             f"카카오 API 로 자동 정정됐어요.\n\n"
@@ -10877,22 +10877,22 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
             f"{_head}"
             f"  원본: {_orig}\n"
             f"  정정: {_norm}\n\n"
-            "정정된 주소가 맞는지 위 카드에서 확인 부탁드립니다.\n"
+            "정정된 주소가 맞는지 위 카드에서 확인 부탁드려요.\n"
             "잘못 매핑됐다면 [✏️ 정보 수정] 으로 다시 입력해주세요."
         )
         # 주소에 특이사항이 함께 있어 상담으로 옮긴 경우 안내 + 습관 유도
         #   (2026-08-06: 정정+노트 동시 케이스도 note_only 와 동일 안내, 사용자 요청)
         if _moved:
             text += (
-                f"\n\n:memo: 주소에 함께 있던 특이사항은 상담 내용으로 옮겼습니다.\n"
+                f"\n\n:memo: 주소에 함께 있던 특이사항은 상담 내용으로 옮겼어요.\n"
                 f"  옮긴 내용: {_moved}\n"
                 "*다음부터는 방문 주소 필드에는 주소만* 넣어주세요 — "
-                "특이사항은 상담 내용 필드에 넣어주시면 정확합니다."
+                "특이사항은 상담 내용 필드에 넣어주시면 정확해요."
             )
     elif _kind == 'failed':
         text = (
             f":warning: 방금 등록한 `{lead_no}` 방문 주소를 "
-            f"카카오 API 가 인식하지 못했습니다.\n"
+            f"카카오 API 가 인식하지 못했어요.\n"
             "위 카드에서 [✏️ 정보 수정] 으로 정확한 주소를 다시 입력해주세요.\n\n"
             f"  입력값: {_orig}"
         )
@@ -10902,24 +10902,24 @@ def _post_addr_note_ephemeral(client, visit_channel: str, lead_no: str,
             f"카카오 API 로 도로명 주소로 변환했어요 (*[추정]* — 근처 상호 기반).\n\n"
             f"  원본: {_orig}\n"
             f"  변환: {_norm}\n\n"
-            "변환된 도로명이 맞는지 위 카드에서 확인 부탁드립니다.\n"
+            "변환된 도로명이 맞는지 위 카드에서 확인 부탁드려요.\n"
             "다르면 [✏️ 정보 수정] 으로 다시 입력해주세요."
         )
     else:  # note_only
         text = (
             f":memo: 방금 등록한 `{lead_no}` 방문 주소에 특이사항이 함께 있어 "
-            f"자동으로 상담 내용으로 옮겼습니다.\n\n"
+            f"자동으로 상담 내용으로 옮겼어요.\n\n"
             f"  옮긴 내용: {_moved}\n\n"
             "*다음부터는 방문 주소 필드에는 주소만*, "
             "특이사항(방문 전 연락 요망 등) 은 상담 내용 필드에 넣어주세요.\n"
-            "카카오 주소 정규화가 어긋날 수 있어 원문에 넣어주시는 게 정확합니다."
+            "카카오 주소 정규화가 어긋날 수 있어 원문에 넣어주시는 게 정확해요."
         )
 
     # 정규화·실패 알림 발송 시 특이사항 이동도 있으면 뒷부분에 안내 append
     if _kind in ('normalized', 'failed', 'estimated') and _moved:
         text += (
             f"\n\n:memo: 참고 — 방문 주소에 함께 있던 특이사항 "
-            f"`{_moved}` 은 상담 내용으로 옮겨두었습니다.\n"
+            f"`{_moved}` 은 상담 내용으로 옮겨두었어요.\n"
             "*다음부터는 특이사항은 상담 내용 필드에 넣어주세요.*"
         )
     try:
@@ -11156,7 +11156,7 @@ def _build_visit_notice_blocks(lead_no: str, category_display: str, initial: str
                     "confirm": {
                         "title": {"type": "plain_text", "text": "방문 완료 처리"},
                         "text": {"type": "plain_text",
-                                 "text": "이 방문을 완료 처리하시겠습니까?\n(슬랙 리스트에서 삭제됩니다)"},
+                                 "text": "이 방문을 완료 처리하시겠어요?\n(슬랙 리스트에서 삭제돼요)"},
                         "confirm": {"type": "plain_text", "text": "완료 확정"},
                         "deny": {"type": "plain_text", "text": "취소"},
                     },
@@ -11409,7 +11409,7 @@ def _open_visit_edit_modal(client, lead_no: str, channel: str,
                 "title": {"type": "plain_text", "text": "정보 수정"},
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                           "text": (f":warning: `{lead_no}` 리드 정보를 불러오지 못했습니다.\n"
+                           "text": (f":warning: `{lead_no}` 리드 정보를 불러오지 못했어요.\n"
                                     "잠시 뒤 [정보 수정]을 다시 눌러 주세요.")}}],
             })
         except Exception as exc:
@@ -11595,22 +11595,22 @@ def _build_visit_edit_confirm_view(metadata: dict, state: dict) -> dict:
         'consultation': (_v(state, 'consultation') or '').strip(),
     }
 
-    body_text = f":warning: *{lead_no}* 방문 유형을 변경합니다.\n\n"
+    body_text = f":warning: *{lead_no}* 방문 유형을 변경해요.\n\n"
     body_text += f"• 기존: `{original_platform}`\n"
     body_text += f"• 변경: `{new_platform}`\n\n"
 
     if original_platform == '기타' and new_platform in ('거래처', '소개'):
         body_text += (
-            "임시 번호(`ETC-...`) → 정식 리드 번호(`L-XXXXX`) 로 *승격* 됩니다.\n"
+            "임시 번호(`ETC-...`) → 정식 리드 번호(`L-XXXXX`) 로 *승격* 돼요.\n"
             "온라인 리드 시트에 등록되고 대시보드에서 조회 가능."
         )
     elif original_platform in ('거래처', '소개') and new_platform == '기타':
         body_text += (
-            "정식 리드 번호(`L-...`) → 임시 번호(`ETC-XXXXX`) 로 *강등* 됩니다.\n"
-            "시트에서 삭제되고 대시보드 조회 대상에서 빠집니다."
+            "정식 리드 번호(`L-...`) → 임시 번호(`ETC-XXXXX`) 로 *강등* 돼요.\n"
+            "시트에서 삭제되고 대시보드 조회 대상에서 빠져요."
         )
     else:
-        body_text += "방문 유형만 update 됩니다 (리드 번호 형식 불변)."
+        body_text += "방문 유형만 update 돼요 (리드 번호 형식 불변)."
 
     return {
         "type": "modal",
@@ -11639,7 +11639,7 @@ def _process_visit_edit_confirmed(client, body, view) -> None:
     if edit_rc is None:
         _notify_edit_failure(
             client, channel, user_id, lead_no,
-            '다른 편집이 진행 중입니다. 30초 후 다시 시도해 주세요.',
+            '다른 편집이 진행 중이에요. 30초 후 다시 시도해 주세요.',
         )
         logger.warning(
             f"[VISIT/EDIT] 락 충돌 skip: {lead_no} (editor={user_id})"
@@ -12093,7 +12093,7 @@ def _process_visit_edit(client, body, view) -> None:
     if edit_rc is None:
         _notify_edit_failure(
             client, channel, user_id, lead_no,
-            '다른 편집이 진행 중입니다. 30초 후 다시 시도해 주세요.',
+            '다른 편집이 진행 중이에요. 30초 후 다시 시도해 주세요.',
         )
         logger.warning(f"[VISIT/EDIT] 락 충돌 skip: {lead_no} (editor={user_id})")
         return
@@ -12173,7 +12173,7 @@ def _process_visit_edit_same_platform(client, body, lead_no, channel, message_ts
         # 못 읽은 채 쓰면 상담 이력(K열)이 편집한 마지막 회차 하나로 덮어써진다 (2026-11-16)
         logger.error(f"[SLACK/방문수정] {lead_no} 리드 조회 실패 — 상담 이력 보존을 위해 저장 중단")
         _notify_edit_failure(client, channel, (body.get('user') or {}).get('id', ''), lead_no,
-                             '리드를 시트에서 읽지 못해 아무것도 저장하지 않았습니다')
+                             '리드를 시트에서 읽지 못해 아무것도 저장하지 않았어요')
         return
     old_visit_date = str(old_lead.get('방문 예정일') or '').strip().lstrip("'")
 
@@ -12224,7 +12224,7 @@ def _process_visit_edit_same_platform(client, body, lead_no, channel, message_ts
         logger.error(f"[SLACK/방문수정] update 실패 ({lead_no}): {exc}",
                      exc_info=True)
         _notify_edit_failure(client, channel, (body.get('user') or {}).get('id', ''), lead_no,
-                             '시트에 저장하지 못해 카드도 바꾸지 않았습니다')
+                             '시트에 저장하지 못해 카드도 바꾸지 않았어요')
         return
 
     # List update webhook
@@ -12525,7 +12525,7 @@ def _open_visit_cancel_reason_modal(client, lead_no: str, channel: str,
                 "text": {
                     "type": "mrkdwn",
                     "text": (
-                        f":warning: *{lead_no}* 방문을 취소합니다.\n"
+                        f":warning: *{lead_no}* 방문을 취소해요.\n"
                         "_(일주일 이내 미루기는 [정보 수정] 사용)_"
                     ),
                 },
@@ -12609,7 +12609,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
             try:
                 client.chat_postEphemeral(
                     channel=channel, user=user_id,
-                    text=(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 방문 취소를 처리하지 않았습니다. "
+                    text=(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 방문 취소를 처리하지 않았어요. "
                           f"잠시 뒤 [🗑️ 방문 취소]를 다시 눌러 주세요."))
             except Exception:
                 pass
@@ -12644,7 +12644,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
             try:
                 client.chat_postEphemeral(
                     channel=channel, user=user_id,
-                    text=(f":warning: `{lead_no}` 시트에 저장하지 못해 방문 취소를 처리하지 않았습니다. "
+                    text=(f":warning: `{lead_no}` 시트에 저장하지 못해 방문 취소를 처리하지 않았어요. "
                           f"잠시 뒤 [🗑️ 방문 취소]를 다시 눌러 주세요."))
             except Exception:
                 pass
@@ -12729,7 +12729,7 @@ def _process_visit_cancel_confirmed(client, body, view) -> None:
                             "title": {"type": "plain_text",
                                       "text": "취소 되돌리기"},
                             "text": {"type": "plain_text",
-                                     "text": "이 방문 취소를 되돌리시겠습니까?"},
+                                     "text": "이 방문 취소를 되돌리시겠어요?"},
                             "confirm": {"type": "plain_text",
                                         "text": "되돌리기"},
                             "deny": {"type": "plain_text", "text": "닫기"},
@@ -12833,7 +12833,7 @@ def _process_visit_cancel(client, body) -> None:
                         "confirm": {
                             "title": {"type": "plain_text", "text": "취소 되돌리기"},
                             "text": {"type": "plain_text",
-                                     "text": "이 방문 취소를 되돌리시겠습니까?"},
+                                     "text": "이 방문 취소를 되돌리시겠어요?"},
                             "confirm": {"type": "plain_text", "text": "되돌리기"},
                             "deny": {"type": "plain_text", "text": "닫기"},
                         },
@@ -12882,11 +12882,11 @@ def _visit_folder_location_lines(folder_name: str, folder_id: str) -> str:
 def _visit_folder_created_text(folder_name: str, folder_id: str) -> str:
     """[방문 완료] 버튼으로 폴더를 미리 만들었을 때 스레드 안내 문구."""
     return (
-        f":file_folder: 방문 폴더를 만들었습니다.\n"
+        f":file_folder: 방문 폴더를 만들었어요.\n"
         f"📁 {folder_name}"
         f"{_visit_folder_location_lines(folder_name, folder_id)}\n"
-        f">사무실에 돌아와 이 스레드에 사진을 올리면 위 폴더의 `현장사진`에 저장됩니다.\n"
-        f">폴더 이름은 드라이브에서 바꿔도 됩니다. 폴더 ID로 연결돼 있습니다."
+        f">사무실에 돌아와 이 스레드에 사진을 올리면 위 폴더의 `현장사진`에 저장돼요.\n"
+        f">폴더 이름은 드라이브에서 바꿔도 돼요. 폴더 ID로 연결돼 있어요."
     )
 
 
@@ -13146,8 +13146,8 @@ def _retry_visit_photos_later(client, event, lead_no) -> int:
             try:
                 client.chat_postMessage(
                     channel=channel, thread_ts=thread_ts,
-                    text=(":hourglass_flowing_sand: 구글 드라이브가 잠시 요청을 막아 사진 저장이 늦어지고 있습니다. "
-                          "몇 분 안에 자동으로 다시 저장합니다."))
+                    text=(":hourglass_flowing_sand: 구글 드라이브가 잠시 요청을 막아 사진 저장이 늦어지고 있어요. "
+                          "몇 분 안에 자동으로 다시 저장해요."))
             except Exception:
                 pass
         t = threading.Timer(_PHOTO_RETRY_DELAYS[n - 1], _process_visit_thread_files, args=(client, event))
@@ -13158,7 +13158,7 @@ def _retry_visit_photos_later(client, event, lead_no) -> int:
         try:
             client.chat_postMessage(
                 channel=channel, thread_ts=thread_ts,
-                text=(":warning: 사진을 드라이브에 저장하지 못했습니다. "
+                text=(":warning: 사진을 드라이브에 저장하지 못했어요. "
                       "같은 사진을 이 스레드에 다시 올려 주세요."))
         except Exception:
             pass
@@ -13267,7 +13267,7 @@ def _process_visit_thread_files(client, event) -> None:
             try:  # 조용히 넘어가면 사진이 저장 안 된 줄 모름
                 client.chat_postMessage(
                     channel=channel, thread_ts=thread_ts,
-                    text=(":warning: 리드 정보를 불러오지 못해 사진을 드라이브에 저장하지 못했습니다. "
+                    text=(":warning: 리드 정보를 불러오지 못해 사진을 드라이브에 저장하지 못했어요. "
                           "잠시 뒤 같은 사진을 이 스레드에 다시 올려 주세요."),
                 )
             except Exception:
@@ -13513,7 +13513,7 @@ def _process_visit_thread_files(client, event) -> None:
             _reason_bits.append(f"크기 초과 스킵 {skipped_oversize}장")
         _reason = ' / '.join(_reason_bits) or '알 수 없는 원인'
         _err_text = (
-            f":x: 사진 저장 실패 — 모두 처리되지 않았습니다 ({_reason}).\n"
+            f":x: 사진 저장 실패 — 모두 처리되지 않았어요 ({_reason}).\n"
             f"잠시 후 다시 시도해 주세요."
         )
         try:
@@ -13703,13 +13703,13 @@ def _visit_photo_reply_text(count, folder_name, lead_folder_id, location='', par
     """방문 사진 저장 최종 답글 — 저장 루프·재시작 복구(_finish_photo_batch) 공용."""
     location_suffix = f" → 현장사진/{location}" if location else ''
     return (
-        f":file_folder: 사진 {count}장을 드라이브에 저장했습니다{location_suffix}.\n"
+        f":file_folder: 사진 {count}장을 드라이브에 저장했어요{location_suffix}.\n"
         f"📁 {folder_name}"
         f"{partial_line}"
         f"{_visit_folder_location_lines(folder_name, lead_folder_id)}\n"
         f">*상호명 추가* : 답글에 \"상호 OOO\" 입력\n"
         f">*위치 분류* : 사진 첨부시 댓글에 \"1층\" 등 함께 입력\n"
-        f">*추가 사진* : 슬랙 UI 상 10장씩 나눠 올려야 하며, 같은 폴더에 이어서 저장됩니다"
+        f">*추가 사진* : 슬랙 UI 상 10장씩 나눠 올려야 하며, 같은 폴더에 이어서 저장돼요"
     )
 
 
@@ -14005,7 +14005,7 @@ def _process_visit_shop_name_update(client, event) -> None:
         client.chat_postMessage(
             channel=channel, thread_ts=thread_ts,
             text=(
-                f":pencil2: 폴더명에 상호명이 추가되었습니다.\n"
+                f":pencil2: 폴더명에 상호명이 추가됐어요.\n"
                 f":file_folder: {new_folder_name}"
             ),
             unfurl_links=False,
@@ -14034,7 +14034,7 @@ def _process_visit_uncancel(client, body) -> None:
         _cur = _find_lead_by_no(lead_no, strict=True)
     except LeadReadError:
         logger.error(f"[SLACK/방문복원] {lead_no} 리드 조회 실패 — 되돌리기 중단")
-        _tell(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 되돌리지 않았습니다. 잠시 뒤 다시 눌러 주세요.")
+        _tell(f":warning: `{lead_no}` 리드를 시트에서 읽지 못해 되돌리지 않았어요. 잠시 뒤 다시 눌러 주세요.")
         return
     _cur_status = str((_cur or {}).get('상태') or '').strip()
 
@@ -14045,7 +14045,7 @@ def _process_visit_uncancel(client, body) -> None:
         except Exception as exc:
             logger.error(f"[SLACK/방문복원] 시트 update 실패 — 되돌리기 중단 ({lead_no}): {exc}",
                          exc_info=True)
-            _tell(f":warning: `{lead_no}` 시트에 저장하지 못해 되돌리지 않았습니다. 잠시 뒤 다시 눌러 주세요.")
+            _tell(f":warning: `{lead_no}` 시트에 저장하지 못해 되돌리지 않았어요. 잠시 뒤 다시 눌러 주세요.")
             return
 
     # 0) 취소 멱등성 마커 해제 — 되돌린 뒤 재취소가 정상 통과하도록
@@ -14642,7 +14642,7 @@ def _process_visit_submission(client, body, view):
 
     # 원본 메시지에 답글 (raw 날짜 — 슬랙 표시 깔끔)
     _addr_warn = (
-        ">:warning: *주소 확인 필요* — 도로명·번지가 확인되지 않았습니다. 재확인 요망\n"
+        ">:warning: *주소 확인 필요* — 도로명·번지가 확인되지 않았어요. 재확인 요망\n"
         if _visit_addr_note else ""
     )
     reply_text = (
@@ -14811,7 +14811,7 @@ def _open_project_edit_modal(client, body) -> None:
                 "title": {"type": "plain_text", "text": "공사 내용 수정"},
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                    "text": f":warning: `{code}` 프로젝트를 찾을 수 없습니다. (시트에서 삭제/이동됐을 수 있음)"}}],
+                    "text": f":warning: `{code}` 프로젝트를 찾을 수 없어요. (시트에서 삭제/이동됐을 수 있음)"}}],
             })
         except Exception:
             pass
@@ -14826,7 +14826,7 @@ def _open_project_edit_modal(client, body) -> None:
                 "title": {"type": "plain_text", "text": "공사 내용 수정"},
                 "close": {"type": "plain_text", "text": "닫기"},
                 "blocks": [{"type": "section", "text": {"type": "mrkdwn",
-                    "text": (f":no_entry: `{code}`는 취소된 공사라 여기서 고칠 수 없습니다.\n"
+                    "text": (f":no_entry: `{code}`는 취소된 공사라 여기서 고칠 수 없어요.\n"
                              "다시 진행하는 공사라면 카드의 [↩️ 취소 되돌리기]를 먼저 눌러 주세요.")}}],
             })
         except Exception:
@@ -14945,7 +14945,7 @@ def _open_project_edit_modal(client, body) -> None:
             "elements": [{
                 "type": "mrkdwn",
                 "text": ("ℹ️ 금액 · VAT는 *이 칸에 입력*하면 경영지원 확인 후 반영(요청) — "
-                         "사유란에만 적으면 반영 안 됩니다. 그 외 항목은 즉시 반영"),
+                         "사유란에만 적으면 반영 안 돼요. 그 외 항목은 즉시 반영"),
             }],
         },
         {
@@ -15076,7 +15076,7 @@ def _process_project_edit_submission(client, body, view) -> None:
     # 창을 연 사이 취소됐으면 저장 안 함 (2026-11-16 A7)
     from dashboard.services.project_state import spec_cancelled
     if spec_cancelled(project.get('수금 관련 특이사항')):
-        _tell(f':no_entry: `{code}`는 그 사이 취소된 공사라 저장하지 않았습니다.')
+        _tell(f':no_entry: `{code}`는 그 사이 취소된 공사라 저장하지 않았어요.')
         return
 
     # 창을 연 때 값과 비교 — 직원이 바꾼 칸만 쓰고, 그 칸을 남도 바꿨으면 멈춤.
@@ -15098,7 +15098,7 @@ def _process_project_edit_submission(client, body, view) -> None:
         if conflicts:
             logger.info(f'[SLACK/공사수정] 창 연 뒤 다른 수정과 부딪혀 저장 안 함 ({code}): {conflicts}')
             _tell(f":warning: `{code}` 창을 연 뒤 다른 사람이 *{'·'.join(conflicts)}*을(를) 바꿔서 "
-                  "아무것도 저장하지 않았습니다.\n카드의 [✏️ 내용 수정]을 다시 눌러 지금 내용을 보고 고쳐 주세요.")
+                  "아무것도 저장하지 않았어요.\n카드의 [✏️ 내용 수정]을 다시 눌러 지금 내용을 보고 고쳐 주세요.")
             return
         _kept = {k: v for k, v in updates.items() if k in changed}
         if len(_kept) != len(updates):
@@ -15110,7 +15110,7 @@ def _process_project_edit_submission(client, body, view) -> None:
         try:
             client.chat_postEphemeral(
                 channel=channel, user=user_id,
-                text=':information_source: 바뀐 내용이 없어 저장하지 않았습니다.',
+                text=':information_source: 바뀐 내용이 없어 저장하지 않았어요.',
             )
         except Exception:
             pass
@@ -15288,20 +15288,20 @@ def _notify_project_edit_result(
             _when = dup_pending.get('requested_at', '')
             _who = dup_pending.get('requester_initial', '')
             parts.append(
-                f':information_source: *{amt_names}* 은(는) 이미 동일한 *미반영 요청*이 대기 중입니다 '
+                f':information_source: *{amt_names}* 은(는) 이미 동일한 *미반영 요청*이 대기 중이에요 '
                 f'(요청 {_who} {_when}). 중복 요청은 보내지 않았으니 경영지원 반영을 기다려 주세요.'
             )
         elif request_sent:
             parts.append(
-                f':hourglass_flowing_sand: *{amt_names}* 은(는) 경영지원에 *수정 요청*으로 전달됐습니다. '
-                f'경영지원이 직접 반영 후 DM 으로 알려드립니다.'
+                f':hourglass_flowing_sand: *{amt_names}* 은(는) 경영지원에 *수정 요청*으로 전달됐어요. '
+                f'경영지원이 직접 반영 후 DM 으로 알려드려요.'
             )
         else:
             parts.append(
-                f':warning: *{amt_names}* 수정 요청 전달에 실패했습니다. 경영지원에 직접 문의해주세요.'
+                f':warning: *{amt_names}* 수정 요청 전달에 실패했어요. 경영지원에 직접 문의해주세요.'
             )
     if not parts:
-        parts.append(':information_source: 바뀐 내용이 없어 저장하지 않았습니다.')
+        parts.append(':information_source: 바뀐 내용이 없어 저장하지 않았어요.')
     try:
         client.chat_postEphemeral(channel=channel, user=user_id, text='\n'.join(parts))
     except Exception:
@@ -15402,7 +15402,7 @@ def _post_amount_edit_request_card(
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
         {'type': 'context', 'elements': [{'type': 'mrkdwn',
-            'text': '경영지원이 *직접 반영*한 뒤 ✅ 하면 요청자에게 완료 DM 이 전송됩니다.'}]},
+            'text': '경영지원이 *직접 반영*한 뒤 ✅ 하면 요청자에게 완료 DM 이 전송돼요.'}]},
     ]
     try:
         proj.conversations_join(channel=channel_id)
@@ -15538,7 +15538,7 @@ def _notify_payer_share_after_amount_edit(channel: str, ts: str, code: str, proj
     if not msg:
         return
     body = (f"⚠️ *부담자 금액도 고쳐 주세요*  `{code}`\n"
-            f"나눠 내는 공사인데, 바뀐 공사 금액과 사람별 부담액 합계가 맞지 않습니다.\n"
+            f"나눠 내는 공사인데, 바뀐 공사 금액과 사람별 부담액 합계가 맞지 않아요.\n"
             f"• {msg}\n{SHARE_NOTICE_ACTION}")
     mentions = ' '.join(f'<@{u}>' for u in dict.fromkeys([requester_id, checker_user_id]) if u)
     proj_cli = _project_client()
@@ -15577,7 +15577,7 @@ def _warn_amount_not_applied(
     cur_amt = _amt_int(proj.get('총액 1')) if proj else None
     cur_line = f'\n• 현재 시트 금액 : {cur_amt:,}원' if cur_amt is not None else ''
     warn = (
-        f'⚠️ *`{code}` 변경 요청한 금액이 아직 시트에 반영되지 않았습니다.*\n'
+        f'⚠️ *`{code}` 변경 요청한 금액이 아직 시트에 반영되지 않았어요.*\n'
         f'PM 사이트나 구글 시트에 요청 금액을 반영한 뒤 ✅ 를 눌러주세요.\n'
         + ('\n'.join(req_lines) + '\n' if req_lines else '')
         + cur_line.lstrip('\n')
@@ -15633,7 +15633,7 @@ def _dm_amount_request_done(requester_id: str, code: str, data: dict, checker_in
     for f in _AMOUNT_EDIT_FIELDS:
         if f in updates:
             lines.append(_fmt_edit_field_change(f, before.get(f, ''), updates[f], vat_after))
-    lines.append(f'\n경영지원({checker_ini})이 직접 반영 처리했습니다.')
+    lines.append(f'\n경영지원({checker_ini})이 직접 반영 처리했어요.')
     text = '\n'.join(lines)
     # DM 은 im:write 있는 메인봇으로 (계산서봇은 DM 개설 불가)
     dm = _dm_client()
@@ -15819,8 +15819,8 @@ def _open_project_cancel_reason_modal(client, body) -> None:
         "blocks": [
             # 2026-10-28: 예전 문구('취소 요청 · 경영지원 확인 후 반영')와 달리 제출 즉시 취소된다 — 기다리는 건 매출 0원뿐
             {"type": "section", "text": {"type": "mrkdwn", "text": (
-                f":warning: 제출하면 *{code}* 공사가 바로 취소됩니다.\n"
-                "_매출 0원 처리만 경영지원 확인(:white_check_mark:) 뒤에 반영됩니다._")}},
+                f":warning: 제출하면 *{code}* 공사가 바로 취소돼요.\n"
+                "_매출 0원 처리만 경영지원 확인(:white_check_mark:) 뒤에 반영돼요._")}},
             {"type": "input", "block_id": "reason",
              "label": {"type": "plain_text", "text": "취소 사유 (필수)"},
              "hint": {"type": "plain_text", "text": "예: 고객 변심 / 타업체 진행 / 계약 해지"},
@@ -15893,7 +15893,7 @@ def _send_cancel_money_request_card(project: dict, reason: str,
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
         {'type': 'context', 'elements': [{'type': 'mrkdwn',
-            'text': '취소는 이미 반영됨. 경영지원이 :white_check_mark: 하면 매출(총액)이 0원으로 처리됩니다.'}]},
+            'text': '취소는 이미 반영됨. 경영지원이 :white_check_mark: 하면 매출(총액)이 0원으로 처리돼요.'}]},
     ]
     try:
         proj_client.conversations_join(channel=channel_id)
@@ -15942,7 +15942,7 @@ def _process_project_cancel_request(client, body, view) -> None:
     result = perform_cancel(code, requester_ini, reason)
     if not result.get('ok'):
         rsn = result.get('reason', 'unknown')
-        msg = (f':information_source: `{code}` 는 이미 취소된 건입니다.'
+        msg = (f':information_source: `{code}` 는 이미 취소된 건이에요.'
                if rsn == 'already_cancelled' else f':x: `{code}` 취소 실패: {_reason_ko(rsn)}')
         try:
             client.chat_postEphemeral(channel=orig_channel, user=user_id, text=msg)
@@ -15962,7 +15962,7 @@ def _process_project_cancel_request(client, body, view) -> None:
     _send_cancel_money_request_card(before_project, reason, requester_ini, user_id)
     try:
         client.chat_postEphemeral(channel=orig_channel, user=user_id,
-            text=f':white_check_mark: `{code}` 취소 반영됨. 매출 0원 처리는 경영지원 확인 후 완료됩니다.')
+            text=f':white_check_mark: `{code}` 취소 반영됨. 매출 0원 처리는 경영지원 확인 후 완료돼요.')
     except Exception:
         pass
     logger.info(f'[SLACK/공사취소] 취소 즉시 반영 + 매출0 요청: {code} by {requester_ini}')
@@ -16003,7 +16003,7 @@ def _maybe_apply_cancel_money_request(client, channel: str, ts: str, checker_use
             _dkv.delete(key)
             try:
                 client.chat_postMessage(channel=channel, thread_ts=ts,
-                    text=f':information_source: `{code}` 는 취소가 해제(재개)되어 매출 0원 처리를 건너뜁니다.')
+                    text=f':information_source: `{code}` 는 취소가 해제(재개)되어 매출 0원 처리를 건너뛰어요.')
             except Exception:
                 pass
             return True
@@ -16051,7 +16051,7 @@ def _dm_project_cancel_done(requester_id: str, code: str, data: dict, checker_in
     lines = [
         f':white_check_mark: *공사 취소 — 매출 0원 반영 완료*  `{code}`',
         f'취소 사유 : {data.get("reason", "-")}',
-        f'\n경영지원({checker_ini})이 확인했습니다. 매출(총액)이 0원으로 처리되었습니다.',
+        f'\n경영지원({checker_ini})이 확인했어요. 매출(총액)이 0원으로 처리됐어요.',
     ]
     _recv_total, recv_disp = _project_cancel_received(project or {})
     if recv_disp:
@@ -16259,7 +16259,7 @@ def _send_project_resume_card(code: str, project: dict, initial: str, reason: st
     blocks = [
         {'type': 'section', 'text': {'type': 'mrkdwn', 'text': text}},
         {'type': 'context', 'elements': [{'type': 'mrkdwn',
-            'text': '공사 취소가 풀렸습니다. 금액은 PM·시트에 이미 반영돼 있어 확인만 해 주세요.'}]},
+            'text': '공사 취소가 풀렸어요. 금액은 PM·시트에 이미 반영돼 있어 확인만 해 주세요.'}]},
     ]
     try:
         proj_client.conversations_join(channel=channel_id)
@@ -16321,8 +16321,8 @@ def _open_project_uncancel_reason_modal(client, body) -> None:
         "close": {"type": "plain_text", "text": "닫기"},
         "blocks": [
             {"type": "section", "text": {"type": "mrkdwn", "text": (
-                f"제출하면 *{code}* 공사 취소가 풀리고 금액이 취소 전으로 돌아갑니다.\n"
-                "경영지원에는 #영업_관리 카드로 알립니다.")}},
+                f"제출하면 *{code}* 공사 취소가 풀리고 금액이 취소 전으로 돌아가요.\n"
+                "경영지원에는 #영업_관리 카드로 알려요.")}},
             {"type": "input", "block_id": "reason",
              "label": {"type": "plain_text", "text": "재개 사유 (필수)"},
              "hint": {"type": "plain_text", "text": "예: 고객이 다시 진행 요청 / 잘못 취소함"},
@@ -16512,7 +16512,7 @@ def _build_invoice_stage_block(code, doc='tax'):
         "type": "input", "block_id": "stages",
         "label": {"type": "plain_text", "text": f"{name} 발행 단계"},
         "hint": {"type": "plain_text",
-                 "text": f"이 {name}이 귀속될 단계. 요청 금액이 총액과 같으면 나머지 단계는 자동 '-' 처리됩니다."},
+                 "text": f"이 {name}이 귀속될 단계. 요청 금액이 총액과 같으면 나머지 단계는 자동 '-' 처리돼요."},
         "element": {
             "type": "static_select", "action_id": "value",
             "placeholder": {"type": "plain_text", "text": "단계 선택"},
@@ -16940,8 +16940,8 @@ def _invoice_amount_warning(code, amt_digits, vat_val, has_replace=False, stage=
     sep = (vat_val or 'sep') == 'sep'
     if sep and amt % 1000 and (amt * 10) % 11 == 0 and (amt * 10 // 11) % 1000 == 0:
         supply = amt * 10 // 11
-        return (f"⚠️ {amt:,}원은 부가세 포함 금액으로 보입니다(공급가 {supply:,}원 + 부가세). "
-                f"'VAT 별도'로 보내면 {round(amt * 1.1):,}원으로 발행됩니다. 공급가로 고치거나 VAT를 확인하세요.")
+        return (f"⚠️ {amt:,}원은 부가세 포함 금액으로 보여요(공급가 {supply:,}원 + 부가세). "
+                f"'VAT 별도'로 보내면 {round(amt * 1.1):,}원으로 발행돼요. 공급가로 고치거나 VAT를 확인하세요.")
     if has_replace or not code or code == '-':
         return ''
     try:
@@ -16966,8 +16966,8 @@ def _invoice_amount_warning(code, amt_digits, vat_val, has_replace=False, stage=
         except Exception:
             pass
         if amt in _supplies:
-            return (f"⚠️ {amt:,}원은 공급가(부가세 제외)로 보입니다. 'VAT 포함'으로 보내면 "
-                    f"공급가 {round(amt / 1.1):,}원 + 부가세로 나뉘어 부가세만큼 덜 발행됩니다. "
+            return (f"⚠️ {amt:,}원은 공급가(부가세 제외)로 보여요. 'VAT 포함'으로 보내면 "
+                    f"공급가 {round(amt / 1.1):,}원 + 부가세로 나뉘어 부가세만큼 덜 발행돼요. "
                     f"공급가라면 'VAT 별도'로 바꾸세요.")
     # 공급가 → 발행액. 총액 비율로 환산하되, '현금 · 부가세 없음' 몫이 있는 나눠 내는 공사는 총액 2 가 줄어
     #   비율이 틀어지므로 부가세 10% 그대로(2026-10-21 G4148)
@@ -16989,13 +16989,13 @@ def _invoice_amount_warning(code, amt_digits, vat_val, has_replace=False, stage=
         if _iss_p + gross > int(_p['amount']) + 1000:
             head = (f"이미 발행 {_iss_p:,}원 + 이번 {gross:,}원(부가세 포함) = {_iss_p + gross:,}원으로"
                     if _iss_p > 0 else f"이번 {gross:,}원(부가세 포함)이")
-            return (f"⚠️ {head} {_pt(_p)}의 부담액 {int(_p['amount']):,}원을 넘습니다. "
+            return (f"⚠️ {head} {_pt(_p)}의 부담액 {int(_p['amount']):,}원을 넘어요. "
                     f"금액·VAT·발행 단계(누구 계산서인지)를 확인하세요.")
     issued = round((_project_issued_invoice(code) or {}).get('issued_gross') or 0)
     if issued + gross > total2 + 1000:
         head = (f"이미 발행 {issued:,}원 + 이번 {gross:,}원(부가세 포함) = {issued + gross:,}원으로"
                 if issued > 0 else f"이번 {gross:,}원(부가세 포함)이")
-        return f"⚠️ {head} 총액 {round(total2):,}원을 넘습니다. 금액과 VAT를 확인하세요."
+        return f"⚠️ {head} 총액 {round(total2):,}원을 넘어요. 금액과 VAT를 확인하세요."
     return ''
 
 
@@ -17167,23 +17167,23 @@ def _fmt_issued_warn(summary, doc='tax') -> str:
     if summary['issued_supply'] > 0 and not summary['uncertain']:
         left_gross = max(0, total2 - int(summary.get('issued_gross') or 0))
         if summary['remaining_supply'] <= 0 or (cash and left_gross <= 0):
-            txt = (f":white_check_mark: 총액 {total2:,}원{vat} 전액 발행됨 — 추가로 발행할 금액이 없습니다.")
+            txt = (f":white_check_mark: 총액 {total2:,}원{vat} 전액 발행됨 — 추가로 발행할 금액이 없어요.")
             if summary.get('active') and not cash:
                 txt += "\n수정발행이 필요할 때만 아래 기존 발행 계산서를 선택하세요."
         elif cash:
             txt = (f":clipboard: 발행됨 {summary['issued_gross']:,}원 / 총액 {total2:,}원 (VAT 포함)\n"
-                   f"→ 남은 금액 {left_gross:,}원(VAT 포함)이 현금영수증 발행 금액에 입력되었습니다. 확인 후 조정하세요.")
+                   f"→ 남은 금액 {left_gross:,}원(VAT 포함)이 현금영수증 발행 금액에 입력됐어요. 확인 후 조정하세요.")
         else:
             left = '남은 공급가액' if has_vat else '남은 금액'
             txt = (f":clipboard: 발행됨 {summary['issued_gross']:,}원 / 총액 {total2:,}원"
                    + (f" {vat}" if vat else '') + "\n"
-                   f"→ {left} {summary['remaining_supply']:,}원이 발행 금액에 입력되었습니다. 확인 후 조정하세요.")
+                   f"→ {left} {summary['remaining_supply']:,}원이 발행 금액에 입력됐어요. 확인 후 조정하세요.")
     else:
         # 발행 금액 일부/전부 미상(메모에 금액 없음 등) → 부정확한 잔여 프리필 안 함, 직접 확인 유도
-        txt = ":warning: 이미 발행한 계산서가 있지만 금액을 모두 확인하지 못했습니다. 발행 금액을 직접 확인하세요."
+        txt = ":warning: 이미 발행한 계산서가 있지만 금액을 모두 확인하지 못했어요. 발행 금액을 직접 확인하세요."
     if summary.get('over_issued'):
         txt += (f"\n:warning: 발행 계산서 합계 {summary['over_issued']:,}원이 총액 {summary['total2']:,}원을 "
-                f"넘습니다 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.")
+                f"넘어요 — 이전 수정발행의 대체 표시가 빠졌는지 확인하세요.")
     return txt
 
 
@@ -17284,8 +17284,8 @@ def _build_invoice_modal_view(code, biz, addr, amt, email, metadata, partner_war
                        "label": {"type": "plain_text", "text": "누구 계산서인가요"}, "element": _st_el})
         if not payer_stage:
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": (
-                ":busts_in_silhouette: 나눠 내는 공사입니다. 누구 계산서인지 고르면 그 사람의 사업자명·이메일·"
-                "발행할 금액이 채워집니다.")}]})
+                ":busts_in_silhouette: 나눠 내는 공사예요. 누구 계산서인지 고르면 그 사람의 사업자명·이메일·"
+                "발행할 금액이 채워져요.")}]})
             return {
                 "type": "modal", "callback_id": "submit_invoice",
                 "private_metadata": metadata,
@@ -17309,7 +17309,7 @@ def _build_invoice_modal_view(code, biz, addr, amt, email, metadata, partner_war
             _build_invoice_stage_block(code, doc='cash'),
             {**_text_input("crno", "발급 번호", "", placeholder="예: 010-1234-5678 또는 123-45-67890"),
              "hint": {"type": "plain_text",
-                      "text": "휴대폰 번호면 소득공제용, 사업자번호 10자리면 지출증빙용으로 발행합니다."}},
+                      "text": "휴대폰 번호면 소득공제용, 사업자번호 10자리면 지출증빙용으로 발행해요."}},
             _text_input("memo", "추가 요청사항", "", multiline=True, optional=True),
         ]
         return {
@@ -17430,8 +17430,8 @@ def _build_split_invoice_modal(client, view_id, code, payers, biz, addr, total_a
     except Exception as _exc:
         logger.warning(f'[SLACK/계산서] 부담자 이미발행 계산 실패 — 이미 발행 안내·세액 줄 없이 ({code} {payer_stage}): {_exc}')
     # 현금·카드로 내기로 한 사람이면 확인 안내(PM 계산서 창과 같은 문구, 2026-10-21)
-    _cash = {'현금': ':dollar: 이 사람은 계산서 없이 현금으로 내기로 돼 있습니다. 맞는지 확인하세요.',
-             '카드': ':credit_card: 이 사람은 카드로 내기로 돼 있습니다. 맞는지 확인하세요.'}.get(p.get('method'))
+    _cash = {'현금': ':dollar: 이 사람은 계산서 없이 현금으로 내기로 돼 있어요. 맞는지 확인하세요.',
+             '카드': ':credit_card: 이 사람은 카드로 내기로 돼 있어요. 맞는지 확인하세요.'}.get(p.get('method'))
     if _cash:
         issued_warn = _cash + (f"\n{issued_warn}" if issued_warn else '')
     metadata = json.dumps({"code": code, "p": p_meta, "active": [
@@ -17671,8 +17671,8 @@ def _process_invoice_submit_bg(client, body, view) -> None:
                 try:
                     client.chat_postEphemeral(
                         channel=channel_id, user=user_id,
-                        text=(f':information_source: `{code}` 계산서 요청은 방금 접수됐습니다 '
-                              f'— 중복 방지로 이번 재제출은 건너뜁니다. (카드는 이미 발송됨)'))
+                        text=(f':information_source: `{code}` 계산서 요청은 방금 접수됐어요 '
+                              f'— 중복 방지로 이번 재제출은 건너뛰어요. (카드는 이미 발송됨)'))
                 except Exception:
                     pass
                 return
@@ -17871,7 +17871,7 @@ def _post_partner_info_reply(client, channel, ts, code, biz, req_email='', info=
     if not email or email == '-':
         email = (info.get('email') or '').strip()
     lines = [
-        f'📋 *저장된 사업자등록증이 없어 거래처 탭 정보로 대신합니다.*  `{code}`',
+        f'📋 *저장된 사업자등록증이 없어 거래처 탭 정보로 대신해요.*  `{code}`',
         f'• 등록번호 : {_v(info.get("bno"))}',
         f'• 상호명 : {_v(info.get("name") or biz)}',
         f'• 대표자명 : {_v(info.get("ceo"))}',
@@ -18029,10 +18029,10 @@ def _notify_invoice_sheet_miss(client, channel, thread_ts, meta, why) -> bool:
     why: 'no_row'(시트에서 공사 행 못 찾음) / 'no_config'(시트 설정 없음). 관리자 알림은 기록 함수가 이미 보냄."""
     code = str(meta.get('code') or '').strip()
     if why == 'no_row':
-        text = (f"카드는 발행 완료로 바꿨지만 시트에서 이 공사({code})를 찾지 못해 계산서 칸에 기록하지 못했습니다. "
+        text = (f"카드는 발행 완료로 바꿨지만 시트에서 이 공사({code})를 찾지 못해 계산서 칸에 기록하지 못했어요. "
                 "프로젝트 코드를 확인해 주세요.")
     else:
-        text = "카드는 발행 완료로 바꿨지만 시트 설정을 찾지 못해 계산서 칸에 기록하지 못했습니다. 관리자에게 알렸습니다."
+        text = "카드는 발행 완료로 바꿨지만 시트 설정을 찾지 못해 계산서 칸에 기록하지 못했어요. 관리자에게 알렸어요."
     key = f'invoice_sheet_miss:{channel}:{thread_ts}'
     rc = None
     try:
@@ -18149,13 +18149,13 @@ def _invoice_payer_mismatch_text(mis) -> str:
     stage, req, payer, fit = mis['stage'], int(mis['req']), mis.get('payer'), mis.get('fit')
     if payer:
         why = (f"요청 금액(합계) {req:,}원이 {stage} 칸 부담자({payer.get('name') or '-'}) "
-               f"몫 {fit['amount']:,}원과 맞지 않습니다.")
+               f"몫 {fit['amount']:,}원과 맞지 않아요.")
         if fit['issued'] > 0:
-            why += f" 이미 {fit['issued']:,}원을 발행해 남은 몫은 {fit['left']:,}원입니다."
+            why += f" 이미 {fit['issued']:,}원을 발행해 남은 몫은 {fit['left']:,}원이에요."
     else:
-        why = f"나눠 내는 공사인데 {stage} 칸에는 부담자가 없습니다(요청 금액(합계) {req:,}원)."
-    return ("시트에 자동으로 기록하지 않았습니다. " + why + "\n"
-            "요청 카드도 완료로 바꾸지 않았습니다. 부담자를 골라 계산서 요청을 다시 보내고, "
+        why = f"나눠 내는 공사인데 {stage} 칸에는 부담자가 없어요(요청 금액(합계) {req:,}원)."
+    return ("시트에 자동으로 기록하지 않았어요. " + why + "\n"
+            "요청 카드도 완료로 바꾸지 않았어요. 부담자를 골라 계산서 요청을 다시 보내고, "
             "새 카드에 파일을 올려 주세요. 금액이 맞다면 부담자 설정을 먼저 확인해 주세요.")
 
 
@@ -18338,7 +18338,7 @@ def post_invoice_request(code, biz, addr, amt_digits, vat_val, email, memo,
     # 카드 발송 — 발행 완료 버튼은 제거 (2026-07-13 UX 개선).
     # 매니저가 스레드에 이미지/PDF 첨부하면 handle_thread_message 가 자동으로
     # 카드 헤더·첨부 상태를 완료 표시로 update. 버튼이 매니저에게 "이미 완료?" 오해를 줌.
-    _hint = ("💡 발행한 현금영수증을 이 스레드에 올리면 완료로 바뀝니다" if cash else
+    _hint = ("💡 발행한 현금영수증을 이 스레드에 올리면 완료로 바뀌어요" if cash else
              "💡 수정발행 필요 시 [세금계산서 요청] 재클릭 · 이메일만 변경 시 스레드 댓글로 새 이메일 남기기")
     blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": text}},
@@ -18470,8 +18470,8 @@ def post_invoice_request(code, biz, addr, amt_digits, vat_val, email, memo,
                         invoice_client.chat_postMessage(
                             channel=channel_id, thread_ts=ts, unfurl_links=False, unfurl_media=False,
                             text=(f":warning: 나눠 내는 공사라 `{biz}` 부담자의 사업자등록증을 찾지 "
-                                  f"못했습니다 (`{code}`). 등록증을 이 스레드에 올려 주시면 저장해 두고 "
-                                  f"다음 계산서부터 자동으로 붙입니다."))
+                                  f"못했어요 (`{code}`). 등록증을 이 스레드에 올려 주시면 저장해 두고 "
+                                  f"다음 계산서부터 자동으로 붙여요."))
                     logger.info(f"[SLACK/계산서] 부담자 등록증 없음 → 프로젝트 등록증 첨부 생략 ({code}, {biz})")
                     return
                 if _sp and _sp[0] == 'use':
@@ -18621,7 +18621,7 @@ def _close_fund_moves_by_invoice(client, channel, thread_ts, meta, inv) -> int:
             client.chat_postMessage(
                 channel=channel, thread_ts=thread_ts, unfurl_links=False, unfurl_media=False,
                 text=(f":white_check_mark: {items}은 {ft.ENTITY[sup]} 계좌로 들어온 돈이고 계산서도 "
-                      f"{ft.ENTITY[sup]} 이름으로 나가 자금 이동이 필요 없습니다. 정산 알림의 '자금 이동 대기'에서 뺐습니다."))
+                      f"{ft.ENTITY[sup]} 이름으로 나가 자금 이동이 필요 없어요. 정산 알림의 '자금 이동 대기'에서 뺐어요."))
         except Exception as exc:
             logger.warning(f"[SLACK/계산서] 자금 이동 정리 안내 실패(기록은 됨) ({code}): {exc}")
     return len(done)
@@ -18799,21 +18799,21 @@ def _save_license_from_invoice_thread(client, channel: str, thread_ts: str, even
                 res = {'ok': False, 'reason': ''}
         shown = f" (상호: {ocr})" if ocr else ''
         if res.get('ok') and res.get('dedup'):
-            lines.append(f":page_facing_up: 사업자등록증으로 확인했습니다{shown}. "
-                         f"`{code}` 등록증 폴더에 이미 있는 파일입니다.")
+            lines.append(f":page_facing_up: 사업자등록증으로 확인했어요{shown}. "
+                         f"`{code}` 등록증 폴더에 이미 있는 파일이에요.")
         elif res.get('ok'):
-            lines.append(f":page_facing_up: 사업자등록증으로 확인해 `{code}` 등록증 폴더에 저장했습니다{shown}.")
+            lines.append(f":page_facing_up: 사업자등록증으로 확인해 `{code}` 등록증 폴더에 저장했어요{shown}.")
         else:
-            lines.append(f":page_facing_up: 사업자등록증으로 확인했습니다{shown}.")
+            lines.append(f":page_facing_up: 사업자등록증으로 확인했어요{shown}.")
             lines.append(_reason_message(res['reason']) if res.get('reason') else
-                         ':warning: 저장 중 오류가 나서 등록증 폴더에 저장하지 못했습니다. '
+                         ':warning: 저장 중 오류가 나서 등록증 폴더에 저장하지 못했어요. '
                          '공사 확정 카드 스레드에 다시 올려 주세요.')
         label = split_payer_label(code, ocr) if (res.get('ok') and ocr) else ''
         if label:
-            lines.append(f"*{label}* 부담자의 계산서를 요청하면 다음부터 자동으로 붙습니다.")
+            lines.append(f"*{label}* 부담자의 계산서를 요청하면 다음부터 자동으로 붙어요.")
         logger.info(f"[SLACK/계산서] 계산서 스레드 첨부 = 사업자등록증 → 발행 완료 처리 안 함 "
                     f"({code}, {ocr or '상호 미상'}, {res.get('reason')})")
-    lines.append("_계산서 발행 완료는 발행한 계산서를 이 스레드에 올리면 표시됩니다._")
+    lines.append("_계산서 발행 완료는 발행한 계산서를 이 스레드에 올리면 표시돼요._")
     # 등록증 없어 거래처 정보로 대신했던 스레드면, 이제 등록증이 올라왔으니 대기 표시 정리
     try:
         from dashboard.utils.redis_client import get_redis_client
@@ -18934,7 +18934,7 @@ def _process_ecount_sales_done(client, body) -> None:
     msg = body.get('message') or {}
     if user_id not in _SETTLEMENT_CHECKER_IDS:
         client.chat_postEphemeral(channel=channel, user=user_id,
-                                  text='이카운트 매출전표 기록은 경영지원 승인자만 할 수 있습니다.')
+                                  text='이카운트 매출전표 기록은 경영지원 승인자만 할 수 있어요.')
         return
     action = (body.get('actions') or [{}])[0]
     try:
@@ -18945,7 +18945,7 @@ def _process_ecount_sales_done(client, body) -> None:
     added = ecs.record_entry(v['c'], v['s'], v['v'], v.get('kd', ''), v['k'], by=f'slack:{who}')
     if not added:
         client.chat_postEphemeral(channel=channel, user=user_id,
-                                  text=f"{v['c']} 은 이미 장부에 적혀 있습니다.")
+                                  text=f"{v['c']} 은 이미 장부에 적혀 있어요.")
     else:
         logger.info(f"[ECOUNT] [넣음] {v['c']} {v.get('kd')} 공급가 {v['s']:,} 부가세 {v['v']:,} by {who}")
     try:
@@ -18986,7 +18986,7 @@ def _process_invoice_complete(client, body) -> None:
         try:
             client.chat_postEphemeral(
                 channel=channel, user=user_id,
-                text=':information_source: 이미 발행 완료 처리된 카드입니다.',
+                text=':information_source: 이미 발행 완료 처리된 카드예요.',
             )
         except Exception:
             pass
@@ -19219,7 +19219,7 @@ def _recover_stuck_visit_photo_uploads():
                     if recovered else '')
             client.chat_update(
                 channel=channel, ts=stuck_ts,
-                text=f':white_check_mark: 사진 {len(files)}장을 드라이브에 저장했습니다.{_sfx}')
+                text=f':white_check_mark: 사진 {len(files)}장을 드라이브에 저장했어요.{_sfx}')
         except Exception:
             pass
         if recovered:
@@ -19312,10 +19312,10 @@ def _finish_photo_batch(b: dict, rc, token: str, recovered: int = 0) -> None:
         if b.get('folder_name') and b.get('lead_folder_id'):
             text = _visit_photo_reply_text(count, b['folder_name'], b['lead_folder_id'], b.get('location') or '')
         else:
-            text = f':file_folder: 사진 {count}장을 드라이브에 저장했습니다.'
+            text = f':file_folder: 사진 {count}장을 드라이브에 저장했어요.'
         if recovered:
             first, _, rest = text.partition('\n')
-            text = f'{first}\n_(서버 재시작으로 끊겼던 {recovered}장은 자동으로 이어서 저장했습니다)_' + (f'\n{rest}' if rest else '')
+            text = f'{first}\n_(서버 재시작으로 끊겼던 {recovered}장은 자동으로 이어서 저장했어요)_' + (f'\n{rest}' if rest else '')
         ts = prev.get('ts') or b.get('reply_ts') or ''
         try:
             if ts:
@@ -19464,7 +19464,7 @@ def _recover_photo_batches():
                     client.chat_update(
                         channel=b.get('channel'), ts=reply_ts,
                         text=(f':white_check_mark: 사진 {len(bfiles)}장을 드라이브에 '
-                              f'저장했습니다. (중단됐던 {len(rec)}장 자동 복구)'))
+                              f'저장했어요. (중단됐던 {len(rec)}장 자동 복구)'))
                 except Exception:
                     pass
     logger.info(f'[SLACK/방문사진복구] 점검 {checked}배치 · 복구 {rec_total}장')

@@ -66,7 +66,7 @@ def get_cache_stats():
         logger.error(f"[{error_id}] 캐시 통계 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시 통계를 조회할 수 없습니다',
+            'error': '캐시 통계를 조회할 수 없어요',
             'error_id': error_id
         }), 500
 
@@ -104,7 +104,7 @@ def clear_cache():
 
         return jsonify({
             'success': True,
-            'message': '캐시가 성공적으로 삭제되었습니다.',
+            'message': '캐시가 성공적으로 삭제됐어요.',
             'timestamp': datetime.now().isoformat()
         })
 
@@ -113,7 +113,7 @@ def clear_cache():
         logger.error(f"[{error_id}] 캐시 삭제 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시를 삭제할 수 없습니다',
+            'error': '캐시를 삭제할 수 없어요',
             'error_id': error_id
         }), 500
 
@@ -173,7 +173,7 @@ def get_cache_status():
         logger.error(f"[{error_id}] 캐시 상태 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시 상태를 조회할 수 없습니다',
+            'error': '캐시 상태를 조회할 수 없어요',
             'error_id': error_id
         }), 500
 
@@ -219,7 +219,7 @@ def manual_cache_refresh():
 
         return jsonify({
             'success': True,
-            'message': f'캐시가 성공적으로 새로고침되었습니다. ({data_count}건의 데이터 로드)',
+            'message': f'캐시가 성공적으로 새로고침됐어요. ({data_count}건의 데이터 로드)',
             'data_count': data_count,
             'timestamp': datetime.now().isoformat()
         })
@@ -229,7 +229,7 @@ def manual_cache_refresh():
         logger.error(f"[{error_id}] 캐시 새로고침 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시를 새로고침할 수 없습니다',
+            'error': '캐시를 새로고침할 수 없어요',
             'error_id': error_id
         }), 500
 
@@ -263,14 +263,14 @@ def sync_all_projects_to_calendar():
         if limit is not None and limit <= 0:
             return jsonify({
                 'success': False,
-                'error': 'limit 값은 1 이상이어야 합니다.'
+                'error': 'limit 값은 1 이상이어야 해요.'
             }), 400
 
         # 캘린더 활성화 확인
         if not is_calendar_enabled():
             return jsonify({
                 'success': False,
-                'error': 'Google Calendar 연동이 설정되지 않았습니다.'
+                'error': 'Google Calendar 연동이 설정되지 않았어요.'
             }), 400
 
         def background_sync():
@@ -364,9 +364,9 @@ def sync_all_projects_to_calendar():
         except Exception as log_error:
             logger.warning(f"감사 로그 기록 실패: {log_error}")
 
-        message = '캘린더 일괄 동기화를 시작했습니다. 서버 로그에서 진행 상황을 확인하세요.'
+        message = '캘린더 일괄 동기화를 시작했어요. 서버 로그에서 진행 상황을 확인하세요.'
         if limit is not None:
-            message = f'캘린더 일괄 동기화를 시작했습니다 (최대 {limit}개). 서버 로그에서 진행 상황을 확인하세요.'
+            message = f'캘린더 일괄 동기화를 시작했어요 (최대 {limit}개). 서버 로그에서 진행 상황을 확인하세요.'
 
         return jsonify({
             'success': True,
@@ -380,7 +380,7 @@ def sync_all_projects_to_calendar():
         logger.error(f"[{error_id}] 캘린더 일괄 동기화 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캘린더 일괄 동기화를 시작할 수 없습니다',
+            'error': '캘린더 일괄 동기화를 시작할 수 없어요',
             'error_id': error_id
         }), 500
 
@@ -475,7 +475,7 @@ def sequence_reset():
             try:
                 target = int(explicit_target)
             except (TypeError, ValueError):
-                return jsonify({'success': False, 'error': 'target 은 정수여야 합니다.'}), 400
+                return jsonify({'success': False, 'error': 'target 은 정수여야 해요.'}), 400
         else:
             # 2026-07-10 fix — load_data() 로 안전하게 조회 (status endpoint 동일 이유).
             df = load_data()
@@ -487,15 +487,15 @@ def sequence_reset():
                 if m:
                     nums.append(int(m.group(1)))
             if not nums:
-                return jsonify({'success': False, 'error': '시트에서 프로젝트 코드를 찾지 못했습니다.'}), 500
+                return jsonify({'success': False, 'error': '시트에서 프로젝트 코드를 찾지 못했어요.'}), 500
             target = max(nums)
 
         if target >= db_before:
             return jsonify({
                 'success': False,
                 'error': (
-                    f'target ({target}) 이 현재 DB 시퀀스 ({db_before}) 보다 크거나 같습니다. '
-                    f'하향 조정용 API 라 안전상 거부합니다. 강제로 올리려면 다른 경로 사용.'
+                    f'target ({target}) 이 현재 DB 시퀀스 ({db_before}) 보다 크거나 같아요. '
+                    f'하향 조정용 API 라 안전상 거부해요. 강제로 올리려면 다른 경로 사용.'
                 ),
             }), 400
 

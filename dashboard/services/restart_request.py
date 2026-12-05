@@ -136,7 +136,7 @@ def _summary_lines(req: dict) -> list:
         if len(commits) > 10:
             lines.append(f"  … 외 {len(commits) - 10}개")
     if req.get('build_needed'):
-        lines.append('\n:warning: 화면 소스가 마지막 빌드보다 새롭습니다. 재시작만으로는 화면 변경이 반영되지 않아요(빌드 먼저).')
+        lines.append('\n:warning: 화면 소스가 마지막 빌드보다 새로워요. 재시작만으로는 화면 변경이 반영되지 않아요(빌드 먼저).')
     return lines
 
 
@@ -144,7 +144,7 @@ def build_blocks(req: dict) -> list:
     status = req.get('status')
     head = {
         'pending': ':arrows_counterclockwise: *서버 재시작 요청*',
-        'approved': ':hourglass_flowing_sand: *재시작 승인됨* — 1분 안에 재시작합니다',
+        'approved': ':hourglass_flowing_sand: *재시작 승인됨* — 1분 안에 재시작해요',
         'running': ':hourglass_flowing_sand: *재시작 중…*',
         'done': ':white_check_mark: *재시작 완료*',
         'failed': ':x: *재시작 실패*',
@@ -191,11 +191,11 @@ def request_restart(reason: str, client, path: Path = None, now: float = None) -
         update_card(client, req)
         return req
     if req:
-        raise RuntimeError(f"이미 {req['status']} 상태인 재시작이 있습니다 — 끝난 뒤 다시 요청하세요.")
+        raise RuntimeError(f"이미 {req['status']} 상태인 재시작이 있어요 — 끝난 뒤 다시 요청하세요.")
 
     channel = approver_id()
     if not channel:
-        raise RuntimeError('SLACK_ADMIN_CHANNEL 미설정 — 승인받을 사람이 없습니다.')
+        raise RuntimeError('SLACK_ADMIN_CHANNEL 미설정 — 승인받을 사람이 없어요.')
     req = {
         'id': uuid.uuid4().hex[:12], 'status': 'pending', 'created_at': now,
         'reasons': [reason] if reason else [], 'server_started': started,
@@ -216,14 +216,14 @@ def decide(request_id: str, user_id: str, approve: bool, client, path: Path = No
     now = now or time.time()
     req = load_request(path)
     if not req or req.get('id') != request_id:
-        return '이미 처리됐거나 바뀐 요청입니다.'
+        return '이미 처리됐거나 바뀐 요청이에요.'
     if req.get('status') != 'pending':
-        return f"이미 '{req.get('status')}' 상태인 요청입니다."
+        return f"이미 '{req.get('status')}' 상태인 요청이에요."
     if now - req.get('created_at', 0) > PENDING_TTL_SEC:
         req['status'] = 'expired'
         save_request(req, path)
         update_card(client, req)
-        return '30분이 지나 만료된 요청입니다. 필요하면 다시 요청해 주세요.'
+        return '30분이 지나 만료된 요청이에요. 필요하면 다시 요청해 주세요.'
     req['status'] = 'approved' if approve else 'cancelled'
     req['decided_at'] = now
     req['decided_by'] = user_id

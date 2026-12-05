@@ -242,28 +242,28 @@ def get_audit_logs_api():
         except (ValueError, TypeError):
             return jsonify({
                 'success': False,
-                'message': '유효하지 않은 파라미터입니다.'
+                'message': '유효하지 않은 파라미터예요.'
             }), 400
 
         # days: 1~90일로 제한 (3개월 이내)
         if days < 1 or days > 90:
             return jsonify({
                 'success': False,
-                'message': '조회 기간은 1~90일 사이여야 합니다.'
+                'message': '조회 기간은 1~90일 사이여야 해요.'
             }), 400
 
         # per_page: 1~200으로 제한
         if per_page < 1 or per_page > 200:
             return jsonify({
                 'success': False,
-                'message': '페이지당 항목 수는 1~200 사이여야 합니다.'
+                'message': '페이지당 항목 수는 1~200 사이여야 해요.'
             }), 400
 
         # page: 최소 1
         if page < 1:
             return jsonify({
                 'success': False,
-                'message': '페이지 번호는 1 이상이어야 합니다.'
+                'message': '페이지 번호는 1 이상이어야 해요.'
             }), 400
 
         # 로그 조회 (SQL 레벨 필터링)
@@ -347,7 +347,7 @@ def get_audit_logs_api():
         logger.error(f"[{error_id}] 감사 로그 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '작업 로그를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.',
+            'message': '작업 로그를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.',
             'error_id': error_id
         }), 500
 
@@ -435,7 +435,7 @@ def enqueue_test_task():
             'success': True,
             'job_id': job.id,
             'status': job.get_status(),
-            'message': '테스트 작업이 큐에 추가되었습니다.'
+            'message': '테스트 작업이 큐에 추가됐어요.'
         })
     except Exception as e:
         logger.error(f"테스트 작업 추가 오류: {e}")
@@ -471,7 +471,7 @@ def reset_cache_metrics():
 
         return jsonify({
             'success': True,
-            'message': '캐시 메트릭이 초기화되었습니다.'
+            'message': '캐시 메트릭이 초기화됐어요.'
         })
     except Exception as e:
         logger.error(f"캐시 메트릭 초기화 오류: {e}")
@@ -519,7 +519,7 @@ def get_lock_status_api(project_code):
             return jsonify({
                 'success': True,
                 'locked': False,
-                'message': '잠금이 없습니다.'
+                'message': '잠금이 없어요.'
             })
     except Exception as e:
         logger.error(f"락 상태 조회 오류: {project_code} - {e}")
@@ -589,7 +589,7 @@ def release_user_locks_api(user_email):
 
         return jsonify({
             'success': True,
-            'message': f'{released_count}개의 잠금이 해제되었습니다.',
+            'message': f'{released_count}개의 잠금이 해제됐어요.',
             'released_count': released_count
         })
     except Exception as e:
@@ -689,12 +689,12 @@ def force_logout_session(session_id):
             logger.warning(f"[ADMIN] 세션 강제 로그아웃: {target_user_email} (session_id={session_id}) by {admin_user.get('email')}")
             return jsonify({
                 'success': True,
-                'message': f'{target_user_email} 사용자가 강제 로그아웃되었습니다.',
+                'message': f'{target_user_email} 사용자가 강제 로그아웃됐어요.',
                 'session_id': session_id
             })
         return jsonify({
             'success': False,
-            'message': '세션을 찾을 수 없습니다.'
+            'message': '세션을 찾을 수 없어요.'
         }), 404
 
     except Exception as e:
@@ -721,7 +721,7 @@ def logout_user_all_sessions(user_email):
 
         return jsonify({
             'success': True,
-            'message': f'{user_email} 사용자의 {deleted_count}개 세션이 로그아웃되었습니다.',
+            'message': f'{user_email} 사용자의 {deleted_count}개 세션이 로그아웃됐어요.',
             'deleted_count': deleted_count
         })
 
@@ -786,7 +786,7 @@ def get_cache_metrics():
         logger.error(f"[{error_id}] 캐시 메트릭 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시 메트릭 조회 중 오류가 발생했습니다',
+            'error': '캐시 메트릭 조회 중 오류가 발생했어요',
             'error_id': error_id
         }), 500
 
@@ -806,7 +806,7 @@ def reset_cache_metrics_v2():
 
         return jsonify({
             'success': True,
-            'message': '캐시 메트릭이 초기화되었습니다'
+            'message': '캐시 메트릭이 초기화됐어요'
         })
 
     except Exception as e:
@@ -814,6 +814,6 @@ def reset_cache_metrics_v2():
         logger.error(f"[{error_id}] 캐시 메트릭 초기화 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시 메트릭 초기화 중 오류가 발생했습니다',
+            'error': '캐시 메트릭 초기화 중 오류가 발생했어요',
             'error_id': error_id
         }), 500

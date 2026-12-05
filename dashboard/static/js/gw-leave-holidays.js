@@ -346,7 +346,7 @@
         f.yearly.checked = !!ent.yearly;
         f.note.value = ent.note || '';
         delWhat.innerHTML = '지울 쉬는 날: <strong>' + esc(span(ent.start, ent.end)) + ' ' + esc(ent.name) + '</strong>' +
-          (ent.yearly ? ' (매년 반복 — 모든 해에서 빠져요)' : '') + '<br>지우면 이 날은 다시 근무일로 셉니다.';
+          (ent.yearly ? ' (매년 반복 — 모든 해에서 빠져요)' : '') + '<br>지우면 이 날은 다시 근무일로 세어요.';
       }
       syncYearly();
       form.hidden = false;

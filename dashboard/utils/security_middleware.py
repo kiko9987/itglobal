@@ -388,7 +388,7 @@ class SecurityMiddleware:
         if request.path == '/gw/device/redeem' and request.method == 'POST':
             if not self._same_origin_request():
                 self._log_security_event('DEVICE_REDEEM_CROSS_ORIGIN', request.remote_addr)
-                return jsonify({'error': '다른 사이트에서 보낸 요청은 처리하지 않습니다.'}), 403
+                return jsonify({'error': '다른 사이트에서 보낸 요청은 처리하지 않아요.'}), 403
             return None
 
         # 2. CSRF/인증 검사 (상태 변경 요청)
@@ -402,7 +402,7 @@ class SecurityMiddleware:
                 #   — 예전엔 쿠키(SameSite=Lax)만 믿어, 홈페이지 같은 같은-사이트 주소에서 보낸 요청은 막지 못했다.
                 if not self._same_origin_request():
                     self._log_security_event('API_CROSS_ORIGIN', request.remote_addr)
-                    return jsonify({'error': '다른 사이트에서 보낸 요청은 처리하지 않습니다.'}), 403
+                    return jsonify({'error': '다른 사이트에서 보낸 요청은 처리하지 않아요.'}), 403
             else:
                 # 폼 요청: CSRF 토큰 검증
                 if not self._check_csrf_token():
@@ -631,7 +631,7 @@ class SecurityMiddleware:
                 logger.warning(f"[VALIDATION] ✗ {field_name}: 안전하지 않은 문자열 - value={repr(value)[:100]}")
                 g.validation_error = {
                     'field': field_name,
-                    'message': f'{field_name} 필드에 허용되지 않는 문자가 포함되어 있습니다'
+                    'message': f'{field_name} 필드에 허용되지 않는 문자가 포함되어 있어요'
                 }
                 return False
 
@@ -645,7 +645,7 @@ class SecurityMiddleware:
                 if not result:
                     g.validation_error = {
                         'field': field_name,
-                        'message': f'{field_name} 필드의 이메일 형식이 올바르지 않습니다'
+                        'message': f'{field_name} 필드의 이메일 형식이 올바르지 않아요'
                     }
                 return result
             elif 'phone' in field_name.lower() or '연락처' in field_name:
@@ -657,7 +657,7 @@ class SecurityMiddleware:
                 if not result:
                     g.validation_error = {
                         'field': field_name,
-                        'message': f'{field_name} 필드의 전화번호 형식이 올바르지 않습니다'
+                        'message': f'{field_name} 필드의 전화번호 형식이 올바르지 않아요'
                     }
                 return result
             elif '프로젝트' in field_name and '코드' in field_name:
@@ -666,7 +666,7 @@ class SecurityMiddleware:
                 if not result:
                     g.validation_error = {
                         'field': field_name,
-                        'message': f'{field_name} 필드의 프로젝트 코드 형식이 올바르지 않습니다'
+                        'message': f'{field_name} 필드의 프로젝트 코드 형식이 올바르지 않아요'
                     }
                 return result
             # 금액 필드 명시적 리스트 (날짜 제외, '수금' 단독 키워드 제거)
@@ -679,7 +679,7 @@ class SecurityMiddleware:
                 if not result:
                     g.validation_error = {
                         'field': field_name,
-                        'message': f'{field_name} 필드의 금액 형식이 올바르지 않습니다 (0~9999억 범위)'
+                        'message': f'{field_name} 필드의 금액 형식이 올바르지 않아요 (0~9999억 범위)'
                     }
                 return result
 
@@ -689,7 +689,7 @@ class SecurityMiddleware:
             if not result:
                 g.validation_error = {
                     'field': field_name,
-                    'message': f'{field_name} 필드가 너무 깁니다 (최대 1000자)'
+                    'message': f'{field_name} 필드가 너무 길어요 (최대 1000자)'
                 }
             return result
 

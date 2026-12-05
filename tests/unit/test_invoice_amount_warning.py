@@ -29,7 +29,7 @@ def proj(monkeypatch):
 @pytest.mark.parametrize('amt, supply', [(6_887_100, 6_261_000), (10_016_600, 9_106_000)])
 def test_vat_included_amount_sent_as_separate_warns(proj, amt, supply):
     w = sb._invoice_amount_warning('G4157-JW', str(amt), 'sep')
-    assert f'{amt:,}원은 부가세 포함 금액으로 보입니다' in w and f'공급가 {supply:,}원' in w
+    assert f'{amt:,}원은 부가세 포함 금액으로 보여요' in w and f'공급가 {supply:,}원' in w
 
 
 @pytest.mark.parametrize('amt, vat', [
@@ -46,7 +46,7 @@ def test_over_total_warns(proj):
     # R3862-YG 형: 총액(부가세 포함) 6,503,000원을 'VAT 별도'로 요청 → 7,153,300원
     proj['recs'] = _rec('R3862-YG', 5_911_818, 6_503_000)
     w = sb._invoice_amount_warning('R3862-YG', '6503000', 'sep')
-    assert '총액 6,503,000원을 넘습니다' in w and '7,153,300원' in w
+    assert '총액 6,503,000원을 넘어요' in w and '7,153,300원' in w
 
 
 def test_over_total_counts_already_issued(proj):

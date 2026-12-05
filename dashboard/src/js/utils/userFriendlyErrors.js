@@ -8,69 +8,69 @@ import logger from '../utils/logger.js';
 const ERROR_MESSAGES = {
   // HTTP 에러
   400: {
-    message: '잘못된 요청입니다',
+    message: '잘못된 요청이에요',
     action: '입력하신 정보를 다시 확인해주세요'
   },
   401: {
-    message: '로그인이 필요합니다',
+    message: '로그인이 필요해요',
     action: '다시 로그인해주세요'
   },
   403: {
-    message: '접근 권한이 없습니다',
+    message: '접근 권한이 없어요',
     action: '관리자에게 문의하세요'
   },
   404: {
-    message: '요청하신 정보를 찾을 수 없습니다',
+    message: '요청하신 정보를 찾을 수 없어요',
     action: '페이지를 새로고침 후 다시 시도해주세요'
   },
   429: {
-    message: '요청이 너무 많습니다',
+    message: '요청이 너무 많아요',
     action: '잠시 후 다시 시도해주세요'
   },
   500: {
-    message: '서버에서 오류가 발생했습니다',
+    message: '서버에서 오류가 발생했어요',
     action: '잠시 후 다시 시도하거나 관리자에게 문의하세요'
   },
   502: {
-    message: '서버 연결에 실패했습니다',
+    message: '서버 연결에 실패했어요',
     action: '네트워크 상태를 확인하거나 잠시 후 다시 시도해주세요'
   },
   503: {
-    message: '서비스를 일시적으로 사용할 수 없습니다',
-    action: '서버 점검 중일 수 있습니다. 잠시 후 다시 시도해주세요'
+    message: '서비스를 일시적으로 사용할 수 없어요',
+    action: '서버 점검 중일 수 있어요. 잠시 후 다시 시도해주세요'
   },
   504: {
-    message: '서버 응답 시간이 초과되었습니다',
+    message: '서버 응답 시간이 초과됐어요',
     action: '네트워크 상태를 확인하거나 잠시 후 다시 시도해주세요'
   },
 
   // 네트워크 에러
   'NetworkError': {
-    message: '네트워크 연결이 끊어졌습니다',
+    message: '네트워크 연결이 끊어졌어요',
     action: '인터넷 연결을 확인하고 다시 시도해주세요'
   },
   'TimeoutError': {
-    message: '요청 시간이 초과되었습니다',
+    message: '요청 시간이 초과됐어요',
     action: '네트워크 상태를 확인하거나 잠시 후 다시 시도해주세요'
   },
 
   // 데이터 에러
   'ValidationError': {
-    message: '입력하신 정보가 올바르지 않습니다',
+    message: '입력하신 정보가 올바르지 않아요',
     action: '입력값을 다시 확인해주세요'
   },
   'DuplicateError': {
-    message: '이미 존재하는 데이터입니다',
+    message: '이미 존재하는 데이터예요',
     action: '다른 값을 입력해주세요'
   },
 
   // Google Sheets 에러
   'SheetsAPIError': {
-    message: 'Google Sheets 연결에 실패했습니다',
+    message: 'Google Sheets 연결에 실패했어요',
     action: '잠시 후 다시 시도하거나 관리자에게 문의하세요'
   },
   'SheetsQuotaError': {
-    message: 'Google Sheets 요청 한도를 초과했습니다',
+    message: 'Google Sheets 요청 한도를 초과했어요',
     action: '잠시 후 다시 시도해주세요'
   }
 };
@@ -175,7 +175,7 @@ export function getFriendlyErrorMessage(error, context = '') {
   // 기본 에러 메시지
   if (!errorInfo) {
     errorInfo = {
-      message: '예상치 못한 오류가 발생했습니다',
+      message: '예상치 못한 오류가 발생했어요',
       action: '잠시 후 다시 시도해주세요'
     };
   }
@@ -254,9 +254,9 @@ export function getProjectSaveError(error) {
   // 프로젝트 저장 관련 추가 가이드
   const additionalActions = {
     400: '입력하신 필드 값들을 다시 확인해주세요 (금액, 날짜 형식 등)',
-    404: '프로젝트가 삭제되었을 수 있습니다. 프로젝트 목록을 새로고침해주세요',
-    429: 'Google Sheets 저장 한도를 초과했습니다. 1분 후 다시 시도해주세요',
-    500: '서버에서 저장 중 오류가 발생했습니다. 데이터가 저장되지 않았을 수 있으니 확인 후 다시 시도해주세요'
+    404: '프로젝트가 삭제되었을 수 있어요. 프로젝트 목록을 새로고침해주세요',
+    429: 'Google Sheets 저장 한도를 초과했어요. 1분 후 다시 시도해주세요',
+    500: '서버에서 저장 중 오류가 발생했어요. 데이터가 저장되지 않았을 수 있으니 확인 후 다시 시도해주세요'
   };
 
   // 서버가 직접 쓴 안내면 그 안내에 맞는 행동 문구 유지 (일반 400 가이드로 덮지 않음)
@@ -277,9 +277,9 @@ export function getDataLoadError(error) {
   const friendlyError = getFriendlyErrorMessage(error, context);
 
   const additionalActions = {
-    404: 'Google Sheets를 찾을 수 없습니다. 시트가 삭제되었거나 권한이 변경되었을 수 있습니다',
-    429: 'Google Sheets 조회 한도를 초과했습니다. 1분 후 자동으로 다시 시도됩니다',
-    500: '서버에서 데이터 처리 중 오류가 발생했습니다. 페이지를 새로고침해주세요'
+    404: 'Google Sheets를 찾을 수 없어요. 시트가 삭제되었거나 권한이 변경되었을 수 있어요',
+    429: 'Google Sheets 조회 한도를 초과했어요. 1분 후 자동으로 다시 시도돼요',
+    500: '서버에서 데이터 처리 중 오류가 발생했어요. 페이지를 새로고침해주세요'
   };
 
   if (friendlyError.code && additionalActions[friendlyError.code]) {

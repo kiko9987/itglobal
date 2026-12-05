@@ -29,7 +29,7 @@ def get_active_constructors():
         return jsonify({'success': True, 'data': grouped})
     except Exception as e:
         logger.error(f"[CONSTRUCTOR] 활성 시공자 조회 실패: {e}", exc_info=True)
-        return jsonify({'success': False, 'message': '시공자 목록을 불러오지 못했습니다.'}), 500
+        return jsonify({'success': False, 'message': '시공자 목록을 불러오지 못했어요.'}), 500
 
 
 @constructors_bp.route('/constructors/all-public', methods=['GET'])
@@ -53,7 +53,7 @@ def get_all_constructors_public():
         return jsonify({'success': True, 'data': simplified})
     except Exception as e:
         logger.error(f"[CONSTRUCTOR] 전체 공용 시공자 조회 실패: {e}", exc_info=True)
-        return jsonify({'success': False, 'message': '시공자 목록을 불러오지 못했습니다.'}), 500
+        return jsonify({'success': False, 'message': '시공자 목록을 불러오지 못했어요.'}), 500
 
 
 # -----------------------------------------------------------------------------
@@ -74,7 +74,7 @@ def list_constructors():
         })
     except Exception as e:
         logger.error(f"[CONSTRUCTOR] 전체 시공자 조회 실패: {e}", exc_info=True)
-        return jsonify({'success': False, 'message': '시공자 목록을 불러오지 못했습니다.'}), 500
+        return jsonify({'success': False, 'message': '시공자 목록을 불러오지 못했어요.'}), 500
 
 
 @constructors_bp.route('/admin/constructors', methods=['POST'])
@@ -95,7 +95,7 @@ def create_constructor():
     is_active = payload.get('is_active', True)
 
     if not name or not category:
-        return jsonify({'success': False, 'message': '이름과 카테고리는 필수입니다.'}), 400
+        return jsonify({'success': False, 'message': '이름과 카테고리는 필수예요.'}), 400
 
     if category not in ConstructorRepository.VALID_CATEGORIES:
         return jsonify({
@@ -111,7 +111,7 @@ def create_constructor():
         return jsonify({'success': True, 'message': msg, 'data': data}), 201
     except Exception as e:
         logger.error(f"[CONSTRUCTOR] 추가 실패: {e}", exc_info=True)
-        return jsonify({'success': False, 'message': '시공자 추가 중 오류가 발생했습니다.'}), 500
+        return jsonify({'success': False, 'message': '시공자 추가 중 오류가 발생했어요.'}), 500
 
 
 @constructors_bp.route('/admin/constructors/<int:constructor_id>', methods=['PATCH'])
@@ -156,7 +156,7 @@ def update_constructor(constructor_id: int):
         return jsonify({'success': True, 'message': msg, 'data': data})
     except Exception as e:
         logger.error(f"[CONSTRUCTOR] 수정 실패 (id={constructor_id}): {e}", exc_info=True)
-        return jsonify({'success': False, 'message': '시공자 수정 중 오류가 발생했습니다.'}), 500
+        return jsonify({'success': False, 'message': '시공자 수정 중 오류가 발생했어요.'}), 500
 
 
 @constructors_bp.route('/admin/constructors/<int:constructor_id>', methods=['DELETE'])
@@ -171,4 +171,4 @@ def delete_constructor(constructor_id: int):
         return jsonify({'success': True, 'message': msg})
     except Exception as e:
         logger.error(f"[CONSTRUCTOR] 삭제 실패 (id={constructor_id}): {e}", exc_info=True)
-        return jsonify({'success': False, 'message': '시공자 삭제 중 오류가 발생했습니다.'}), 500
+        return jsonify({'success': False, 'message': '시공자 삭제 중 오류가 발생했어요.'}), 500

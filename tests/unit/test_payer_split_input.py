@@ -94,7 +94,7 @@ def test_plan_errors():
 
 def test_plan_total_warning_and_clear():
     _, err, warn = ps.plan_payers([LL, {**TT, 'amount': 7000000}], REC)
-    assert not err and warn and '다릅니다' in warn[0]
+    assert not err and warn and '달라요' in warn[0]
     plan, err, warn = ps.plan_payers([], REC)           # 해제 — 입금 있어도 허용
     assert plan == {} and not err and not warn
     plan, err, _ = ps.plan_payers([{'role': '임대인'}], REC)   # 이름·금액 없는 빈 줄은 무시

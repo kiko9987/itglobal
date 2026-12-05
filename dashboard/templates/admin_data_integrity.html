@@ -6,13 +6,13 @@
 <div class="container-fluid py-4" style="max-width: 1100px;">
   <h2 class="mb-3">🔍 데이터 정합성 감사</h2>
   <p class="text-muted small">
-    캐시(Redis)와 Google Sheets 실제 값을 비교합니다. write-behind 큐 워커 실패로
-    시트에 반영 안 된 op가 있을 수 있어 관리자가 원할 때 강제 재검증합니다.
+    캐시(Redis)와 Google Sheets 실제 값을 비교해요. write-behind 큐 워커 실패로
+    시트에 반영 안 된 op가 있을 수 있어 관리자가 원할 때 강제 재검증해요.
   </p>
 
   <div class="alert alert-info small">
-    <strong>주의</strong>: 검사 시 Google Sheets 전체를 재로드하므로 10~30초 걸릴 수 있습니다.
-    실행 중에도 다른 매니저 작업은 영향받지 않습니다 (별도 read).
+    <strong>주의</strong>: 검사 시 Google Sheets 전체를 재로드하므로 10~30초 걸릴 수 있어요.
+    실행 중에도 다른 매니저 작업은 영향받지 않아요 (별도 read).
   </div>
 
   <button id="run-check" class="btn btn-primary mb-4">
@@ -69,7 +69,7 @@
     </div>
 
     <div id="all-clear" class="alert alert-success" style="display:none;">
-      ✅ 정합성 이상 없음 — 캐시와 시트가 완전히 일치합니다.
+      ✅ 정합성 이상 없음 — 캐시와 시트가 완전히 일치해요.
     </div>
   </div>
 </div>

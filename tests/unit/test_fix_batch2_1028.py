@@ -9,9 +9,9 @@ import pandas as pd
 
 def test_reason_codes_become_korean():
     from dashboard.blueprints.slack_bot import _reason_ko
-    assert _reason_ko('row_not_found') == '시트에서 이 공사를 찾지 못했습니다'
-    assert _reason_ko('already_active').startswith('취소된 공사가 아닙니다')
-    assert _reason_ko('Failed to generate project code: Company prefix not found.') == '처리 중 오류가 발생했습니다'
+    assert _reason_ko('row_not_found') == '시트에서 이 공사를 찾지 못했어요'
+    assert _reason_ko('already_active').startswith('취소된 공사가 아니에요')
+    assert _reason_ko('Failed to generate project code: Company prefix not found.') == '처리 중 오류가 발생했어요'
     assert _reason_ko('시트 저장 실패') == '시트 저장 실패'
 
 

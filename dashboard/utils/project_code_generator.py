@@ -60,7 +60,7 @@ def regenerate_project_code(current_code, company, manager):
     if manager and manager != parsed['manager']:
         sfx = suffixes.get(manager, '')
         if not sfx:
-            return current_code, (f"담당자 '{manager}'의 공사 코드 접미사가 등록되어 있지 않아 저장하지 않았습니다. "
+            return current_code, (f"담당자 '{manager}'의 공사 코드 접미사가 등록되어 있지 않아 저장하지 않았어요. "
                                   "관리자에게 접미사 등록을 요청해 주세요.")
         new_suffix = f'-{sfx}'
     else:

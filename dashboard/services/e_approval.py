@@ -170,7 +170,7 @@ def weekend_test_ids() -> tuple:
     return _env_ids('EAPPROVAL_EXECUTOR_DM_IDS')
 
 
-TEST_MODE_NOTE = ('⚠️ 시험 모드 — 이체 요청 DM 이 정해진 시험자에게만 갑니다(경영지원 DM 없음). '
+TEST_MODE_NOTE = ('⚠️ 시험 모드 — 이체 요청 DM 이 정해진 시험자에게만 가요(경영지원 DM 없음). '
                   '평일 운영 전에 .env 의 EAPPROVAL_EXECUTOR_DM_IDS 를 지우고 재시작하세요.')
 
 
@@ -1681,7 +1681,7 @@ def dm_intro(row: dict, role: str) -> str:
         return (f"🔁 {initial(rv.get('actor_name'))}님이 {title(row)} 보완을 요청했어요.\n"
                 f"*{rv.get('reason') or '-'}*\n[✏️ 수정하기]를 누르면 올린 내용이 채워진 창이 열려요. 고쳐서 다시 올려 주세요.")
     if role == 'requester' and st in OPEN_STATUSES:
-        return f'{title(row)} 요청을 다시 올렸어요. 진행되면 이 메시지가 바뀝니다.'
+        return f'{title(row)} 요청을 다시 올렸어요. 진행되면 이 메시지가 바뀌어요.'
     emoji, label = status_label(row)
     return f'{emoji} {title(row)} — {label}'
 
@@ -2197,7 +2197,7 @@ def new_request_view(meta: dict, fixed_project: Optional[str] = None, fixed_labe
         else:
             photo = f'📎 계산서 글에 붙은 파일이 없어요. 계산서 파일이 있으면 아래 「첨부 파일」에 올려 주세요.{link}'
         blocks.append({'type': 'context', 'elements': [{'type': 'mrkdwn', 'text':
-                       '📄 거래처·금액은 계산서 글 그대로 올라가고, 그 글의 프로젝트 지정도 함께 끝납니다.\n' + photo}]})
+                       '📄 거래처·금액은 계산서 글 그대로 올라가고, 그 글의 프로젝트 지정도 함께 끝나요.\n' + photo}]})
     if fixed_project:
         blocks.append({'type': 'section', 'text': {'type': 'mrkdwn', 'text': f'*{fixed_label or fixed_project}*'}})
     else:
@@ -2290,7 +2290,7 @@ def new_request_view(meta: dict, fixed_project: Optional[str] = None, fixed_labe
     elif meta.get('partner') or inv:
         head = '*이체 계좌* — 처음 보내는 거래처예요. 예금주·은행·계좌를 넣어 주세요.'
     else:
-        head = '*이체 계좌* — 거래처를 고르면 예전에 보낸 계좌가 있을 때 채워집니다.'
+        head = '*이체 계좌* — 거래처를 고르면 예전에 보낸 계좌가 있을 때 채워져요.'
     blocks.append({'type': 'section', 'text': {'type': 'mrkdwn', 'text': head}})
     if payee and not meta.get('edit') and not meta.get('branch'):   # 수정 창은 올렸던 계좌 그대로라 '예전 계좌' 안내를 안 띄운다
         blocks.append(payee_saved_note())
@@ -2701,7 +2701,7 @@ def supply_request_view(meta: dict, prefill: Optional[dict] = None) -> dict:
         qty,
         _text('unit_price', '단가 (VAT 포함, 원)', '예: 25000'),
         _text('amount', '총 금액 (VAT 포함, 원)', '배송비가 있으면 더해서 입력', optional=True,
-              hint='비우면 수량 × 단가로 계산합니다.'),
+              hint='비우면 수량 × 단가로 계산해요.'),
         _text('reason', '사유', '예: 사무실 용지 소진'),
         _text('memo', '구매 요청사항', '예: 배송지, 색상·크기, 쿠폰 코드, 장바구니 링크',
               optional=True, multiline=True),

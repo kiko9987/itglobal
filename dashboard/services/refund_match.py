@@ -458,7 +458,7 @@ def build_candidate_blocks(oid: str, outflow: Dict, c: Dict) -> list:
                f"{c['stage']} {c['stage_value']:,}원 → {after:,}원"
                + (" · 계산서 칸 '-'" if after == 0 else ''))
     if reroute:
-        confirm_text += f" 미수금이 {c['unpaid_after']:,}원이 됩니다."
+        confirm_text += f" 미수금이 {c['unpaid_after']:,}원이 돼요."
         context = ("다시 받을 돈이면 [반환으로 기록] (예: 사업자 통장으로 받은 돈을 돌려주고 "
                    "현금으로 다시 받기로 한 경우), 이 공사와 상관없는 출금이면 [반환 아님]")
     return [

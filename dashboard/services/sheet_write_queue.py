@@ -254,10 +254,10 @@ def _notify_admin_deadletter(op: dict, last_exc: Exception) -> None:
             _sio.emit('error_notification', {
                 'target_user_email': user_email,
                 'severity': 'warning',
-                'title': '편집이 시트에 반영되지 않았습니다',
+                'title': '편집이 시트에 반영되지 않았어요',
                 'message': (
                     f'프로젝트 {tag}: 3회 재시도 후 저장 실패. '
-                    '화면에는 저장돼 보이지만 실제 시트에는 반영 안 됐습니다. '
+                    '화면에는 저장돼 보이지만 실제 시트에는 반영 안 됐어요. '
                     '잠시 후 다시 시도해 주시거나 관리자에게 알려주세요.'
                 ),
                 'project_code': tag,

@@ -258,7 +258,7 @@ def api_payers_get(code):
             logger.warning(f'[PAYER] 조회 실패 ({code}): {exc}')
             rec = None
     if rec is None:
-        return APIResponse.error(message='프로젝트를 시트에서 찾지 못했습니다.',
+        return APIResponse.error(message='프로젝트를 시트에서 찾지 못했어요.',
                                  error_code=APIErrorCode.PROJECT_NOT_FOUND, status_code=404)
     from ..services.payer_split import _num, STAGES, vat_ratio
     # total1·vat_ratio: 창이 부담액을 부가세 별도로 보여 주고 입력받기 위해(2026-10-21) — 칸에는 받을 돈으로 저장
@@ -282,7 +282,7 @@ def api_payers_save(code):
     data = request.get_json(silent=True) or {}
     rows = data.get('payers')
     if not isinstance(rows, list):
-        return APIResponse.error(message='부담자 목록 형식이 올바르지 않습니다.',
+        return APIResponse.error(message='부담자 목록 형식이 올바르지 않아요.',
                                  error_code=APIErrorCode.VALIDATION_ERROR, status_code=400)
     try:
         rec = _payer_rec_from_sheet(code)
@@ -290,7 +290,7 @@ def api_payers_save(code):
         logger.warning(f'[PAYER] 조회 실패 ({code}): {exc}')
         rec = None
     if rec is None:
-        return APIResponse.error(message='프로젝트를 시트에서 찾지 못했습니다.',
+        return APIResponse.error(message='프로젝트를 시트에서 찾지 못했어요.',
                                  error_code=APIErrorCode.PROJECT_NOT_FOUND, status_code=404)
     from ..services.payer_split import plan_payers, save_payers, normalize_payer_names, PAYER_FIELD
     # basis: 창의 입력 기준(부가세 별도/포함, 2026-12-04) — 합계 경고 문구만 넣은 기준으로. 금액은 늘 받을 돈.
@@ -308,7 +308,7 @@ def api_payers_save(code):
         changed = save_payers(code, plan)
     except Exception as exc:
         logger.error(f'[PAYER] 저장 실패 ({code}): {exc}', exc_info=True)
-        return APIResponse.error(message='부담자 저장 중 오류가 났습니다. 잠시 후 다시 시도해 주세요.',
+        return APIResponse.error(message='부담자 저장 중 오류가 났어요. 잠시 후 다시 시도해 주세요.',
                                  error_code=APIErrorCode.INTERNAL_ERROR, status_code=500)
     if changed:
         try:
@@ -385,7 +385,7 @@ def api_license_upload():
     code = (request.form.get('code') or '').strip()
     if not code:
         return APIResponse.error(
-            message='프로젝트 코드가 필요합니다',
+            message='프로젝트 코드가 필요해요',
             error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
         )
     f = request.files.get('file')
@@ -401,12 +401,12 @@ def api_license_upload():
     except Exception as exc:
         logger.warning(f'[INVOICE] 업로드 파일 읽기 실패 ({code}): {exc}')
         return APIResponse.error(
-            message='파일을 읽지 못했습니다',
+            message='파일을 읽지 못했어요',
             error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
         )
     if not file_bytes:
         return APIResponse.error(
-            message='빈 파일입니다',
+            message='빈 파일이에요',
             error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
         )
 
@@ -415,7 +415,7 @@ def api_license_upload():
     )
     if len(file_bytes) > _MAX_LICENSE_BYTES:
         return APIResponse.error(
-            message='파일이 너무 큽니다 (최대 50MB)',
+            message='파일이 너무 커요 (최대 50MB)',
             error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
         )
 
@@ -432,13 +432,13 @@ def api_license_upload():
             ocr_name = (an.get('name') or '').strip()
             if not an.get('is_license'):
                 if an.get('is_card'):
-                    warn = '카드 이미지로 보입니다 (사업자등록증 아님).'
+                    warn = '카드 이미지로 보여요 (사업자등록증 아님).'
                 elif an.get('doc_negative'):
-                    warn = '세금계산서·정산문서로 보입니다 (사업자등록증 아님).'
+                    warn = '세금계산서·정산문서로 보여요 (사업자등록증 아님).'
                 elif not an.get('has_text'):
-                    warn = '문서 내용을 인식하지 못했습니다 (사진 화질을 확인해주세요).'
+                    warn = '문서 내용을 인식하지 못했어요 (사진 화질을 확인해주세요).'
                 else:
-                    warn = '사업자등록증으로 인식되지 않습니다.'
+                    warn = '사업자등록증으로 인식되지 않아요.'
                 return APIResponse.success(data={
                     'saved': False, 'warned': True, 'warning': warn,
                     'name': an.get('name') or '', 'bno': an.get('bno') or '',
@@ -450,8 +450,8 @@ def api_license_upload():
     if not res.get('ok'):
         reason = res.get('reason', '')
         msg = {
-            'no_project_folder': '프로젝트 문서 폴더 경로가 설정돼 있지 않습니다. 폴더 경로를 먼저 등록해주세요.',
-            'invalid_file_signature': '지원하지 않는 파일 형식입니다 (이미지·PDF만 가능).',
+            'no_project_folder': '프로젝트 문서 폴더 경로가 설정돼 있지 않아요. 폴더 경로를 먼저 등록해주세요.',
+            'invalid_file_signature': '지원하지 않는 파일 형식이에요 (이미지·PDF만 가능).',
         }.get(reason, f'저장 실패 ({reason or "알 수 없음"})')
         return APIResponse.error(
             message=msg, error_code='LICENSE_SAVE_FAILED', status_code=400,
@@ -505,7 +505,7 @@ def api_license_delete():
     code = (data.get('code') or '').strip()
     if not code:
         return APIResponse.error(
-            message='프로젝트 코드가 필요합니다',
+            message='프로젝트 코드가 필요해요',
             error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
         )
     from ..services.business_license_handler import trash_license_canonical
@@ -513,8 +513,8 @@ def api_license_delete():
     if not res.get('ok'):
         reason = res.get('reason', '')
         msg = {
-            'no_license': '삭제할 사업자등록증이 없습니다.',
-            'no_project_folder': '프로젝트 문서 폴더가 없습니다.',
+            'no_license': '삭제할 사업자등록증이 없어요.',
+            'no_project_folder': '프로젝트 문서 폴더가 없어요.',
         }.get(reason, f'삭제 실패 ({reason or "알 수 없음"})')
         return APIResponse.error(
             message=msg, error_code='LICENSE_DELETE_FAILED', status_code=400,
@@ -546,7 +546,7 @@ def api_invoice_request():
     code = (data.get('code') or '').strip()
     if not code:
         return APIResponse.error(
-            message='프로젝트 코드가 필요합니다',
+            message='프로젝트 코드가 필요해요',
             error_code=APIErrorCode.VALIDATION_ERROR, status_code=400,
         )
     biz = (data.get('biz') or '').strip()
@@ -572,14 +572,14 @@ def api_invoice_request():
         has_lic = True  # Drive 지연 시 통과 (슬랙과 동일 — 관리자 후속)
     if not has_lic:
         return APIResponse.error(
-            message='사업자등록증을 먼저 업로드해주세요. (같은 사업자명의 기존 등록증이 있으면 자동 재사용됩니다)',
+            message='사업자등록증을 먼저 업로드해주세요. (같은 사업자명의 기존 등록증이 있으면 자동 재사용돼요)',
             error_code='LICENSE_REQUIRED', status_code=409,
         )
 
     # 게이트 ② 부가세 결정 여부
     if not _vat_decided(code):
         return APIResponse.error(
-            message='부가세(별도/없음)가 지정되지 않았습니다. 프로젝트 편집에서 먼저 지정해주세요.',
+            message='부가세(별도/없음)가 지정되지 않았어요. 프로젝트 편집에서 먼저 지정해주세요.',
             error_code='VAT_UNDECIDED', status_code=409,
         )
 
@@ -629,7 +629,7 @@ def api_invoice_request():
     except Exception as exc:
         logger.error(f'[INVOICE] 계산서 요청 발송 실패 ({code}): {exc}', exc_info=True)
         return APIResponse.error(
-            message='계산서 요청 발송 중 오류가 발생했습니다',
+            message='계산서 요청 발송 중 오류가 발생했어요',
             error_code=APIErrorCode.INTERNAL_ERROR, status_code=500,
         )
 
@@ -637,11 +637,11 @@ def api_invoice_request():
         reason = res.get('reason')
         if reason == 'dedup':
             return APIResponse.error(
-                message='방금 같은 프로젝트의 계산서 요청이 접수됐습니다 (90초 중복 방지).',
+                message='방금 같은 프로젝트의 계산서 요청이 접수됐어요 (90초 중복 방지).',
                 error_code='INVOICE_DEDUP', status_code=409,
             )
         return APIResponse.error(
-            message=f'계산서 요청 발송에 실패했습니다 ({reason or "알 수 없음"}).',
+            message=f'계산서 요청 발송에 실패했어요 ({reason or "알 수 없음"}).',
             error_code='INVOICE_POST_FAILED', status_code=502,
             details={'reason': reason},
         )

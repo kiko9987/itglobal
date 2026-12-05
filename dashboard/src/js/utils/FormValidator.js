@@ -12,7 +12,7 @@ export default class FormValidator {
     if (!value || value.toString().trim() === '') {
       return {
         isValid: false,
-        message: `${fieldName}은(는) 필수 입력 항목입니다.`
+        message: `${fieldName}은(는) 필수 입력 항목이에요.`
       };
     }
     return { isValid: true, message: '' };
@@ -85,7 +85,7 @@ export default class FormValidator {
     if (end < start) {
       return {
         isValid: false,
-        message: '종료일은 시작일보다 과거일 수 없습니다.'
+        message: '종료일은 시작일보다 과거일 수 없어요.'
       };
     }
 
@@ -138,7 +138,7 @@ export default class FormValidator {
     if (checkedCount > maxCount) {
       return {
         isValid: false,
-        message: `최대 ${maxCount}개까지 선택 가능합니다.`,
+        message: `최대 ${maxCount}개까지 선택 가능해요.`,
         selectedCount: checkedCount
       };
     }
@@ -286,7 +286,7 @@ export default class FormValidator {
     // 금액 검증 (0 이상)
     const amount = parseFloat(formDataObj['총액 1'] || formDataObj['total-amount'] || 0);
     if (amount < 0) {
-      errors['금액'] = '금액은 0 이상이어야 합니다.';
+      errors['금액'] = '금액은 0 이상이어야 해요.';
       if (!firstError) firstError = errors['금액'];
     }
 

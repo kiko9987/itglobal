@@ -89,7 +89,7 @@ def can_issue(slack_id: str) -> bool:
 def issue(slack_id: str, now: Optional[datetime] = None) -> str:
     """로그인 링크 URL. 받을 수 없는 사람이면 PermissionError."""
     if not can_issue(slack_id):
-        raise PermissionError('그룹웨어 로그인 링크를 받을 수 있는 계정이 아닙니다.')
+        raise PermissionError('그룹웨어 로그인 링크를 받을 수 있는 계정이 아니에요.')
     p = field_person_for_slack(slack_id)
     now = now or datetime.now()
     token = secrets.token_urlsafe(32)

@@ -483,7 +483,7 @@ def issue_pdf(person_id: int, ctype: str, purpose: str, issued_by: str, ssn: boo
     issued_by = 발급한 사람(메일 또는 이름) — 인사카드 수정 기록에 남는다."""
     from dashboard.services import hr
     if ctype not in TYPES:
-        raise CertInputError('증명서 종류가 올바르지 않습니다.')
+        raise CertInputError('증명서 종류가 올바르지 않아요.')
     if company_key not in COMPANIES:
         raise CertInputError('발급 회사를 골라 주세요.')
     why = ready(company_key)
@@ -491,7 +491,7 @@ def issue_pdf(person_id: int, ctype: str, purpose: str, issued_by: str, ssn: boo
         raise CertNotReady(why)
     person = hr.get_person(person_id)
     if not person:
-        raise CertInputError('없는 구성원입니다.')
+        raise CertInputError('없는 구성원이에요.')
     if ctype == '재직증명서' and person.get('status') == '퇴사':
         raise CertInputError('퇴사한 분은 재직증명서를 발급할 수 없어요. 경력증명서로 발급해 주세요.')
     ssn_full = ''

@@ -53,7 +53,7 @@ def gw_page(f):
     def wrapper(*a, **kw):
         if not (session.get('user') or {}).get('gw_field') and not gw.can_use(_me()):
             if request.path.startswith('/api/'):
-                return jsonify({'success': False, 'message': '아직 열리지 않은 화면입니다.'}), 403
+                return jsonify({'success': False, 'message': '아직 열리지 않은 화면이에요.'}), 403
             return redirect('/projects')
         return f(*a, **kw)
     return wrapper
@@ -79,7 +79,7 @@ BUG_ERRORS = (KeyError, IndexError, UnicodeError, json.JSONDecodeError)
 def _fail(e: Exception):
     if isinstance(e, BUG_ERRORS):
         logger.error(f'[HR] 처리 실패(코드 오류): {type(e).__name__}: {e}', exc_info=True)
-        return jsonify({'success': False, 'message': '처리하지 못했습니다. 잠시 후 다시 해 주세요.'}), 500
+        return jsonify({'success': False, 'message': '처리하지 못했어요. 잠시 후 다시 해 주세요.'}), 500
     if isinstance(e, PermissionError):
         return jsonify({'success': False, 'message': str(e)}), 403
     if isinstance(e, LookupError):
@@ -87,7 +87,7 @@ def _fail(e: Exception):
     if isinstance(e, (ValueError, hr.SsnKeyMissing)):
         return jsonify({'success': False, 'message': str(e)}), 400
     logger.error(f'[HR] 처리 실패: {e}', exc_info=True)
-    return jsonify({'success': False, 'message': '처리하지 못했습니다. 잠시 후 다시 해 주세요.'}), 500
+    return jsonify({'success': False, 'message': '처리하지 못했어요. 잠시 후 다시 해 주세요.'}), 500
 
 
 # ── 화면 ──────────────────────────────────────────────────────────────
@@ -119,7 +119,7 @@ def page_admin():
 @gw_page
 def api_list():
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '구성원 목록은 경영지원·대표만 볼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '구성원 목록은 경영지원·대표만 볼 수 있어요.'}), 403
     return jsonify({'success': True, 'people': hr.list_people(include_resigned=request.args.get('resigned') == '1', with_contact=True)})
 
 
@@ -130,10 +130,10 @@ def api_card(pid):
     if not _hr_admin():
         mine = _my_person()
         if not mine or mine['id'] != pid:
-            return jsonify({'success': False, 'message': '본인 인사카드만 볼 수 있습니다.'}), 403
+            return jsonify({'success': False, 'message': '본인 인사카드만 볼 수 있어요.'}), 403
     c = hr.card(pid, me)
     if not c:
-        return jsonify({'success': False, 'message': '없는 구성원입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 구성원이에요.'}), 404
     from dashboard.services import hr_requests as hq
     mine = _my_person()
     if mine and mine['id'] == pid:
@@ -169,10 +169,10 @@ def api_doc_download(doc_id):
     from flask import send_file
     d = hr.document_file(doc_id)
     if not d or not _can_see(d['person_id']):
-        return jsonify({'success': False, 'message': '볼 수 없는 서류입니다.'}), 403 if d else 404
+        return jsonify({'success': False, 'message': '볼 수 없는 서류예요.'}), 403 if d else 404
     import os
     if not os.path.exists(d['path']):
-        return jsonify({'success': False, 'message': '파일이 서버에 없습니다. 경영지원에 문의해 주세요.'}), 404
+        return jsonify({'success': False, 'message': '파일이 서버에 없어요. 경영지원에 문의해 주세요.'}), 404
     inline = request.args.get('view') == '1'
     resp = send_file(d['path'], as_attachment=not inline, download_name=d['file_name'], max_age=0)
     resp.headers['Cache-Control'] = 'no-store'
@@ -198,7 +198,7 @@ def api_doc_upload(pid):
 def api_certificate(pid):
     """재직·경력증명서 바로 발급(11-20) — 인사카드 관리자만. 퇴직자·창구 요청용. PDF 를 돌려주고 인사카드 서류에도 남김."""
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '증명서 발급은 경영지원·대표만 할 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '증명서 발급은 경영지원·대표만 할 수 있어요.'}), 403
     from flask import send_file
     from dashboard.services import certificates as ct
     body = request.get_json(silent=True) or {}
@@ -287,10 +287,10 @@ def api_admin_emergency(pid):
     """비상연락망 고치기 — 경영지원·대표(11-20, 인사카드 화면). 본인은 /api/hr/me/emergency."""
     from dashboard.services import hr_requests as hq
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '경영지원·대표만 고칠 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '경영지원·대표만 고칠 수 있어요.'}), 403
     p = hr.get_person(pid)
     if not p:
-        return jsonify({'success': False, 'message': '없는 구성원입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 구성원이에요.'}), 404
     try:
         hq.update_emergency(p, (request.get_json(silent=True) or {}).get('rows') or [], _me(), by_admin=True)
     except ValueError as e:
@@ -402,13 +402,13 @@ def _sync_tasks() -> None:
 def api_task_done(tid):
     """입사·퇴사 할 일 [완료] — 인사카드 관리자. 슬랙 DM 카드도 같이 닫힘으로 바꾼다."""
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '경영지원·대표만 처리할 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '경영지원·대표만 처리할 수 있어요.'}), 403
     from dashboard.services import hr_tasks as ht
     me = hr.find_by_email(_me()) or {}
     row = ht.complete(tid, me.get('name') or _me())
     cur = row or ht.get(tid)
     if not cur:
-        return jsonify({'success': False, 'message': '없는 할 일입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 할 일이에요.'}), 404
     if row:
         import threading
 
@@ -466,7 +466,7 @@ def api_reveal_ssn(pid):
 @gw_page
 def api_roles():
     if not _is_admin():
-        return jsonify({'success': False, 'message': '관리자만 볼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '관리자만 볼 수 있어요.'}), 403
     return jsonify({'success': True, 'hr_admins': hr.hr_admins(), 'leave_viewers': hr.leave_viewers()})
 
 
@@ -475,17 +475,17 @@ def api_roles():
 def api_set_roles():
     """{"key": "hr_admins"|"leave_viewers", "emails": [...]}"""
     if not _is_admin():
-        return jsonify({'success': False, 'message': '관리자만 바꿀 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '관리자만 바꿀 수 있어요.'}), 403
     data = request.get_json(silent=True) or {}
     key = data.get('key')
     if key not in ('hr_admins', 'leave_viewers'):
-        return jsonify({'success': False, 'message': '바꿀 수 없는 항목입니다.'}), 400
+        return jsonify({'success': False, 'message': '바꿀 수 없는 항목이에요.'}), 400
     emails = sorted({str(e).strip().lower() for e in (data.get('emails') or []) if str(e).strip()})
     bad = [e for e in emails if '@' not in e]
     if bad:
-        return jsonify({'success': False, 'message': f'이메일 형식이 아닙니다: {", ".join(bad)}'}), 400
+        return jsonify({'success': False, 'message': f'이메일 형식이 아니에요: {", ".join(bad)}'}), 400
     if key == 'hr_admins' and not emails:
-        return jsonify({'success': False, 'message': '인사카드 관리자는 한 명 이상 있어야 합니다.'}), 400
+        return jsonify({'success': False, 'message': '인사카드 관리자는 한 명 이상 있어야 해요.'}), 400
     gw.set_setting(key, json.dumps(emails), _me())
     logger.info(f'[GW] {key} = {emails} by {_me()}')
     return jsonify({'success': True, key: emails})
@@ -497,10 +497,10 @@ def api_set_roles():
 def api_devices(pid):
     from dashboard.services import gw_device
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '인사카드 관리자만 볼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '인사카드 관리자만 볼 수 있어요.'}), 403
     p = hr.get_person(pid)
     if not p:
-        return jsonify({'success': False, 'message': '없는 구성원입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 구성원이에요.'}), 404
     can = p.get('status') != hr.STATUS_RESIGNED and p.get('access') == hr.ACCESS_FIELD
     return jsonify({'success': True, 'can_register': can, 'devices': gw_device.list_for(pid) if can else [],
                     'idle_days': gw_device.IDLE_DAYS, 'pending': gw_device.pending_code(pid) if can else None,
@@ -512,7 +512,7 @@ def api_devices(pid):
 def api_device_code(pid):
     from dashboard.services import gw_device
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '인사카드 관리자만 만들 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '인사카드 관리자만 만들 수 있어요.'}), 403
     try:
         return jsonify({'success': True, **gw_device.issue_code(pid, _me())})
     except Exception as e:
@@ -525,7 +525,7 @@ def api_device_code_dm(pid):
     """방금 만든 로그인 번호를 그 직원 슬랙 DM 으로(11-20) — 단톡방 대신. 번호가 그 사람의 안 쓴 번호일 때만."""
     from dashboard.services import gw_device
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '인사카드 관리자만 보낼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '인사카드 관리자만 보낼 수 있어요.'}), 403
     p = hr.get_person(pid)
     code = ''.join(ch for ch in str((request.get_json(silent=True) or {}).get('code') or '') if ch.isdigit())
     if not p or not gw_device.is_pending(pid, code):
@@ -556,9 +556,9 @@ def api_device_code_dm(pid):
 def api_device_revoke(pid, did):
     from dashboard.services import gw_device
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '인사카드 관리자만 끊을 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '인사카드 관리자만 끊을 수 있어요.'}), 403
     if not gw_device.revoke(did, _me(), person_id=pid):
-        return jsonify({'success': False, 'message': '이미 로그아웃된 휴대폰입니다.'}), 400
+        return jsonify({'success': False, 'message': '이미 로그아웃된 휴대폰이에요.'}), 400
     return jsonify({'success': True, 'devices': gw_device.list_for(pid)})
 
 
@@ -877,7 +877,7 @@ def api_leave_settlement(pid):
     from dashboard.services import leave_web
     p = hr.get_person(pid)
     if not p:
-        return jsonify({'success': False, 'message': '없는 구성원입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 구성원이에요.'}), 404
     try:
         out = leave_web.settlement(session.get('user') or {}, p, request.args.get('last_day') or '')
     except Exception as e:
@@ -893,10 +893,10 @@ def api_leave_person(pid):
     from dashboard.services import leave_view, leave_web
     mine = _my_person()
     if not _leave_all() and not (mine and mine['id'] == pid):
-        return jsonify({'success': False, 'message': '본인 휴가만 볼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '본인 휴가만 볼 수 있어요.'}), 403
     p = hr.get_person(pid)
     if not p:
-        return jsonify({'success': False, 'message': '없는 구성원입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 구성원이에요.'}), 404
     admin = {'can': False}
     if _leave_all():
         try:
@@ -911,7 +911,7 @@ def api_leave_person(pid):
 def api_leave_team():
     from dashboard.services import leave_view
     if not _leave_all():
-        return jsonify({'success': False, 'message': '전 직원 휴가 현황은 볼 수 없는 계정입니다.'}), 403
+        return jsonify({'success': False, 'message': '전 직원 휴가 현황은 볼 수 없는 계정이에요.'}), 403
     from dashboard.services import leave_web
     return jsonify({'success': True, 'people': leave_view.team(),
                     'can_manage': bool(leave_web.manager_sid(session.get('user') or {}))})
@@ -925,7 +925,7 @@ def api_leave_export():
     from flask import send_file
     from dashboard.services import leave_export
     if not _leave_all():
-        return jsonify({'success': False, 'message': '전 직원 휴가는 내려받을 수 없는 계정입니다.'}), 403
+        return jsonify({'success': False, 'message': '전 직원 휴가는 내려받을 수 없는 계정이에요.'}), 403
     kind = request.args.get('kind') or 'balance'
     try:
         year = int(request.args.get('year') or _date.today().year)
@@ -960,10 +960,10 @@ def api_leave_monthly():
     except (TypeError, ValueError):
         return jsonify({'success': False, 'message': '연도를 다시 골라 주세요.'}), 400
     if not _leave_all() and not (mine and mine['id'] == pid):
-        return jsonify({'success': False, 'message': '본인 휴가만 볼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '본인 휴가만 볼 수 있어요.'}), 403
     p = hr.get_person(pid)
     if not p:
-        return jsonify({'success': False, 'message': '없는 구성원입니다.'}), 404
+        return jsonify({'success': False, 'message': '없는 구성원이에요.'}), 404
     name = leave_view.leave_name(p)
     if not name:
         return jsonify({'success': True, 'monthly': {'year': year, 'months': [], 'opening': 0}})
@@ -976,7 +976,7 @@ def api_leave_promotions():
     """연차 촉진 탭 — 전 직원 휴가 열람자만(처리 단추는 경영지원만)."""
     from dashboard.services import leave_web
     if not _leave_all():
-        return jsonify({'success': False, 'message': '연차 촉진 기록은 볼 수 없는 계정입니다.'}), 403
+        return jsonify({'success': False, 'message': '연차 촉진 기록은 볼 수 없는 계정이에요.'}), 403
     try:
         return jsonify({'success': True, **leave_web.promo_list(session.get('user') or {})})
     except Exception as e:
@@ -1041,13 +1041,13 @@ def api_leave_calendar():
     from datetime import date as _date
     from dashboard.services import leave_view
     if not _leave_all():
-        return jsonify({'success': False, 'message': '전 직원 휴가 달력은 볼 수 없는 계정입니다.'}), 403
+        return jsonify({'success': False, 'message': '전 직원 휴가 달력은 볼 수 없는 계정이에요.'}), 403
     month = request.args.get('month') or _date.today().strftime('%Y-%m')
     try:
         y, m = (int(x) for x in month.split('-'))
         _date(y, m, 1)
     except (ValueError, TypeError):
-        return jsonify({'success': False, 'message': '달 형식은 YYYY-MM 입니다.'}), 400
+        return jsonify({'success': False, 'message': '달은 YYYY-MM 형식이어야 해요.'}), 400
     try:
         from dashboard.services import sat_off
         sat = sat_off.calendar_month(y, m)          # 기술영업 토요일 휴무(11-20)
@@ -1140,14 +1140,14 @@ def api_home_sales():
     """영업 숫자 칸·그래프(11-10) — 문의·방문·계약. 현장 계정은 없음."""
     from dashboard.services import gw_home
     if _is_field():
-        return jsonify({'success': False, 'message': '현장 계정은 영업 숫자 칸이 없습니다.'}), 403
+        return jsonify({'success': False, 'message': '현장 계정은 영업 숫자 칸이 없어요.'}), 403
     try:
         return jsonify({'success': True, 'sales': gw_home.sales()})
     except Exception as e:
         # 원천(리드 시트·공사현황)을 못 읽어도 여기로 온다 — 0건으로 보이던 것(11-24 조용한 실패 점검)이라 ERROR
         logger.error(f'[GW-HOME] 영업 숫자 실패: {type(e).__name__}: {e}',
                      exc_info=not isinstance(e, gw_home.SalesSourceError))
-        return jsonify({'success': False, 'message': '영업 숫자를 불러오지 못했습니다.'}), 500
+        return jsonify({'success': False, 'message': '영업 숫자를 불러오지 못했어요.'}), 500
 
 
 @hr_bp.route('/api/home/mail', methods=['GET'])
@@ -1155,7 +1155,7 @@ def api_home_sales():
 def api_home_mail():
     from dashboard.services import gw_home
     if _is_field():
-        return jsonify({'success': False, 'message': '현장 계정은 메일 칸이 없습니다.'}), 403
+        return jsonify({'success': False, 'message': '현장 계정은 메일 칸이 없어요.'}), 403
     return jsonify({'success': True, 'mail': gw_home.mail_summary(_me())})
 
 
@@ -1274,7 +1274,7 @@ def api_ye_delete(doc_id):
 def api_ye_admin():
     from dashboard.services import yearend as ye
     if not _hr_admin():
-        return jsonify({'success': False, 'message': '경영지원·대표만 볼 수 있습니다.'}), 403
+        return jsonify({'success': False, 'message': '경영지원·대표만 볼 수 있어요.'}), 403
     y = _ye_year()
     return jsonify({'success': True, 'year': y, 'season': ye.season(y), 'rows': ye.admin_rows(y)})
 

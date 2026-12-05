@@ -67,7 +67,7 @@ def api_list():
 def api_detail(aid):
     d = ga.detail(aid, _v())
     if not d:
-        return jsonify({'success': False, 'message': '볼 수 없는 결재입니다.'}), 404
+        return jsonify({'success': False, 'message': '볼 수 없는 결재예요.'}), 404
     return jsonify({'success': True, 'doc': d})
 
 
@@ -108,5 +108,5 @@ def api_export():
 def api_archive_detail(doc_no):
     d = ga.archive_detail(doc_no, _v())
     if not d:
-        return jsonify({'success': False, 'message': '볼 수 없는 문서입니다.'}), 404
+        return jsonify({'success': False, 'message': '볼 수 없는 문서예요.'}), 404
     return jsonify({'success': True, 'doc': d})

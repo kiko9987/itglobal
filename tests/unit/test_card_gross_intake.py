@@ -45,7 +45,7 @@ def test_bank_deposit_not_asked(records):
 def test_gross_value_checked():
     assert sb._card_gross_check('X', '잔금', 2018800, '2,060,000', CARD_MEMO) == (2060000, None)
     g, err = sb._card_gross_check('X', '잔금', 2018800, '2000000', CARD_MEMO)
-    assert g is None and '작을 수 없습니다' in err
+    assert g is None and '작을 수 없어요' in err
     g, err = sb._card_gross_check('X', '잔금', 2018800, '20600000', CARD_MEMO)   # 0 하나 더
     assert g is None and '다시 확인' in err
 

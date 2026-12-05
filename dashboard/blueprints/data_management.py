@@ -43,7 +43,7 @@ def refresh_data():
         try:
             from dashboard import socketio
             socketio.emit('data_updated', {
-                'message': '데이터가 업데이트되었습니다',
+                'message': '데이터가 업데이트됐어요',
                 'timestamp': last_ts.isoformat() if last_ts else None,
                 'record_count': len(df),
                 'action': 'refresh'
@@ -64,7 +64,7 @@ def refresh_data():
         logger.error(f"[{error_id}] 데이터 새로고침 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '데이터 새로고침 중 오류가 발생했습니다.',
+            'error': '데이터 새로고침 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -112,7 +112,7 @@ def quick_refresh_data():
         logger.error(f"[{error_id}] 빠른 새로고침 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '빠른 새로고침 중 오류가 발생했습니다.',
+            'error': '빠른 새로고침 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -141,7 +141,7 @@ def manual_cache_refresh():
 
         return jsonify({
             'success': True,
-            'message': '캐시가 성공적으로 새로고침되었습니다.',
+            'message': '캐시가 성공적으로 새로고침됐어요.',
             'record_count': data_count,
             'timestamp': datetime.now().isoformat()
         })
@@ -151,7 +151,7 @@ def manual_cache_refresh():
         logger.error(f"[{error_id}] 수동 캐시 새로고침 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캐시 새로고침 중 오류가 발생했습니다.',
+            'error': '캐시 새로고침 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -185,7 +185,7 @@ def get_data_status():
         logger.error(f"[{error_id}] 데이터 상태 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '데이터 상태 조회 중 오류가 발생했습니다.',
+            'error': '데이터 상태 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -201,7 +201,7 @@ def refresh_data_async():
             if _refresh_in_progress:
                 return jsonify({
                     'success': False,
-                    'message': '이미 백그라운드 새로고침이 진행 중입니다.',
+                    'message': '이미 백그라운드 새로고침이 진행 중이에요.',
                     'timestamp': datetime.now().isoformat()
                 }), 409  # Conflict
 
@@ -243,7 +243,7 @@ def refresh_data_async():
 
         return jsonify({
             'success': True,
-            'message': '백그라운드 새로고침이 시작되었습니다.',
+            'message': '백그라운드 새로고침이 시작됐어요.',
             'timestamp': datetime.now().isoformat()
         })
 
@@ -255,7 +255,7 @@ def refresh_data_async():
         logger.error(f"[{error_id}] 비동기 새로고침 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '비동기 새로고침 시작 중 오류가 발생했습니다.',
+            'error': '비동기 새로고침 시작 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 

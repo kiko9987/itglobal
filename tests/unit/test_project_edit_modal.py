@@ -107,7 +107,7 @@ def test_conflict_on_same_field_saves_nothing(env):
     st['content']['value']['value'] = '천장형 3대 설치'
     c = _submit(st)
     assert env.edits == []
-    assert '시공자' in c.ephemeral[0] and '저장하지 않았습니다' in c.ephemeral[0]
+    assert '시공자' in c.ephemeral[0] and '저장하지 않았어요' in c.ephemeral[0]
 
 
 def test_same_change_by_both_is_no_conflict(env):

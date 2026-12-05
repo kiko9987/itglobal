@@ -223,11 +223,11 @@
                         <div class="alert alert-info" style="border-left: 4px solid #0d6efd;">
                             <h6 class="mb-2"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>프로젝트 번호란?</h6>
                             <p class="mb-2 small">
-                                새 프로젝트를 등록하면 코드(예: <strong>G2833-SH</strong>)의 숫자(2833)를 다음 번호로 자동으로 붙입니다.
+                                새 프로젝트를 등록하면 코드(예: <strong>G2833-SH</strong>)의 숫자(2833)를 다음 번호로 자동으로 붙여요.
                             </p>
                             <p class="mb-0 small">
-                                <strong>건너뛴 번호</strong>가 0이면 정상입니다. 1 이상이면 등록이 중간에 실패해 번호를 건너뛴 것입니다.
-                                [번호 맞추기]를 누르면 시트의 마지막 번호에 맞춥니다.
+                                <strong>건너뛴 번호</strong>가 0이면 정상이에요. 1 이상이면 등록이 중간에 실패해 번호를 건너뛴 거예요.
+                                [번호 맞추기]를 누르면 시트의 마지막 번호에 맞춰요.
                             </p>
                         </div>
 
@@ -278,8 +278,8 @@
                             <div class="alert alert-warning" id="sequenceWarning" style="display: none; border-left: 4px solid #ffc107;">
                                 <h6 class="mb-2"><i class="fas fa-exclamation-triangle me-2"></i>주의사항</h6>
                                 <p class="mb-0 small">
-                                    [번호 맞추기]는 다음 프로젝트 번호를 시트의 마지막 번호에 맞춥니다.
-                                    되돌릴 수 없고, 맞추면 다음 프로젝트 번호는 <strong id="nextNumberValue">-</strong>입니다.
+                                    [번호 맞추기]는 다음 프로젝트 번호를 시트의 마지막 번호에 맞춰요.
+                                    되돌릴 수 없어요. 맞춘 뒤 다음 프로젝트 번호: <strong id="nextNumberValue">-</strong>
                                 </p>
                             </div>
 
@@ -287,12 +287,12 @@
                             <div class="alert alert-warning" id="orphanedMappingWarning" style="display: none; border-left: 4px solid #ffc107;">
                                 <h6 class="mb-2"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>시트에 없는 캘린더 연결</h6>
                                 <p class="mb-2 small">
-                                    시트에 없는 프로젝트 코드 <strong id="orphanedCountText">0</strong>개가 캘린더에 연결되어 있습니다.
+                                    시트에 없는 프로젝트 코드 <strong id="orphanedCountText">0</strong>개가 캘린더에 연결되어 있어요.
                                 </p>
                                 <ul class="small mb-2" id="orphanedCodesList" style="max-height: 100px; overflow-y: auto;">
                                 </ul>
                                 <p class="mb-0 small">
-                                    [캘린더 연결 정리]를 누르면 이 연결을 지웁니다.
+                                    [캘린더 연결 정리]를 누르면 이 연결을 지워요.
                                 </p>
                             </div>
                         </div>
@@ -341,7 +341,7 @@
                     <div class="modal-body">
                         <div class="alert alert-info py-2 mb-3" style="font-size: 0.875rem;">
                             <i class="fas fa-info-circle me-2"></i>
-                            <strong>비활성</strong>으로 표시된 시공자는 프로젝트 등록/편집 시 드롭다운에 나타나지 않습니다.
+                            <strong>비활성</strong>으로 표시된 시공자는 프로젝트 등록/편집 시 드롭다운에 나타나지 않아요.
                             (기존 프로젝트 데이터는 영향 없음 — 거래 중단 시 비활성화 추천)
                         </div>
 
@@ -484,7 +484,7 @@
                     }
                 }
 
-                throw new Error('Components 번들을 찾을 수 없습니다');
+                throw new Error('Components 번들을 찾을 수 없어요');
             } catch (error) {
                 console.error('Manifest 로드 실패:', error);
                 throw error;
@@ -523,7 +523,7 @@
                 const UserModalModule = componentsModule.U;
                 const UserModal = UserModalModule.default;
                 if (!UserModal) {
-                    throw new Error('UserModal 클래스를 찾을 수 없습니다');
+                    throw new Error('UserModal 클래스를 찾을 수 없어요');
                 }
 
                 // 인스턴스 생성 및 캐시
@@ -534,7 +534,7 @@
                 window.globalUserModal.open();
             } catch (error) {
                 console.error('[USER_MANAGEMENT] 동적 로드 실패:', error);
-                alert('사용자 관리를 여는 중 오류가 발생했습니다: ' + error.message);
+                alert('사용자 관리를 여는 중 오류가 발생했어요: ' + error.message);
             }
         };
 
@@ -568,7 +568,7 @@
                 // 번들의 압축 내보내기 이름('A' 등)은 빌드마다 바뀜 → 모듈이 스스로 올려 둔 전역 클래스를 쓴다(PC 점검 2차 11-16)
                 const AuditLogModal = window.AuditLogModal;
                 if (!AuditLogModal) {
-                    throw new Error('AuditLogModal 클래스를 찾을 수 없습니다');
+                    throw new Error('AuditLogModal 클래스를 찾을 수 없어요');
                 }
 
                 // 인스턴스 생성 및 캐시
@@ -579,7 +579,7 @@
                 window.globalAuditLogModal.open();
             } catch (error) {
                 console.error('[AUDIT_LOGS] 동적 로드 실패:', error);
-                alert('작업 로그를 열지 못했습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.');
+                alert('작업 로그를 열지 못했어요. 화면을 새로 고친 뒤 다시 눌러 주세요.');
             }
         };
 
@@ -604,13 +604,13 @@
         window.showConvertPathsModal = async function() {
             // 관리자 권한 확인
             if (window.userRole !== 'admin' && window.userRole !== 'super_admin') {
-                if (window.showSystemAlert) window.showSystemAlert('관리자만 사용 가능합니다.', 'error');
-                else alert('관리자만 사용 가능합니다.');
+                if (window.showSystemAlert) window.showSystemAlert('관리자만 사용 가능해요.', 'error');
+                else alert('관리자만 사용 가능해요.');
                 return;
             }
 
             const proceed = confirm(
-                '전체 프로젝트의 폴더 경로를 Google Drive 폴더 ID로 변환합니다.\n\n' +
+                '전체 프로젝트의 폴더 경로를 Google Drive 폴더 ID로 변환해요.\n\n' +
                 '처리 케이스:\n' +
                 '• Google Drive URL → ID 추출\n' +
                 '• Windows 로컬 경로 (G:\\…) → Drive API 이름 검색\n' +
@@ -622,7 +622,7 @@
                 '• 감사 로그 남음\n\n' +
                 '⚠ 백그라운드 실행 (15~25분 예상, 3186건 규모 Drive API 호출).\n' +
                 '진행률은 서버 로그의 [FOLDER_CONVERT_BG] 태그로 확인.\n\n' +
-                '계속하시겠습니까?'
+                '계속하시겠어요?'
             );
             if (!proceed) return;
 
@@ -640,7 +640,7 @@
 
                 if (result.success && result.background) {
                     // 백그라운드 실행 시작됨 — 즉시 202 응답
-                    const msg = '폴더 경로 변환이 백그라운드에서 시작됐습니다. (15~25분 소요, 서버 로그 [FOLDER_CONVERT_BG] 확인)';
+                    const msg = '폴더 경로 변환이 백그라운드에서 시작됐어요. (15~25분 소요, 서버 로그 [FOLDER_CONVERT_BG] 확인)';
                     if (window.showPageAlert) window.showPageAlert(msg, 'info');
                     else alert(msg);
                     return;
@@ -655,7 +655,7 @@
                     if (window.showPageAlert) window.showPageAlert(msg, 'success');
                     else alert(msg);
                 } else {
-                    const msg = result.error || '폴더 경로 인덱싱에 실패했습니다.';
+                    const msg = result.error || '폴더 경로 인덱싱에 실패했어요.';
                     if (window.showSystemAlert) window.showSystemAlert(msg, 'error');
                     else alert(msg);
                 }
@@ -738,13 +738,13 @@
                     // 캘린더 매핑 상태도 함께 로드
                     loadCalendarMappingStatus();
                 } else {
-                    showSequenceAlert('오류', result.error || '번호 상태를 불러오지 못했습니다.', 'danger');
+                    showSequenceAlert('오류', result.error || '번호 상태를 불러오지 못했어요.', 'danger');
                     spinner.style.display = 'none';
                     return false;
                 }
             } catch (error) {
                 console.error('시퀀스 상태 조회 실패:', error);
-                showSequenceAlert('오류', '번호 상태를 불러오지 못했습니다. 잠시 뒤 [새로고침]을 눌러 주세요.', 'danger');
+                showSequenceAlert('오류', '번호 상태를 불러오지 못했어요. 잠시 뒤 [새로고침]을 눌러 주세요.', 'danger');
                 spinner.style.display = 'none';
                 return false;
             }
@@ -766,7 +766,7 @@
 
             // Gap > 0일 때: 확인 후 실제 리셋 진행
             const nextNo = (parseInt(resetBtn.dataset.sheetMax || '0', 10) || 0) + 1;
-            if (!confirm(`다음 프로젝트 번호를 ${nextNo}부터 쓰도록 맞춥니다.\n되돌릴 수 없습니다. 맞출까요?`)) {
+            if (!confirm(`다음 프로젝트 번호를 ${nextNo}부터 쓰도록 맞춰요.\n되돌릴 수 없어요. 맞출까요?`)) {
                 return;
             }
 
@@ -793,13 +793,13 @@
                         loadSequenceStatus();
                     }, 1500);
                 } else {
-                    showSequenceAlert('실패', result.message || '시퀀스 리셋에 실패했습니다.', 'danger');
+                    showSequenceAlert('실패', result.message || '시퀀스 리셋에 실패했어요.', 'danger');
                     resetBtn.disabled = false;
                     resetBtn.innerHTML = '<i class="fas fa-redo me-1"></i>번호 맞추기';
                 }
             } catch (error) {
                 console.error('시퀀스 리셋 실패:', error);
-                showSequenceAlert('오류', '서버와 통신 중 오류가 발생했습니다.', 'danger');
+                showSequenceAlert('오류', '서버와 통신 중 오류가 발생했어요.', 'danger');
                 resetBtn.disabled = false;
                 resetBtn.innerHTML = '<i class="fas fa-redo me-1"></i>번호 맞추기';
             }
@@ -889,7 +889,7 @@
 
             // 연결 상태를 못 읽었으면 지울 개수를 모름 → 다시 조회만
             if (Number.isNaN(orphanedCount)) {
-                showSequenceAlert('확인 필요', '캘린더 연결 상태를 확인하지 못했습니다. 다시 불러온 뒤 눌러 주세요.', 'warning');
+                showSequenceAlert('확인 필요', '캘린더 연결 상태를 확인하지 못했어요. 다시 불러온 뒤 눌러 주세요.', 'warning');
                 loadCalendarMappingStatus();
                 return;
             }
@@ -932,13 +932,13 @@
                         loadCalendarMappingStatus();
                     }, 1500);
                 } else {
-                    showSequenceAlert('실패', result.message || '캘린더 연결을 지우지 못했습니다.', 'danger');
+                    showSequenceAlert('실패', result.message || '캘린더 연결을 지우지 못했어요.', 'danger');
                     cleanupBtn.disabled = false;
                     cleanupBtn.innerHTML = '<i class="fas fa-broom me-1" aria-hidden="true"></i>캘린더 연결 정리';
                 }
             } catch (error) {
                 console.error('캘린더 매핑 정리 실패:', error);
-                showSequenceAlert('오류', '서버와 통신 중 오류가 발생했습니다.', 'danger');
+                showSequenceAlert('오류', '서버와 통신 중 오류가 발생했어요.', 'danger');
                 cleanupBtn.disabled = false;
                 cleanupBtn.innerHTML = '<i class="fas fa-broom me-1" aria-hidden="true"></i>캘린더 연결 정리';
             }
@@ -1175,7 +1175,7 @@
 
         window.openConstructorManagement = function() {
             if (window.userRole !== 'admin' && window.userRole !== 'super_admin') {
-                alert('관리자 권한이 필요합니다.');
+                alert('관리자 권한이 필요해요.');
                 return;
             }
 
@@ -1184,11 +1184,11 @@
             const editingWithInstaller = document.querySelector('.editing [data-field="시공자"]');
             if (editingWithInstaller) {
                 const proceed = confirm(
-                    '⚠️ 현재 편집 중인 프로젝트가 있습니다.\n\n' +
+                    '⚠️ 현재 편집 중인 프로젝트가 있어요.\n\n' +
                     '시공자 관리에서 변경한 내용은 편집 중인 화면에는\n' +
-                    '즉시 반영되지 않습니다. 변경 사항을 적용하려면\n' +
+                    '즉시 반영되지 않아요. 변경 사항을 적용하려면\n' +
                     '편집을 닫고 다시 열어주세요.\n\n' +
-                    '계속하시겠습니까?'
+                    '계속할까요?'
                 );
                 if (!proceed) return;
             }
@@ -1259,7 +1259,7 @@
                 const response = await fetch('/api/admin/constructors');
                 if (!response.ok) {
                     if (response.status === 403) {
-                        showConstructorAlert('관리자 권한이 필요합니다.', 'danger');
+                        showConstructorAlert('관리자 권한이 필요해요.', 'danger');
                         return false;
                     }
                     throw new Error('HTTP ' + response.status);
@@ -1294,7 +1294,7 @@
                 content.style.display = 'block';
             } catch (err) {
                 console.error('[CONSTRUCTOR] 로드 실패:', err);
-                showConstructorAlert('시공자 목록을 불러오지 못했습니다. 잠시 뒤 [새로고침]을 눌러 주세요.', 'danger');
+                showConstructorAlert('시공자 목록을 불러오지 못했어요. 잠시 뒤 [새로고침]을 눌러 주세요.', 'danger');
                 return false;
             } finally {
                 spinner.style.display = 'none';
@@ -1305,7 +1305,7 @@
             const tbody = document.getElementById('constructor-tbody-' + category);
             if (!tbody) return;
             if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">등록된 시공자가 없습니다.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">등록된 시공자가 없어요.</td></tr>';
                 return;
             }
             tbody.innerHTML = items.map(c => `
@@ -1369,7 +1369,7 @@
                     throw new Error(result.message || 'HTTP ' + response.status);
                 }
 
-                showConstructorAlert(`'${name}' 시공자가 추가되었습니다. (${category})`, 'success');
+                showConstructorAlert(`'${name}' 시공자가 추가됐어요. (${category})`, 'success');
                 nameInput.value = '';
                 await loadConstructors();
                 window.refreshConstructorCache();  // 드롭다운 캐시 갱신
@@ -1400,7 +1400,7 @@
 
                 // 활성화는 success(녹색), 비활성화는 secondary(회색)로 시각적 구분
                 showConstructorAlert(
-                    `${isActive ? '활성화' : '비활성화'} 되었습니다.`,
+                    `${isActive ? '활성화' : '비활성화'} 됐어요.`,
                     isActive ? 'success' : 'secondary'
                 );
                 window.refreshConstructorCache();  // 드롭다운 캐시 갱신 (프로젝트 모달용)
@@ -1417,7 +1417,7 @@
             if (newName === originalName) return;
             if (!newName) {
                 inputEl.value = originalName;
-                showConstructorAlert('이름은 비울 수 없습니다.', 'warning');
+                showConstructorAlert('이름은 비울 수 없어요.', 'warning');
                 return;
             }
 
@@ -1465,14 +1465,14 @@
         };
 
         window.deleteConstructor = async function(id, name) {
-            if (!confirm(`'${name}' 시공자를 영구 삭제하시겠습니까?\n(거래 중단된 경우는 삭제 대신 비활성화를 권장합니다.)`)) {
+            if (!confirm(`'${name}' 시공자를 영구 삭제하시겠어요?\n(거래 중단된 경우는 삭제 대신 비활성화를 권장해요.)`)) {
                 return;
             }
             try {
                 const response = await fetch('/api/admin/constructors/' + id, { method: 'DELETE' });
                 const result = await response.json();
                 if (!response.ok || !result.success) throw new Error(result.message || 'HTTP ' + response.status);
-                showConstructorAlert(`'${name}' 시공자가 삭제되었습니다.`, 'success');
+                showConstructorAlert(`'${name}' 시공자가 삭제됐어요.`, 'success');
                 await loadConstructors();
                 window.refreshConstructorCache();  // 드롭다운 캐시 갱신
             } catch (err) {

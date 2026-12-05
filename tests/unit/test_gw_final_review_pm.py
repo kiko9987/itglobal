@@ -101,7 +101,7 @@ def test_db_error_returns_failure(mon_client, monkeypatch):
     r = mon_client.get('/api/audit-logs?days=7')
     assert r.status_code == 500
     j = r.get_json()
-    assert j['success'] is False and '작업 로그를 불러오지 못했습니다' in j['message']
+    assert j['success'] is False and '작업 로그를 불러오지 못했어요' in j['message']
     assert 'secret' not in r.get_data(as_text=True)
 
 

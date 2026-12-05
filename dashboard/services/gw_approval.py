@@ -574,7 +574,7 @@ def act(aid: int, action: str, v: dict, reason: str = '', rev: Optional[int] = N
     """처리 — 실패면 보여 줄 문구, 성공이면 None. 슬랙 버튼과 같은 함수.
     rev = 화면에서 본 수정 회차. 승인·최종 승인·완료는 없으면 거절(옛 화면), 다르면 '내용이 수정됐어요'."""
     if action not in ACTIONS:
-        return '알 수 없는 처리입니다.'
+        return '알 수 없는 처리예요.'
     if action in REV_REQUIRED and rev is None:
         return '화면이 오래됐어요. 새로 고친 뒤 다시 눌러 주세요.'
     if not v['slack_id']:

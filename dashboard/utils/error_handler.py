@@ -299,7 +299,7 @@ def setup_flask_error_handlers(app):
             {'path': request.path if 'request' in globals() else 'unknown'}, 
             ErrorCategory.LOW
         )
-        return "페이지를 찾을 수 없습니다", 404
+        return "페이지를 찾을 수 없어요", 404
     
     @app.errorhandler(500)
     def internal_error(error):
@@ -308,7 +308,7 @@ def setup_flask_error_handlers(app):
             {'path': request.path if 'request' in globals() else 'unknown'},
             ErrorCategory.HIGH
         )
-        return "서버 내부 오류가 발생했습니다", 500
+        return "서버 내부 오류가 발생했어요", 500
     
     @app.errorhandler(Exception)
     def handle_exception(e):
@@ -317,7 +317,7 @@ def setup_flask_error_handlers(app):
             {'path': request.path if 'request' in globals() else 'unknown'},
             ErrorCategory.HIGH
         )
-        return "예상치 못한 오류가 발생했습니다", 500
+        return "예상치 못한 오류가 발생했어요", 500
 
 # 에러 통계
 def get_error_stats(days: int = 7) -> Dict[str, Any]:

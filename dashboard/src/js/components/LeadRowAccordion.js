@@ -103,7 +103,7 @@ export default class LeadRowAccordion {
     } catch (err) {
       logger.error('[LeadAccordion] 렌더링 오류:', err, lead);
       this.detachQuietly();
-      window.showPageAlert?.('리드 상세를 열 수 없습니다', 'error');
+      window.showPageAlert?.('리드 상세를 열 수 없어요', 'error');
     }
   }
 

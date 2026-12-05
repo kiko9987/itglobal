@@ -29,7 +29,7 @@
     return fetch(url, init).then(function (r) {
       return jsonOrEnd(r).then(function (j) {
         if (!r.ok || j.success === false) {
-          var err = new Error(j.message || ('처리하지 못했습니다 (' + r.status + ')'));
+          var err = new Error(j.message || ('처리하지 못했어요 (' + r.status + ')'));
           err.status = r.status;      // 409 = 그 사이 상태가 바뀜 → 현황판을 새로 불러옴(11-24 조용한 실패 점검)
           throw err;
         }
@@ -263,7 +263,7 @@
           var files = Array.prototype.slice.call(form.elements.file.files);
           if (!files.length) { err.textContent = '파일을 골라 주세요.'; return; }
           var big = files.filter(function (f) { return f.size > 8 * 1024 * 1024; });
-          if (big.length) { err.textContent = '8MB까지 업로드할 수 있습니다.'; return; }
+          if (big.length) { err.textContent = '8MB까지 업로드할 수 있어요.'; return; }
           var btn = form.querySelector('button'); btn.disabled = true; err.textContent = '';
           var chain = Promise.resolve();
           files.forEach(function (f) {
@@ -333,7 +333,7 @@
       '<a class="btn btn-sm btn-outline-secondary" href="/api/yearend/admin/bundle.zip?year=' + A.year + '" id="yeBundle"><i class="fas fa-file-archive me-1" aria-hidden="true"></i>전체 자료 묶음(세무사 전달용)</a>' +
       '<button type="button" class="btn btn-sm btn-outline-primary" id="yeNotify"' + (s.status === 'open' ? '' : ' disabled aria-describedby="yeNotifyWhy"') + '><i class="fab fa-slack me-1" aria-hidden="true"></i>미제출·보완 대상 슬랙 알림</button>' +
       (s.status === 'open' ? '' : '<span class="gw-log" id="yeNotifyWhy">슬랙 알림은 진행 중일 때만 보낼 수 있어요.</span>') +
-      '</div><div class="gw-log mt-1">명단에는 주민등록번호 전체가 들어가요. 명단·묶음을 받으면 기록이 남습니다.</div></div>';
+      '</div><div class="gw-log mt-1">명단에는 주민등록번호 전체가 들어가요. 명단·묶음을 받으면 기록이 남아요.</div></div>';
 
     h += '<div class="gw-stats">' +
       '<div class="gw-stat"><div class="k">전체</div><div class="v">' + rows.length + '명</div></div>' +
@@ -372,9 +372,9 @@
     document.getElementById('yeSaveSeason').addEventListener('click', function () {
       var sb = this;
       var st = document.getElementById('yeSt').value;
-      if (st === 'open' && A.season.status !== 'open' && !window.confirm('직원들이 연말정산 자료를 낼 수 있게 엽니다. 계속할까요?')) return;
+      if (st === 'open' && A.season.status !== 'open' && !window.confirm('직원들이 연말정산 자료를 낼 수 있게 열어요. 계속할까요?')) return;
       // 마감도 확인 — 저장하면 바로 직원 제출·수정이 막힘
-      if (st === 'closed' && A.season.status !== 'closed' && !window.confirm('연말정산 자료 받기를 마감합니다. 직원들은 더 이상 제출하거나 고칠 수 없어요. 계속할까요?')) return;
+      if (st === 'closed' && A.season.status !== 'closed' && !window.confirm('연말정산 자료 받기를 마감해요. 직원들은 더 이상 제출하거나 고칠 수 없어요. 계속할까요?')) return;
       sb.disabled = true;
       post('/api/yearend/admin/season', { status: st, due_date: document.getElementById('yeDue').value, notice: document.getElementById('yeNotice').value })
         .then(reloadSay('저장했어요.')).catch(function (e) { sb.disabled = false; window.alert(e.message); });
@@ -450,7 +450,7 @@
     });
     root.querySelectorAll('[data-return]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var reason = window.prompt('보완 요청 사유(직원에게 슬랙으로 갑니다)');
+        var reason = window.prompt('보완 요청 사유(직원에게 슬랙으로 가요)');
         if (!reason || !reason.trim()) return;
         busyRow(b, true);
         post('/api/yearend/admin/' + b.getAttribute('data-return') + '/status', { status: 'returned', reason: reason })

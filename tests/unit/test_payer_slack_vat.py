@@ -49,7 +49,7 @@ def test_slack_invoice_modal_cash_payer_note_and_label():
         sb._build_split_invoice_modal(client, 'V1', 'G4148-JW', payers, '-', '주소', '16,042,000', [],
                                       payer_stage='계약금')
     view = json.dumps(client.views_update.call_args.kwargs['view'], ensure_ascii=False)
-    assert '현금으로 내기로 돼 있습니다' in view and '부담액 (부가세 없음)' in view
+    assert '현금으로 내기로 돼 있어요' in view and '부담액 (부가세 없음)' in view
     assert '임대인 유미숙 · 부담 6,000,000 · 현금·부가세 없음' in view          # 고르는 목록
     with patch(RECS, return_value=[dict(G4148, 계산서_메모='')]), \
          patch('dashboard.blueprints.invoice_mgmt._payer_invoice_prefill', return_value={}), \

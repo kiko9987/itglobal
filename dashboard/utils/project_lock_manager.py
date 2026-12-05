@@ -180,7 +180,7 @@ class ProjectLockManager:
                         logger.info(f"잠금 연장: {project_code} by {user_email} (탭 ID: {tab_id[:8]}...)")
                         return {
                             'success': True,
-                            'message': '잠금이 연장되었습니다.',
+                            'message': '잠금이 연장됐어요.',
                             'lock_info': existing_lock.to_dict()
                         }
                     elif existing_lock.user_email == user_email:
@@ -198,7 +198,7 @@ class ProjectLockManager:
                         )
                         return {
                             'success': True,
-                            'message': '이 탭으로 편집 잠금을 이전했습니다.',
+                            'message': '이 탭으로 편집 잠금을 이전했어요.',
                             'transferred': True,
                             'lock_info': existing_lock.to_dict()
                         }
@@ -206,7 +206,7 @@ class ProjectLockManager:
                         # 다른 사용자가 잠금 중
                         return {
                             'success': False,
-                            'message': f'{existing_lock.user_name}님이 편집 중입니다.',
+                            'message': f'{existing_lock.user_name}님이 편집 중이에요.',
                             'locked_by': existing_lock.user_name,
                             'locked_by_email': existing_lock.user_email,
                             'same_user': False,
@@ -239,7 +239,7 @@ class ProjectLockManager:
                         )
                         return {
                             'success': True,
-                            'message': '잠금이 복구되었습니다.',
+                            'message': '잠금이 복구됐어요.',
                             'recovered': True,
                             'lock_info': recovered_lock.to_dict()
                         }
@@ -259,7 +259,7 @@ class ProjectLockManager:
 
                 return {
                     'success': True,
-                    'message': '편집 모드로 전환되었습니다.',
+                    'message': '편집 모드로 전환됐어요.',
                     'lock_info': new_lock.to_dict()
                 }
 
@@ -267,7 +267,7 @@ class ProjectLockManager:
                 logger.error(f"Redis 장애로 잠금 획득 실패: {project_code}, error={e}")
                 return {
                     'success': False,
-                    'message': '일시적인 서버 오류입니다. 잠시 후 다시 시도해주세요.',
+                    'message': '일시적인 서버 오류예요. 잠시 후 다시 시도해주세요.',
                     'error': str(e)
                 }
 
@@ -290,14 +290,14 @@ class ProjectLockManager:
                 if not existing_lock:
                     return {
                         'success': True,
-                        'message': '잠금이 이미 해제되었습니다.'
+                        'message': '잠금이 이미 해제됐어요.'
                     }
 
                 # 잠금 소유자 확인 (사용자 + 탭 ID 모두 일치해야 함)
                 if existing_lock.user_email != user_email:
                     return {
                         'success': False,
-                        'message': '다른 사용자의 잠금은 해제할 수 없습니다.',
+                        'message': '다른 사용자의 잠금은 해제할 수 없어요.',
                         'locked_by': existing_lock.user_name
                     }
 
@@ -305,7 +305,7 @@ class ProjectLockManager:
                 if existing_lock.tab_id != tab_id:
                     return {
                         'success': False,
-                        'message': '다른 탭에서 획득한 잠금은 해제할 수 없습니다. 해당 탭으로 이동하세요.',
+                        'message': '다른 탭에서 획득한 잠금은 해제할 수 없어요. 해당 탭으로 이동하세요.',
                         'locked_by': existing_lock.user_name,
                         'same_user': True
                     }
@@ -317,14 +317,14 @@ class ProjectLockManager:
 
                 return {
                     'success': True,
-                    'message': '편집 모드가 종료되었습니다.'
+                    'message': '편집 모드가 종료됐어요.'
                 }
 
             except ServiceUnavailable as e:
                 logger.error(f"Redis 장애로 잠금 해제 실패: {project_code}, error={e}")
                 return {
                     'success': False,
-                    'message': '일시적인 서버 오류입니다. 잠시 후 다시 시도해주세요.',
+                    'message': '일시적인 서버 오류예요. 잠시 후 다시 시도해주세요.',
                     'error': str(e)
                 }
 
@@ -346,7 +346,7 @@ class ProjectLockManager:
                 if admin_permission not in ['admin', 'super_admin']:
                     return {
                         'success': False,
-                        'message': '관리자 권한이 필요합니다.'
+                        'message': '관리자 권한이 필요해요.'
                     }
 
                 existing_lock = self._get_lock_from_redis(project_code)
@@ -354,7 +354,7 @@ class ProjectLockManager:
                 if not existing_lock:
                     return {
                         'success': True,
-                        'message': '잠금이 이미 해제되어 있습니다.'
+                        'message': '잠금이 이미 해제되어 있어요.'
                     }
 
                 locked_by_name = existing_lock.user_name
@@ -365,7 +365,7 @@ class ProjectLockManager:
 
                 return {
                     'success': True,
-                    'message': f'{locked_by_name}님의 잠금이 해제되었습니다.',
+                    'message': f'{locked_by_name}님의 잠금이 해제됐어요.',
                     'forced': True,
                     'previous_owner': locked_by_name
                 }
@@ -374,7 +374,7 @@ class ProjectLockManager:
                 logger.error(f"Redis 장애로 강제 해제 실패: {project_code}, error={e}")
                 return {
                     'success': False,
-                    'message': '일시적인 서버 오류입니다.',
+                    'message': '일시적인 서버 오류예요.',
                     'error': str(e)
                 }
 

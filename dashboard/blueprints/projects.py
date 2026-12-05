@@ -419,7 +419,7 @@ def _build_projects_response(projects, invalid_dates=None):
     if invalid_dates:
         response['meta']['date_parsing_warnings'] = {
             'count': len(invalid_dates),
-            'message': f'{len(invalid_dates)}개의 날짜가 잘못된 형식으로 빈 문자열로 변환되었습니다',
+            'message': f'{len(invalid_dates)}개의 날짜가 잘못된 형식으로 빈 문자열로 변환됐어요',
             'details': [
                 {
                     'row': invalid['row'],
@@ -477,7 +477,7 @@ def get_projects_list():
         if df is None or (df is not None and len(df) == 0):
             return jsonify({
                 'success': False,
-                'error': '데이터를 불러올 수 없습니다.',
+                'error': '데이터를 불러올 수 없어요.',
                 'data': None,
                 'meta': {
                     'timestamp': datetime.now().isoformat()
@@ -551,7 +551,7 @@ def get_projects_list():
         logger.error(f"[{error_id}] 프로젝트 목록 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '프로젝트 목록을 불러올 수 없습니다.',
+            'error': '프로젝트 목록을 불러올 수 없어요.',
             'error_id': error_id,
             'data': None,
             'meta': {
@@ -570,7 +570,7 @@ def get_inflow_options():
     try:
         sheet_id = os.getenv('GOOGLE_SHEET_ID')
         if not sheet_id:
-            return jsonify({'error': 'GOOGLE_SHEET_ID가 설정되지 않았습니다.'}), 500
+            return jsonify({'error': 'GOOGLE_SHEET_ID가 설정되지 않았어요.'}), 500
 
         sheet_name = os.getenv('GOOGLE_SHEET_NAME', '공사 현황')
         manager = get_sheets_manager()
@@ -590,7 +590,7 @@ def get_inflow_options():
         logger.error(f"[{error_id}] 유입 구분 옵션 조회 실패: {e}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '유입 구분 옵션 조회 중 오류가 발생했습니다.',
+            'error': '유입 구분 옵션 조회 중 오류가 발생했어요.',
             'error_id': error_id,
             'options': [],
         }), 500
@@ -640,7 +640,7 @@ def get_next_project_code():
 
         sheet_id = os.getenv('GOOGLE_SHEET_ID')
         if not sheet_id:
-            return jsonify({'error': 'GOOGLE_SHEET_ID가 설정되지 않았습니다.'}), 500
+            return jsonify({'error': 'GOOGLE_SHEET_ID가 설정되지 않았어요.'}), 500
 
         manager = get_sheets_manager()
         project_code = manager.get_next_project_code(sheet_id, region_code)
@@ -651,7 +651,7 @@ def get_next_project_code():
         error_id = generate_error_id()
         logger.error(f"[{error_id}] 프로젝트 코드 생성 API 오류: {str(e)}", exc_info=True)
         return jsonify({
-            'error': '프로젝트 코드 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+            'error': '프로젝트 코드 생성 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.',
             'error_id': error_id
         }), 500
 
@@ -691,14 +691,14 @@ def _validate_update_request(data, project_code):
     logger.info(f"[PUT] 받은 데이터: {data}")
 
     if not project_code:
-        return jsonify({'success': False, 'error': '프로젝트 코드가 필요합니다.'}), 400
+        return jsonify({'success': False, 'error': '프로젝트 코드가 필요해요.'}), 400
 
     if not data:
-        return jsonify({'success': False, 'error': '업데이트할 데이터가 없습니다.'}), 400
+        return jsonify({'success': False, 'error': '업데이트할 데이터가 없어요.'}), 400
 
     if not isinstance(data, dict):
         logger.error(f"[PUT] 데이터가 dict가 아닙니다: {type(data)}")
-        return jsonify({'success': False, 'error': '잘못된 데이터 형식입니다.'}), 400
+        return jsonify({'success': False, 'error': '잘못된 데이터 형식이에요.'}), 400
 
     # Marshmallow 스키마로 데이터 검증 (업데이트는 모든 필드 선택)
     # 한글 필드명을 영문 스키마 필드로 매핑
@@ -747,7 +747,7 @@ def _load_project_row(manager, sheet_id, sheet_name, project_code):
 
     if not row_number:
         logger.error(f"[PUT] 프로젝트 코드 '{project_code}'를 시트에서 찾을 수 없습니다. Sheet: {sheet_name}, ID: {sheet_id}")
-        return None, None, (jsonify({'success': False, 'error': f'프로젝트 {project_code}를 찾을 수 없습니다.'}), 404)
+        return None, None, (jsonify({'success': False, 'error': f'프로젝트 {project_code}를 찾을 수 없어요.'}), 404)
 
     logger.info(f"[PUT] 프로젝트 업데이트 시작: {project_code}, 행번호: {row_number}")
 
@@ -877,7 +877,7 @@ def _check_optimistic_lock_update(manager, sheet_id, sheet_name, project_code, r
         return None, (jsonify({
             'success': False,
             'error': 'conflict',
-            'message': '다른 사용자가 먼저 수정했습니다. 페이지를 새로고침한 후 다시 시도하세요.',
+            'message': '다른 사용자가 먼저 수정했어요. 페이지를 새로고침한 후 다시 시도하세요.',
             'current_data': current_data,
             'current_version': str(current_version)
         }), 409)
@@ -1190,14 +1190,14 @@ def _cancelled_edit_gate(current_values, field_to_index, data, permission_level)
         # 메모 칸에 '공사 취소'를 써 넣으면 스냅샷·매출 0원 요청·카드 회색이 모두 빠진 반쪽 취소가 된다 — 취소는
         #   [공사 취소] 버튼으로만(2026-11-16 상태 머신 점검 A3)
         if '수금 관련 특이사항' in (data or {}) and _spec_cancelled((data or {}).get('수금 관련 특이사항')):
-            return ("'공사 취소'는 메모로 적을 수 없습니다. 공사를 취소하려면 [공사 취소] 버튼을 사용하세요. "
+            return ("'공사 취소'는 메모로 적을 수 없어요. 공사를 취소하려면 [공사 취소] 버튼을 사용하세요. "
                     "(취소 문의 메모라면 '취소 문의'처럼 다른 말로 적어 주세요)", 400)
         return None
     if permission_level not in ('admin', 'super_admin'):
-        return '취소된 공사는 관리자만 수정할 수 있습니다.', 403
+        return '취소된 공사는 관리자만 수정할 수 있어요.', 403
     if '수금 관련 특이사항' in (data or {}) and not _spec_cancelled(
             (data or {}).get('수금 관련 특이사항')):
-        return ("'공사 취소' 표기는 편집으로 지울 수 없습니다. "
+        return ("'공사 취소' 표기는 편집으로 지울 수 없어요. "
                 "공사를 되살리려면 [공사 재개] 버튼을 사용하세요.", 400)
     return None
 
@@ -1235,7 +1235,7 @@ def _money_edit_gate(current_values, field_to_index, data, permission_level):
         if _gate_norm(data.get(f)) != _gate_norm(cur):
             changed.append(f)
     if changed:
-        return (f"금액·수금 칸({', '.join(changed)})은 관리자만 수정할 수 있습니다. "
+        return (f"금액·수금 칸({', '.join(changed)})은 관리자만 수정할 수 있어요. "
                 "공사 금액 변경은 슬랙 [내용 수정]으로 요청해 주세요."), 403
     return None
 
@@ -1256,7 +1256,7 @@ def _company_edit_gate(current_values, field_to_index, data, permission_level):
     new = str(data.get('사업자') or '').strip()
     if not new or new == cur:
         return None
-    return ('사업자(글로벌·글로벌그룹) 변경은 관리자만 할 수 있습니다. 세금계산서 발행 법인과 '
+    return ('사업자(글로벌·글로벌그룹) 변경은 관리자만 할 수 있어요. 세금계산서 발행 법인과 '
             '입금 통장이 함께 바뀌는 칸이라 경영지원에 요청해 주세요.'), 403
 
 
@@ -1313,7 +1313,7 @@ def update_project(project_code):
         # 2. 환경 설정
         sheet_id = os.getenv('GOOGLE_SHEET_ID')
         if not sheet_id:
-            return jsonify({'success': False, 'error': 'GOOGLE_SHEET_ID가 설정되지 않았습니다.'}), 500
+            return jsonify({'success': False, 'error': 'GOOGLE_SHEET_ID가 설정되지 않았어요.'}), 500
 
         sheet_name = os.getenv('GOOGLE_SHEET_NAME', '공사 현황')
         manager = get_sheets_manager()
@@ -1565,7 +1565,7 @@ def update_project(project_code):
 
         return jsonify({
             'success': True,
-            'message': '성공적으로 업데이트되었습니다.',
+            'message': '성공적으로 업데이트됐어요.',
             'project_code': final_project_code,
             'old_project_code': project_code if final_project_code != project_code else None,
             'project': updated_project,
@@ -1577,7 +1577,7 @@ def update_project(project_code):
         logger.error(f"[{error_id}] [PUT] 프로젝트 업데이트 오류: {project_code}, {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '프로젝트 업데이트 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+            'error': '프로젝트 업데이트 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.',
             'error_id': error_id
         }), 500
 
@@ -1645,7 +1645,7 @@ def get_cache_status():
         error_id = generate_error_id()
         logger.error(f"[{error_id}] 캐시 상태 조회 오류: {str(e)}", exc_info=True)
         return jsonify({
-            'error': '캐시 상태 조회 중 오류가 발생했습니다.',
+            'error': '캐시 상태 조회 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -1706,7 +1706,7 @@ def get_project_statistics():
         logger.error(f"[{error_id}] 프로젝트 통계 로드 실패: {e}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '통계 정보를 불러올 수 없습니다.',
+            'error': '통계 정보를 불러올 수 없어요.',
             'error_id': error_id
         }), 500
 
@@ -1730,7 +1730,7 @@ def _validate_single_memo_request(data):
     if not project_code or not field_name:
         return None, (jsonify({
             'success': False,
-            'message': '프로젝트 코드와 필드명이 필요합니다.'
+            'message': '프로젝트 코드와 필드명이 필요해요.'
         }), 400)
 
     # 2. 필드명 유효성 검증
@@ -1745,7 +1745,7 @@ def _validate_single_memo_request(data):
     if not column:
         return None, (jsonify({
             'success': False,
-            'message': f'컬럼 매핑을 찾을 수 없습니다: {field_name}'
+            'message': f'컬럼 매핑을 찾을 수 없어요: {field_name}'
         }), 500)
 
     return project_code, field_name, memo, column
@@ -1815,7 +1815,7 @@ def _memo_norm(s) -> str:
     return '\n'.join(ln.rstrip() for ln in str(s or '').replace('\r\n', '\n').split('\n')).strip()
 
 
-MEMO_CONFLICT_MESSAGE = ('그 사이 다른 곳(입금 기록 등)에서 메모가 먼저 바뀌어 저장하지 않았습니다. '
+MEMO_CONFLICT_MESSAGE = ('그 사이 다른 곳(입금 기록 등)에서 메모가 먼저 바뀌어 저장하지 않았어요. '
                          '새로 불러온 메모를 확인하고 다시 입력해 주세요.')
 
 
@@ -1866,7 +1866,7 @@ def _save_memo_and_audit(manager, sheet_id, sheet_name, cell_address, memo, proj
     if not success:
         return False, (jsonify({
             'success': False,
-            'message': '메모 저장에 실패했습니다.'
+            'message': '메모 저장에 실패했어요.'
         }), 500)
 
     # 셀 메모 캐시만 무효화 (선택적 캐시 무효화 - MED-4 피드백)
@@ -1903,7 +1903,7 @@ def _save_memo_and_audit(manager, sheet_id, sheet_name, cell_address, memo, proj
 
     return True, {
         'success': True,
-        'message': '메모가 저장되었습니다.',
+        'message': '메모가 저장됐어요.',
         'data': {
             'project_code': project_code,
             'field_name': field_name,
@@ -1967,7 +1967,7 @@ def save_field_memo():
         logger.error(f"[{error_id}] 필드 메모 저장 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '메모 저장 중 오류가 발생했습니다.',
+            'message': '메모 저장 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -1984,13 +1984,13 @@ def _validate_and_find_memo_batch_row(project_code, memos):
     if not project_code:
         return None, jsonify({
             'success': False,
-            'message': '프로젝트 코드가 필요합니다.'
+            'message': '프로젝트 코드가 필요해요.'
         }), 400
 
     if not memos or not isinstance(memos, list):
         return None, jsonify({
             'success': False,
-            'message': '메모 배열이 필요합니다.'
+            'message': '메모 배열이 필요해요.'
         }), 400
 
     # Google Sheets Manager 초기화
@@ -2359,7 +2359,7 @@ def save_field_memos_batch():
         logger.error(f"[{error_id}] [BATCH_MEMO] 일괄 저장 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'message': '일괄 메모 저장 중 오류가 발생했습니다.',
+            'message': '일괄 메모 저장 중 오류가 발생했어요.',
             'error_id': error_id
         }), 500
 
@@ -2405,7 +2405,7 @@ def _validate_project_auto_data(data):
     if not company or not owner:
         return None, (jsonify({
             "success": False,
-            "error": "사업자/담당자는 필수입니다",
+            "error": "사업자/담당자는 필수예요",
             "code": "REQUIRED_FIELDS_MISSING"
         }), 400)
 
@@ -2427,7 +2427,7 @@ def _generate_project_code(data):
     if df is None:
         return None, (jsonify({
             "success": False,
-            "error": "데이터를 불러올 수 없습니다",
+            "error": "데이터를 불러올 수 없어요",
             "code": "DATA_LOAD_FAILED"
         }), 500)
 
@@ -2452,7 +2452,7 @@ def _initialize_sheets_manager():
     if not sheet_id:
         return None, (jsonify({
             "success": False,
-            "error": "GOOGLE_SHEET_ID가 설정되지 않았습니다",
+            "error": "GOOGLE_SHEET_ID가 설정되지 않았어요",
             "code": "CONFIG_ERROR"
         }), 500)
 
@@ -2461,7 +2461,7 @@ def _initialize_sheets_manager():
         logger.error("Google Sheets Manager를 초기화할 수 없습니다")
         return None, (jsonify({
             "success": False,
-            "error": "Google Sheets 연동이 비활성화되어 있습니다. 관리자에게 문의하세요."
+            "error": "Google Sheets 연동이 비활성화되어 있어요. 관리자에게 문의하세요."
         }), 503)
 
     return manager, sheet_id
@@ -3006,7 +3006,7 @@ def add_project_auto():
                     )
                     return jsonify({
                         'success': False,
-                        'error': '같은 내용의 등록이 처리 중입니다. 잠시 뒤 목록을 새로 고쳐 확인해 주세요.',
+                        'error': '같은 내용의 등록이 처리 중이에요. 잠시 뒤 목록을 새로 고쳐 확인해 주세요.',
                     }), 409
                 else:
                     logger.info(
@@ -3045,7 +3045,7 @@ def add_project_auto():
                         )
                         return jsonify({
                             'success': False,
-                            'error': '같은 내용의 등록이 처리 중입니다. 잠시 뒤 목록을 새로 고쳐 확인해 주세요.',
+                            'error': '같은 내용의 등록이 처리 중이에요. 잠시 뒤 목록을 새로 고쳐 확인해 주세요.',
                         }), 409
                     else:
                         logger.warning(
@@ -3213,7 +3213,7 @@ def add_project_auto():
         logger.error(f"[{error_id}] 프로젝트 자동 생성 API 오류: {str(e)}", exc_info=True)
         return jsonify({
             "success": False,
-            "error": "프로젝트 생성 중 오류가 발생했습니다.",
+            "error": "프로젝트 생성 중 오류가 발생했어요.",
             "error_id": error_id,
             "code": "INTERNAL_ERROR"
         }), 500
@@ -3325,7 +3325,7 @@ def _validate_status_change_request(data):
     project_code = data.get('projectCode')
 
     if not project_code:
-        return None, jsonify({'success': False, 'error': '프로젝트 코드가 필요합니다.'}), 400
+        return None, jsonify({'success': False, 'error': '프로젝트 코드가 필요해요.'}), 400
 
     user_email = session.get('user', {}).get('email', '')
     user_name = session.get('user', {}).get('name', '')
@@ -3344,7 +3344,7 @@ def _find_project_and_row(project_code):
     project = next((p for p in projects_data if p.get('프로젝트 코드') == project_code), None)
 
     if not project:
-        return None, jsonify({'success': False, 'error': '프로젝트를 찾을 수 없습니다.'}), 404
+        return None, jsonify({'success': False, 'error': '프로젝트를 찾을 수 없어요.'}), 404
 
     # Google Sheets Manager 초기화
     manager = get_sheets_manager()
@@ -3355,7 +3355,7 @@ def _find_project_and_row(project_code):
     row_number = manager.find_row_by_project_code(sheet_id, project_code, f'{sheet_name}!A:A')
 
     if not row_number:
-        return None, jsonify({'success': False, 'error': '프로젝트를 찾을 수 없습니다.'}), 404
+        return None, jsonify({'success': False, 'error': '프로젝트를 찾을 수 없어요.'}), 404
 
     return project, manager, sheet_id, sheet_name, row_number
 
@@ -3465,7 +3465,7 @@ def _check_already_cancelled(project):
         tuple: (is_cancelled: bool, response or None, status_code or None)
     """
     if _spec_cancelled(project.get('수금 관련 특이사항', '')):
-        return True, jsonify({'success': False, 'error': '이미 취소된 프로젝트입니다.'}), 400
+        return True, jsonify({'success': False, 'error': '이미 취소된 프로젝트예요.'}), 400
     return False, None, None
 
 
@@ -3507,7 +3507,7 @@ def _check_already_active(project, project_code):
         logger.info(f"프로젝트 재개 시도 - 이미 정상 상태: {project_code}")
         return True, jsonify({
             'success': True,
-            'message': '이미 정상 상태입니다. (취소되지 않은 프로젝트)',
+            'message': '이미 정상 상태예요. (취소되지 않은 프로젝트)',
             'project_code': project_code,
             'already_active': True
         }), 200
@@ -4057,7 +4057,7 @@ def cancel_project_api():
             try:
                 _emit_project_status_change(
                     event_name='project_cancelled',
-                    message=f'프로젝트 공사가 취소되었습니다: {project_code}',
+                    message=f'프로젝트 공사가 취소됐어요: {project_code}',
                     project_code=project_code,
                     user_name=user_name,
                     sanitized_project=sanitized_project,
@@ -4114,7 +4114,7 @@ def cancel_project_api():
             # 11. 성공 응답 반환
             return jsonify({
                 'success': True,
-                'message': '공사가 취소되었습니다.',
+                'message': '공사가 취소됐어요.',
                 'project_code': project_code,
                 'updated_cells': updated_cells,
                 'updated_project': sanitized_project
@@ -4125,7 +4125,7 @@ def cancel_project_api():
             logger.error(f"[{error_id}] Google Sheets 업데이트 실패: {str(e)}", exc_info=True)
             return jsonify({
                 'success': False,
-                'error': '프로젝트 취소에 실패했습니다.',
+                'error': '프로젝트 취소에 실패했어요.',
                 'error_id': error_id
             }), 500
 
@@ -4134,7 +4134,7 @@ def cancel_project_api():
         logger.error(f"[{error_id}] 프로젝트 취소 처리 오류: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '프로젝트 취소 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+            'error': '프로젝트 취소 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.',
             'error_id': error_id
         }), 500
 
@@ -4246,7 +4246,7 @@ def resume_project_api():
             try:
                 _emit_project_status_change(
                     event_name='project_resumed',
-                    message=f'프로젝트 공사가 재개되었습니다: {project_code}',
+                    message=f'프로젝트 공사가 재개됐어요: {project_code}',
                     project_code=project_code,
                     user_name=user_name,
                     sanitized_project=sanitized_project,
@@ -4289,7 +4289,7 @@ def resume_project_api():
             # 10. 성공 응답 반환
             return jsonify({
                 'success': True,
-                'message': '공사가 재개되었습니다.',
+                'message': '공사가 재개됐어요.',
                 'project_code': project_code,
                 'updated_cells': updated_cells,
                 'updated_project': sanitized_project
@@ -4300,7 +4300,7 @@ def resume_project_api():
             logger.error(f"[{error_id}] Google Sheets 업데이트 실패: {str(e)}", exc_info=True)
             return jsonify({
                 'success': False,
-                'error': '프로젝트 재개에 실패했습니다.',
+                'error': '프로젝트 재개에 실패했어요.',
                 'error_id': error_id
             }), 500
 
@@ -4309,7 +4309,7 @@ def resume_project_api():
         logger.error(f"[{error_id}] 프로젝트 재개 처리 오류: {e}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '프로젝트 재개 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+            'error': '프로젝트 재개 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.',
             'error_id': error_id
         }), 500
 
@@ -4341,12 +4341,12 @@ def manual_calendar_sync():
 
         return jsonify({
             'success': True,
-            'message': '캘린더 동기화가 완료되었습니다.'
+            'message': '캘린더 동기화가 완료됐어요.'
         })
 
     except Exception as e:
         logger.error(f"[CALENDAR_SYNC] 수동 동기화 실패: {e}", exc_info=True)
         return jsonify({
             'success': False,
-            'error': '캘린더 동기화에 실패했습니다.'
+            'error': '캘린더 동기화에 실패했어요.'
         }), 500

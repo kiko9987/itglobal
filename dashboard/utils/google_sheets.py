@@ -492,7 +492,7 @@ class GoogleSheetsManager:
         if is_http_error:
             error_msg = (
                 f"Google Sheets API 오류: {error_info['user_message']}\n"
-                f"최대 재시도 횟수({self.MAX_RETRIES}회)를 초과했습니다. "
+                f"최대 재시도 횟수({self.MAX_RETRIES}회)를 초과했어요. "
                 f"잠시 후 다시 시도해주세요."
             )
             logger.error(
@@ -699,18 +699,18 @@ class GoogleSheetsManager:
             str: 사용자 친화적 에러 메시지
         """
         error_messages = {
-            400: "잘못된 요청입니다. 데이터 형식을 확인해주세요.",
+            400: "잘못된 요청이에요. 데이터 형식을 확인해주세요.",
             401: "인증 실패. 서비스 계정 권한을 확인해주세요.",
-            403: "접근 권한이 없습니다. Google Sheets 공유 설정을 확인해주세요.",
-            404: "시트를 찾을 수 없습니다. 시트 ID와 범위를 확인해주세요.",
-            429: "API 사용량 한도를 초과했습니다. 잠시 후 다시 시도됩니다.",
-            500: "Google 서버 오류입니다. 자동으로 재시도합니다.",
-            503: "Google Sheets 서비스가 일시적으로 사용 불가능합니다. 자동으로 재시도합니다.",
+            403: "접근 권한이 없어요. Google Sheets 공유 설정을 확인해주세요.",
+            404: "시트를 찾을 수 없어요. 시트 ID와 범위를 확인해주세요.",
+            429: "API 사용량 한도를 초과했어요. 잠시 후 다시 시도돼요.",
+            500: "Google 서버 오류예요. 자동으로 재시도해요.",
+            503: "Google Sheets 서비스가 일시적으로 사용 불가능해요. 자동으로 재시도해요.",
         }
 
         user_message = error_messages.get(
             error_code,
-            f"예상치 못한 오류가 발생했습니다 (HTTP {error_code})"
+            f"예상치 못한 오류가 발생했어요 (HTTP {error_code})"
         )
 
         return f"{user_message} (상세: {error_reason})"

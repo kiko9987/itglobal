@@ -211,8 +211,8 @@ def test_invoice_thread_license_saved_not_completed(inv_env):
     assert saved == [('G4159-JW', 'lic.png', '다정약국', True)]
     text = cli.posts[0]['text']
     assert cli.posts[0]['thread_ts'] == '1.2'
-    assert '사업자등록증으로 확인해 `G4159-JW` 등록증 폴더에 저장했습니다 (상호: 다정약국)' in text
-    assert '*임차인 김지민(다정약국)* 부담자의 계산서를 요청하면 다음부터 자동으로 붙습니다' in text
+    assert '사업자등록증으로 확인해 `G4159-JW` 등록증 폴더에 저장했어요 (상호: 다정약국)' in text
+    assert '*임차인 김지민(다정약국)* 부담자의 계산서를 요청하면 다음부터 자동으로 붙어요' in text
     assert '발행한 계산서를 이 스레드에 올리면' in text
 
 
@@ -257,4 +257,4 @@ def test_invoice_thread_license_save_fail_still_not_completed(inv_env, monkeypat
     cli = _Client()
     assert sb._save_license_from_invoice_thread(cli, 'C1', '1.2', {'files': [_file('lic.png')]}, META) is True
     text = cli.posts[0]['text']
-    assert '견적서·계약서 폴더' in text and '자동으로 붙습니다' not in text
+    assert '견적서·계약서 폴더' in text and '자동으로 붙어요' not in text

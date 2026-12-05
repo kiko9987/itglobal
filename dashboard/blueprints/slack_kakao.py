@@ -34,7 +34,7 @@ def send_view(meta: dict) -> dict:
             'type': 'mrkdwn', 'text': f"↩ *{ks._esc(rt['sender'])}*님 글에 답장\n{ks._quote(rt.get('text') or '', 200)}"}})
     blocks += [
         {'type': 'input', 'block_id': 'text', 'optional': True, 'label': _plain('보낼 글'),
-         'hint': _plain("카톡에는 '[내 이름] 글' 모양으로 갑니다."),
+         'hint': _plain("카톡에는 '[내 이름] 글' 모양으로 가요."),
          'element': {'type': 'plain_text_input', 'action_id': 'text', 'multiline': True,
                      'max_length': ks.MAX_TEXT}},
         {'type': 'input', 'block_id': 'files', 'optional': True, 'label': _plain('파일 (사진·PDF 등 10개까지)'),
@@ -59,8 +59,8 @@ def _staff_name(client, user_id: str):
     return ''
 
 
-_NOT_STAFF = '인사카드에 슬랙 계정이 연결된 직원만 카톡으로 보낼 수 있습니다. 관리자에게 연결을 요청해 주세요.'
-_LOOKUP_FAIL = '직원 확인 중 오류가 났습니다. 잠시 뒤 다시 해 주세요.'
+_NOT_STAFF = '인사카드에 슬랙 계정이 연결된 직원만 카톡으로 보낼 수 있어요. 관리자에게 연결을 요청해 주세요.'
+_LOOKUP_FAIL = '직원 확인 중 오류가 났어요. 잠시 뒤 다시 해 주세요.'
 
 
 def _ephemeral(client, channel: str, user: str, text: str) -> None:
@@ -75,10 +75,10 @@ def _open(client, body: dict, reply_to=None) -> None:
     user = (body.get('user') or {}).get('id') or ''
     room = ks.room_for_channel(channel)
     if not room:
-        _ephemeral(client, channel, user, '이 채널은 카톡 방과 이어져 있지 않습니다.')
+        _ephemeral(client, channel, user, '이 채널은 카톡 방과 이어져 있지 않아요.')
         return
     if not ks.send_enabled(channel):
-        _ephemeral(client, channel, user, '이 채널은 아직 카톡 보내기를 켜지 않았습니다(시험 중). 카톡 방에서 직접 보내 주세요.')
+        _ephemeral(client, channel, user, '이 채널은 아직 카톡 보내기를 켜지 않았어요(시험 중). 카톡 방에서 직접 보내 주세요.')
         return
     meta = {'channel': channel, 'room': room, 'reply_to': reply_to}
     client.views_open(trigger_id=body['trigger_id'], view=send_view(meta))
@@ -99,7 +99,7 @@ def _queue_job(client, channel, room, user, name, text, files, reply_to) -> None
         if job and job.get('card_ts'):
             job.update(status=ks.ST_FAILED, error='접수하지 못함(서버 저장소 오류)')
             ks.update_card(job, client)
-        _ephemeral(client, channel, user, ':warning: 카톡 보내기를 접수하지 못했습니다. 잠시 뒤 다시 해 주세요.')
+        _ephemeral(client, channel, user, ':warning: 카톡 보내기를 접수하지 못했어요. 잠시 뒤 다시 해 주세요.')
 
 
 _LINK_RE = re.compile(r'<([^<>|]+)(?:\|([^<>]*))?>')
@@ -190,7 +190,7 @@ def handle_reaction(event: dict, client) -> None:
         return                                   # 카톡에서 온 글이 아님(직원 글·봇 안내 등)
     user = event.get('user') or ''
     if target.get('media') or not (target.get('text') or '').strip():
-        _ephemeral(client, channel, user, '사진·파일 글에는 아직 카톡 공감을 남길 수 없습니다. 글에만 남길 수 있습니다.')
+        _ephemeral(client, channel, user, '사진·파일 글에는 아직 카톡 공감을 남길 수 없어요. 글에만 남길 수 있어요.')
         return
     if not r.set(f'{ks.K_REACTED}{channel}:{ts}', label, nx=True, ex=ks.JOB_TTL):
         return                                   # 이미 남김 — 두 번 누르면 카톡에서 취소되므로
@@ -265,7 +265,7 @@ def register_kakao_handlers(app) -> None:
         channel = meta.get('channel') or ''
         room = ks.room_for_channel(channel)
         if not room or room != meta.get('room') or not ks.send_enabled(channel):
-            ack(response_action='errors', errors={'text': '이 채널과 이어진 카톡 방이 바뀌었습니다. 창을 닫고 다시 열어 주세요.'})
+            ack(response_action='errors', errors={'text': '이 채널과 이어진 카톡 방이 바뀌었어요. 창을 닫고 다시 열어 주세요.'})
             return
         name = _staff_name(client, user)
         if not name:
@@ -276,7 +276,7 @@ def register_kakao_handlers(app) -> None:
             first = _redis().set(ks.K_VIEW + str(view.get('id') or ''), '1', nx=True, ex=600)
         except Exception as exc:
             logger.error(f'{_LOG} 창 중복 확인 실패: {exc}')
-            ack(response_action='errors', errors={'text': '서버 저장소 오류로 접수하지 못했습니다. 잠시 뒤 다시 해 주세요.'})
+            ack(response_action='errors', errors={'text': '서버 저장소 오류로 접수하지 못했어요. 잠시 뒤 다시 해 주세요.'})
             return
         ack()
         if not first:
@@ -309,4 +309,4 @@ def register_kakao_handlers(app) -> None:
                 ks.update_card(job, client, r)
         except Exception as exc:
             logger.error(f'{_LOG} 다시 보내기 실패: {exc}', exc_info=True)
-            _ephemeral(client, channel, user, ':warning: 다시 보내기를 접수하지 못했습니다.')
+            _ephemeral(client, channel, user, ':warning: 다시 보내기를 접수하지 못했어요.')

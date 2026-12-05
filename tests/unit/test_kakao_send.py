@@ -207,7 +207,7 @@ def test_failure_after_pressing_send_is_unknown_not_retried():
     res = fin(r, a['id'], {'ok': False, 'pressed_send': True, 'error': '확인 못함'}, NOW, client=s)
     assert res['status'] == ks.ST_UNKNOWN
     assert ks.take_next(r, NOW + 1, client=s) is None
-    assert '확인하지 못했습니다' in s.updates[-1]['text']
+    assert '확인하지 못했어요' in s.updates[-1]['text']
 
 
 def test_lost_job_is_never_handed_out_twice():
@@ -245,7 +245,7 @@ def test_resend_rules():
     a = _job(r)
     ks.take_next(r, NOW, client=s)
     fin(r, a['id'], {'ok': True}, NOW, client=s)
-    assert ks.resend(r, a['id'], NOW) == '이미 카톡으로 간 글입니다.'
+    assert ks.resend(r, a['id'], NOW) == '이미 카톡으로 간 글이에요.'
     b = _job(r)
     ks.take_next(r, NOW, client=s)
     fin(r, b['id'], {'ok': False, 'pressed_send': True, 'done_steps': ['text']}, NOW, client=s)
@@ -513,7 +513,7 @@ def test_resend_refused_while_phone_active_and_double_click():
     r.delete(ks.K_ACTIVE)
     r.delete(ks.K_RESEND_LOCK + a['id'])
     assert ks.resend(r, a['id'], NOW) is None
-    assert ks.resend(r, a['id'], NOW) == '이미 다시 보내는 중입니다.'
+    assert ks.resend(r, a['id'], NOW) == '이미 다시 보내는 중이에요.'
 
 
 def test_orphan_queued_job_requeued_and_orphan_sending_unknown():
