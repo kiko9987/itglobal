@@ -1422,7 +1422,7 @@
     if (act === 'pv-info') {
       var to = a.getAttribute('data-to');
       openInfo(opener);
-      var pf = $('exDrawerBody').querySelector('[data-f="' + (to === 'bank' ? 'bank_override' : to === 'title' ? 'title' : 'customer') + '"]');
+      var pf = $('exDrawerBody').querySelector('[data-f="' + (to === 'bank' ? 'bank_override' : to === 'title' ? 'title' : to === 'staff' ? 'staff_name' : 'customer') + '"]');
       if (pf) pf.focus();
       return;
     }
@@ -1458,12 +1458,29 @@
   // 고객·견적 정보
   function staffSelect(e) {
     var list = (S.meta.staff || []).slice(), cur = (e.staff_name || '') + '|' + (e.staff_phone || '');
-    if (e.staff_name && !list.some(function (s) { return s.name + '|' + s.phone === cur; })) list.unshift({ name: e.staff_name, phone: e.staff_phone });
-    return '<label>견적서 담당자 연락처<select class="form-select form-select-sm" data-f="staff">' + (e.staff_name ? '' : '<option value="">고르기</option>') +
+    if ((e.staff_name || e.staff_phone) && !list.some(function (s) { return s.name + '|' + s.phone === cur; })) list.unshift({ name: e.staff_name, phone: e.staff_phone });
+    // 빈 선택지를 늘 둔다 — 값이 있을 때도 '담당자 빼기'로 비울 수 있게(12-05 부장님 "한번 넣으면 수정이 안되네")
+    return '<label>견적서 담당자 연락처<select class="form-select form-select-sm" data-f="staff"><option value="">' + (e.staff_name || e.staff_phone ? '담당자 빼기' : '고르기') + '</option>' +
       list.map(function (s) {
         var v = s.name + '|' + s.phone;
-        return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(s.name + ' · ' + s.phone) + '</option>';
+        return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc([s.name, s.phone].filter(Boolean).join(' · ')) + '</option>';
       }).join('') + '</select></label>';
+  }
+  // 목록에 없는 번호나 이름만 고칠 때 — 견적 정보 창에서 이름·전화를 따로 적는다
+  function staffFields(e) {
+    return fld('담당자 이름', 'staff_name', e.staff_name, 'maxlength="40"') +
+      fld('담당자 전화', 'staff_phone', e.staff_phone, 'maxlength="40" inputmode="tel" placeholder="010-0000-0000"');
+  }
+  function staffSync(skip) {   // 고르기 칸·이름·전화 칸 중 지금 쓰는 칸(skip)만 두고 나머지를 값에 맞춘다
+    var body = $('exDrawerBody');
+    if (skip !== 'staff') {
+      var sl = body.querySelector('[data-f="staff"]'), lab = sl && sl.closest('label');
+      if (lab) { var tmp = document.createElement('div'); tmp.innerHTML = staffSelect(S.est); lab.replaceWith(tmp.firstChild); }
+    }
+    ['staff_name', 'staff_phone'].forEach(function (k) {
+      var n = body.querySelector('[data-f="' + k + '"]');
+      if (n && k !== skip) n.value = S.est[k] || '';
+    });
   }
   // 공급 법인(12-03 총괄): 견적서 머리(상호·대표·주소·연락처)와 입금 계좌가 함께 바뀐다. 비면 견적서 기본(G)
   function entOf(e) { return (e || S.est).supplier_entity || S.meta.form_entity || 'G'; }
@@ -1521,7 +1538,7 @@
         fld('현장 주소', 'site_address', e.site_address, 'maxlength="200"', true) +
         fld('리드 번호', 'lead_no', e.lead_no, 'maxlength="20" placeholder="L-04321" spellcheck="false"') +
         (ADMIN ? fld('담당', 'owner_initial', e.owner_initial, 'maxlength="8" spellcheck="false"') : ro('담당', esc(e.owner_initial || '-'))) +
-        staffSelect(e) + st + entitySelect(e) + bankFld() +
+        staffSelect(e) + st + staffFields(e) + entitySelect(e) + bankFld() +
         '<label class="wide">견적명 · ' + esc(o.label || '이 안') + (o.title_manual ? ' <span class="own">직접 적음</span> <button type="button" class="gw-ex-link" data-act="auto-title">자동으로</button>' : ' <span class="hint">(자동)</span>') +
           '<input class="form-control form-control-sm" data-f="title" value="' + esc(o.title) + '" maxlength="200"></label>' +
         '<label class="wide">메모(고객에게 안 보임)<input class="form-control form-control-sm" data-f="memo" value="' + esc(e.memo) + '" maxlength="1000" autocomplete="off"></label>' +
@@ -1544,6 +1561,7 @@
   function infoInput(ev) {
     var f = ev.target.getAttribute('data-f');
     if (INFO_F[f]) { S.est[f] = ev.target.value; setDirty(true); renderHead(); return; }
+    if (f === 'staff_name' || f === 'staff_phone') { S.est[f] = ev.target.value; setDirty(true); staffCheck(); staffSync(f); return; }
     if (f === 'bank_override') {
       var had = !!bankState().manual;
       S.est.bank_override = ev.target.value; setDirty(true); bankCheck();
@@ -1574,6 +1592,7 @@
       S.est.staff_phone = i === -1 ? '' : v.slice(i + 1);
       setDirty(true);
       staffCheck();
+      staffSync('staff');
     }
   }
 
@@ -1652,13 +1671,15 @@
     if (miss.length) {
       h += '<p class="gw-ex-pvh"><b>보내기 전에 채울 칸이 ' + miss.length + '개 있어요.</b> 견적서의 노란 칸이에요.</p><ul class="gw-ex-pvmiss">';
       miss.forEach(function (m) {
-        if (m.k === 'staff') h += '<li class="staff">' + staffSelect(S.est) + '</li>';
+        if (m.k === 'staff') h += '<li>' + esc(m.t) + ' — 아래 칸에서 골라 주세요</li>';
         else if (m.k === 'lines') h += '<li>' + esc(m.t) + ' <button type="button" class="gw-ex-link" data-act="pv-lines">견적서 줄에서 고치기</button></li>';
         else if (m.k === 'customer' || m.k === 'bank' || m.k === 'title') h += '<li>' + esc(m.t) + ' <button type="button" class="gw-ex-link" data-act="pv-info" data-to="' + m.k + '">넣기</button></li>';
         else h += '<li>' + esc(m.t) + '</li>';
       });
       h += '</ul>';
     }
+    // 담당자 칸은 채운 뒤에도 늘 둔다 — 빈 칸 목록 안에만 두면 한 번 고르는 순간 사라져 다시 못 바꿨다(12-05)
+    h += '<div class="gw-ex-pvstaff">' + staffSelect(S.est) + '<button type="button" class="gw-ex-link" data-act="pv-info" data-to="staff">이름·전화 직접 적기</button></div>';
     if (S.dirty) h += '<p class="gw-ex-pvh">저장하지 않은 값이 들어 있어요. 보내기 전에 [저장]을 눌러 주세요.</p>';
     return '<div class="gw-ex-pvbar' + (miss.length || S.dirty || (S.pvMsg && S.pvMsg.cls === 'err') ? ' warn' : '') + '" role="status">' + h + '</div>';
   }

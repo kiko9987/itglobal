@@ -224,8 +224,9 @@
 .gw-ex-pvh.err { color: var(--x-warn); font-weight: 600; }
 .gw-ex-pvmiss { margin: 6px 0 0; padding-left: 18px; }
 .gw-ex-pvmiss li + li { margin-top: 4px; }
-.gw-ex-pvmiss .staff label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
-.gw-ex-pvmiss .staff select { width: auto; min-width: 220px; }
+.gw-ex-pvstaff { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+.gw-ex-pvstaff label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; white-space: nowrap; }
+.gw-ex-pvstaff select { width: auto; min-width: 220px; }
 .gw-ex-pvbar .gw-ex-link { color: inherit; }
 /* 고객용 종이 — 지금까지 보내던 엑셀 캡처(B 양식) 모양. 테마와 상관없이 흰 바탕·검은 글자. 글꼴은 엑셀과 같은 맑은 고딕
    (그림 복사가 SVG 로 그릴 때 웹 글꼴을 못 불러 — 화면과 그림을 같게). 규칙은 모두 .gw-ex-paper 아래에만(그림 복사가 이 규칙만 가져감) */

@@ -511,3 +511,24 @@ def test_save_with_unknown_cost_stores_no_partial_cost(db):
                          'FROM estimate_option').fetchone()
     assert r['supply'] > 0 and r['cost_product'] is None and r['cost_labor'] is None and r['margin_amount'] is None
     assert '실외기받침대' in r['cost_unknown']
+
+
+def test_staff_contact_can_be_changed_again(db):
+    """견적서 꼬리 '담 당 자 : 이름 / 전화' — 한 번 넣은 뒤에도 다른 사람·이름만·전화만·비우기로 다시 바꿔 저장되고, 다시 열면 그 값(12-05 부장님)."""
+    no = _new()
+    d = eq.get(no)
+    v = d['estimate']['_version']
+
+    def put(**head):
+        nonlocal v
+        s = eq.save(no, {'version': v, 'estimate': head, 'options': d['options']}, ADMIN, 'KK')
+        v = s['estimate']['_version']
+        e = eq.get(no)['estimate']
+        return e['staff_name'], e['staff_phone']
+
+    assert put(staff_name='강정권', staff_phone='01037115314') == ('강정권', '010-3711-5314')   # 처음 넣기(번호 모양 정리)
+    assert put(staff_name='권진현', staff_phone='010-8555-3859') == ('권진현', '010-8555-3859')   # 다른 사람으로
+    assert put(staff_phone='010-1111-2222') == ('권진현', '010-1111-2222')                        # 전화만
+    assert put(staff_name='권진현 과장') == ('권진현 과장', '010-1111-2222')                       # 이름만
+    assert put(staff_name='', staff_phone='') == ('', '')                                        # 비우기
+    assert '담당자 연락처' in eq.form_missing(eq.get(no)['estimate'])                              # 비우면 보내기 전 채울 칸으로
